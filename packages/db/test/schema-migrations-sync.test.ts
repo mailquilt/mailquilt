@@ -78,6 +78,8 @@ describe("schema and migrations sync", () => {
       "confirmation_deliveries_organization_id_contact_id_idx",
       "confirmation_deliveries_soft_bounces_idx",
       "contact_field_values_organization_id_field_id_idx",
+      "contact_tags_organization_id_contact_id_idx",
+      "contact_tags_organization_id_tag_id_idx",
       "contact_imports_status_created_at_idx",
       "contact_imports_status_updated_at_idx",
       "delivery_events_organization_id_campaign_id_contact_id_idx",
@@ -87,6 +89,7 @@ describe("schema and migrations sync", () => {
       "organizations_tracking_domain_unique",
       "security_events_actor_user_id_idx",
       "sns_messages_organization_id_expires_at_idx",
+      "tags_organization_id_name_key",
       "users_email_lower_idx",
       "verifications_expires_at_idx",
     ];

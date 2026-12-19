@@ -250,6 +250,7 @@ export {
   newProviderSetupSessionId,
   newSecurityEventId,
   newSendingDomainId,
+  newTagId,
   newTemplateId,
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
@@ -257,6 +258,7 @@ export {
   SecurityEventIdSchema,
   SendingDomainIdSchema,
   SuppressionIdSchema,
+  TagIdSchema,
   TemplateIdSchema,
   UserIdSchema,
 } from "./ids.ts";
@@ -277,6 +279,7 @@ export type {
   SecurityEventId,
   SendingDomainId,
   SuppressionId,
+  TagId,
   TemplateId,
   UserId,
 } from "./ids.ts";
@@ -504,6 +507,34 @@ export { TrackingDomainUnavailable } from "./tracking-domain-unavailable.ts";
 export { TestEmailSent } from "./test-email-sent.ts";
 
 export { InvalidTemplateContent } from "./invalid-template-content.ts";
+
+export { ContactTagLimitReached } from "./contact-tag-limit-reached.ts";
+
+/**
+ * Required by `@repo/contract` declaration portability for `Contact.tags`.
+ *
+ * @public
+ */
+export { ContactTag } from "./contact-tag.ts";
+
+export { ContactsTagged } from "./contacts-tagged.ts";
+
+export { ContactsUntagged } from "./contacts-untagged.ts";
+
+export {
+  MAX_CONTACTS_TAGGED_AT_ONCE,
+  MAX_TAG_NAME_LENGTH,
+  MAX_TAGS_PER_CONTACT,
+  MAX_TAGS_PER_ORGANIZATION,
+  Tag,
+  TagName,
+} from "./tag.ts";
+
+export { TagAlreadyExists } from "./tag-already-exists.ts";
+
+export { TagLimitReached } from "./tag-limit-reached.ts";
+
+export { TagNotFound } from "./tag-not-found.ts";
 
 export { TemplateNotFound } from "./template-not-found.ts";
 

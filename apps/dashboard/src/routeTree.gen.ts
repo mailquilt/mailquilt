@@ -16,6 +16,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
+import { Route as AppTagsRouteImport } from './routes/_app/tags'
 import { Route as AuthCheckYourInboxRouteImport } from './routes/_auth/check-your-inbox'
 import { Route as AuthEmailVerifiedRouteImport } from './routes/_auth/email-verified'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
@@ -78,6 +79,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
 const AppSuppressionsRoute = AppSuppressionsRouteImport.update({
   id: '/suppressions',
   path: '/suppressions',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTagsRoute = AppTagsRouteImport.update({
+  id: '/tags',
+  path: '/tags',
   getParentRoute: () => AppRoute,
 } as any)
 const AuthCheckYourInboxRoute = AuthCheckYourInboxRouteImport.update({
@@ -244,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/instance': typeof AppInstanceRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
+  '/tags': typeof AppTagsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -281,6 +288,7 @@ export interface FileRoutesByTo {
   '/instance': typeof AppInstanceRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
+  '/tags': typeof AppTagsRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -320,6 +328,7 @@ export interface FileRoutesById {
   '/_app/instance': typeof AppInstanceRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
+  '/_app/tags': typeof AppTagsRoute
   '/_auth/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/_auth/email-verified': typeof AuthEmailVerifiedRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -360,6 +369,7 @@ export interface FileRouteTypes {
     | '/instance'
     | '/settings'
     | '/suppressions'
+    | '/tags'
     | '/check-your-inbox'
     | '/email-verified'
     | '/forgot-password'
@@ -397,6 +407,7 @@ export interface FileRouteTypes {
     | '/instance'
     | '/settings'
     | '/suppressions'
+    | '/tags'
     | '/check-your-inbox'
     | '/email-verified'
     | '/forgot-password'
@@ -435,6 +446,7 @@ export interface FileRouteTypes {
     | '/_app/instance'
     | '/_app/settings'
     | '/_app/suppressions'
+    | '/_app/tags'
     | '/_auth/check-your-inbox'
     | '/_auth/email-verified'
     | '/_auth/forgot-password'
@@ -523,6 +535,13 @@ declare module '@tanstack/react-router' {
       path: '/suppressions'
       fullPath: '/suppressions'
       preLoaderRoute: typeof AppSuppressionsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/tags': {
+      id: '/_app/tags'
+      path: '/tags'
+      fullPath: '/tags'
+      preLoaderRoute: typeof AppTagsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/check-your-inbox': {
@@ -743,6 +762,7 @@ interface AppRouteChildren {
   AppInstanceRoute: typeof AppInstanceRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
+  AppTagsRoute: typeof AppTagsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
   AppContactsContactIdRoute: typeof AppContactsContactIdRoute
@@ -773,6 +793,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInstanceRoute: AppInstanceRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
+  AppTagsRoute: AppTagsRoute,
   AppIndexRoute: AppIndexRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,
   AppContactsContactIdRoute: AppContactsContactIdRoute,

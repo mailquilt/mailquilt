@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 101 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 113 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -58,10 +58,12 @@ API keys are strictly for **server-to-server** use. Mailquilt does not send `Acc
 
 | Scope | Grants access to |
 | --- | --- |
-| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`), Contact custom fields, Contact imports, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) |
-| `contacts:write` | Create and update Contacts (passing non-empty `listIds` also requires `lists:write`), create/update/remove Contact custom fields, upload and start Contact imports (passing non-empty `listIds` also requires `lists:write`) |
+| `contacts:read` | List and read Contacts (filtering by `listId` also requires `lists:read`; filtering by `tagId` also requires `tags:read`), Contact custom fields, Contact imports, and import skipped rows; also required alongside `campaigns:read` for Contact-based Campaign previews (`contactId`) |
+| `contacts:write` | Create and update Contacts (passing non-empty `listIds` also requires `lists:write`), attach/detach existing Tags on Contacts (individually or in bulk), create/update/remove Contact custom fields, upload and start Contact imports (passing non-empty `listIds` also requires `lists:write`) |
 | `lists:read` | List and read Lists and List signup forms; also required alongside `contacts:read` when filtering Contacts by `listId` |
 | `lists:write` | Create and update Lists, add Contacts to Lists (including via `listIds` when creating Contacts or starting Contact imports), update List signup forms |
+| `tags:read` | List and read Tags; also required alongside `contacts:read` when filtering Contacts by `tagId` |
+| `tags:write` | Create, rename, and delete Tags; attach and detach existing Tags on Contacts (individually or in bulk) |
 | `campaigns:read` | List and read Campaigns, Campaign reports, recipient counts, and Campaign previews (Contact-based previews using `contactId` also require `contacts:read`); list and read Templates; list uploaded Images |
 | `campaigns:write` | Create, update, duplicate, send, schedule, cancel Campaign schedules, pause, resume, and cancel Campaigns; create, update, and delete Templates and create a Campaign from a Template; upload and delete Images |
 | `suppressions:read` | List Suppressions |
@@ -97,6 +99,7 @@ Every Organization-scoped endpoint names the Organization in its path (`/api/org
 | `fld_` | Contact custom field | `sdm_` | Sending Domain         |
 | `imp_` | Contact CSV import   | `sup_` | Suppression            |
 | `lst_` | List                 | `sec_` | Security Event         |
+| `tag_` | Tag                  |        |                        |
 
 ### Cursor pagination
 
@@ -107,7 +110,7 @@ Collections that grow with your audience (**Contacts**, **Contact Imports**, **S
 - `next` — cursor ID to pass as `?after=<id>` for older items (`null` on the last page)
 - `previous` — cursor ID to pass as `?before=<id>` for newer items (`null` on the first page)
 
-Pass either `after` or `before`, never both in the same request. **Lists** and **Organizations** are returned whole.
+Pass either `after` or `before`, never both in the same request. **Lists**, **Tags**, and **Organizations** are returned whole.
 
 ### Request size limits
 

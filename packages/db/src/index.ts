@@ -24,6 +24,7 @@ import { SecurityEventsLive } from "./security-events.ts";
 import { SendingDomainsLive } from "./sending-domains.ts";
 import { SignupFormsLive } from "./signup-forms.ts";
 import { SuppressionsLive } from "./suppressions.ts";
+import { TagsLive } from "./tags.ts";
 import { TelemetrySnapshotLive } from "./telemetry.ts";
 import { TemplatesLive } from "./templates.ts";
 import { TrackingEventsLive } from "./tracking.ts";
@@ -59,6 +60,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   SendingDomainsLive,
   SignupFormsLive,
   SuppressionsLive,
+  TagsLive,
   TemplatesLive,
   TelemetrySnapshotLive,
   TrackingEventsLive,

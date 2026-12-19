@@ -50,6 +50,7 @@ const PRIYA = {
   optedOutAt: null,
   subscriptions: [],
   suppression: null,
+  tags: [],
 };
 
 const CONTACT_PAGE = {

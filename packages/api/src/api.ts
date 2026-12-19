@@ -41,6 +41,7 @@ import { SendingDomainsHandlers } from "./sending-domains.ts";
 import { SignupRoutes } from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
+import { TagsHandlers } from "./tags.ts";
 import { TemplatesHandlers } from "./templates.ts";
 import { TrackingRoutes } from "./tracking/routes.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
@@ -257,6 +258,7 @@ export const ApiLive = Layer.mergeAll(
           SendingDomainsHandlers,
           SuppressionsHandlers,
           SystemHandlers,
+          TagsHandlers,
           TemplatesHandlers
         )
       ),

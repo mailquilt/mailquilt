@@ -35,6 +35,9 @@ actions:
   - target: $.tags[?@.name=='lists']
     update:
       x-displayName: Lists
+  - target: $.tags[?@.name=='tags']
+    update:
+      x-displayName: Tags
   - target: $.tags[?@.name=='providerConnections']
     update:
       x-displayName: Provider Connections

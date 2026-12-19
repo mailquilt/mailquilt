@@ -37,6 +37,7 @@ const ADA = {
   optedOutAt: null,
   subscriptions: [],
   suppression: null,
+  tags: [],
 };
 
 const ORGANIZATION = "*/api/organizations/:organizationId";
@@ -57,7 +58,9 @@ const quietOrganization = [
       total: 0,
     })
   ),
+  http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
+  http.get(`${ORGANIZATION}/tags`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/provider-connections`, () => HttpResponse.json([])),
   http.get(`${ORGANIZATION}/contacts`, () =>
     HttpResponse.json({
@@ -172,11 +175,31 @@ describe("app shell", () => {
     renderShell();
 
     await expect(
-      screen.findByRole("link", { name: "Contacts, 12,480" }, { timeout: 3000 })
+      screen.findByRole(
+        "button",
+        { name: "Contacts, 12,480" },
+        { timeout: 3000 }
+      )
     ).resolves.toBeDefined();
-    expect(screen.getByRole("link", { name: "Campaigns, 64" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Lists" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Providers" })).toBeDefined();
+    expect({
+      allContacts: screen
+        .getByRole("link", { name: "All contacts" })
+        .getAttribute("href"),
+      campaigns: Boolean(screen.getByRole("link", { name: "Campaigns, 64" })),
+      customFields: screen
+        .getByRole("link", { name: "Custom fields" })
+        .getAttribute("href"),
+      lists: Boolean(screen.getByRole("link", { name: "Lists" })),
+      providers: Boolean(screen.getByRole("link", { name: "Providers" })),
+      tags: screen.getByRole("link", { name: "Tags" }).getAttribute("href"),
+    }).toStrictEqual({
+      allContacts: "/contacts",
+      campaigns: true,
+      customFields: "/contacts/fields",
+      lists: true,
+      providers: true,
+      tags: "/tags",
+    });
   });
 
   it("links to Templates in the navigation alongside Home", async () => {
@@ -209,7 +232,7 @@ describe("app shell", () => {
     renderShell();
 
     await expect
-      .poll(() => screen.queryByRole("link", { name: "Contacts" }))
+      .poll(() => screen.queryByRole("button", { name: "Contacts" }))
       .not.toBeNull();
     expect(screen.getByText("Loading")).toBeDefined();
     expect(
@@ -232,7 +255,9 @@ describe("app shell", () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
     server.use(
       ...signedIn,
+      http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
       http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
+      http.get(`${ORGANIZATION}/tags`, () => HttpResponse.json([])),
       http.get(`${ORGANIZATION}/provider-connections`, () =>
         HttpResponse.json([])
       ),

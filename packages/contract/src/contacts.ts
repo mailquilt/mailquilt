@@ -8,8 +8,13 @@ import {
   ContactIdSchema,
   ContactPage,
   ContactSearch,
+  ContactsTagged,
+  ContactsUntagged,
   ListIdSchema,
+  MAX_CONTACTS_TAGGED_AT_ONCE,
+  MAX_TAGS_PER_CONTACT,
   SubscriptionStatusSchema,
+  TagIdSchema,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -18,6 +23,7 @@ import {
   ContactAlreadyExistsError,
   ContactFieldNotFoundError,
   ContactNotFoundError,
+  ContactTagLimitReachedError,
   InsufficientScopeError,
   InvalidContactFieldValueError,
   ListNotFoundError,
@@ -25,6 +31,7 @@ import {
   RateLimitedError,
   RecentSignInRequiredError,
   SignInRequiredError,
+  TagNotFoundError,
 } from "./errors.ts";
 import { organizationParams, singleCursorFilter } from "./params.ts";
 
@@ -34,12 +41,24 @@ const contactParams = { ...organizationParams, contactId: ContactIdSchema };
 
 const contactSubscriptionParams = { ...contactParams, listId: ListIdSchema };
 
+const contactTagParams = { ...contactParams, tagId: TagIdSchema };
+
+const BulkContactTagsPayload = Schema.Struct({
+  contactIds: Schema.NonEmptyArray(ContactIdSchema).check(
+    Schema.isMaxLength(MAX_CONTACTS_TAGGED_AT_ONCE)
+  ),
+  tagIds: Schema.NonEmptyArray(TagIdSchema).check(
+    Schema.isMaxLength(MAX_TAGS_PER_CONTACT)
+  ),
+});
+
 const contactFilterFields = {
   fieldKey: Schema.optionalKey(ContactFieldKey),
   fieldOp: Schema.optionalKey(ContactFieldFilterOperatorSchema),
   fieldValue: Schema.optionalKey(ContactFieldFilterValue),
   search: Schema.optionalKey(ContactSearch),
   status: Schema.optionalKey(SubscriptionStatusSchema),
+  tagId: Schema.optionalKey(TagIdSchema),
 };
 
 interface CustomFieldFilterQuery {
@@ -125,6 +144,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         InsufficientScopeError,
         RateLimitedError,
         ListNotFoundError,
+        TagNotFoundError,
         ContactFieldNotFoundError,
         InvalidContactFieldValueError,
       ],
@@ -143,6 +163,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
           RecentSignInRequiredError,
           OrganizationNotFoundError,
           ListNotFoundError,
+          TagNotFoundError,
           ContactFieldNotFoundError,
           InvalidContactFieldValueError,
           RateLimitedError,
@@ -257,6 +278,82 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
         ],
         params: contactParams,
         success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "addTag",
+      "/organizations/:organizationId/contacts/:contactId/tags/:tagId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+          TagNotFoundError,
+          ContactTagLimitReachedError,
+        ],
+        params: contactTagParams,
+        success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removeTag",
+      "/organizations/:organizationId/contacts/:contactId/tags/:tagId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+          TagNotFoundError,
+        ],
+        params: contactTagParams,
+        success: Contact,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "attachTags",
+      "/organizations/:organizationId/contacts/tags/attach",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+          TagNotFoundError,
+          ContactTagLimitReachedError,
+        ],
+        params: organizationParams,
+        payload: BulkContactTagsPayload,
+        success: ContactsTagged,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "detachTags",
+      "/organizations/:organizationId/contacts/tags/detach",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          ContactNotFoundError,
+          TagNotFoundError,
+        ],
+        params: organizationParams,
+        payload: BulkContactTagsPayload,
+        success: ContactsUntagged,
       }
     )
   ) {}

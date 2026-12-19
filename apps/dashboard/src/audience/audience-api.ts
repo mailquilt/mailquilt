@@ -15,6 +15,8 @@ import type {
   SignupForm,
   SignupFormInput,
   SuppressionId,
+  Tag,
+  TagId,
 } from "@repo/domain";
 import {
   keepPreviousData,
@@ -55,6 +57,9 @@ const signupFormKey = (organizationId: OrganizationId, listId: ListId) =>
 const suppressionsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "suppressions"] as const;
 
+const tagsKey = (organizationId: OrganizationId) =>
+  [...audienceKey(organizationId), "tags"] as const;
+
 /** Reason a custom field filter in the Contacts URL could not be applied. */
 export interface InvalidFieldFilter {
   readonly detail?: string;
@@ -62,19 +67,42 @@ export interface InvalidFieldFilter {
 }
 
 /**
- * One Contacts page result, `null` when the requested List doesn't exist, or
+ * One Contacts page result, `null` when the requested List doesn't exist, an
+ * empty page with `missingTag: true` when the requested Tag doesn't exist, or
  * an empty page annotated with `invalidFieldFilter` when a URL custom-field
  * filter names a missing field or invalid value.
  */
 export type ContactPageResult =
-  | (ContactPage & { readonly invalidFieldFilter?: undefined })
-  | (ContactPage & { readonly invalidFieldFilter: InvalidFieldFilter })
+  | (ContactPage & {
+      readonly invalidFieldFilter?: undefined;
+      readonly missingTag?: undefined;
+    })
+  | (ContactPage & {
+      readonly invalidFieldFilter: InvalidFieldFilter;
+      readonly missingTag?: undefined;
+    })
+  | (ContactPage & {
+      readonly invalidFieldFilter?: undefined;
+      readonly missingTag: true;
+    })
   | null;
 
 const emptyInvalidFieldPage = (invalidFieldFilter: InvalidFieldFilter) =>
   ({
     contacts: [],
     invalidFieldFilter,
+    missingTag: undefined,
+    next: null,
+    previous: null,
+    start: 0,
+    total: 0,
+  }) satisfies ContactPageResult;
+
+const emptyMissingTagPage = () =>
+  ({
+    contacts: [],
+    invalidFieldFilter: undefined,
+    missingTag: true,
     next: null,
     previous: null,
     start: 0,
@@ -111,6 +139,7 @@ export const useContactPage = (
                   ({
                     ...page,
                     invalidFieldFilter: undefined,
+                    missingTag: undefined,
                   }) satisfies ContactPageResult
               ),
               Effect.catchTags({
@@ -129,6 +158,8 @@ export const useContactPage = (
                   );
                 },
                 ListNotFound: () => Effect.succeed<ContactPageResult>(null),
+                TagNotFound: () =>
+                  Effect.succeed<ContactPageResult>(emptyMissingTagPage()),
               })
             ),
         signal
@@ -358,7 +389,13 @@ export const useUpdateSignupForm = (
 };
 
 /** Every custom field defined for the Organization. */
-export const useContactFields = (organizationId: OrganizationId) =>
+export const useContactFields = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
   useQuery({
     queryFn: ({ signal }) =>
       callApi(
@@ -366,6 +403,8 @@ export const useContactFields = (organizationId: OrganizationId) =>
         signal
       ),
     queryKey: contactFieldsKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
   });
 
 const useRefreshContactFields = (organizationId: OrganizationId) => {
@@ -798,6 +837,220 @@ export const useSuppressAddresses = (organizationId: OrganizationId) => {
   return useMutation({
     mutationFn: (emails: readonly [string, ...string[]]) =>
       suppressAddresses(organizationId, emails),
+    onSuccess: refresh,
+  });
+};
+
+/** Every Tag in the Organization, ordered by name, with its Contact count. */
+export const useTags = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
+  useQuery({
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) => client.tags.list({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: tagsKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
+  });
+
+/** Creates a Tag on the Organization. */
+export const useCreateTag = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (name: string) =>
+      callApi((client) =>
+        client.tags.create({ params: { organizationId }, payload: { name } })
+      ),
+    onSuccess: async (created) => {
+      await updateQueryData<readonly Tag[]>(
+        queryClient,
+        tagsKey(organizationId),
+        (cached) => {
+          if (cached === undefined) {
+            return cached;
+          }
+
+          if (cached.some((item) => item.id === created.id)) {
+            return cached;
+          }
+
+          const sorted = [...cached, created];
+          sorted.sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+          );
+
+          return sorted;
+        }
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: tagsKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Renames a Tag on the Organization. */
+export const useUpdateTag = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      name,
+      tagId,
+    }: {
+      readonly name: string;
+      readonly tagId: TagId;
+    }) =>
+      callApi((client) =>
+        client.tags.update({
+          params: { organizationId, tagId },
+          payload: { name },
+        })
+      ),
+    onSuccess: async (updated) => {
+      await updateQueryData<readonly Tag[]>(
+        queryClient,
+        tagsKey(organizationId),
+        (cached) => {
+          if (cached === undefined) {
+            return cached;
+          }
+
+          const next = cached.map((item) =>
+            item.id === updated.id ? updated : item
+          );
+
+          next.sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+          );
+
+          return next;
+        }
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Deletes a Tag from the Organization and detaches it from all Contacts. */
+export const useDeleteTag = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (tagId: TagId) =>
+      callApi((client) =>
+        client.tags
+          .remove({ params: { organizationId, tagId } })
+          .pipe(Effect.catchTag("TagNotFound", () => Effect.void))
+      ),
+    onSuccess: async (_data, tagId) => {
+      await updateQueryData<readonly Tag[]>(
+        queryClient,
+        tagsKey(organizationId),
+        (cached) => cached?.filter((item) => item.id !== tagId)
+      );
+
+      void queryClient.invalidateQueries({
+        queryKey: audienceKey(organizationId),
+      });
+    },
+  });
+};
+
+/** Attaches an existing Tag to one Contact. */
+export const useAttachTag = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactId,
+      tagId,
+    }: {
+      readonly contactId: ContactId;
+      readonly tagId: TagId;
+    }) =>
+      callApi((client) =>
+        client.contacts.addTag({
+          params: { contactId, organizationId, tagId },
+        })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Detaches a Tag from one Contact. */
+export const useDetachTag = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactId,
+      tagId,
+    }: {
+      readonly contactId: ContactId;
+      readonly tagId: TagId;
+    }) =>
+      callApi((client) =>
+        client.contacts.removeTag({
+          params: { contactId, organizationId, tagId },
+        })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Attaches one or more Tags to up to 50 Contacts at once. */
+export const useAttachTagsBulk = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactIds,
+      tagIds,
+    }: {
+      readonly contactIds: readonly [ContactId, ...ContactId[]];
+      readonly tagIds: readonly [TagId, ...TagId[]];
+    }) =>
+      callApi((client) =>
+        client.contacts.attachTags({
+          params: { organizationId },
+          payload: { contactIds, tagIds },
+        })
+      ),
+    onSuccess: refresh,
+  });
+};
+
+/** Detaches one or more Tags from up to 50 Contacts at once. */
+export const useDetachTagsBulk = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: ({
+      contactIds,
+      tagIds,
+    }: {
+      readonly contactIds: readonly [ContactId, ...ContactId[]];
+      readonly tagIds: readonly [TagId, ...TagId[]];
+    }) =>
+      callApi((client) =>
+        client.contacts.detachTags({
+          params: { organizationId },
+          payload: { contactIds, tagIds },
+        })
+      ),
     onSuccess: refresh,
   });
 };

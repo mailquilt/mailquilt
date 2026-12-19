@@ -1,7 +1,11 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
+  attachTagsBulk,
+  attachTagToContact,
   createContact,
+  detachTagsBulk,
+  detachTagFromContact,
   exportContacts,
   getContact,
   listContacts,
@@ -12,8 +16,16 @@ import {
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
-import { authorizeOrganization, requireListScopes } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  requireListScopes,
+  requireTagScopes,
+} from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
+
+const CONTACT_TAG_WRITE_SCOPE = {
+  anyOf: ["contacts:write", "tags:write"],
+} as const;
 
 /** An Organization's Contacts, for its members or scoped API keys (ADR 0007). */
 export const ContactsHandlers = HttpApiBuilder.group(
@@ -24,7 +36,10 @@ export const ContactsHandlers = HttpApiBuilder.group(
       .handle("list", ({ params, query }) =>
         listContacts(query).pipe(
           authorizeOrganization(params.organizationId, {
-            extraScopes: requireListScopes("read", query),
+            extraScopes: [
+              ...requireListScopes("read", query),
+              ...requireTagScopes("read", query),
+            ],
             role: "member",
             scope: "contacts:read",
           })
@@ -90,6 +105,38 @@ export const ContactsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:write",
+          })
+        )
+      )
+      .handle("addTag", ({ params }) =>
+        attachTagToContact(params.contactId, params.tagId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: CONTACT_TAG_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("removeTag", ({ params }) =>
+        detachTagFromContact(params.contactId, params.tagId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: CONTACT_TAG_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("attachTags", ({ params, payload }) =>
+        attachTagsBulk(payload.contactIds, payload.tagIds).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: CONTACT_TAG_WRITE_SCOPE,
+          })
+        )
+      )
+      .handle("detachTags", ({ params, payload }) =>
+        detachTagsBulk(payload.contactIds, payload.tagIds).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: CONTACT_TAG_WRITE_SCOPE,
           })
         )
       )

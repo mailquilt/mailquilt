@@ -22,19 +22,35 @@ import { PageAreaLoading } from "./page-states.tsx";
 
 type CountedPage =
   | "campaigns"
+  | "contactFields"
   | "contacts"
   | "domains"
   | "lists"
   | "providers"
   | "suppressions"
+  | "tags"
   | "templates";
 
-interface NavItem {
-  readonly label: string;
-  readonly icon: typeof HouseIcon;
-  readonly href?: string;
+interface NavSubItem {
   readonly counted?: CountedPage;
+  readonly href: string;
+  readonly label: string;
+  readonly match: (pathname: string) => boolean;
 }
+
+interface NavItem {
+  readonly children?: readonly NavSubItem[];
+  readonly counted?: CountedPage;
+  readonly href?: string;
+  readonly icon: typeof HouseIcon;
+  readonly label: string;
+}
+
+const isAllContactsPath = (pathname: string) =>
+  pathname === "/contacts" ||
+  (pathname.startsWith("/contacts/") &&
+    pathname !== "/contacts/fields" &&
+    !pathname.startsWith("/contacts/fields/"));
 
 const NAV: readonly {
   readonly label?: string;
@@ -44,6 +60,28 @@ const NAV: readonly {
   {
     items: [
       {
+        children: [
+          {
+            href: "/contacts",
+            label: "All contacts",
+            match: isAllContactsPath,
+          },
+          {
+            counted: "tags",
+            href: "/tags",
+            label: "Tags",
+            match: (pathname) =>
+              pathname === "/tags" || pathname.startsWith("/tags/"),
+          },
+          {
+            counted: "contactFields",
+            href: "/contacts/fields",
+            label: "Custom fields",
+            match: (pathname) =>
+              pathname === "/contacts/fields" ||
+              pathname.startsWith("/contacts/fields/"),
+          },
+        ],
         counted: "contacts",
         href: "/contacts",
         icon: UsersIcon,
@@ -105,8 +143,13 @@ type NavCounts = Partial<Record<CountedPage, number>>;
 const isCurrent = (pathname: string, href: string) =>
   href === "/" ? pathname === "/" : pathname.startsWith(href);
 
+const countBadge = (count: number | undefined) =>
+  count === undefined || count === 0 ? undefined : formatCount(count);
+
 export const Navigation = ({ counts }: { counts: NavCounts }) => {
   const { pathname } = useLocation();
+  const { isMobile, state } = useSidebar();
+  const collapsed = !isMobile && state === "collapsed";
 
   return (
     <nav aria-label="Main">
@@ -134,15 +177,89 @@ export const Navigation = ({ counts }: { counts: NavCounts }) => {
                 );
               }
 
-              const current = isCurrent(pathname, item.href);
+              const shownCount = countBadge(
+                item.counted === undefined ? undefined : counts[item.counted]
+              );
 
-              const count =
-                item.counted === undefined ? undefined : counts[item.counted];
+              if (item.children !== undefined && !collapsed) {
+                const anyChildActive = item.children.some((child) =>
+                  child.match(pathname)
+                );
 
-              const shownCount =
-                count === undefined || count === 0
-                  ? undefined
-                  : formatCount(count);
+                return (
+                  <Sidebar.MenuItem key={item.label}>
+                    <Sidebar.Collapsible defaultOpen>
+                      <Sidebar.CollapsibleTrigger
+                        render={
+                          <Sidebar.MenuButton
+                            active={
+                              !anyChildActive && isCurrent(pathname, item.href)
+                            }
+                            aria-label={
+                              shownCount === undefined
+                                ? undefined
+                                : `${item.label}, ${shownCount}`
+                            }
+                            icon={<item.icon className="mq-nav-icon" />}
+                            tooltip={item.label}
+                          >
+                            <span className="flex flex-1 items-center justify-between gap-2">
+                              <span>{item.label}</span>
+                              {shownCount === undefined ? null : (
+                                <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
+                                  {shownCount}
+                                </span>
+                              )}
+                            </span>
+                            <Sidebar.MenuChevron />
+                          </Sidebar.MenuButton>
+                        }
+                      />
+                      <Sidebar.CollapsibleContent>
+                        <Sidebar.MenuSub>
+                          {item.children.map((child) => {
+                            const childCount = countBadge(
+                              child.counted === undefined
+                                ? undefined
+                                : counts[child.counted]
+                            );
+
+                            return (
+                              <Sidebar.MenuSubButton
+                                active={child.match(pathname)}
+                                aria-label={
+                                  childCount === undefined
+                                    ? undefined
+                                    : `${child.label}, ${childCount}`
+                                }
+                                href={child.href}
+                                key={child.href}
+                              >
+                                {childCount === undefined ? (
+                                  child.label
+                                ) : (
+                                  <span className="flex flex-1 items-center justify-between gap-2">
+                                    <span>{child.label}</span>
+                                    <span className="mq-fade-in text-xs text-kumo-subtle tabular-nums">
+                                      {childCount}
+                                    </span>
+                                  </span>
+                                )}
+                              </Sidebar.MenuSubButton>
+                            );
+                          })}
+                        </Sidebar.MenuSub>
+                      </Sidebar.CollapsibleContent>
+                    </Sidebar.Collapsible>
+                  </Sidebar.MenuItem>
+                );
+              }
+
+              const current =
+                item.children === undefined
+                  ? isCurrent(pathname, item.href)
+                  : item.children.some((child) => child.match(pathname)) ||
+                    isCurrent(pathname, item.href);
 
               return (
                 <Sidebar.MenuButton

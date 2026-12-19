@@ -23,6 +23,7 @@ import type {
   ProviderSetupSessionId,
   SendingDomainId,
   SuppressionId,
+  TagId,
   TemplateId,
 } from "@repo/domain";
 import { sesBounce } from "@repo/providers/testing";
@@ -54,6 +55,7 @@ interface Target {
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
+  readonly tagId: TagId;
   readonly templateId: TemplateId;
 }
 
@@ -377,6 +379,59 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { contactId, organizationId }: Target
   ) => client.contacts.remove({ params: { contactId, organizationId } }),
+  "POST /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": (
+    client: Client,
+    { contactId, organizationId, tagId }: Target
+  ) => client.contacts.addTag({ params: { contactId, organizationId, tagId } }),
+  "DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": (
+    client: Client,
+    { contactId, organizationId, tagId }: Target
+  ) =>
+    client.contacts.removeTag({ params: { contactId, organizationId, tagId } }),
+  "POST /api/organizations/:organizationId/contacts/tags/attach": (
+    client: Client,
+    { contactId, organizationId, tagId }: Target
+  ) =>
+    client.contacts.attachTags({
+      params: { organizationId },
+      payload: { contactIds: [contactId], tagIds: [tagId] },
+    }),
+  "POST /api/organizations/:organizationId/contacts/tags/detach": (
+    client: Client,
+    { contactId, organizationId, tagId }: Target
+  ) =>
+    client.contacts.detachTags({
+      params: { organizationId },
+      payload: { contactIds: [contactId], tagIds: [tagId] },
+    }),
+  "GET /api/organizations/:organizationId/tags": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.tags.list({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/tags": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.tags.create({
+      params: { organizationId },
+      payload: { name: "Intruder" },
+    }),
+  "GET /api/organizations/:organizationId/tags/:tagId": (
+    client: Client,
+    { organizationId, tagId }: Target
+  ) => client.tags.get({ params: { organizationId, tagId } }),
+  "PUT /api/organizations/:organizationId/tags/:tagId": (
+    client: Client,
+    { organizationId, tagId }: Target
+  ) =>
+    client.tags.update({
+      params: { organizationId, tagId },
+      payload: { name: "Intruder" },
+    }),
+  "DELETE /api/organizations/:organizationId/tags/:tagId": (
+    client: Client,
+    { organizationId, tagId }: Target
+  ) => client.tags.remove({ params: { organizationId, tagId } }),
   "GET /api/organizations/:organizationId/lists": (
     client: Client,
     { organizationId }: Target
@@ -679,6 +734,11 @@ const ownedData = (owner: Client) =>
       },
     });
 
+    const tag = yield* owner.tags.create({
+      params,
+      payload: { name: "VIP" },
+    });
+
     const connection = yield* owner.providerConnections.create({
       params,
       payload: {
@@ -763,6 +823,7 @@ const ownedData = (owner: Client) =>
       sendingDomainId: sendingDomain.id,
       setupSessionId: setupSession.id,
       suppressionId: suppressions.suppressions[0]?.id ?? assert.fail(),
+      tagId: tag.id,
       templateId: template.id,
     } satisfies Target;
   });
@@ -1197,6 +1258,157 @@ layer(TestApp, { timeout: "2 minutes" })(
             lists.map((list) => [list.id, list.subscriptions.subscribed]),
             [[own.listId, 1]]
           );
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Tags or mixes foreign Tag/Contact IDs",
+      () =>
+        Effect.gen(function* foreignTagsAndPairs() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const params = { organizationId: own.organizationId };
+
+          const getForeignTag = yield* outsider.tags
+            .get({ params: { ...params, tagId: target.tagId } })
+            .pipe(Effect.flip);
+
+          const updateForeignTag = yield* outsider.tags
+            .update({
+              params: { ...params, tagId: target.tagId },
+              payload: { name: "Hijacked" },
+            })
+            .pipe(Effect.flip);
+
+          const removeForeignTag = yield* outsider.tags
+            .remove({ params: { ...params, tagId: target.tagId } })
+            .pipe(Effect.flip);
+
+          const listFilteredByForeignTag = yield* outsider.contacts
+            .list({ params, query: { tagId: target.tagId } })
+            .pipe(Effect.flip);
+
+          const exportFilteredByForeignTag = yield* outsider.contacts
+            .export({ params, query: { tagId: target.tagId } })
+            .pipe(Effect.flip);
+
+          const addForeignTagToOwnContact = yield* outsider.contacts
+            .addTag({
+              params: {
+                ...params,
+                contactId: own.contactId,
+                tagId: target.tagId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const addOwnTagToForeignContact = yield* outsider.contacts
+            .addTag({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                tagId: own.tagId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeForeignTagFromOwnContact = yield* outsider.contacts
+            .removeTag({
+              params: {
+                ...params,
+                contactId: own.contactId,
+                tagId: target.tagId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeOwnTagFromForeignContact = yield* outsider.contacts
+            .removeTag({
+              params: {
+                ...params,
+                contactId: target.contactId,
+                tagId: own.tagId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const bulkAttachForeignTag = yield* outsider.contacts
+            .attachTags({
+              params,
+              payload: {
+                contactIds: [own.contactId],
+                tagIds: [target.tagId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          const bulkAttachForeignContact = yield* outsider.contacts
+            .attachTags({
+              params,
+              payload: {
+                contactIds: [target.contactId],
+                tagIds: [own.tagId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          const bulkDetachForeignTag = yield* outsider.contacts
+            .detachTags({
+              params,
+              payload: {
+                contactIds: [own.contactId],
+                tagIds: [target.tagId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          const bulkDetachForeignContact = yield* outsider.contacts
+            .detachTags({
+              params,
+              payload: {
+                contactIds: [target.contactId],
+                tagIds: [own.tagId],
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(getForeignTag._tag, "TagNotFound");
+          assert.strictEqual(updateForeignTag._tag, "TagNotFound");
+          assert.strictEqual(removeForeignTag._tag, "TagNotFound");
+          assert.strictEqual(listFilteredByForeignTag._tag, "TagNotFound");
+          assert.strictEqual(exportFilteredByForeignTag._tag, "TagNotFound");
+          assert.strictEqual(addForeignTagToOwnContact._tag, "TagNotFound");
+          assert.strictEqual(addOwnTagToForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(
+            removeForeignTagFromOwnContact._tag,
+            "TagNotFound"
+          );
+          assert.strictEqual(
+            removeOwnTagFromForeignContact._tag,
+            "ContactNotFound"
+          );
+          assert.strictEqual(bulkAttachForeignTag._tag, "TagNotFound");
+          assert.strictEqual(bulkAttachForeignContact._tag, "ContactNotFound");
+          assert.strictEqual(bulkDetachForeignTag._tag, "TagNotFound");
+          assert.strictEqual(bulkDetachForeignContact._tag, "ContactNotFound");
+
+          const ownTags = yield* outsider.tags.list({ params });
+          assert.deepStrictEqual(
+            ownTags.map((tag) => [tag.id, tag.contactCount]),
+            [[own.tagId, 0]]
+          );
+
+          const ownerTag = yield* owner.tags.get({
+            params: {
+              organizationId: target.organizationId,
+              tagId: target.tagId,
+            },
+          });
+
+          assert.strictEqual(ownerTag.name, "VIP");
+          assert.strictEqual(ownerTag.contactCount, 0);
         })
     );
 

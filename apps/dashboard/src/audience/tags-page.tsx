@@ -1,0 +1,761 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
+import { Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
+import { MAX_TAGS_PER_ORGANIZATION, TagName } from "@repo/domain";
+import type { Organization, Tag } from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
+import { Link } from "@tanstack/react-router";
+import { Schema } from "effect";
+import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import { loadingFirstTime } from "../api.ts";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import {
+  DotsThreeIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon,
+} from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { PageAreaLoading } from "../layout/page-states.tsx";
+import { TablePage } from "../layout/table-page.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { VirtualList } from "../layout/virtual-list.tsx";
+import {
+  useCreateTag,
+  useDeleteTag,
+  useTags,
+  useUpdateTag,
+} from "./audience-api.ts";
+import { formatCount, formatDay } from "./format.ts";
+
+const DESKTOP = "(min-width: 640px)";
+const DESKTOP_ROW_HEIGHT = 48;
+const PHONE_ROW_HEIGHT = 68;
+const TAGS_LIST_MAX_HEIGHT = 560;
+
+const TagNameForm = Schema.Struct({ name: TagName });
+
+const subscribeToDesktop = (onChange: () => void) => {
+  const query = window.matchMedia(DESKTOP);
+  query.addEventListener("change", onChange);
+
+  return () => query.removeEventListener("change", onChange);
+};
+
+const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
+
+const isDesktopWhilePrerendering = () => true;
+
+const createTagFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t create the tag. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to manage tags in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const renameTagFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t rename the tag. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to manage tags in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      TagNotFound:
+        "This tag no longer exists. Reload the page, then try again.",
+    },
+  });
+
+const deleteTagFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t delete the tag. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to manage tags in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const NewTagDialog = ({
+  finalFocus,
+  onExited,
+  onLimitReached,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  finalFocus: React.RefObject<HTMLElement | null>;
+  onExited?: () => void;
+  onLimitReached: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  organization: Organization;
+}) => {
+  const create = useCreateTag(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: { name: "" },
+    onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
+      const { name } = Schema.decodeSync(TagNameForm)(value);
+
+      create.mutate(name, {
+        onError: (error) => {
+          if (isApiErrorTag(error, "TagLimitReached")) {
+            onOpenChange(false);
+            onLimitReached();
+
+            return;
+          }
+
+          if (isApiErrorTag(error, "TagAlreadyExists")) {
+            form.setFieldMeta("name", (meta) => ({
+              ...meta,
+              errorMap: {
+                ...meta.errorMap,
+                onSubmit: {
+                  message: `${organization.name} already has a tag with this name.`,
+                },
+              },
+            }));
+            nameField.current?.focus();
+          }
+        },
+        onSuccess: (tag) => {
+          onOpenChange(false);
+          toasts.add({ title: `Created ${tag.name}` });
+        },
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(TagNameForm) },
+  });
+
+  const problem =
+    create.isError &&
+    !isApiErrorTag(create.error, "TagAlreadyExists") &&
+    !isApiErrorTag(create.error, "TagLimitReached")
+      ? createTagFailureMessage(create.error)
+      : undefined;
+
+  return (
+    <ActionDialog
+      actionLabel="Create tag"
+      busy={create.isPending}
+      description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={nameField}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="New tag"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        {problem === undefined ? null : (
+          <Banner role="alert" title={problem} variant="error" />
+        )}
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (create.isError) {
+                create.reset();
+              }
+            },
+          }}
+          name="name"
+        >
+          {(field) => (
+            <FormField
+              autoComplete="off"
+              className="w-full"
+              description="Up to 64 characters. Tag names are case-insensitive."
+              field={field}
+              label="Tag name"
+              placeholder="VIP customer"
+              ref={nameField}
+              size="base"
+            />
+          )}
+        </form.Field>
+      </form>
+    </ActionDialog>
+  );
+};
+
+const RenameTagDialog = ({
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+  tag,
+}: {
+  finalFocus: React.RefObject<HTMLElement | null>;
+  onExited?: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  organization: Organization;
+  tag: Tag | undefined;
+}) => {
+  const update = useUpdateTag(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: { name: tag?.name ?? "" },
+    onSubmit: ({ value }) => {
+      if (tag === undefined || update.isPending) {
+        return;
+      }
+
+      const { name } = Schema.decodeSync(TagNameForm)(value);
+
+      if (name === tag.name) {
+        onOpenChange(false);
+
+        return;
+      }
+
+      update.mutate(
+        { name, tagId: tag.id },
+        {
+          onError: (error) => {
+            if (isApiErrorTag(error, "TagAlreadyExists")) {
+              form.setFieldMeta("name", (meta) => ({
+                ...meta,
+                errorMap: {
+                  ...meta.errorMap,
+                  onSubmit: {
+                    message: `${organization.name} already has a tag with this name.`,
+                  },
+                },
+              }));
+              nameField.current?.focus();
+            }
+          },
+          onSuccess: (updated) => {
+            onOpenChange(false);
+            toasts.add({ title: `Renamed to ${updated.name}` });
+          },
+        }
+      );
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(TagNameForm) },
+  });
+
+  const problem =
+    update.isError && !isApiErrorTag(update.error, "TagAlreadyExists")
+      ? renameTagFailureMessage(update.error)
+      : undefined;
+
+  return (
+    <ActionDialog
+      actionLabel="Save name"
+      busy={update.isPending}
+      description="Existing contacts keep this tag under its new name."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={nameField}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Rename tag"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        {problem === undefined ? null : (
+          <Banner role="alert" title={problem} variant="error" />
+        )}
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="name"
+        >
+          {(field) => (
+            <FormField
+              autoComplete="off"
+              className="w-full"
+              description="Up to 64 characters. Tag names are case-insensitive."
+              field={field}
+              label="Tag name"
+              ref={nameField}
+              size="base"
+            />
+          )}
+        </form.Field>
+      </form>
+    </ActionDialog>
+  );
+};
+
+const deleteTagDescription = (tag: Tag | undefined) => {
+  if (tag === undefined) {
+    return "";
+  }
+
+  if (tag.contactCount === 0) {
+    return "This permanently deletes the tag. No contacts are currently tagged with it.";
+  }
+
+  return `This removes the tag from ${formatCount(tag.contactCount)} ${tag.contactCount === 1 ? "contact" : "contacts"}. Those contacts and their list subscriptions stay untouched.`;
+};
+
+const DeleteTagDialog = ({
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+  tag,
+}: {
+  finalFocus: React.RefObject<HTMLElement | null>;
+  onExited?: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  organization: Organization;
+  tag: Tag | undefined;
+}) => {
+  const remove = useDeleteTag(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  const description = deleteTagDescription(tag);
+
+  return (
+    <ActionDialog
+      actionLabel="Delete tag"
+      busy={remove.isPending}
+      description={description}
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={tag === undefined ? "Delete tag?" : `Delete “${tag.name}”?`}
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (tag === undefined || remove.isPending) {
+            return;
+          }
+
+          remove.mutate(tag.id, {
+            onSuccess: () => {
+              onOpenChange(false);
+              toasts.add({ title: `Deleted ${tag.name}` });
+            },
+          });
+        }}
+      >
+        {remove.isError ? (
+          <Banner
+            role="alert"
+            title={deleteTagFailureMessage(remove.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const TagRow = ({
+  isLast,
+  onDelete,
+  onRename,
+  tag,
+}: {
+  isLast: boolean;
+  onDelete: (tag: Tag, trigger: HTMLButtonElement) => void;
+  onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
+  tag: Tag;
+}) => {
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div
+      className={[
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 transition-colors hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] sm:gap-x-4",
+        isLast ? "" : "border-b border-kumo-hairline",
+      ].join(" ")}
+      role="row"
+    >
+      <div className="min-w-0 max-sm:col-start-1" role="cell">
+        <div className="flex items-baseline justify-between gap-2 sm:block">
+          <Link
+            className="block truncate font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            search={{ tagId: tag.id }}
+            to="/contacts"
+          >
+            {tag.name}
+          </Link>
+          <span className="shrink-0 text-sm font-medium text-kumo-strong tabular-nums sm:hidden">
+            {formatCount(tag.contactCount)}
+          </span>
+        </div>
+        <span className="mt-0.5 block text-sm text-kumo-subtle sm:hidden">
+          Created {formatDay(tag.createdAt)}
+        </span>
+      </div>
+
+      <div
+        className="hidden text-right font-medium text-kumo-strong tabular-nums sm:block"
+        role="cell"
+      >
+        {formatCount(tag.contactCount)}
+      </div>
+
+      <div
+        className="hidden text-sm text-kumo-subtle tabular-nums sm:block"
+        role="cell"
+      >
+        {formatDay(tag.createdAt)}
+      </div>
+
+      <div className="flex justify-end" role="cell">
+        <DropdownMenu>
+          <DropdownMenu.Trigger
+            className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+            ref={menuTriggerRef}
+            render={
+              <button aria-label={`More for ${tag.name}`} type="button" />
+            }
+          >
+            <DotsThreeIcon
+              aria-hidden="true"
+              className="size-5"
+              weight="bold"
+            />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+            <DropdownMenu.Item
+              icon={PencilSimpleIcon}
+              onClick={() => {
+                if (menuTriggerRef.current !== null) {
+                  onRename(tag, menuTriggerRef.current);
+                }
+              }}
+            >
+              Rename
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              icon={TrashIcon}
+              onClick={() => {
+                if (menuTriggerRef.current !== null) {
+                  onDelete(tag, menuTriggerRef.current);
+                }
+              }}
+              variant="danger"
+            >
+              Delete
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu>
+      </div>
+    </div>
+  );
+};
+
+const TagsVirtualTable = ({
+  onDelete,
+  onRename,
+  tags,
+}: {
+  onDelete: (tag: Tag, trigger: HTMLButtonElement) => void;
+  onRename: (tag: Tag, trigger: HTMLButtonElement) => void;
+  tags: readonly Tag[];
+}) => {
+  const isDesktop = useSyncExternalStore(
+    subscribeToDesktop,
+    isDesktopNow,
+    isDesktopWhilePrerendering
+  );
+
+  return (
+    <div aria-label="Tags" aria-rowcount={tags.length + 1} role="table">
+      <div
+        className="hidden grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        role="rowgroup"
+      >
+        <div className="contents" role="row">
+          <div role="columnheader">Name</div>
+          <div className="text-right" role="columnheader">
+            Contacts
+          </div>
+          <div role="columnheader">Created</div>
+          <div role="columnheader">
+            <span className="sr-only">Actions</span>
+          </div>
+        </div>
+      </div>
+      <VirtualList
+        estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
+        getItemKey={(tag) => tag.id}
+        items={tags}
+        maxHeight={TAGS_LIST_MAX_HEIGHT}
+        measureRows={!isDesktop}
+        renderItem={(tag, index) => (
+          <TagRow
+            isLast={index === tags.length - 1}
+            onDelete={onDelete}
+            onRename={onRename}
+            tag={tag}
+          />
+        )}
+        role="rowgroup"
+      />
+    </div>
+  );
+};
+
+/**
+ * The Organization's Tags, rendered as plain-text rows in a virtualized table
+ * that handles up to 500 tags without DOM bloat. Clicking a tag opens Contacts
+ * filtered to that Tag.
+ */
+export const TagsPage = ({ organization }: { organization: Organization }) => {
+  const tags = useTags(organization.id);
+  const creating = useDialog();
+  const renaming = useDialog();
+  const deleting = useDialog();
+  const [search, setSearch] = useState("");
+  const [activeTag, setActiveTag] = useState<Tag | undefined>();
+  const newTagButton = useRef<HTMLButtonElement>(null);
+  const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const tagLimitToast = useProblemToast("tags-limit", tags.data?.length ?? 0);
+
+  const normalizedSearch = search.trim().toLowerCase();
+
+  const filteredTags = useMemo(() => {
+    const all = tags.data ?? [];
+
+    if (normalizedSearch === "") {
+      return all;
+    }
+
+    return all.filter((tag) =>
+      tag.name.toLowerCase().includes(normalizedSearch)
+    );
+  }, [normalizedSearch, tags.data]);
+
+  if (loadingFirstTime(tags)) {
+    return <PageAreaLoading label="Loading tags" />;
+  }
+
+  const startCreating = () => creating.setOpen(true);
+
+  const startRenaming = (tag: Tag, trigger: HTMLButtonElement) => {
+    rowTriggerRef.current = trigger;
+    setActiveTag(tag);
+    renaming.setOpen(true);
+  };
+
+  const startDeleting = (tag: Tag, trigger: HTMLButtonElement) => {
+    rowTriggerRef.current = trigger;
+    setActiveTag(tag);
+    deleting.setOpen(true);
+  };
+
+  const newTag = (
+    <Button
+      icon={PlusIcon}
+      onClick={startCreating}
+      ref={newTagButton}
+      variant="primary"
+    >
+      New tag
+    </Button>
+  );
+
+  const body = () => {
+    if (tags.data === undefined) {
+      return (
+        <TableRegion bordered label="Tags">
+          <LoadFailed
+            onRetry={() => tags.refetch()}
+            retrying={tags.isFetching}
+            title="Your tags didn’t load"
+          />
+        </TableRegion>
+      );
+    }
+
+    if (tags.data.length === 0) {
+      return (
+        <TableRegion bordered label="Tags">
+          <EmptyState
+            actions={
+              <Button
+                icon={PlusIcon}
+                onClick={startCreating}
+                ref={newTagButton}
+                variant="primary"
+              >
+                New tag
+              </Button>
+            }
+            description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
+            title="No tags yet"
+          />
+        </TableRegion>
+      );
+    }
+
+    return (
+      <>
+        <Toolbar>
+          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+            <div className="relative w-full">
+              <MagnifyingGlassIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+              />
+              <Input
+                aria-label="Search tags"
+                className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search tags"
+                ref={searchInputRef}
+                type="search"
+                value={search}
+              />
+              {search === "" ? null : (
+                <button
+                  aria-label="Clear tag search"
+                  className="mq-press absolute top-1/2 right-2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  type="button"
+                >
+                  <XIcon aria-hidden="true" className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </search>
+        </Toolbar>
+        <TableRegion bordered label="Tags">
+          {filteredTags.length === 0 ? (
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    searchInputRef.current?.focus();
+                  }}
+                  variant="secondary"
+                >
+                  Clear search
+                </Button>
+              }
+              description="Try a different search term or clear the filter."
+              title="No matching tags"
+            />
+          ) : (
+            <TagsVirtualTable
+              onDelete={startDeleting}
+              onRename={startRenaming}
+              tags={filteredTags}
+            />
+          )}
+        </TableRegion>
+      </>
+    );
+  };
+
+  return (
+    <TablePage
+      actions={
+        tags.data === undefined || tags.data.length === 0 ? undefined : newTag
+      }
+      description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
+      title="Tags"
+      titleDetail={
+        tags.data === undefined || tags.data.length === 0
+          ? undefined
+          : formatCount(tags.data.length)
+      }
+    >
+      {body()}
+      <NewTagDialog
+        finalFocus={newTagButton}
+        key={creating.key}
+        onExited={creating.handleExited}
+        onLimitReached={() =>
+          tagLimitToast.show({
+            description: "Delete an unused tag before creating another.",
+            title: `Tag limit reached (${MAX_TAGS_PER_ORGANIZATION} of ${MAX_TAGS_PER_ORGANIZATION})`,
+          })
+        }
+        onOpenChange={creating.handleOpenChange}
+        open={creating.open}
+        organization={organization}
+      />
+      <RenameTagDialog
+        finalFocus={rowTriggerRef}
+        key={renaming.key}
+        onExited={() => {
+          renaming.handleExited();
+          setActiveTag(undefined);
+        }}
+        onOpenChange={renaming.handleOpenChange}
+        open={renaming.open}
+        organization={organization}
+        tag={activeTag}
+      />
+      <DeleteTagDialog
+        finalFocus={rowTriggerRef}
+        key={deleting.key}
+        onExited={() => {
+          deleting.handleExited();
+          setActiveTag(undefined);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
+        organization={organization}
+        tag={activeTag}
+      />
+    </TablePage>
+  );
+};

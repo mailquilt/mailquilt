@@ -88,6 +88,7 @@ const ADA = {
     },
   ],
   suppression: null,
+  tags: [],
 };
 
 const page = (contacts: readonly object[]) => ({

@@ -2,9 +2,11 @@ import type { OrganizationId } from "@repo/domain";
 import { useLocation } from "@tanstack/react-router";
 
 import {
+  useContactFields,
   useContactPage,
   useLists,
   useSuppressionPage,
+  useTags,
 } from "../audience/audience-api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { useCampaignPage } from "../campaigns/campaigns-api.ts";
@@ -59,7 +61,9 @@ const OrganizationNavigation = ({
     NAV_COUNT_OPTIONS
   );
 
+  const contactFields = useContactFields(organizationId, NAV_COUNT_OPTIONS);
   const lists = useLists(organizationId, NAV_COUNT_OPTIONS);
+  const tags = useTags(organizationId, NAV_COUNT_OPTIONS);
   const domains = useSendingDomains(organizationId, NAV_SETUP_COUNT_OPTIONS);
 
   const providers = useProviderConnections(
@@ -83,11 +87,13 @@ const OrganizationNavigation = ({
     <Navigation
       counts={{
         campaigns: campaigns.data?.total,
+        contactFields: contactFields.data?.length,
         contacts: contacts.data?.total,
         domains: domains.data?.length,
         lists: lists.data?.length,
         providers: providers.data?.length,
         suppressions: suppressions.data?.total,
+        tags: tags.data?.length,
         templates: templates.data?.total,
       }}
     />

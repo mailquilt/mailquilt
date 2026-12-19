@@ -17,6 +17,7 @@ import type {
   ProviderSetupSessionId,
   SendingDomainId,
   SuppressionId,
+  TagId,
   TemplateId,
 } from "@repo/domain";
 import { Effect, Redacted, Stream } from "effect";
@@ -52,6 +53,7 @@ interface MatrixTarget {
   readonly sendingDomainId: SendingDomainId;
   readonly setupSessionId: ProviderSetupSessionId;
   readonly suppressionId: SuppressionId;
+  readonly tagId: TagId;
   readonly templateId: TemplateId;
 }
 
@@ -71,6 +73,7 @@ type EndpointAuthCase =
     }
   | {
       readonly access: "api-key";
+      readonly anyOfScopes?: readonly ApiKeyScope[];
       readonly call: MatrixCall;
       readonly scopes: readonly ApiKeyScope[];
       readonly conditionalCases?: readonly {
@@ -112,6 +115,14 @@ const nextFieldKey = () => {
   return `matrix_field_${fieldCounter}`;
 };
 
+let tagCounter = 0;
+
+const nextTagName = () => {
+  tagCounter += 1;
+
+  return `Matrix Tag ${tagCounter}`;
+};
+
 const ENDPOINT_AUTH_MATRIX = {
   "DELETE /api/organizations/:organizationId": {
     access: "session-only",
@@ -147,6 +158,15 @@ const ENDPOINT_AUTH_MATRIX = {
       client.contacts.remove({ params: { contactId, organizationId } }),
     destructive: true,
     scopes: ["contacts:write"],
+  },
+  "DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.removeTag({
+        params: { contactId, organizationId, tagId },
+      }),
+    scopes: [],
   },
   "DELETE /api/organizations/:organizationId/images/:imageId": {
     access: "api-key",
@@ -194,6 +214,13 @@ const ENDPOINT_AUTH_MATRIX = {
       client.suppressions.remove({ params: { organizationId, suppressionId } }),
     destructive: true,
     scopes: ["suppressions:write"],
+  },
+  "DELETE /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    call: (client, { organizationId, tagId }) =>
+      client.tags.remove({ params: { organizationId, tagId } }),
+    destructive: true,
+    scopes: ["tags:write"],
   },
   "DELETE /api/organizations/:organizationId/templates/:templateId": {
     access: "api-key",
@@ -323,6 +350,14 @@ const ENDPOINT_AUTH_MATRIX = {
           }),
         required: "lists:read",
       },
+      {
+        call: (client, { organizationId, tagId }) =>
+          client.contacts.list({
+            params: { organizationId },
+            query: { tagId },
+          }),
+        required: "tags:read",
+      },
     ],
     scopes: ["contacts:read"],
   },
@@ -406,6 +441,18 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.suppressions.list({ params: { organizationId }, query: {} }),
     scopes: ["suppressions:read"],
+  },
+  "GET /api/organizations/:organizationId/tags": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.tags.list({ params: { organizationId } }),
+    scopes: ["tags:read"],
+  },
+  "GET /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    call: (client, { organizationId, tagId }) =>
+      client.tags.get({ params: { organizationId, tagId } }),
+    scopes: ["tags:read"],
   },
   "GET /api/organizations/:organizationId/templates": {
     access: "api-key",
@@ -628,6 +675,35 @@ const ENDPOINT_AUTH_MATRIX = {
         }),
       scopes: ["contacts:write"],
     },
+  "POST /api/organizations/:organizationId/contacts/:contactId/tags/:tagId": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.addTag({
+        params: { contactId, organizationId, tagId },
+      }),
+    scopes: [],
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/attach": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.attachTags({
+        params: { organizationId },
+        payload: { contactIds: [contactId], tagIds: [tagId] },
+      }),
+    scopes: [],
+  },
+  "POST /api/organizations/:organizationId/contacts/tags/detach": {
+    access: "api-key",
+    anyOfScopes: ["contacts:write", "tags:write"],
+    call: (client, { contactId, organizationId, tagId }) =>
+      client.contacts.detachTags({
+        params: { organizationId },
+        payload: { contactIds: [contactId], tagIds: [tagId] },
+      }),
+    scopes: [],
+  },
   "POST /api/organizations/:organizationId/images": {
     access: "api-key",
     call: (client, { organizationId }) =>
@@ -765,6 +841,15 @@ const ENDPOINT_AUTH_MATRIX = {
         payload: { emails: [uniqueEmail()] },
       }),
     scopes: ["suppressions:write"],
+  },
+  "POST /api/organizations/:organizationId/tags": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.tags.create({
+        params: { organizationId },
+        payload: { name: nextTagName() },
+      }),
+    scopes: ["tags:write"],
   },
   "POST /api/organizations/:organizationId/templates": {
     access: "api-key",
@@ -925,6 +1010,15 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["campaigns:write"],
   },
+  "PUT /api/organizations/:organizationId/tags/:tagId": {
+    access: "api-key",
+    call: (client, { organizationId, tagId }) =>
+      client.tags.update({
+        params: { organizationId, tagId },
+        payload: { name: "Updated Matrix Tag" },
+      }),
+    scopes: ["tags:write"],
+  },
   "PUT /api/organizations/:organizationId/tracking-domain": {
     access: "session-only",
     call: (client, { organizationId }) =>
@@ -989,6 +1083,11 @@ layer(TestApp, { timeout: "2 minutes" })(
           const list = yield* owner.lists.create({
             params,
             payload: { name: "Matrix News" },
+          });
+
+          const tag = yield* owner.tags.create({
+            params,
+            payload: { name: "Matrix VIP" },
           });
 
           const contactField = yield* owner.contactFields.create({
@@ -1106,7 +1205,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               const created = yield* owner.apiKeys.create({
                 params,
                 payload: {
-                  name: `Only ${key}`,
+                  name: `Scoped ${clientWithOnlyScopes.size + 1}`,
                   scopes: toNonEmptyScopes(scopes),
                 },
               });
@@ -1132,6 +1231,7 @@ layer(TestApp, { timeout: "2 minutes" })(
             sendingDomainId: sendingDomain.id,
             setupSessionId: setupSession.id,
             suppressionId: suppression?.id ?? assert.fail(),
+            tagId: tag.id,
             templateId: template.id,
           };
 
@@ -1168,45 +1268,116 @@ layer(TestApp, { timeout: "2 minutes" })(
             apiKeyEntries.push([endpointKey, entry]);
           }
 
+          const verifyApiKeyDenial = (
+            endpointKey: string,
+            entry: Extract<EndpointAuthCase, { readonly access: "api-key" }>
+          ) =>
+            Effect.gen(function* checkDenial() {
+              if (
+                entry.anyOfScopes !== undefined &&
+                entry.anyOfScopes.length > 0
+              ) {
+                const missingAll = API_KEY_SCOPES.filter(
+                  (scope) => !entry.anyOfScopes?.includes(scope)
+                );
+
+                const deniedClient = yield* clientForScopes(missingAll);
+
+                const error = yield* Effect.flip(
+                  entry.call(deniedClient, target)
+                );
+
+                assert.strictEqual(
+                  error._tag,
+                  "InsufficientScope",
+                  `${endpointKey} must reject API keys missing all of ${entry.anyOfScopes.join(", ")}`
+                );
+              }
+
+              for (const requiredScope of entry.scopes) {
+                const deniedClient =
+                  clientMissingScope.get(requiredScope) ?? assert.fail();
+
+                const error = yield* Effect.flip(
+                  entry.call(deniedClient, target)
+                );
+
+                assert.strictEqual(
+                  error._tag,
+                  "InsufficientScope",
+                  `${endpointKey} must reject API keys missing ${requiredScope}`
+                );
+                assert.strictEqual(
+                  "required" in error ? error.required : undefined,
+                  requiredScope,
+                  `${endpointKey} must report required scope ${requiredScope}`
+                );
+              }
+
+              for (const conditional of entry.conditionalCases ?? []) {
+                const deniedClient =
+                  clientMissingScope.get(conditional.required) ?? assert.fail();
+
+                const error = yield* Effect.flip(
+                  conditional.call(deniedClient, target)
+                );
+
+                assert.strictEqual(
+                  error._tag,
+                  "InsufficientScope",
+                  `${endpointKey} conditional call must reject API keys missing ${conditional.required}`
+                );
+                assert.strictEqual(
+                  "required" in error ? error.required : undefined,
+                  conditional.required
+                );
+              }
+            });
+
+          const verifyApiKeyAllow = (
+            endpointKey: string,
+            entry: Extract<EndpointAuthCase, { readonly access: "api-key" }>
+          ) =>
+            Effect.gen(function* checkAllow() {
+              if (
+                entry.anyOfScopes !== undefined &&
+                entry.anyOfScopes.length > 0
+              ) {
+                for (const acceptedScope of entry.anyOfScopes) {
+                  const scopedClient = yield* clientForScopes([
+                    ...entry.scopes,
+                    acceptedScope,
+                  ]);
+
+                  yield* assertAllowedOutcome(
+                    `${endpointKey} (${acceptedScope})`,
+                    entry.call(scopedClient, target)
+                  );
+                }
+              } else {
+                const scopedClient = yield* clientForScopes(entry.scopes);
+
+                yield* assertAllowedOutcome(
+                  endpointKey,
+                  entry.call(scopedClient, target)
+                );
+              }
+
+              for (const conditional of entry.conditionalCases ?? []) {
+                const conditionalClient = yield* clientForScopes([
+                  ...entry.scopes,
+                  conditional.required,
+                ]);
+
+                yield* assertAllowedOutcome(
+                  `${endpointKey} (+${conditional.required})`,
+                  conditional.call(conditionalClient, target)
+                );
+              }
+            });
+
           for (const [endpointKey, entry] of apiKeyEntries) {
-            for (const requiredScope of entry.scopes) {
-              const deniedClient =
-                clientMissingScope.get(requiredScope) ?? assert.fail();
-
-              const error = yield* Effect.flip(
-                entry.call(deniedClient, target)
-              );
-
-              assert.strictEqual(
-                error._tag,
-                "InsufficientScope",
-                `${endpointKey} must reject API keys missing ${requiredScope}`
-              );
-              assert.strictEqual(
-                "required" in error ? error.required : undefined,
-                requiredScope,
-                `${endpointKey} must report required scope ${requiredScope}`
-              );
-            }
-
-            for (const conditional of entry.conditionalCases ?? []) {
-              const deniedClient =
-                clientMissingScope.get(conditional.required) ?? assert.fail();
-
-              const error = yield* Effect.flip(
-                conditional.call(deniedClient, target)
-              );
-
-              assert.strictEqual(
-                error._tag,
-                "InsufficientScope",
-                `${endpointKey} conditional call must reject API keys missing ${conditional.required}`
-              );
-              assert.strictEqual(
-                "required" in error ? error.required : undefined,
-                conditional.required
-              );
-            }
+            yield* verifyApiKeyDenial(endpointKey, entry);
           }
 
           const orderedApiKeyEntries = [
@@ -1215,24 +1386,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           ];
 
           for (const [endpointKey, entry] of orderedApiKeyEntries) {
-            const scopedClient = yield* clientForScopes(entry.scopes);
-
-            yield* assertAllowedOutcome(
-              endpointKey,
-              entry.call(scopedClient, target)
-            );
-
-            for (const conditional of entry.conditionalCases ?? []) {
-              const conditionalClient = yield* clientForScopes([
-                ...entry.scopes,
-                conditional.required,
-              ]);
-
-              yield* assertAllowedOutcome(
-                `${endpointKey} (+${conditional.required})`,
-                conditional.call(conditionalClient, target)
-              );
-            }
+            yield* verifyApiKeyAllow(endpointKey, entry);
           }
         })
     );

@@ -1,0 +1,312 @@
+import { LayerCard } from "@cloudflare/kumo";
+import {
+  MAX_TAG_NAME_LENGTH,
+  MAX_TAGS_PER_CONTACT,
+  MAX_TAGS_PER_ORGANIZATION,
+} from "@repo/domain";
+import type { Contact, Organization, Tag, TagId } from "@repo/domain";
+import { useMemo, useRef, useState } from "react";
+
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import { PlusIcon, XIcon } from "../icons/icons.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { useAttachTag, useCreateTag, useDetachTag } from "./audience-api.ts";
+
+const attachFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t add that tag. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      ContactTagLimitReached: `Contacts can have at most ${MAX_TAGS_PER_CONTACT} tags. Remove one before adding another.`,
+      InsufficientScope:
+        "You don’t have permission to tag contacts in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      TagNotFound:
+        "That tag no longer exists. Reload the page, then try again.",
+    },
+  });
+
+const detachFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t remove that tag. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to untag contacts in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const createInlineFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t create that tag. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to create tags in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      TagAlreadyExists:
+        "That tag already exists. Pick it from the list instead.",
+    },
+  });
+
+/**
+ * Displays a Contact's attached Tags as square-cornered 4px chips with quick
+ * removal and a floating `+ Add tag` searchable virtualized popover (with
+ * inline creation). Use `variant="card"` on Contact detail pages and
+ * `variant="embedded"` inside dialogs so `LayerCard` is never nested inside a
+ * dialog.
+ */
+export const ContactTagsCard = ({
+  contact,
+  organization,
+  tags,
+  variant = "card",
+}: {
+  contact: Contact;
+  organization: Organization;
+  tags: readonly Tag[];
+  variant?: "card" | "embedded";
+}) => {
+  const attach = useAttachTag(organization.id);
+  const detach = useDetachTag(organization.id);
+  const create = useCreateTag(organization.id);
+  const confirmToast = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-tags-${contact.id}`,
+    `${contact.id}-${contact.tags.length}-${tags.length}`
+  );
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pendingTagId, setPendingTagId] = useState<TagId | undefined>();
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+
+  const attachedIds = useMemo(
+    () => new Set(contact.tags.map((item) => item.id)),
+    [contact.tags]
+  );
+
+  const existingByLowerName = useMemo(
+    () => new Map(tags.map((item) => [item.name.toLowerCase(), item])),
+    [tags]
+  );
+
+  const availableOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      tags
+        .filter((item) => !attachedIds.has(item.id))
+        .map((item) => ({
+          detail: "Add",
+          id: item.id,
+          label: item.name,
+        })),
+    [attachedIds, tags]
+  );
+
+  const atLimit = contact.tags.length >= MAX_TAGS_PER_CONTACT;
+  const busy = attach.isPending || create.isPending;
+
+  const handleAttach = (tagId: TagId, tagName: string) => {
+    if (busy || atLimit) {
+      return;
+    }
+
+    problemToast.clear();
+
+    attach.mutate(
+      { contactId: contact.id, tagId },
+      {
+        onError: (error) => {
+          problemToast.show({ title: attachFailureMessage(error) });
+        },
+        onSuccess: () => {
+          confirmToast.add({ title: `Added “${tagName}”` });
+        },
+      }
+    );
+  };
+
+  const handleDetach = (tagId: TagId, tagName: string) => {
+    if (detach.isPending) {
+      return;
+    }
+
+    problemToast.clear();
+    setPendingTagId(tagId);
+
+    detach.mutate(
+      { contactId: contact.id, tagId },
+      {
+        onError: (error) => {
+          problemToast.show({ title: detachFailureMessage(error) });
+        },
+        onSettled: () => {
+          setPendingTagId(undefined);
+        },
+        onSuccess: () => {
+          confirmToast.add({ title: `Removed “${tagName}”` });
+        },
+      }
+    );
+  };
+
+  const handleCreateAndAttach = (rawName: string) => {
+    if (busy || atLimit) {
+      return;
+    }
+
+    const trimmed = rawName.trim();
+
+    if (trimmed === "" || trimmed.length > MAX_TAG_NAME_LENGTH) {
+      return;
+    }
+
+    problemToast.clear();
+
+    create.mutate(trimmed, {
+      onError: (error) => {
+        if (isApiErrorTag(error, "TagLimitReached")) {
+          problemToast.show({
+            description: "Delete an unused tag before creating another.",
+            title: `Tag limit reached (${MAX_TAGS_PER_ORGANIZATION} of ${MAX_TAGS_PER_ORGANIZATION})`,
+          });
+
+          return;
+        }
+
+        problemToast.show({ title: createInlineFailureMessage(error) });
+      },
+      onSuccess: (created) => {
+        handleAttach(created.id, created.name);
+      },
+    });
+  };
+
+  const header = (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <span className="text-sm font-medium text-kumo-strong">
+        Tags{" "}
+        <span className="font-normal text-kumo-subtle tabular-nums">
+          {contact.tags.length} of {MAX_TAGS_PER_CONTACT}
+        </span>
+      </span>
+      <span className="text-xs text-kumo-subtle">
+        Labels only, no consent meaning
+      </span>
+    </div>
+  );
+
+  const chips = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {contact.tags.map((tag) => (
+        <span className="mq-tag-chip" key={tag.id}>
+          <span className="truncate">{tag.name}</span>
+          <button
+            aria-label={`Remove ${tag.name} tag`}
+            className="mq-tag-chip-remove"
+            disabled={pendingTagId === tag.id}
+            onClick={() => handleDetach(tag.id, tag.name)}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3" />
+          </button>
+        </span>
+      ))}
+      <SearchablePicker
+        align="start"
+        closeOnSelect
+        createAction={(query) => {
+          const trimmed = query.trim();
+
+          if (
+            trimmed === "" ||
+            trimmed.length > MAX_TAG_NAME_LENGTH ||
+            existingByLowerName.has(trimmed.toLowerCase())
+          ) {
+            return;
+          }
+
+          return {
+            disabled: busy || atLimit,
+            hint: "Enter",
+            label: `+ Create “${trimmed}”`,
+            onSelect: () => handleCreateAndAttach(trimmed),
+          };
+        }}
+        disabled={atLimit || busy}
+        emptyMessage={
+          tags.length === 0
+            ? "No tags yet. Type a name to create one."
+            : "No matching tags"
+        }
+        itemPlural="tags"
+        itemSingular="tag"
+        label="Add tag"
+        maxHeight={220}
+        mode="single"
+        onOpenChange={setPickerOpen}
+        onSelect={(id) => {
+          const target = tags.find((item) => item.id === id);
+
+          if (target !== undefined) {
+            handleAttach(target.id, target.name);
+          }
+        }}
+        open={pickerOpen}
+        options={availableOptions}
+        searchPlaceholder="Search or create tag"
+        side="bottom"
+        trigger={
+          <button
+            aria-label="Add tag"
+            className="mq-press inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-sm border border-(--mq-control-border) bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong transition-colors hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={atLimit || busy}
+            ref={addButtonRef}
+            type="button"
+          >
+            <PlusIcon aria-hidden="true" className="size-3.5" />
+            Add tag
+          </button>
+        }
+      />
+    </div>
+  );
+
+  if (variant === "embedded") {
+    return (
+      <section
+        aria-label="Contact tags"
+        className="flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base p-3.5"
+      >
+        {header}
+        {chips}
+      </section>
+    );
+  }
+
+  return (
+    <LayerCard aria-label="Contact tags" render={<section />}>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="text-sm font-semibold text-kumo-strong">
+          Tags{" "}
+          <span className="font-normal text-kumo-subtle tabular-nums">
+            {contact.tags.length} of {MAX_TAGS_PER_CONTACT}
+          </span>
+        </span>
+        <span className="text-xs text-kumo-subtle">
+          Labels only, no consent meaning
+        </span>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 px-4 py-3.5">
+        {chips}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};

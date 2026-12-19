@@ -16,7 +16,7 @@ import {
   OrganizationNotFound,
   SignInRequired,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import { Context, DateTime, Duration, Effect, Option, Predicate } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url, Hex } from "effect/encoding";
 
@@ -53,6 +53,14 @@ export interface ActiveApiKey {
 
 /** Rate-limit metadata reported after checking a key's per-minute quota. */
 export type ApiKeyRateLimitInfo = RateLimitInfo;
+
+/**
+ * One scope requirement on an API-key endpoint: either a single required scope
+ * or a non-empty alternative list where any listed scope satisfies the check.
+ */
+export type RequiredApiKeyScope =
+  | ApiKeyScope
+  | { readonly anyOf: readonly [ApiKeyScope, ...ApiKeyScope[]] };
 
 /** Port: an Organization's API keys, stored as SHA-256 hashes at rest. */
 export class ApiKeys extends Context.Service<
@@ -197,7 +205,7 @@ export const revokeApiKey = (id: ApiKeyId) =>
 export const asApiKeyOf =
   <R2 = never>(
     organizationId: OrganizationId,
-    requiredScopes: readonly [ApiKeyScope, ...ApiKeyScope[]],
+    requiredScopes: readonly [RequiredApiKeyScope, ...RequiredApiKeyScope[]],
     rawToken: string,
     onRateLimit?: (info: ApiKeyRateLimitInfo) => Effect.Effect<void, never, R2>
   ) =>
@@ -233,9 +241,17 @@ export const asApiKeyOf =
         return yield* new OrganizationNotFound();
       }
 
-      for (const scope of requiredScopes) {
-        if (!key.scopes.includes(scope)) {
-          return yield* new InsufficientScope({ required: scope });
+      for (const requirement of requiredScopes) {
+        if (Predicate.isString(requirement)) {
+          if (!key.scopes.includes(requirement)) {
+            return yield* new InsufficientScope({ required: requirement });
+          }
+        } else if (
+          !requirement.anyOf.some((scope) => key.scopes.includes(scope))
+        ) {
+          return yield* new InsufficientScope({
+            required: requirement.anyOf[0],
+          });
         }
       }
 

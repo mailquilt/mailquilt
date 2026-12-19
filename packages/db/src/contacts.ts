@@ -7,6 +7,7 @@ import type {
   ListId,
   OrganizationId,
   SubscriptionStatus,
+  TagId,
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
@@ -25,10 +26,12 @@ import {
   newSuppressionId,
   parseContactFieldFilterValue,
   SubscriptionStatusSchema,
+  TagNotFound,
   validateContactFieldValue,
 } from "@repo/domain";
 import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -45,9 +48,11 @@ import {
   contactFields,
   contactFieldValues,
   contacts,
+  contactTags,
   lists,
   subscriptions,
   suppressions,
+  tags,
 } from "./schema.ts";
 
 const decodeContact = Schema.decodeUnknownEffect(Contact);
@@ -168,12 +173,25 @@ const fieldValueColumns = {
   valueText: contactFieldValues.valueText,
 };
 
+interface ContactTagRow {
+  readonly contactId: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+const tagColumns = {
+  contactId: contactTags.contactId,
+  id: tags.id,
+  name: tags.name,
+};
+
 const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
 const toContact = (
   row: ContactRow & EngagementRow & SuppressionColumnsRow,
   subscriptionRows: readonly SubscriptionRow[],
+  tagRows: readonly ContactTagRow[],
   fields: Record<string, ContactFieldValue>
 ) => ({
   createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -214,6 +232,10 @@ const toContact = (
           reason: row.suppressionReason,
         }
       : null,
+  tags: tagRows.map((tag) => ({
+    id: tag.id,
+    name: tag.name,
+  })),
 });
 
 const comparisonOperator = (operator: ContactFieldFilterOperator) => {
@@ -299,6 +321,175 @@ const fieldPredicate = (
   return sql`exists (select 1 from ${contactFieldValues} where ${contactFieldValues.organizationId} = ${organization} and ${contactFieldValues.contactId} = ${contacts.id} and ${contactFieldValues.fieldId} = ${fieldId} ${valueClause})`;
 };
 
+const tagPredicate = (
+  organization: OrganizationId,
+  tagId: TagId | undefined
+) => {
+  if (tagId === undefined) {
+    return;
+  }
+
+  return sql`exists (select 1 from ${contactTags} where ${contactTags.organizationId} = ${organization} and ${contactTags.contactId} = ${contacts.id} and ${contactTags.tagId} = ${tagId})`;
+};
+
+const subscriptionsForContacts = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  ids: readonly string[]
+) =>
+  ids.length === 0
+    ? Effect.succeed(new Map<string, SubscriptionRow[]>())
+    : db
+        .select(subscriptionColumns)
+        .from(subscriptions)
+        .innerJoin(
+          lists,
+          and(
+            eq(lists.organizationId, subscriptions.organizationId),
+            eq(lists.id, subscriptions.listId)
+          )
+        )
+        .where(
+          and(
+            eq(subscriptions.organizationId, organization),
+            inArray(subscriptions.contactId, [...ids])
+          )
+        )
+        .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id))
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) => {
+            const byContact = new Map<string, SubscriptionRow[]>();
+
+            for (const row of rows) {
+              const forContact = byContact.get(row.contactId) ?? [];
+              forContact.push(row);
+              byContact.set(row.contactId, forContact);
+            }
+
+            return byContact;
+          })
+        );
+
+const fieldValuesForContacts = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  ids: readonly string[]
+) =>
+  ids.length === 0
+    ? Effect.succeed(new Map<string, Record<string, ContactFieldValue>>())
+    : db
+        .select(fieldValueColumns)
+        .from(contactFieldValues)
+        .innerJoin(
+          contactFields,
+          and(
+            eq(contactFields.organizationId, contactFieldValues.organizationId),
+            eq(contactFields.id, contactFieldValues.fieldId)
+          )
+        )
+        .where(
+          and(
+            eq(contactFieldValues.organizationId, organization),
+            inArray(contactFieldValues.contactId, [...ids])
+          )
+        )
+        .pipe(Effect.orDie, Effect.map(groupContactFieldValuesByContact));
+
+const tagsForContacts = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  ids: readonly string[]
+) =>
+  ids.length === 0
+    ? Effect.succeed(new Map<string, ContactTagRow[]>())
+    : db
+        .select(tagColumns)
+        .from(contactTags)
+        .innerJoin(
+          tags,
+          and(
+            eq(tags.organizationId, contactTags.organizationId),
+            eq(tags.id, contactTags.tagId)
+          )
+        )
+        .where(
+          and(
+            eq(contactTags.organizationId, organization),
+            inArray(contactTags.contactId, [...ids])
+          )
+        )
+        .orderBy(asc(sql`lower(${tags.name})`), asc(tags.id))
+        .pipe(
+          Effect.orDie,
+          Effect.map((rows) => {
+            const byContact = new Map<string, ContactTagRow[]>();
+
+            for (const row of rows) {
+              const forContact = byContact.get(row.contactId) ?? [];
+              forContact.push(row);
+              byContact.set(row.contactId, forContact);
+            }
+
+            return byContact;
+          })
+        );
+
+/** Loads one Contact with its Subscriptions, Tags, Suppression, engagement, and custom fields. */
+export const loadContactById = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  id: string
+) =>
+  Effect.gen(function* readContactById() {
+    const [row] = yield* db
+      .select(contactPageColumns)
+      .from(contacts)
+      .leftJoin(
+        contactEngagement,
+        and(
+          eq(contactEngagement.organizationId, contacts.organizationId),
+          eq(contactEngagement.contactId, contacts.id)
+        )
+      )
+      .leftJoin(
+        suppressions,
+        and(
+          eq(suppressions.organizationId, contacts.organizationId),
+          sql`lower(${suppressions.email}) = lower(${contacts.email})`
+        )
+      )
+      .where(
+        and(eq(contacts.organizationId, organization), eq(contacts.id, id))
+      )
+      .pipe(Effect.orDie);
+
+    if (row === undefined) {
+      return yield* new ContactNotFound();
+    }
+
+    const subscriptionsByContact = yield* subscriptionsForContacts(
+      db,
+      organization,
+      [id]
+    );
+
+    const tagsByContact = yield* tagsForContacts(db, organization, [id]);
+
+    const fieldsByContact = yield* fieldValuesForContacts(db, organization, [
+      id,
+    ]);
+
+    return yield* decodeContact(
+      toContact(
+        row,
+        subscriptionsByContact.get(id) ?? [],
+        tagsByContact.get(id) ?? [],
+        fieldsByContact.get(id) ?? {}
+      )
+    ).pipe(Effect.orDie);
+  });
+
 /**
  * An Organization's Contacts in Postgres. Every query is scoped to the
  * request's `CurrentOrganization`. A failed query is a defect.
@@ -314,110 +505,18 @@ export const ContactsLive = Layer.effect(
     const subscriptionsOf = (
       organization: OrganizationId,
       ids: readonly string[]
-    ) =>
-      ids.length === 0
-        ? Effect.succeed(new Map<string, SubscriptionRow[]>())
-        : db
-            .select(subscriptionColumns)
-            .from(subscriptions)
-            .innerJoin(
-              lists,
-              and(
-                eq(lists.organizationId, subscriptions.organizationId),
-                eq(lists.id, subscriptions.listId)
-              )
-            )
-            .where(
-              and(
-                eq(subscriptions.organizationId, organization),
-                inArray(subscriptions.contactId, [...ids])
-              )
-            )
-            .orderBy(asc(subscriptions.createdAt), asc(subscriptions.id))
-            .pipe(
-              Effect.orDie,
-              Effect.map((rows) => {
-                const byContact = new Map<string, SubscriptionRow[]>();
-
-                for (const row of rows) {
-                  const forContact = byContact.get(row.contactId) ?? [];
-                  forContact.push(row);
-                  byContact.set(row.contactId, forContact);
-                }
-
-                return byContact;
-              })
-            );
+    ) => subscriptionsForContacts(db, organization, ids);
 
     const loadOneContact = (organization: OrganizationId, id: string) =>
-      Effect.gen(function* readOneContact() {
-        const [row] = yield* db
-          .select(contactPageColumns)
-          .from(contacts)
-          .leftJoin(
-            contactEngagement,
-            and(
-              eq(contactEngagement.organizationId, contacts.organizationId),
-              eq(contactEngagement.contactId, contacts.id)
-            )
-          )
-          .leftJoin(
-            suppressions,
-            and(
-              eq(suppressions.organizationId, contacts.organizationId),
-              sql`lower(${suppressions.email}) = lower(${contacts.email})`
-            )
-          )
-          .where(
-            and(eq(contacts.organizationId, organization), eq(contacts.id, id))
-          )
-          .pipe(Effect.orDie);
-
-        if (row === undefined) {
-          return yield* new ContactNotFound();
-        }
-
-        const subscriptionsByContact = yield* subscriptionsOf(organization, [
-          id,
-        ]);
-
-        const fieldsByContact = yield* fieldValuesOf(organization, [id]);
-
-        return yield* decodeContact(
-          toContact(
-            row,
-            subscriptionsByContact.get(id) ?? [],
-            fieldsByContact.get(id) ?? {}
-          )
-        ).pipe(Effect.orDie);
-      });
+      loadContactById(db, organization, id);
 
     const fieldValuesOf = (
       organization: OrganizationId,
       ids: readonly string[]
-    ) =>
-      ids.length === 0
-        ? Effect.succeed(new Map<string, Record<string, ContactFieldValue>>())
-        : db
-            .select(fieldValueColumns)
-            .from(contactFieldValues)
-            .innerJoin(
-              contactFields,
-              and(
-                eq(
-                  contactFields.organizationId,
-                  contactFieldValues.organizationId
-                ),
-                eq(contactFields.id, contactFieldValues.fieldId)
-              )
-            )
-            .where(
-              and(
-                eq(contactFieldValues.organizationId, organization),
-                inArray(contactFieldValues.contactId, [...ids])
-              )
-            )
-            .pipe(Effect.orDie, Effect.map(groupContactFieldValuesByContact));
+    ) => fieldValuesForContacts(db, organization, ids);
+
+    const tagsOf = (organization: OrganizationId, ids: readonly string[]) =>
+      tagsForContacts(db, organization, ids);
 
     const resolveFieldWrites = (
       organization: OrganizationId,
@@ -566,6 +665,23 @@ export const ContactsLive = Layer.effect(
           yield* requireLists(db, organization, [filter.listId]);
         }
 
+        if (filter.tagId !== undefined) {
+          const [foundTag] = yield* db
+            .select({ id: tags.id })
+            .from(tags)
+            .where(
+              and(
+                eq(tags.organizationId, organization),
+                eq(tags.id, filter.tagId)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (foundTag === undefined) {
+            return yield* new TagNotFound();
+          }
+        }
+
         let fieldFilterSql: SQL | undefined;
 
         if (filter.fieldKey !== undefined) {
@@ -612,6 +728,7 @@ export const ContactsLive = Layer.effect(
 
         return and(
           listPredicate(organization, filter),
+          tagPredicate(organization, filter.tagId),
           searchPredicate(filter.search),
           fieldFilterSql
         );
@@ -776,6 +893,7 @@ export const ContactsLive = Layer.effect(
             toContact(
               { ...contact, ...NO_ENGAGEMENT, ...suppression },
               subscribed,
+              [],
               savedFields
             )
           ).pipe(Effect.orDie);
@@ -929,6 +1047,7 @@ export const ContactsLive = Layer.effect(
                   ids
                 );
 
+                const tagsByContact = yield* tagsOf(organization, ids);
                 const fieldsByContact = yield* fieldValuesOf(organization, ids);
 
                 return yield* decodePage({
@@ -936,6 +1055,7 @@ export const ContactsLive = Layer.effect(
                     toContact(
                       item,
                       subscriptionsByContact.get(item.id) ?? [],
+                      tagsByContact.get(item.id) ?? [],
                       fieldsByContact.get(item.id) ?? {}
                     )
                   ),

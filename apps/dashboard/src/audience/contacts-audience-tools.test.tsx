@@ -69,6 +69,7 @@ const ADA = {
     },
   ],
   suppression: null,
+  tags: [],
 };
 
 const contactsPage = (contacts: readonly object[] = [ADA]) => ({
@@ -83,6 +84,9 @@ const baseHandlers = (fields: readonly object[] = [PLAN_FIELD]) => [
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
   http.get("*/api/organizations/:organizationId/lists", () =>
     HttpResponse.json([NEWS])
+  ),
+  http.get("*/api/organizations/:organizationId/tags", () =>
+    HttpResponse.json([])
   ),
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json(fields)
@@ -396,6 +400,9 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
       ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/organizations/:organizationId/contact-fields", () => {
         attempts += 1;
 
@@ -473,6 +480,9 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([PLAN_FIELD])

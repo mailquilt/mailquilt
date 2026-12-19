@@ -1,0 +1,692 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: a virtualized searchable combobox + listbox cannot use native select/option elements, so ARIA combobox, listbox, and option roles are required. */
+import { Input, Popover } from "@cloudflare/kumo";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import {
+  CaretUpDownIcon,
+  CheckIcon,
+  MagnifyingGlassIcon,
+  XIcon,
+} from "../icons/icons.tsx";
+import { VirtualList } from "./virtual-list.tsx";
+import type { VirtualListHandle } from "./virtual-list.tsx";
+
+const DEFAULT_MAX_HEIGHT = 240;
+const DEFAULT_ROW_HEIGHT = 36;
+const CLEAR_OPTION_ID = "__mq_picker_clear__";
+const CREATE_OPTION_ID = "__mq_picker_create__";
+
+/** One selectable item shown inside `SearchablePicker` or `SearchablePickerList`. */
+export interface SearchablePickerOption {
+  readonly detail?: string;
+  readonly disabled?: boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly searchText?: string;
+}
+
+/** Optional inline action rendered beneath matching options (for example `+ Create “…”`). */
+interface SearchablePickerCreateAction {
+  readonly disabled?: boolean;
+  readonly hint?: string;
+  readonly label: string;
+  readonly onSelect: () => void;
+}
+
+type PickerRow =
+  | {
+      readonly detail?: string;
+      readonly disabled?: boolean;
+      readonly id: string;
+      readonly kind: "clear";
+      readonly label: string;
+    }
+  | {
+      readonly detail?: string;
+      readonly disabled?: boolean;
+      readonly id: string;
+      readonly kind: "option";
+      readonly label: string;
+    }
+  | {
+      readonly detail?: string;
+      readonly disabled?: boolean;
+      readonly id: string;
+      readonly kind: "create";
+      readonly label: string;
+      readonly onSelect: () => void;
+    };
+
+export interface SearchablePickerListProps {
+  readonly autoFocusSearch?: boolean;
+  readonly className?: string;
+  readonly clearOption?: {
+    readonly detail?: string;
+    readonly label: string;
+  };
+  readonly createAction?: (
+    query: string
+  ) => SearchablePickerCreateAction | undefined;
+  readonly emptyMessage?: string;
+  readonly itemPlural?: string;
+  readonly itemSingular?: string;
+  readonly label: string;
+  readonly maxHeight?: number;
+  readonly mode: "single" | "multiple";
+  readonly onClear?: () => void;
+  readonly onEscape?: () => void;
+  readonly onSelect: (id: string) => void;
+  readonly options: readonly SearchablePickerOption[];
+  readonly rowHeight?: number;
+  readonly searchPlaceholder?: string;
+  readonly value?: string;
+  readonly values?: readonly string[];
+}
+
+const matchesQuery = (option: SearchablePickerOption, normalized: string) => {
+  if (normalized === "") {
+    return true;
+  }
+
+  const haystack = (option.searchText ?? option.label).toLowerCase();
+
+  return haystack.includes(normalized);
+};
+
+const findNextEnabledIndex = (
+  rows: readonly PickerRow[],
+  start: number,
+  step: 1 | -1
+) => {
+  if (rows.length === 0) {
+    return -1;
+  }
+
+  let index = start;
+
+  for (const _row of rows) {
+    index = (index + step + rows.length) % rows.length;
+
+    if (!rows[index]?.disabled) {
+      return index;
+    }
+  }
+
+  return -1;
+};
+
+const firstEnabledIndex = (rows: readonly PickerRow[]) =>
+  rows.findIndex((row) => !row.disabled);
+
+const lastEnabledIndex = (rows: readonly PickerRow[]) => {
+  let matched = -1;
+
+  for (const [index, row] of rows.entries()) {
+    if (!row.disabled) {
+      matched = index;
+    }
+  }
+
+  return matched;
+};
+
+const resolveActiveIndex = (rows: readonly PickerRow[], candidate: number) => {
+  if (rows.length === 0) {
+    return -1;
+  }
+
+  if (candidate >= 0 && candidate < rows.length && !rows[candidate]?.disabled) {
+    return candidate;
+  }
+
+  return firstEnabledIndex(rows);
+};
+
+const formatMatchAnnouncement = (
+  normalizedQuery: string,
+  count: number,
+  emptyMessage: string,
+  itemSingular: string,
+  itemPlural: string
+) => {
+  if (normalizedQuery === "") {
+    return "";
+  }
+
+  if (count === 0) {
+    return emptyMessage;
+  }
+
+  return `${count} ${count === 1 ? itemSingular : itemPlural} match`;
+};
+
+const PickerOptionRow = ({
+  domId,
+  isActive,
+  isSelected,
+  mode,
+  onActivate,
+  onHover,
+  row,
+}: {
+  domId: string;
+  isActive: boolean;
+  isSelected: boolean;
+  mode: "single" | "multiple";
+  onActivate: () => void;
+  onHover: () => void;
+  row: PickerRow;
+}) => {
+  const rowClasses = [
+    "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors",
+    row.kind === "create"
+      ? "border-t border-kumo-hairline font-medium text-kumo-strong"
+      : "text-kumo-default",
+    isActive ? "bg-kumo-tint text-kumo-strong" : "hover:bg-kumo-tint",
+    row.disabled ? "cursor-not-allowed opacity-50" : "",
+  ].join(" ");
+
+  return (
+    <button
+      aria-disabled={row.disabled ? true : undefined}
+      aria-selected={row.kind === "create" ? undefined : isSelected}
+      className={rowClasses}
+      data-active={isActive ? "" : undefined}
+      disabled={row.disabled}
+      id={domId}
+      onClick={onActivate}
+      onMouseDown={(event) => event.preventDefault()}
+      onMouseEnter={onHover}
+      role="option"
+      tabIndex={-1}
+      type="button"
+    >
+      {mode === "multiple" && row.kind === "option" ? (
+        <span
+          aria-hidden="true"
+          className={
+            isSelected
+              ? "flex size-4 shrink-0 items-center justify-center rounded-sm bg-kumo-brand text-kumo-inverse"
+              : "flex size-4 shrink-0 items-center justify-center rounded-sm border border-(--mq-control-border) bg-kumo-control"
+          }
+        >
+          {isSelected ? <CheckIcon className="size-3" weight="bold" /> : null}
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1 truncate">{row.label}</span>
+      {row.detail === undefined ? null : (
+        <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
+          {row.detail}
+        </span>
+      )}
+      {mode === "single" && row.kind !== "create" && isSelected ? (
+        <CheckIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-kumo-strong"
+        />
+      ) : null}
+    </button>
+  );
+};
+
+/**
+ * Searchable, windowed listbox built on `VirtualList` and Kumo tokens.
+ * Supports client-side filtering, full keyboard navigation (`ArrowUp`,
+ * `ArrowDown`, `Home`, `End`, `Enter`, `Escape`), `aria-activedescendant`, and
+ * screen-reader match announcements. Embed it inside dialogs or compose it
+ * with `SearchablePicker`.
+ */
+export const SearchablePickerList = ({
+  autoFocusSearch = false,
+  className,
+  clearOption,
+  createAction,
+  emptyMessage = "No matching items",
+  itemPlural = "options",
+  itemSingular = "option",
+  label,
+  maxHeight = DEFAULT_MAX_HEIGHT,
+  mode,
+  onClear,
+  onEscape,
+  onSelect,
+  options,
+  rowHeight = DEFAULT_ROW_HEIGHT,
+  searchPlaceholder = "Search",
+  value,
+  values,
+}: SearchablePickerListProps) => {
+  const baseId = useId();
+  const listboxId = `${baseId}-listbox`;
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const virtualListRef = useRef<VirtualListHandle>(null);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    if (!autoFocusSearch) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocusSearch]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const selectedSet = useMemo(() => {
+    if (mode === "multiple") {
+      return new Set(values);
+    }
+
+    return value === undefined ? new Set<string>() : new Set([value]);
+  }, [mode, value, values]);
+
+  const filteredOptions = useMemo(
+    () => options.filter((option) => matchesQuery(option, normalizedQuery)),
+    [normalizedQuery, options]
+  );
+
+  const resolvedCreate = useMemo(
+    () => createAction?.(query.trim()),
+    [createAction, query]
+  );
+
+  const rows = useMemo<readonly PickerRow[]>(() => {
+    const next: PickerRow[] = [];
+
+    if (
+      mode === "single" &&
+      clearOption !== undefined &&
+      (normalizedQuery === "" ||
+        clearOption.label.toLowerCase().includes(normalizedQuery))
+    ) {
+      next.push({
+        detail: clearOption.detail,
+        id: CLEAR_OPTION_ID,
+        kind: "clear",
+        label: clearOption.label,
+      });
+    }
+
+    for (const option of filteredOptions) {
+      next.push({
+        detail: option.detail,
+        disabled: option.disabled,
+        id: option.id,
+        kind: "option",
+        label: option.label,
+      });
+    }
+
+    if (resolvedCreate !== undefined) {
+      next.push({
+        detail: resolvedCreate.hint,
+        disabled: resolvedCreate.disabled,
+        id: CREATE_OPTION_ID,
+        kind: "create",
+        label: resolvedCreate.label,
+        onSelect: resolvedCreate.onSelect,
+      });
+    }
+
+    return next;
+  }, [clearOption, filteredOptions, mode, normalizedQuery, resolvedCreate]);
+
+  const clampedActiveIndex = resolveActiveIndex(rows, activeIndex);
+  const optionDomId = (index: number) => `${baseId}-opt-${index}`;
+
+  const activeDescendant =
+    clampedActiveIndex >= 0 ? optionDomId(clampedActiveIndex) : undefined;
+
+  const activateRow = (row: PickerRow) => {
+    if (row.disabled) {
+      return;
+    }
+
+    if (row.kind === "clear") {
+      onClear?.();
+
+      return;
+    }
+
+    if (row.kind === "create") {
+      row.onSelect();
+
+      return;
+    }
+
+    onSelect(row.id);
+  };
+
+  const moveActive = (nextIndex: number) => {
+    if (nextIndex < 0) {
+      return;
+    }
+
+    setActiveIndex(nextIndex);
+    virtualListRef.current?.scrollToIndex(nextIndex, { align: "auto" });
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveActive(findNextEnabledIndex(rows, clampedActiveIndex, 1));
+
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveActive(
+        findNextEnabledIndex(rows, Math.max(0, clampedActiveIndex), -1)
+      );
+
+      return;
+    }
+
+    if (event.key === "Home") {
+      event.preventDefault();
+      moveActive(firstEnabledIndex(rows));
+
+      return;
+    }
+
+    if (event.key === "End") {
+      event.preventDefault();
+      moveActive(lastEnabledIndex(rows));
+
+      return;
+    }
+
+    if (event.key === "Enter") {
+      const activeRow = rows[clampedActiveIndex];
+
+      if (activeRow !== undefined) {
+        event.preventDefault();
+        activateRow(activeRow);
+      }
+
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (query !== "") {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuery("");
+        setActiveIndex(0);
+
+        return;
+      }
+
+      if (onEscape !== undefined) {
+        event.preventDefault();
+        onEscape();
+      }
+    }
+  };
+
+  const matchAnnouncement = formatMatchAnnouncement(
+    normalizedQuery,
+    filteredOptions.length,
+    emptyMessage,
+    itemSingular,
+    itemPlural
+  );
+
+  return (
+    <div className={`flex flex-col gap-2 ${className ?? ""}`}>
+      <div className="relative">
+        <MagnifyingGlassIcon
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-kumo-subtle"
+        />
+        <Input
+          aria-activedescendant={activeDescendant}
+          aria-autocomplete="list"
+          aria-controls={listboxId}
+          aria-expanded
+          aria-label={`Search ${label.toLowerCase()}`}
+          autoComplete="off"
+          className="h-8.5 w-full pr-7 pl-8 text-sm max-sm:h-10 max-sm:text-lg pointer-coarse:text-lg"
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveIndex(0);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder={searchPlaceholder}
+          ref={searchInputRef}
+          role="combobox"
+          type="text"
+          value={query}
+        />
+        {query === "" ? null : (
+          <button
+            aria-label={`Clear ${label.toLowerCase()} search`}
+            className="mq-press absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            onClick={() => {
+              setQuery("");
+              setActiveIndex(0);
+              searchInputRef.current?.focus();
+            }}
+            type="button"
+          >
+            <XIcon aria-hidden="true" className="size-3.5" />
+          </button>
+        )}
+      </div>
+
+      <span aria-live="polite" className="sr-only">
+        {matchAnnouncement}
+      </span>
+
+      {rows.length === 0 ? (
+        <p className="px-2 py-4 text-center text-sm text-kumo-subtle">
+          {emptyMessage}
+        </p>
+      ) : (
+        <VirtualList
+          aria-label={label}
+          aria-multiselectable={mode === "multiple" ? true : undefined}
+          className="rounded-md"
+          estimateSize={rowHeight}
+          getItemKey={(row) => row.id}
+          id={listboxId}
+          items={rows}
+          maxHeight={maxHeight}
+          ref={virtualListRef}
+          renderItem={(row, index) => {
+            const isSelected =
+              row.kind === "clear"
+                ? value === undefined
+                : row.kind === "option" && selectedSet.has(row.id);
+
+            return (
+              <PickerOptionRow
+                domId={optionDomId(index)}
+                isActive={index === clampedActiveIndex}
+                isSelected={isSelected}
+                mode={mode}
+                onActivate={() => activateRow(row)}
+                onHover={() => {
+                  if (!row.disabled) {
+                    setActiveIndex(index);
+                  }
+                }}
+                row={row}
+              />
+            );
+          }}
+          role="listbox"
+        />
+      )}
+    </div>
+  );
+};
+
+export interface SearchablePickerProps extends Omit<
+  SearchablePickerListProps,
+  "autoFocusSearch" | "onEscape"
+> {
+  readonly activeHighlight?: boolean;
+  readonly align?: "start" | "center" | "end";
+  readonly closeOnSelect?: boolean;
+  readonly contentClassName?: string;
+  readonly disabled?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly open?: boolean;
+  readonly side?: "top" | "bottom" | "left" | "right";
+  readonly trigger?: React.ReactElement;
+  readonly triggerClassName?: string;
+  readonly triggerPrefix?: string;
+  readonly triggerRef?: React.Ref<HTMLButtonElement>;
+  readonly triggerValue?: string;
+}
+
+/**
+ * Floating searchable virtualized picker built on Kumo's `Popover` and
+ * `SearchablePickerList`. Use it for any filter or selector that can hold
+ * dozens or hundreds of options (such as Tags) without rendering all DOM nodes.
+ */
+export const SearchablePicker = ({
+  activeHighlight = false,
+  align = "start",
+  className,
+  clearOption,
+  closeOnSelect,
+  contentClassName,
+  createAction,
+  disabled = false,
+  emptyMessage,
+  itemPlural,
+  itemSingular,
+  label,
+  maxHeight,
+  mode,
+  onClear,
+  onOpenChange,
+  onSelect,
+  open: controlledOpen,
+  options,
+  rowHeight,
+  searchPlaceholder,
+  side = "bottom",
+  trigger,
+  triggerClassName,
+  triggerPrefix,
+  triggerRef,
+  triggerValue,
+  value,
+  values,
+}: SearchablePickerProps) => {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const shouldCloseOnSelect = closeOnSelect ?? mode === "single";
+
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) {
+      setUncontrolledOpen(next);
+    }
+
+    onOpenChange?.(next);
+  };
+
+  const defaultTrigger = (
+    <button
+      aria-label={label}
+      className={[
+        "mq-picker-button inline-flex h-9 cursor-pointer items-center justify-between gap-2 rounded-lg bg-kumo-control px-3 text-base text-kumo-strong ring ring-kumo-line transition-colors hover:bg-kumo-tint disabled:cursor-not-allowed disabled:opacity-50",
+        activeHighlight ? "bg-kumo-elevated font-medium" : "",
+        triggerClassName ?? "",
+      ].join(" ")}
+      disabled={disabled}
+      ref={triggerRef}
+      type="button"
+    >
+      <span className="min-w-0 truncate">
+        {triggerPrefix === undefined ? null : (
+          <span className="font-normal text-kumo-subtle">{triggerPrefix} </span>
+        )}
+        {triggerValue ?? label}
+      </span>
+      <CaretUpDownIcon
+        aria-hidden="true"
+        className="size-4 shrink-0 text-kumo-subtle"
+      />
+    </button>
+  );
+
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <Popover.Trigger render={trigger ?? defaultTrigger} />
+      <Popover.Content
+        align={align}
+        className={`w-72 p-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
+        side={side}
+        sideOffset={6}
+      >
+        <SearchablePickerList
+          autoFocusSearch
+          className={className}
+          clearOption={clearOption}
+          createAction={
+            createAction === undefined
+              ? undefined
+              : (query) => {
+                  const action = createAction(query);
+
+                  if (action === undefined) {
+                    return;
+                  }
+
+                  return {
+                    ...action,
+                    onSelect: () => {
+                      action.onSelect();
+
+                      if (shouldCloseOnSelect) {
+                        setOpen(false);
+                      }
+                    },
+                  };
+                }
+          }
+          emptyMessage={emptyMessage}
+          itemPlural={itemPlural}
+          itemSingular={itemSingular}
+          label={label}
+          maxHeight={maxHeight}
+          mode={mode}
+          onClear={
+            onClear === undefined
+              ? undefined
+              : () => {
+                  onClear();
+
+                  if (shouldCloseOnSelect) {
+                    setOpen(false);
+                  }
+                }
+          }
+          onEscape={() => setOpen(false)}
+          onSelect={(id) => {
+            onSelect(id);
+
+            if (shouldCloseOnSelect) {
+              setOpen(false);
+            }
+          }}
+          options={options}
+          rowHeight={rowHeight}
+          searchPlaceholder={searchPlaceholder}
+          value={value}
+          values={values}
+        />
+      </Popover.Content>
+    </Popover>
+  );
+};

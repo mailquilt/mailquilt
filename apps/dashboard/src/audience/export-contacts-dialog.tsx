@@ -1,5 +1,5 @@
 import { Banner } from "@cloudflare/kumo";
-import type { ContactField, List, Organization } from "@repo/domain";
+import type { ContactField, List, Organization, Tag } from "@repo/domain";
 import { Option, Predicate, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -34,6 +34,10 @@ const buildExportUrl = (organizationId: string, search: ContactSearch) => {
     }
   }
 
+  if (search.tagId !== undefined) {
+    params.set("tagId", search.tagId);
+  }
+
   if (search.search !== undefined) {
     params.set("search", search.search);
   }
@@ -60,10 +64,12 @@ const describeFilters = ({
   customFields,
   list,
   search,
+  tag,
 }: {
   customFields: readonly ContactField[];
   list: List | undefined;
   search: ContactSearch;
+  tag: Tag | undefined;
 }) => {
   const parts: string[] = [];
 
@@ -73,6 +79,10 @@ const describeFilters = ({
     if (search.status !== undefined) {
       parts.push(`Status: ${STATUS_LABELS[search.status]}`);
     }
+  }
+
+  if (tag !== undefined) {
+    parts.push(`Tag: ${tag.name}`);
   }
 
   if (search.search !== undefined) {
@@ -132,6 +142,8 @@ const exportFailureMessage = (error: Error) =>
       RecentSignInRequired: () => recentSignInMessage("Exporting contacts"),
       SignInRequired:
         "You’ve been signed out. Sign in again to export contacts.",
+      TagNotFound:
+        "That tag no longer exists. Clear the tag filter and try again.",
     },
   });
 
@@ -203,6 +215,7 @@ export const ExportContactsDialog = ({
   organization,
   search,
   stale = false,
+  tag,
 }: {
   count: number;
   customFields: readonly ContactField[];
@@ -214,6 +227,7 @@ export const ExportContactsDialog = ({
   organization: Organization;
   search: ContactSearch;
   stale?: boolean;
+  tag?: Tag;
 }) => {
   const formId = useId();
   const toasts = useConfirmationToast();
@@ -232,7 +246,7 @@ export const ExportContactsDialog = ({
     };
   }, []);
 
-  const filterSummary = describeFilters({ customFields, list, search });
+  const filterSummary = describeFilters({ customFields, list, search, tag });
   const countText = `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
 
   const description =

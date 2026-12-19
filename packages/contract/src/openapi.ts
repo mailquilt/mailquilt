@@ -20,8 +20,9 @@ interface ConditionalScopeRequirement {
 }
 
 interface ApiKeyOperationAuth {
-  readonly scope: ApiKeyScope;
+  readonly anyOf?: readonly [ApiKeyScope, ...ApiKeyScope[]];
   readonly conditional?: readonly ConditionalScopeRequirement[];
+  readonly scope?: ApiKeyScope;
 }
 
 const requireScope = (
@@ -31,6 +32,9 @@ const requireScope = (
   (conditional === undefined
     ? { scope }
     : { conditional, scope }) satisfies ApiKeyOperationAuth;
+
+const requireAnyScope = (...anyOf: readonly [ApiKeyScope, ...ApiKeyScope[]]) =>
+  ({ anyOf }) satisfies ApiKeyOperationAuth;
 
 const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.cancel", requireScope("campaigns:write")],
@@ -68,20 +72,25 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
     ]),
   ],
   ["contactImports.upload", requireScope("contacts:write")],
+  ["contacts.addTag", requireAnyScope("contacts:write", "tags:write")],
+  ["contacts.attachTags", requireAnyScope("contacts:write", "tags:write")],
   [
     "contacts.create",
     requireScope("contacts:write", [
       { scope: "lists:write", when: "`listIds` is non-empty" },
     ]),
   ],
+  ["contacts.detachTags", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.get", requireScope("contacts:read")],
   [
     "contacts.list",
     requireScope("contacts:read", [
       { scope: "lists:read", when: "`listId` is provided" },
+      { scope: "tags:read", when: "`tagId` is provided" },
     ]),
   ],
   ["contacts.remove", requireScope("contacts:write")],
+  ["contacts.removeTag", requireAnyScope("contacts:write", "tags:write")],
   ["contacts.unsubscribe", requireScope("contacts:write")],
   ["contacts.update", requireScope("contacts:write")],
   ["images.list", requireScope("campaigns:read")],
@@ -98,6 +107,11 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["suppressions.add", requireScope("suppressions:write")],
   ["suppressions.list", requireScope("suppressions:read")],
   ["suppressions.remove", requireScope("suppressions:write")],
+  ["tags.create", requireScope("tags:write")],
+  ["tags.get", requireScope("tags:read")],
+  ["tags.list", requireScope("tags:read")],
+  ["tags.remove", requireScope("tags:write")],
+  ["tags.update", requireScope("tags:write")],
   ["templates.create", requireScope("campaigns:write")],
   ["templates.createCampaign", requireScope("campaigns:write")],
   ["templates.get", requireScope("campaigns:read")],
@@ -412,7 +426,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.list",
     {
       description:
-        "Returns a cursor-paged list of Contacts (50 per page, newest first) with optional email search, List/Subscription status filters, and typed custom field filters.",
+        "Returns a cursor-paged list of Contacts (50 per page, newest first) with optional email search, List/Subscription status filters, Tag filter (`tagId`), and typed custom field filters.",
       summary: "List Contacts",
     },
   ],
@@ -428,7 +442,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.export",
     {
       description:
-        "Streams a formula-escaped CSV export of Contacts matching the supplied filters. Requires a sign-in within the last 10 minutes.",
+        "Streams a formula-escaped CSV export of Contacts matching the supplied filters (including `tagId`). Requires a sign-in within the last 10 minutes.",
       summary: "Export Contacts as CSV",
     },
   ],
@@ -436,7 +450,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.get",
     {
       description:
-        "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Opt-out state, Suppression state, and engagement summary.",
+        "Returns a single Contact with its custom fields, Subscriptions (with List names and statuses), Tags, Opt-out state, Suppression state, and engagement summary.",
       summary: "Get a Contact",
     },
   ],
@@ -460,8 +474,40 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contacts.remove",
     {
       description:
-        "Permanently deletes a Contact, cascading Subscriptions, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.",
+        "Permanently deletes a Contact, cascading Subscriptions, Tags, custom field values, engagement summary, and confirmation deliveries. Anonymizes `campaign_recipients.email` to `NULL` while preserving Campaign totals and delivery events, and atomically records a non-removable `unsubscribed` Suppression if the Contact had an Opt-out or any unsubscribed Subscription.",
       summary: "Delete a Contact",
+    },
+  ],
+  [
+    "contacts.addTag",
+    {
+      description:
+        "Attaches an existing Tag to a single Contact (up to 50 Tags per Contact; idempotent if already attached).",
+      summary: "Attach a Tag to a Contact",
+    },
+  ],
+  [
+    "contacts.removeTag",
+    {
+      description:
+        "Detaches an existing Tag from a single Contact (idempotent if not attached).",
+      summary: "Detach a Tag from a Contact",
+    },
+  ],
+  [
+    "contacts.attachTags",
+    {
+      description:
+        "Attaches one or more existing Tags to up to 50 Contacts in one atomic set-based operation, enforcing the 50 Tags/Contact limit.",
+      summary: "Bulk attach Tags to Contacts",
+    },
+  ],
+  [
+    "contacts.detachTags",
+    {
+      description:
+        "Detaches one or more existing Tags from up to 50 Contacts in one atomic set-based operation.",
+      summary: "Bulk detach Tags from Contacts",
     },
   ],
   [
@@ -549,6 +595,44 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Enables, disables, or updates the public signup form copy (heading, description, button label, success message) and slug for a List.",
       summary: "Update List signup form",
+    },
+  ],
+  [
+    "tags.list",
+    {
+      description:
+        "Returns all Tags in the Organization with their Contact counts, sorted alphabetically.",
+      summary: "List Tags",
+    },
+  ],
+  [
+    "tags.create",
+    {
+      description:
+        "Creates a new Organization-scoped Tag (1–64 trimmed characters, case-insensitive unique, up to 500 per Organization).",
+      summary: "Create a Tag",
+    },
+  ],
+  [
+    "tags.get",
+    {
+      description: "Returns a single Tag by ID with its Contact count.",
+      summary: "Get a Tag",
+    },
+  ],
+  [
+    "tags.update",
+    {
+      description: "Renames a Tag (case-insensitive unique per Organization).",
+      summary: "Rename a Tag",
+    },
+  ],
+  [
+    "tags.remove",
+    {
+      description:
+        "Deletes a Tag and detaches it from all Contacts without changing any List Subscriptions.",
+      summary: "Delete a Tag",
     },
   ],
   [
@@ -1029,6 +1113,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
     "Named consent groups with per-List double opt-in settings, editable confirmation emails, and public signup forms.",
   ],
   [
+    "tags",
+    "Flat Organization-scoped labels on Contacts (up to 500 per Organization, 50 per Contact) with no consent meaning.",
+  ],
+  [
     "providerConnections",
     "Encrypted credentials, rate limits, and guided setup sessions for Amazon SES, SMTP, and Cloudflare Email (beta).",
   ],
@@ -1063,7 +1151,10 @@ const appendDescription = (existing: string | undefined, note: string) =>
   existing ? `${existing}\n\n${note}` : note;
 
 const describeApiKeyAuth = (auth: ApiKeyOperationAuth) => {
-  const base = `Requires a signed-in session or an Organization API key with the \`${auth.scope}\` scope.`;
+  const base =
+    auth.anyOf !== undefined && auth.anyOf.length > 0
+      ? `Requires a signed-in session or an Organization API key with the ${auth.anyOf.map((scope) => `\`${scope}\``).join(" or ")} scope.`
+      : `Requires a signed-in session or an Organization API key with the \`${auth.scope}\` scope.`;
 
   if (auth.conditional === undefined || auth.conditional.length === 0) {
     return base;

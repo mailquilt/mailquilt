@@ -6,10 +6,13 @@ import { TestClock } from "effect/testing";
 import {
   encodeTypeId,
   newOrganizationId,
+  newTagId,
   OrganizationIdSchema,
+  TagIdSchema,
 } from "./ids.ts";
 
 const isOrganizationId = Schema.is(OrganizationIdSchema);
+const isTagId = Schema.is(TagIdSchema);
 
 describe("prefixed IDs", () => {
   it("encodes a UUID as the TypeID specification's valid-uuidv7 case", () => {
@@ -46,4 +49,14 @@ describe("prefixed IDs", () => {
     assert.isFalse(isOrganizationId("mem_01h455vb4pex5vsknk084sn02q"));
     assert.isFalse(isOrganizationId("org_81h455vb4pex5vsknk084sn02q"));
   });
+
+  it.effect("generates and validates Tag IDs with the tag_ prefix", () =>
+    Effect.gen(function* tagIds() {
+      const id = yield* newTagId;
+
+      assert.isTrue(isTagId(id));
+      assert.isTrue(id.startsWith("tag_"));
+      assert.isFalse(isTagId("lst_01h455vb4pex5vsknk084sn02q"));
+    }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+  );
 });
