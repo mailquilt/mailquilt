@@ -35,7 +35,7 @@ Mailquilt ships a dedicated [`compose.coolify.yaml`](https://github.com/mailquil
     | Cloudflare proxy in front of Coolify | `CF-Connecting-IP` |
     | Caddy (unless configured to overwrite `X-Real-IP`) | Leave empty |
 
-    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.4.0`) and add any optional variables—such as `S3_*` for image uploads, `SYSTEM_MAILER_*`, OAuth credentials, or `OTEL_EXPORTER_OTLP_ENDPOINT`—from the [Configuration Reference](/self-hosting/configuration).
+    You can also pin `MAILQUILT_VERSION` to a release tag (such as `0.5.0` for the default Bun JIT image, or `0.5.0-aot` / `latest-aot` for the experimental low-RAM AOT image—see [Choosing a runtime variant](/self-hosting/docker#choosing-a-runtime-variant-jit-vs-aot)) and add any optional variables—such as `S3_*` for image uploads, `SYSTEM_MAILER_*`, OAuth credentials, or `OTEL_EXPORTER_OTLP_ENDPOINT`—from the [Configuration Reference](/self-hosting/configuration).
 
   </Step>
 

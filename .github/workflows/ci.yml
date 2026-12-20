@@ -171,6 +171,26 @@ jobs:
           '
       - run: docker compose -f compose.coolify.yaml config --quiet
       - run: bun run --filter e2e smoke
+      - name: Verify experimental AOT Docker target builds as non-root without sourcemaps
+        run: |
+          set -euo pipefail
+          docker build --target runtime-aot -t mailquilt-aot-check .
+          uid=$(docker run --rm --entrypoint id mailquilt-aot-check -u)
+          test -n "$uid" && test "$uid" -ne 0
+          docker run --rm --entrypoint sh mailquilt-aot-check -eu -c '
+            test -x /app/mailquilt-server
+            test -x /usr/local/bin/node
+            if [ -e /app/apps/dashboard/dist/server ]; then
+              echo "Unexpected /app/apps/dashboard/dist/server in AOT image" >&2
+              exit 1
+            fi
+            maps=$(find /app -name "*.map")
+            if [ -n "$maps" ]; then
+              echo "Unexpected sourcemap files in AOT image:" >&2
+              printf "%s\n" "$maps" >&2
+              exit 1
+            fi
+          '
       - if: failure()
         run: docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml logs
 
