@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { MailgunConnection } from "./mailgun-connection.ts";
+import { MailtrapConnection } from "./mailtrap-connection.ts";
 import { SesConnection } from "./ses-connection.ts";
 import { SmtpConnection } from "./smtp-connection.ts";
 
@@ -9,6 +10,7 @@ export const ProviderConnectionSchema = Schema.Union([
   SmtpConnection,
   SesConnection,
   MailgunConnection,
+  MailtrapConnection,
 ]);
 
 export type ProviderConnection = typeof ProviderConnectionSchema.Type;

@@ -11,6 +11,7 @@ import {
   DomainName,
   MailAddress,
   MailgunRegionSchema,
+  MailtrapStreamSchema,
   MAX_CREDENTIAL_LENGTH,
   MAX_EMAILS_PER_MINUTE,
   MIN_EMAILS_PER_MINUTE,
@@ -24,6 +25,9 @@ import type {
   MailgunAccount,
   MailgunAccountInspection,
   MailgunRegion,
+  MailtrapAccount,
+  MailtrapAccountInspection,
+  MailtrapStream,
   OrganizationId,
   ProviderSetupSessionId,
   Sender,
@@ -51,6 +55,7 @@ import type {
 } from "./provider-assistants.tsx";
 import {
   MailgunVerifyAndDiscover,
+  MailtrapVerifyAndDiscover,
   SesGuidedSetupCard,
   SesVerifyAndDiscover,
   SmtpPresetStrip,
@@ -61,7 +66,7 @@ import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
 const SignInSchema = Schema.Literals(["keep", "new", "none"]);
 
-const ProviderSchema = Schema.Literals(["smtp", "ses", "mailgun"]);
+const ProviderSchema = Schema.Literals(["smtp", "ses", "mailgun", "mailtrap"]);
 
 const AccessKeySchema = Schema.Literals(["keep", "new"]);
 
@@ -86,6 +91,10 @@ const ConnectionFormValues = Schema.Struct({
   mailgunDomain: Schema.String,
   mailgunApiKeyChoice: AccessKeySchema,
   mailgunApiKey: Schema.String,
+  mailtrapStream: MailtrapStreamSchema,
+  mailtrapDomainId: Schema.NullOr(Schema.Int),
+  mailtrapApiTokenChoice: AccessKeySchema,
+  mailtrapApiToken: Schema.String,
   autoConfigureWebhook: Schema.Boolean,
   emailsPerMinute: Schema.String,
 });
@@ -137,6 +146,9 @@ const REGION_CHANGED_MESSAGE =
 
 const MAILGUN_CHANGED_MESSAGE =
   "You changed the region or sending domain, so enter the Mailgun API key again. Mailquilt only sends it to the domain it was entered for.";
+
+const MAILTRAP_CHANGED_MESSAGE =
+  "You changed the sending stream, so enter the Mailtrap API token again. Mailquilt only sends it to the stream it was entered for.";
 
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
@@ -206,14 +218,24 @@ export interface SavedMailgunAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A connection the form edits: an SMTP server, an Amazon SES account, or a Mailgun domain. */
+/** A Mailtrap account already saved, as the API shows it: its stream, optional domain ID, and webhook status, never its API token. */
+export interface SavedMailtrapAccount {
+  readonly name?: string;
+  readonly from: typeof Sender.Type;
+  readonly mailtrap: typeof MailtrapAccount.Type;
+  readonly emailsPerMinute?: number | null;
+}
+
+/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, or a Mailtrap stream. */
 export type SavedConnection =
   | SavedServer
   | SavedSesAccount
-  | SavedMailgunAccount;
+  | SavedMailgunAccount
+  | SavedMailtrapAccount;
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
   mailgun: MAILGUN_CHANGED_MESSAGE,
+  mailtrap: MAILTRAP_CHANGED_MESSAGE,
   ses: REGION_CHANGED_MESSAGE,
   smtp: SERVER_CHANGED_MESSAGE,
 };
@@ -300,6 +322,11 @@ const isMailgun = (
 ): connection is SavedMailgunAccount =>
   connection !== undefined && "mailgun" in connection;
 
+const isMailtrap = (
+  connection: SavedConnection | undefined
+): connection is SavedMailtrapAccount =>
+  connection !== undefined && "mailtrap" in connection;
+
 const isServer = (
   connection: SavedConnection | undefined
 ): connection is SavedServer =>
@@ -312,6 +339,10 @@ const providerOf = (connection?: SavedConnection) => {
 
   if (isMailgun(connection)) {
     return "mailgun" as const;
+  }
+
+  if (isMailtrap(connection)) {
+    return "mailtrap" as const;
   }
 
   return "smtp" as const;
@@ -370,15 +401,32 @@ const mailgunDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
+const mailtrapDefaultsFor = (connection?: SavedConnection) => {
+  if (!isMailtrap(connection)) {
+    return {
+      mailtrapApiTokenChoice: "new" as const,
+      mailtrapDomainId: null,
+      mailtrapStream: "bulk" as const,
+    };
+  }
+
+  return {
+    mailtrapApiTokenChoice: "keep" as const,
+    mailtrapDomainId: connection.mailtrap.domainId,
+    mailtrapStream: connection.mailtrap.stream,
+  };
+};
+
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
   const mailgunDefaults = mailgunDefaultsFor(connection);
+  const mailtrapDefaults = mailtrapDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
     accessKeyId: "",
-    autoConfigureWebhook: mailgunDefaults.autoConfigureWebhook,
+    autoConfigureWebhook: !isMailgun(connection) && !isMailtrap(connection),
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
@@ -388,6 +436,10 @@ const defaultsFor = (connection?: SavedConnection) => {
     mailgunApiKeyChoice: mailgunDefaults.mailgunApiKeyChoice,
     mailgunDomain: mailgunDefaults.mailgunDomain,
     mailgunRegion: mailgunDefaults.mailgunRegion,
+    mailtrapApiToken: "",
+    mailtrapApiTokenChoice: mailtrapDefaults.mailtrapApiTokenChoice,
+    mailtrapDomainId: mailtrapDefaults.mailtrapDomainId,
+    mailtrapStream: mailtrapDefaults.mailtrapStream,
     name: connection?.name ?? "",
     password: "",
     port: String(server?.smtp.port ?? USUAL_PORT.starttls),
@@ -510,7 +562,8 @@ const sesResultFrom = (
 const resultFrom = (
   value: typeof ConnectionFormValues.Type,
   setupSession?: SesSetupSession,
-  existingRoleMode = false
+  existingRoleMode = false,
+  mailtrapCanAutoConfigure = true
 ) => {
   const from = { email: value.fromEmail, name: value.fromName };
 
@@ -546,6 +599,32 @@ const resultFrom = (
       autoConfigureWebhook: value.autoConfigureWebhook,
       credentials: {
         apiKey: Redacted.make(value.mailgunApiKey.trim()),
+      },
+    } satisfies ConnectionFormResult;
+  }
+
+  if (value.provider === "mailtrap") {
+    const mailtrap = {
+      domainId: value.mailtrapDomainId,
+      stream: value.mailtrapStream,
+    };
+
+    const base = {
+      ...basics,
+      mailtrap,
+      provider: "mailtrap" as const,
+    };
+
+    if (value.mailtrapApiTokenChoice === "keep") {
+      return base satisfies ConnectionFormResult;
+    }
+
+    return {
+      ...base,
+      autoConfigureWebhook:
+        value.autoConfigureWebhook && mailtrapCanAutoConfigure,
+      credentials: {
+        apiToken: Redacted.make(value.mailtrapApiToken.trim()),
       },
     } satisfies ConnectionFormResult;
   }
@@ -602,6 +681,7 @@ const rateIssue = (rate: string) => {
 
 const NAME_EXAMPLE: Record<Provider, string> = {
   mailgun: "Mailgun",
+  mailtrap: "Mailtrap",
   ses: "SES",
   smtp: "Postmark",
 };
@@ -609,6 +689,8 @@ const NAME_EXAMPLE: Record<Provider, string> = {
 const RATE_DESCRIPTION: Record<Provider, string> = {
   mailgun:
     "Leave it empty to send as fast as Mailgun accepts them, or set a cap per minute.",
+  mailtrap:
+    "Leave it empty to send as fast as Mailtrap accepts them, or set a cap per minute.",
   ses: "Leave it empty to keep to your SES account’s own limit, which Mailquilt reads from SES before each batch.",
   smtp: "Leave it empty to send as fast as your server takes them. Set it if your provider limits you, such as Microsoft 365’s 30 a minute.",
 };
@@ -869,6 +951,27 @@ const OptionalMailgunVerify = ({
     />
   );
 
+const OptionalMailtrapVerify = ({
+  getValues,
+  onInspectionChange,
+  onPickDomain,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof MailtrapVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <MailtrapVerifyAndDiscover
+      getValues={getValues}
+      onInspectionChange={onInspectionChange}
+      onPickDomain={onPickDomain}
+      onResetDiscovery={onResetDiscovery}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
 const AutoAddDomainOption = ({
   checked,
   discoveredDomain,
@@ -1034,6 +1137,12 @@ const PROVIDERS = [
   },
   {
     capability:
+      "Supports Bulk and Transactional streams, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
+    label: "Mailtrap",
+    value: "mailtrap",
+  },
+  {
+    capability:
       "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
     label: "SMTP server",
     value: "smtp",
@@ -1042,6 +1151,7 @@ const PROVIDERS = [
 
 const PROVIDER_LABEL: Record<Provider, string> = {
   mailgun: "Mailgun",
+  mailtrap: "Mailtrap",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -1049,6 +1159,8 @@ const PROVIDER_LABEL: Record<Provider, string> = {
 const PROVIDER_CAPABILITY: Record<Provider, string> = {
   mailgun:
     "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
+  mailtrap:
+    "Supports Bulk and Transactional streams, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
   ses: "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
   smtp: "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
 };
@@ -1060,6 +1172,71 @@ const MAILGUN_REGION_OPTIONS: readonly {
   { label: "US", value: "us" },
   { label: "EU", value: "eu" },
 ];
+
+const MAILTRAP_STREAM_OPTIONS: readonly {
+  readonly label: string;
+  readonly value: MailtrapStream;
+}[] = [
+  { label: "Bulk stream", value: "bulk" },
+  { label: "Transactional stream", value: "transactional" },
+];
+
+const mailgunDomainChanged = (
+  connection: SavedConnection | undefined,
+  region: MailgunRegion,
+  domain: string
+) =>
+  isMailgun(connection) &&
+  (region !== connection.mailgun.region ||
+    domain.trim().toLowerCase() !== connection.mailgun.domain);
+
+const mailtrapStreamDidChange = (
+  connection: SavedConnection | undefined,
+  stream: MailtrapStream
+) => isMailtrap(connection) && stream !== connection.mailtrap.stream;
+
+const serverSettingsChanged = (
+  savedServer: SavedServer | undefined,
+  host: string,
+  port: string,
+  security: SmtpSecurity
+) =>
+  savedServer !== undefined &&
+  (host.trim() !== savedServer.smtp.host ||
+    Number(port) !== savedServer.smtp.port ||
+    security !== savedServer.smtp.security);
+
+const FailureBanner = ({ message }: { message: string | undefined }) =>
+  message === undefined ? null : (
+    <Banner role="alert" title={message} variant="error" />
+  );
+
+const WebhookSetupPart = ({
+  children,
+  nested,
+  show,
+}: {
+  children: React.ReactNode;
+  nested: boolean;
+  show: boolean;
+}) =>
+  show ? (
+    <Part
+      about="Keep your sender reputation clean by suppressing addresses that bounce or complain."
+      nested={nested}
+      title="Bounces and complaints"
+    >
+      {children}
+    </Part>
+  ) : null;
+
+const OptionalBlock = ({
+  children,
+  when,
+}: {
+  children: React.ReactNode;
+  when: boolean;
+}) => (when ? children : null);
 
 const ProviderPickerControl = ({
   field,
@@ -1147,6 +1324,42 @@ const MailgunWebhookSection = ({
           Mailquilt adds permanent failure, temporary failure, and complaint
           webhooks without overwriting existing URLs, and seals your HTTP
           webhook signing key for HMAC-SHA256 verification.
+        </p>
+      </div>
+    )}
+  </div>
+);
+
+const MailtrapWebhookSection = ({
+  field,
+  inspection,
+}: {
+  field: AnyFieldApi;
+  inspection: typeof MailtrapAccountInspection.Type | undefined;
+}) => (
+  <div className="rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    {inspection !== undefined && !inspection.canConfigureWebhooks ? (
+      <div>
+        <p className="text-sm font-medium text-kumo-strong">
+          Manual webhook setup after connecting
+        </p>
+        <p className="mt-1 text-sm text-pretty text-kumo-subtle">
+          This API token cannot configure account webhooks automatically. You
+          can connect and send now, then add your Mailtrap webhook URL and
+          signing secret from Bounces and complaints.
+        </p>
+      </div>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        <Checkbox
+          checked={Boolean(field.state.value)}
+          label="Configure bounce and complaint webhooks automatically when connecting"
+          onCheckedChange={(checked) => field.handleChange(Boolean(checked))}
+        />
+        <p className="text-sm text-pretty text-kumo-subtle">
+          Mailquilt creates a bounce, soft bounce, and spam complaint webhook on
+          this stream and seals the returned signing secret for HMAC-SHA256
+          verification.
         </p>
       </div>
     )}
@@ -1245,6 +1458,9 @@ export const ConnectionForm = ({
   const [mailgunInspection, setMailgunInspection] =
     useState<typeof MailgunAccountInspection.Type>();
 
+  const [mailtrapInspection, setMailtrapInspection] =
+    useState<typeof MailtrapAccountInspection.Type>();
+
   const [sessionFailure, setSessionFailure] =
     useState<SesSetupSessionFailure>();
 
@@ -1278,7 +1494,8 @@ export const ConnectionForm = ({
           resultFrom(
             Schema.decodeSync(ConnectionFormValues)(value),
             setupSession,
-            existingSesRole
+            existingSesRole,
+            mailtrapInspection?.canConfigureWebhooks !== false
           ),
           {
             clearSetupSession: (expectedSessionId) => {
@@ -1348,18 +1565,25 @@ export const ConnectionForm = ({
   };
 
   const serverChanged = (values: typeof form.state.values) =>
-    savedServer !== undefined &&
-    (values.host.trim() !== savedServer.smtp.host ||
-      Number(values.port) !== savedServer.smtp.port ||
-      values.security !== savedServer.smtp.security);
+    serverSettingsChanged(
+      savedServer,
+      values.host,
+      values.port,
+      values.security
+    );
 
   const regionChanged = (values: typeof form.state.values) =>
     isSes(connection) && values.region !== connection.ses.region;
 
   const mailgunTargetChanged = (values: typeof form.state.values) =>
-    isMailgun(connection) &&
-    (values.mailgunRegion !== connection.mailgun.region ||
-      values.mailgunDomain.trim().toLowerCase() !== connection.mailgun.domain);
+    mailgunDomainChanged(
+      connection,
+      values.mailgunRegion,
+      values.mailgunDomain
+    );
+
+  const mailtrapStreamChanged = (values: typeof form.state.values) =>
+    mailtrapStreamDidChange(connection, values.mailtrapStream);
 
   const requireNewSignInIfServerChanged = () => {
     if (
@@ -1391,6 +1615,15 @@ export const ConnectionForm = ({
     }
   };
 
+  const requireNewMailtrapTokenIfStreamChanged = () => {
+    if (
+      form.getFieldValue("mailtrapApiTokenChoice") === "keep" &&
+      mailtrapStreamChanged(form.state.values)
+    ) {
+      form.setFieldValue("mailtrapApiTokenChoice", "new");
+    }
+  };
+
   const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
   const isSesRole = sesAuthMode === "iam-role";
 
@@ -1411,16 +1644,14 @@ export const ConnectionForm = ({
     </Button>
   );
 
-  const failure = (provider: Provider) => {
-    const message = failureMessage(
-      provider,
-      provider === "ses" ? sesAuthMode : undefined
-    );
-
-    return message === undefined ? null : (
-      <Banner role="alert" title={message} variant="error" />
-    );
-  };
+  const failure = (provider: Provider) => (
+    <FailureBanner
+      message={failureMessage(
+        provider,
+        provider === "ses" ? sesAuthMode : undefined
+      )}
+    />
+  );
 
   const smtpSections = (
     <>
@@ -1947,7 +2178,7 @@ export const ConnectionForm = ({
         nested={nested}
         title="API key"
       >
-        {isMailgun(connection) ? (
+        <OptionalBlock when={isMailgun(connection)}>
           <form.Field
             name="mailgunApiKeyChoice"
             validators={{
@@ -1962,7 +2193,7 @@ export const ConnectionForm = ({
               <SavedSecretChoice field={field} legend="Saved API key" />
             )}
           </form.Field>
-        ) : null}
+        </OptionalBlock>
         <form.Subscribe selector={(state) => state.values.mailgunApiKeyChoice}>
           {(choice) =>
             choice === "new" ? (
@@ -2025,36 +2256,183 @@ export const ConnectionForm = ({
           }
         </form.Subscribe>
       </Part>
-      {chooseProvider ? (
-        <Part
-          about="Keep your sender reputation clean by suppressing addresses that bounce or complain."
-          nested={nested}
-          title="Bounces and complaints"
-        >
-          <form.Field name="autoConfigureWebhook">
-            {(field) => (
-              <MailgunWebhookSection
-                field={field}
-                inspection={mailgunInspection}
-              />
-            )}
-          </form.Field>
-        </Part>
-      ) : null}
+      <WebhookSetupPart nested={nested} show={chooseProvider}>
+        <form.Field name="autoConfigureWebhook">
+          {(field) => (
+            <MailgunWebhookSection
+              field={field}
+              inspection={mailgunInspection}
+            />
+          )}
+        </form.Field>
+      </WebhookSetupPart>
     </>
   );
 
-  const sectionsFor = (provider: Provider) => {
-    if (provider === "ses") {
-      return sesSections;
-    }
+  const mailtrapSections = (
+    <>
+      <Part
+        about="Which Mailtrap sending stream Mailquilt delivers through."
+        nested={nested}
+        title="Sending stream"
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewMailtrapTokenIfStreamChanged();
+              setMailtrapInspection(undefined);
+              form.setFieldValue("mailtrapDomainId", null);
+              clearDiscoveredDomain();
+            },
+          }}
+          name="mailtrapStream"
+        >
+          {(field) => {
+            const stream = Schema.decodeUnknownSync(MailtrapStreamSchema)(
+              field.state.value
+            );
 
-    if (provider === "mailgun") {
-      return mailgunSections;
-    }
+            return (
+              <div className="flex flex-col gap-1.5">
+                <Radio.Group
+                  appearance="segmented"
+                  legend="Stream"
+                  name={field.name}
+                  onValueChange={(value) =>
+                    field.handleChange(
+                      Schema.decodeUnknownSync(MailtrapStreamSchema)(value)
+                    )
+                  }
+                  value={stream}
+                >
+                  {MAILTRAP_STREAM_OPTIONS.map((option) => (
+                    <Radio.Item
+                      key={option.value}
+                      label={option.label}
+                      value={option.value}
+                    />
+                  ))}
+                </Radio.Group>
+                <p className="text-sm text-pretty text-kumo-subtle">
+                  Bulk stream (bulk.api.mailtrap.io) is required for Campaigns
+                  and newsletters. Transactional stream (send.api.mailtrap.io)
+                  is for receipts and alerts.
+                </p>
+              </div>
+            );
+          }}
+        </form.Field>
+      </Part>
+      <Part
+        about="Stored encrypted. Mailquilt never shows it again, not even to you."
+        nested={nested}
+        title="API token"
+      >
+        <OptionalBlock when={isMailtrap(connection)}>
+          <form.Field
+            name="mailtrapApiTokenChoice"
+            validators={{
+              onSubmit: ({ fieldApi, value }) =>
+                value === "keep" &&
+                mailtrapStreamChanged(fieldApi.form.state.values)
+                  ? issue(MAILTRAP_CHANGED_MESSAGE)
+                  : undefined,
+            }}
+          >
+            {(field) => (
+              <SavedSecretChoice field={field} legend="Saved API token" />
+            )}
+          </form.Field>
+        </OptionalBlock>
+        <form.Subscribe
+          selector={(state) => state.values.mailtrapApiTokenChoice}
+        >
+          {(choice) =>
+            choice === "new" ? (
+              <>
+                <form.Field
+                  listeners={{
+                    onChange: () => {
+                      setMailtrapInspection(undefined);
 
-    return smtpSections;
+                      if (chooseProvider) {
+                        form.setFieldValue("mailtrapDomainId", null);
+                      }
+
+                      clearDiscoveredDomain();
+                    },
+                  }}
+                  name="mailtrapApiToken"
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      accessKeyIssue(value, "Enter the Mailtrap API token."),
+                  }}
+                >
+                  {(field) => (
+                    <PasswordField
+                      autoComplete="new-password"
+                      className={FIELD}
+                      field={field}
+                      label="Mailtrap API token"
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe
+                  selector={(state) =>
+                    `${state.values.mailtrapStream}|${state.values.mailtrapApiToken}`
+                  }
+                >
+                  {(mailtrapKey) => (
+                    <OptionalMailtrapVerify
+                      getValues={() => ({
+                        apiToken: form.getFieldValue("mailtrapApiToken"),
+                        stream: form.getFieldValue("mailtrapStream"),
+                      })}
+                      onInspectionChange={setMailtrapInspection}
+                      onPickDomain={(picked, discovered) => {
+                        form.setFieldValue("mailtrapDomainId", picked.id);
+                        form.setFieldValue(
+                          "fromEmail",
+                          senderEmailForIdentity(
+                            form.getFieldValue("fromEmail"),
+                            { identity: picked.domain, type: "DOMAIN" }
+                          )
+                        );
+                        onDiscoveredDomain?.(discovered);
+                      }}
+                      onResetDiscovery={clearDiscoveredDomain}
+                      organizationId={assistantOrgId}
+                      resetKey={mailtrapKey}
+                    />
+                  )}
+                </form.Subscribe>
+              </>
+            ) : null
+          }
+        </form.Subscribe>
+      </Part>
+      <WebhookSetupPart nested={nested} show={chooseProvider}>
+        <form.Field name="autoConfigureWebhook">
+          {(field) => (
+            <MailtrapWebhookSection
+              field={field}
+              inspection={mailtrapInspection}
+            />
+          )}
+        </form.Field>
+      </WebhookSetupPart>
+    </>
+  );
+
+  const sectionsByProvider: Record<Provider, React.ReactNode> = {
+    mailgun: mailgunSections,
+    mailtrap: mailtrapSections,
+    ses: sesSections,
+    smtp: smtpSections,
   };
+
+  const sectionsFor = (provider: Provider) => sectionsByProvider[provider];
 
   const handleProviderChange = (
     field: AnyFieldApi,
@@ -2076,6 +2454,7 @@ export const ConnectionForm = ({
     setupSessionIdRef.current = undefined;
     setSetupSession(undefined);
     setMailgunInspection(undefined);
+    setMailtrapInspection(undefined);
     setSessionFailure(undefined);
     clearAutoFilledConfigSet();
     clearDiscoveredDomain();

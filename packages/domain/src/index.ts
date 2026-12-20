@@ -656,11 +656,28 @@ export { MailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
 
 export type { MailgunRegion } from "./mailgun-connection.ts";
 
+export {
+  MAILTRAP_WEBHOOK_SETUP_LIMIT,
+  MailtrapAccount,
+  MailtrapConnection,
+  MailtrapCredentials,
+  MailtrapStreamSchema,
+  MailtrapWebhookSetupResult,
+  MailtrapWebhookSigningSecretInput,
+  StoredMailtrapCredentials,
+} from "./mailtrap-connection.ts";
+
+export { MailtrapNotificationsUrl } from "./mailtrap-notifications-url.ts";
+
+export type { MailtrapStream } from "./mailtrap-connection.ts";
+
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 
 export {
   MailgunAccountInspection,
   MailgunDiscoveredDomain,
+  MailtrapAccountInspection,
+  MailtrapDiscoveredDomain,
   PROVIDER_INSPECT_LIMIT,
   ProviderInspectionResult,
   SES_IDENTITY_CREATE_LIMIT,

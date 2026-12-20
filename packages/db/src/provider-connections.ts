@@ -13,6 +13,7 @@ import type { OrganizationId } from "@repo/domain";
 import {
   CredentialsRequired,
   MailgunAccount,
+  MailtrapAccount,
   newProviderConnectionId,
   normalizeSenderName,
   ProviderConnectionSchema,
@@ -21,6 +22,7 @@ import {
   SmtpCredentials,
   SmtpServer,
   StoredMailgunCredentials,
+  StoredMailtrapCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
@@ -43,7 +45,7 @@ import { providerConnections, sendSlots } from "./schema.ts";
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["ses", "smtp", "mailgun"])
+  Schema.Literals(["ses", "smtp", "mailgun", "mailtrap"])
 );
 
 const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
@@ -59,6 +61,22 @@ const MailgunCredentialsJson = Schema.fromJsonString(StoredMailgunCredentials);
 const encodeMailgunCredentials = Schema.encodeEffect(MailgunCredentialsJson);
 
 const decodeMailgunCredentials = Schema.decodeEffect(MailgunCredentialsJson);
+
+const StoredMailtrapAccountJson = Schema.toCodecJson(MailtrapAccount);
+
+const decodeStoredMailtrapAccountJson = Schema.decodeUnknownEffect(
+  StoredMailtrapAccountJson
+);
+
+const encodeMailtrapAccount = Schema.encodeEffect(MailtrapAccount);
+
+const MailtrapCredentialsJson = Schema.fromJsonString(
+  StoredMailtrapCredentials
+);
+
+const encodeMailtrapCredentials = Schema.encodeEffect(MailtrapCredentialsJson);
+
+const decodeMailtrapCredentials = Schema.decodeEffect(MailtrapCredentialsJson);
 
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
@@ -117,6 +135,10 @@ type NewCredentials =
   | {
       readonly provider: "mailgun";
       readonly credentials: typeof StoredMailgunCredentials.Type;
+    }
+  | {
+      readonly provider: "mailtrap";
+      readonly credentials: typeof StoredMailtrapCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
@@ -135,6 +157,15 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       : Option.some<NewCredentials>({
           credentials: changes.credentials,
           provider: "mailgun",
+        });
+  }
+
+  if (changes.provider === "mailtrap") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "mailtrap",
         });
   }
 
@@ -160,6 +191,14 @@ const settingsOf = (target: Target) =>
       });
     }
 
+    if (target.provider === "mailtrap") {
+      return yield* encodeMailtrapAccount({
+        domainId: target.mailtrap.domainId ?? null,
+        stream: target.mailtrap.stream,
+        webhookConfigured: target.mailtrap.webhookConfigured ?? false,
+      });
+    }
+
     return yield* encodeServer(target.smtp);
   }).pipe(Effect.orDie);
 
@@ -173,6 +212,12 @@ const credentialsJsonOf = (target: NewCredentials) =>
 
       if (target.provider === "mailgun") {
         return Option.some(yield* encodeMailgunCredentials(target.credentials));
+      }
+
+      if (target.provider === "mailtrap") {
+        return Option.some(
+          yield* encodeMailtrapCredentials(target.credentials)
+        );
       }
 
       if (Option.isNone(target.credentials)) {
@@ -254,6 +299,13 @@ const toConnection = (row: ConnectionRow) =>
       return yield* decodeConnection({
         ...basics,
         mailgun: yield* decodeStoredMailgunAccountJson(row.settings),
+      });
+    }
+
+    if (row.provider === "mailtrap") {
+      return yield* decodeConnection({
+        ...basics,
+        mailtrap: yield* decodeStoredMailtrapAccountJson(row.settings),
       });
     }
 
@@ -399,6 +451,101 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const preserveMailtrapWebhookOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<
+        ProviderConnectionChanges,
+        { readonly provider: "mailtrap" }
+      >,
+      initialSettings: typeof MailtrapAccount.Encoded,
+      initialEntered: Option.Option<NewCredentials>
+    ) =>
+      Effect.gen(function* preserveMailtrapState() {
+        const [existing] = yield* db
+          .select({
+            credentials: providerConnections.credentials,
+            credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        if (existing === undefined || existing.provider !== "mailtrap") {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        const existingAccount = yield* decodeStoredMailtrapAccountJson(
+          existing.settings
+        ).pipe(Effect.orDie);
+
+        const sameStream = existingAccount.stream === changes.mailtrap.stream;
+
+        if (!sameStream) {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        let entered = initialEntered;
+
+        let webhookConfigured =
+          changes.mailtrap.webhookConfigured ??
+          existingAccount.webhookConfigured;
+
+        if (
+          changes.credentials !== "keep" &&
+          changes.credentials.webhookSigningSecret === undefined &&
+          existing.credentials !== null &&
+          existing.credentialsKeyVersion !== null
+        ) {
+          const openedExisting = yield* cipher
+            .open(
+              {
+                keyVersion: existing.credentialsKeyVersion,
+                value: existing.credentials,
+              },
+              sealedFor(organization, id)
+            )
+            .pipe(
+              Effect.flatMap((json) =>
+                withoutCredentials(
+                  decodeMailtrapCredentials(Redacted.value(json))
+                )
+              ),
+              Effect.asSome,
+              Effect.catchTag("CredentialsUnreadable", () => Effect.succeedNone)
+            );
+
+          if (
+            Option.isSome(openedExisting) &&
+            openedExisting.value.webhookSigningSecret !== undefined
+          ) {
+            entered = Option.some<NewCredentials>({
+              credentials: {
+                apiToken: changes.credentials.apiToken,
+                webhookSigningSecret: openedExisting.value.webhookSigningSecret,
+              },
+              provider: "mailtrap",
+            });
+          } else if (Option.isNone(openedExisting)) {
+            webhookConfigured = changes.mailtrap.webhookConfigured ?? false;
+          }
+        }
+
+        const settings = yield* encodeMailtrapAccount({
+          domainId:
+            changes.mailtrap.domainId === undefined
+              ? existingAccount.domainId
+              : changes.mailtrap.domainId,
+          stream: changes.mailtrap.stream,
+          webhookConfigured,
+        }).pipe(Effect.orDie);
+
+        return { entered, settings };
+      });
+
     return {
       all: Effect.gen(function* allConnections() {
         const organization = yield* currentOrganizationId;
@@ -468,7 +615,8 @@ export const ProviderConnectionsLive = Layer.effect(
 
                 const id =
                   (connection.provider === "ses" ||
-                    connection.provider === "mailgun") &&
+                    connection.provider === "mailgun" ||
+                    connection.provider === "mailtrap") &&
                   connection.reservedId !== undefined
                     ? connection.reservedId
                     : yield* newProviderConnectionId.pipe(
@@ -728,24 +876,42 @@ export const ProviderConnectionsLive = Layer.effect(
 
                 const initialEntered = enteredCredentials(changes);
 
-                const { entered, settings } =
-                  changes.provider === "mailgun"
-                    ? yield* preserveMailgunWebhookOnUpdate(
-                        organization,
-                        id,
-                        changes,
-                        yield* encodeMailgunAccount({
-                          domain: changes.mailgun.domain,
-                          region: changes.mailgun.region,
-                          webhookConfigured:
-                            changes.mailgun.webhookConfigured ?? false,
-                        }).pipe(Effect.orDie),
-                        initialEntered
-                      )
-                    : {
-                        entered: initialEntered,
-                        settings: yield* settingsOf(changes),
-                      };
+                let entered = initialEntered;
+                let settings: unknown;
+
+                if (changes.provider === "mailgun") {
+                  const preserved = yield* preserveMailgunWebhookOnUpdate(
+                    organization,
+                    id,
+                    changes,
+                    yield* encodeMailgunAccount({
+                      domain: changes.mailgun.domain,
+                      region: changes.mailgun.region,
+                      webhookConfigured:
+                        changes.mailgun.webhookConfigured ?? false,
+                    }).pipe(Effect.orDie),
+                    initialEntered
+                  );
+
+                  ({ entered, settings } = preserved);
+                } else if (changes.provider === "mailtrap") {
+                  const preserved = yield* preserveMailtrapWebhookOnUpdate(
+                    organization,
+                    id,
+                    changes,
+                    yield* encodeMailtrapAccount({
+                      domainId: changes.mailtrap.domainId ?? null,
+                      stream: changes.mailtrap.stream,
+                      webhookConfigured:
+                        changes.mailtrap.webhookConfigured ?? false,
+                    }).pipe(Effect.orDie),
+                    initialEntered
+                  );
+
+                  ({ entered, settings } = preserved);
+                } else {
+                  settings = yield* settingsOf(changes);
+                }
 
                 const credentials = Option.isSome(entered)
                   ? yield* sealedColumns(organization, id, entered.value)
@@ -774,6 +940,10 @@ export const ProviderConnectionsLive = Layer.effect(
                       sql`${providerConnections.settings}->>'region' = ${changes.mailgun.region}`,
                       sql`${providerConnections.settings}->>'domain' = ${changes.mailgun.domain}`
                     );
+                  }
+
+                  if (changes.provider === "mailtrap") {
+                    return sql`${providerConnections.settings}->>'stream' = ${changes.mailtrap.stream}`;
                   }
 
                   return sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
@@ -933,6 +1103,105 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      updateMailtrapWebhookConfig: (id, config) =>
+        Effect.gen(function* updateMailtrapWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateWebhookInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [row] = yield* db
+                  .select({
+                    ...connectionColumns,
+                    credentials: providerConnections.credentials,
+                    credentialsKeyVersion:
+                      providerConnections.credentialsKeyVersion,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  row.provider !== "mailtrap" ||
+                  row.credentials === null ||
+                  row.credentialsKeyVersion === null
+                ) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const existingJson = Redacted.value(
+                  yield* cipher.open(
+                    {
+                      keyVersion: row.credentialsKeyVersion,
+                      value: row.credentials,
+                    },
+                    sealedFor(organization, id)
+                  )
+                );
+
+                const existingCredentials = yield* withoutCredentials(
+                  decodeMailtrapCredentials(existingJson)
+                );
+
+                const existingAccount = yield* decodeStoredMailtrapAccountJson(
+                  row.settings
+                ).pipe(Effect.orDie);
+
+                const sealed = yield* sealedColumns(organization, id, {
+                  credentials: {
+                    apiToken: existingCredentials.apiToken,
+                    webhookSigningSecret: config.webhookSigningSecret,
+                  },
+                  provider: "mailtrap",
+                });
+
+                const updatedSettings = yield* encodeMailtrapAccount({
+                  ...existingAccount,
+                  webhookConfigured: config.webhookConfigured,
+                }).pipe(Effect.orDie);
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...sealed,
+                    settings: updatedSettings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const decoded = yield* toConnection(updated);
+
+                if (decoded.provider !== "mailtrap") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated Mailtrap connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       withCredentials: (id) =>
         Effect.gen(function* connectionWithCredentials() {
           const organization = yield* currentOrganizationId;
@@ -994,6 +1263,18 @@ export const ProviderConnectionsLive = Layer.effect(
               connection,
               credentials,
               provider: "mailgun",
+            } satisfies ProviderConnectionWithCredentials;
+          }
+
+          if (connection.provider === "mailtrap") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(Effect.fromOption(json), decodeMailtrapCredentials)
+            );
+
+            return {
+              connection,
+              credentials,
+              provider: "mailtrap",
             } satisfies ProviderConnectionWithCredentials;
           }
 

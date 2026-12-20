@@ -15,7 +15,10 @@ import {
 import type {
   MailgunConnection,
   MailgunWebhookSetupResult,
+  MailtrapConnection,
+  MailtrapWebhookSetupResult,
   Organization,
+  ProviderConnection,
   ProviderConnectionId,
   SesConnection,
 } from "@repo/domain";
@@ -43,9 +46,12 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { DoneLine } from "./provider-assistants.tsx";
 import {
   useConfigureMailgunWebhooks,
+  useConfigureMailtrapWebhooks,
   useMailgunNotificationsUrl,
+  useMailtrapNotificationsUrl,
   useProviderConnections,
   useSaveMailgunSigningKey,
+  useSaveMailtrapSigningSecret,
   useSesNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
@@ -182,11 +188,13 @@ const SIGNING_KEY_FIELD =
 const mailgunWebhooksConsoleUrl = (domain: string) =>
   `https://app.mailgun.com/mg/sending/${encodeURIComponent(domain)}/webhooks`;
 
-const signingKeyIssue = (value: string) => {
+const MAILTRAP_WEBHOOKS_CONSOLE_URL = "https://mailtrap.io/sending/webhooks";
+
+const signingSecretIssue = (value: string, label: string) => {
   const trimmed = value.trim();
 
   if (trimmed === "") {
-    return { message: "Enter the Mailgun HTTP webhook signing key." };
+    return { message: `Enter the ${label}.` };
   }
 
   if (trimmed.length > MAX_CREDENTIAL_LENGTH) {
@@ -198,7 +206,11 @@ const signingKeyIssue = (value: string) => {
     : { message: "Use only printable ASCII characters without line breaks." };
 };
 
-const mailgunWebhookError = (error: Error, action: string) => {
+const webhookActionError = (
+  error: Error,
+  action: string,
+  providerLabel: string
+) => {
   if (error instanceof SendFailed) {
     return error.detail;
   }
@@ -207,8 +219,7 @@ const mailgunWebhookError = (error: Error, action: string) => {
     fallback:
       "Mailquilt couldn’t reach its server. Check your connection, then try again.",
     overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can manage Mailgun webhooks.",
+      InsufficientRole: `Only an organization owner or admin can manage ${providerLabel} webhooks.`,
       ProviderConnectionNotFound:
         "This connection no longer exists. Someone may have deleted it.",
       RateLimited: (failure) => rateLimitedMessage(failure),
@@ -222,7 +233,8 @@ const NotificationsAddress = ({
 }: {
   address:
     | ReturnType<typeof useSesNotificationsUrl>
-    | ReturnType<typeof useMailgunNotificationsUrl>;
+    | ReturnType<typeof useMailgunNotificationsUrl>
+    | ReturnType<typeof useMailtrapNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
@@ -483,9 +495,10 @@ const MailgunBounces = ({
         {configure.isError ? (
           <Banner
             role="alert"
-            title={mailgunWebhookError(
+            title={webhookActionError(
               configure.error,
-              "Configuring Mailgun webhooks"
+              "Configuring Mailgun webhooks",
+              "Mailgun"
             )}
             variant="error"
           />
@@ -534,7 +547,10 @@ const MailgunBounces = ({
       >
         <form.Field
           name="httpSigningKey"
-          validators={{ onSubmit: ({ value }) => signingKeyIssue(value) }}
+          validators={{
+            onSubmit: ({ value }) =>
+              signingSecretIssue(value, "Mailgun HTTP webhook signing key"),
+          }}
         >
           {(field) => (
             <PasswordField
@@ -549,9 +565,10 @@ const MailgunBounces = ({
         {saveKey.isError ? (
           <Banner
             role="alert"
-            title={mailgunWebhookError(
+            title={webhookActionError(
               saveKey.error,
-              "Saving the Mailgun webhook signing key"
+              "Saving the Mailgun webhook signing key",
+              "Mailgun"
             )}
             variant="error"
           />
@@ -559,9 +576,10 @@ const MailgunBounces = ({
         {configure.isError ? (
           <Banner
             role="alert"
-            title={mailgunWebhookError(
+            title={webhookActionError(
               configure.error,
-              "Configuring Mailgun webhooks"
+              "Configuring Mailgun webhooks",
+              "Mailgun"
             )}
             variant="error"
           />
@@ -597,6 +615,256 @@ const MailgunBounces = ({
   );
 };
 
+const MailtrapBounces = ({
+  address,
+  connection,
+  organization,
+}: {
+  address: ReturnType<typeof useMailtrapNotificationsUrl>;
+  connection: MailtrapConnection;
+  organization: Organization;
+}) => {
+  const configure = useConfigureMailtrapWebhooks(
+    organization.id,
+    connection.id
+  );
+
+  const saveSecret = useSaveMailtrapSigningSecret(
+    organization.id,
+    connection.id
+  );
+
+  const confirmations = useConfirmationToast();
+
+  const [setupOutcome, setSetupOutcome] =
+    useState<typeof MailtrapWebhookSetupResult.Type>();
+
+  const form = useForm({
+    defaultValues: { webhookSigningSecret: "" },
+    onSubmit: ({ formApi, value }) => {
+      if (saveSecret.isPending) {
+        return;
+      }
+
+      setSetupOutcome(undefined);
+      saveSecret.mutate(Redacted.make(value.webhookSigningSecret.trim()), {
+        onSuccess: () => {
+          formApi.reset();
+          confirmations.add({
+            title: "Saved Mailtrap webhook signing secret",
+          });
+        },
+      });
+    },
+  });
+
+  const streamLabel =
+    connection.mailtrap.stream === "bulk" ? "Bulk" : "Transactional";
+
+  const handleAutoSetup = () => {
+    if (configure.isPending) {
+      return;
+    }
+
+    setSetupOutcome(undefined);
+    configure.mutate(undefined, {
+      onSuccess: (result) => {
+        setSetupOutcome(result);
+
+        if (result.webhookConfigured) {
+          confirmations.add({
+            title: `Mailtrap webhooks configured (${streamLabel} stream)`,
+          });
+        }
+      },
+    });
+  };
+
+  if (connection.mailtrap.webhookConfigured) {
+    return (
+      <section
+        aria-labelledby="mailtrap-webhook-status"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="sr-only" id="mailtrap-webhook-status">
+            Mailtrap webhook status
+          </h2>
+          <DoneLine>Webhook configured ({streamLabel} stream)</DoneLine>
+          <Badge variant="outline">HMAC-SHA256 verified</Badge>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          Mailtrap sends bounce, soft bounce, and spam complaint events to this
+          connection’s signed webhook URL. Mailquilt checks every payload’s{" "}
+          <span className="font-mono text-kumo-strong">Mailtrap-Signature</span>{" "}
+          HMAC-SHA256 header before recording it.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending ? "Setting up webhooks…" : "Re-create webhook"}
+          </Button>
+          <ConsoleLink href={MAILTRAP_WEBHOOKS_CONSOLE_URL}>
+            Open Mailtrap webhooks
+          </ConsoleLink>
+        </div>
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring Mailtrap webhooks",
+              "Mailtrap"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic setup couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="mailtrap-manual-setup"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="mailtrap-manual-setup"
+        >
+          Manual webhook setup
+        </h2>
+        <Badge variant="outline">Send-only token</Badge>
+      </div>
+      <p className={`max-w-[42rem] ${BODY}`}>
+        In Mailtrap, create a webhook on the{" "}
+        <span className="font-medium text-kumo-strong">
+          {streamLabel} stream
+        </span>{" "}
+        pointing to this URL for Bounce, Soft Bounce, and Spam Complaint events,
+        then paste the webhook’s signing secret below.
+      </p>
+      <NotificationsAddress address={address} />
+      <form
+        className="flex flex-col gap-3 pt-1"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          name="webhookSigningSecret"
+          validators={{
+            onSubmit: ({ value }) =>
+              signingSecretIssue(value, "Mailtrap webhook signing secret"),
+          }}
+        >
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              className={SIGNING_KEY_FIELD}
+              field={field}
+              label="Mailtrap webhook signing secret"
+              size="base"
+            />
+          )}
+        </form.Field>
+        {saveSecret.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              saveSecret.error,
+              "Saving the Mailtrap webhook signing secret",
+              "Mailtrap"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring Mailtrap webhooks",
+              "Mailtrap"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic setup couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            aria-busy={saveSecret.isPending}
+            type="submit"
+            variant="primary"
+          >
+            {saveSecret.isPending ? "Saving…" : "Save signing secret"}
+          </Button>
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Setting up webhooks…"
+              : "Try automatic setup"}
+          </Button>
+          <ConsoleLink href={MAILTRAP_WEBHOOKS_CONSOLE_URL}>
+            Open Mailtrap webhooks
+          </ConsoleLink>
+        </div>
+      </form>
+    </section>
+  );
+};
+
+const bouncesHeaderDescription = (
+  connection: ProviderConnection | undefined,
+  canManage: boolean
+) => {
+  if (connection === undefined || !canManage) {
+    return "How bounce and complaint notifications reach Mailquilt.";
+  }
+
+  if (connection.provider === "ses") {
+    return "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.";
+  }
+
+  if (connection.provider === "mailgun") {
+    return "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
+  }
+
+  if (connection.provider === "mailtrap") {
+    return "Mailquilt verifies Mailtrap bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
+  }
+
+  return "How bounce and complaint notifications reach Mailquilt.";
+};
+
 const NotHere = ({
   description,
   title,
@@ -616,6 +884,126 @@ const NotHere = ({
     />
   </TableRegion>
 );
+
+const bouncesCrumbs = (
+  connection: ProviderConnection | undefined,
+  canManage: boolean
+) =>
+  connection === undefined || !canManage
+    ? [{ href: "/providers", label: "Providers" }]
+    : [
+        { href: "/providers", label: "Providers" },
+        {
+          href: `/providers/${connection.id}/edit`,
+          label: connection.name,
+        },
+      ];
+
+const BouncesBody = ({
+  canManage,
+  connection,
+  connections,
+  mailgunAddress,
+  mailtrapAddress,
+  organization,
+  sesAddress,
+}: {
+  canManage: boolean;
+  connection: ProviderConnection | undefined;
+  connections: ReturnType<typeof useProviderConnections>;
+  mailgunAddress: ReturnType<typeof useMailgunNotificationsUrl>;
+  mailtrapAddress: ReturnType<typeof useMailtrapNotificationsUrl>;
+  organization: Organization;
+  sesAddress: ReturnType<typeof useSesNotificationsUrl>;
+}) => {
+  if (connections.data === undefined) {
+    return (
+      <TableRegion label="Connection">
+        <LoadFailed
+          onRetry={() => connections.refetch()}
+          retrying={connections.isFetching}
+          title="The connection didn’t load"
+        />
+      </TableRegion>
+    );
+  }
+
+  if (connection === undefined) {
+    return (
+      <NotHere
+        description={`${organization.name} has no such connection. Someone may have deleted it.`}
+        title="This connection isn’t here"
+      />
+    );
+  }
+
+  if (connection.provider === "smtp") {
+    return (
+      <NotHere
+        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, and Mailtrap.`}
+        title="This page is for Amazon SES, Mailgun, and Mailtrap connections"
+      />
+    );
+  }
+
+  if (!canManage) {
+    return (
+      <NotHere
+        description="Only an organization owner or admin can view the notifications address and manage bounce and complaint notifications."
+        title="Admin access required"
+      />
+    );
+  }
+
+  const providerBounces = () => {
+    if (connection.provider === "ses") {
+      return <Steps address={sesAddress} connection={connection} />;
+    }
+
+    if (connection.provider === "mailgun") {
+      return (
+        <MailgunBounces
+          address={mailgunAddress}
+          connection={connection}
+          organization={organization}
+        />
+      );
+    }
+
+    return (
+      <MailtrapBounces
+        address={mailtrapAddress}
+        connection={connection}
+        organization={organization}
+      />
+    );
+  };
+
+  return (
+    <>
+      {providerBounces()}
+      <section
+        aria-labelledby="bounces-after"
+        className="mt-10 border-t border-kumo-hairline pt-6"
+      >
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="bounces-after"
+        >
+          What Mailquilt does with them
+        </h2>
+        <p className={`mt-2 max-w-[42rem] ${BODY}`}>
+          A hard bounce or a spam complaint Suppresses the address at once, and
+          so does a third soft bounce within 7 days. Each shows on Suppressions
+          with its reason.
+        </p>
+        <LinkButton className="mt-4" href="/suppressions" variant="secondary">
+          Go to Suppressions
+        </LinkButton>
+      </section>
+    </>
+  );
+};
 
 /**
  * How to have an SES connection's bounces and complaints reach Mailquilt:
@@ -639,6 +1027,7 @@ export const BouncesPage = ({
   const canManage = hasOrgRole(organization.role, "admin");
   const isSes = connection?.provider === "ses";
   const isMailgun = connection?.provider === "mailgun";
+  const isMailtrap = connection?.provider === "mailtrap";
 
   const sesAddress = useSesNotificationsUrl(
     organization.id,
@@ -659,124 +1048,50 @@ export const BouncesPage = ({
     }
   );
 
-  if (
-    loadingFirstTime(connections) ||
+  const needsMailtrapUrl =
+    isMailtrap && canManage && !connection.mailtrap.webhookConfigured;
+
+  const mailtrapAddress = useMailtrapNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    {
+      enabled: needsMailtrapUrl,
+    }
+  );
+
+  const waitingForAddress =
     (isSes && canManage && loadingFirstTime(sesAddress)) ||
-    (needsMailgunUrl && loadingFirstTime(mailgunAddress))
-  ) {
+    (needsMailgunUrl && loadingFirstTime(mailgunAddress)) ||
+    (needsMailtrapUrl && loadingFirstTime(mailtrapAddress));
+
+  if (loadingFirstTime(connections) || waitingForAddress) {
     return <PageAreaLoading label="Loading the connection" />;
   }
 
-  const crumbs = [
-    { href: "/providers", label: "Providers" },
-    ...(connection === undefined || !canManage
-      ? []
-      : [
-          {
-            href: `/providers/${connection.id}/edit`,
-            label: connection.name,
-          },
-        ]),
-  ];
+  const crumbs = bouncesCrumbs(connection, canManage);
 
-  const readySes = connections.data !== undefined && isSes && canManage;
-  const readyMailgun = connections.data !== undefined && isMailgun && canManage;
-
-  const headerDescription = () => {
-    if (readySes) {
-      return "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.";
-    }
-
-    if (readyMailgun) {
-      return "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
-    }
-
-    return "How bounce and complaint notifications reach Mailquilt.";
-  };
-
-  const body = () => {
-    if (connections.data === undefined) {
-      return (
-        <TableRegion label="Connection">
-          <LoadFailed
-            onRetry={() => connections.refetch()}
-            retrying={connections.isFetching}
-            title="The connection didn’t load"
-          />
-        </TableRegion>
-      );
-    }
-
-    if (connection === undefined) {
-      return (
-        <NotHere
-          description={`${organization.name} has no such connection. Someone may have deleted it.`}
-          title="This connection isn’t here"
-        />
-      );
-    }
-
-    if (connection.provider === "smtp") {
-      return (
-        <NotHere
-          description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES and Mailgun.`}
-          title="This page is for Amazon SES and Mailgun connections"
-        />
-      );
-    }
-
-    if (!canManage) {
-      return (
-        <NotHere
-          description="Only an organization owner or admin can view the notifications address and manage bounce and complaint notifications."
-          title="Admin access required"
-        />
-      );
-    }
-
-    return (
-      <>
-        {connection.provider === "ses" ? (
-          <Steps address={sesAddress} connection={connection} />
-        ) : (
-          <MailgunBounces
-            address={mailgunAddress}
-            connection={connection}
-            organization={organization}
-          />
-        )}
-        <section
-          aria-labelledby="bounces-after"
-          className="mt-10 border-t border-kumo-hairline pt-6"
-        >
-          <h2
-            className="font-display text-display-xs font-semibold text-kumo-strong"
-            id="bounces-after"
-          >
-            What Mailquilt does with them
-          </h2>
-          <p className={`mt-2 max-w-[42rem] ${BODY}`}>
-            A hard bounce or a spam complaint Suppresses the address at once,
-            and so does a third soft bounce within 7 days. Each shows on
-            Suppressions with its reason.
-          </p>
-          <LinkButton className="mt-4" href="/suppressions" variant="secondary">
-            Go to Suppressions
-          </LinkButton>
-        </section>
-      </>
-    );
-  };
+  const description =
+    connections.data === undefined
+      ? "How bounce and complaint notifications reach Mailquilt."
+      : bouncesHeaderDescription(connection, canManage);
 
   return (
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
           crumbs={crumbs}
-          description={headerDescription()}
+          description={description}
           title="Bounces and complaints"
         />
-        {body()}
+        <BouncesBody
+          canManage={canManage}
+          connection={connection}
+          connections={connections}
+          mailgunAddress={mailgunAddress}
+          mailtrapAddress={mailtrapAddress}
+          organization={organization}
+          sesAddress={sesAddress}
+        />
       </div>
     </PageFrame>
   );

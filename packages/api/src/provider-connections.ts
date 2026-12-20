@@ -2,6 +2,7 @@ import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
   configureMailgunWebhooks,
+  configureMailtrapWebhooks,
   createProviderConnection,
   createSesDomainIdentity,
   createSesSetupSession,
@@ -10,9 +11,11 @@ import {
   inspectProviderConnection,
   listProviderConnections,
   mailgunNotificationsUrl,
+  mailtrapNotificationsUrl,
   makeCampaignDefault,
   makeTransactionalDefault,
   saveMailgunWebhookSigningKey,
+  saveMailtrapWebhookSigningSecret,
   sendTestEmail,
   sesNotificationsUrl,
   updateProviderConnection,
@@ -20,7 +23,9 @@ import {
 import type { SesAccount } from "@repo/domain";
 import {
   MAILGUN_WEBHOOK_SETUP_LIMIT,
+  MAILTRAP_WEBHOOK_SETUP_LIMIT,
   MailgunNotificationsUrl,
+  MailtrapNotificationsUrl,
   normalizeSender,
   PROVIDER_INSPECT_LIMIT,
   SES_IDENTITY_CREATE_LIMIT,
@@ -96,6 +101,16 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
+        if (payload.provider === "mailtrap") {
+          return createProviderConnection({
+            ...basics,
+            autoConfigureWebhook: payload.autoConfigureWebhook,
+            credentials: payload.credentials,
+            mailtrap: payload.mailtrap,
+            provider: "mailtrap",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
         return createProviderConnection({
           ...basics,
           credentials: Option.fromUndefinedOr(payload.credentials),
@@ -128,6 +143,15 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             mailgun: payload.mailgun,
             provider: "mailgun",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
+        if (payload.provider === "mailtrap") {
+          return updateProviderConnection(params.providerConnectionId, {
+            ...basics,
+            credentials: payload.credentials ?? "keep",
+            mailtrap: payload.mailtrap,
+            provider: "mailtrap",
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -195,6 +219,33 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           payload.httpSigningKey
         ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
       )
+      .handle("mailtrapNotificationsUrl", ({ params }) =>
+        mailtrapNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new MailtrapNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("configureMailtrapWebhooks", ({ params }) =>
+        configureMailtrapWebhooks(params.providerConnectionId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: MAILTRAP_WEBHOOK_SETUP_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveMailtrapSigningSecret", ({ params, payload }) =>
+        saveMailtrapWebhookSigningSecret(
+          params.providerConnectionId,
+          payload.webhookSigningSecret
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
       .handle("createSesSetupSession", ({ params, payload }) =>
         createSesSetupSession(payload).pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -230,6 +281,14 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               credentials: payload.credentials,
               mailgun: payload.mailgun,
               provider: "mailgun",
+            });
+          }
+
+          if (payload.provider === "mailtrap") {
+            return inspectProviderConnection({
+              credentials: payload.credentials,
+              mailtrap: payload.mailtrap,
+              provider: "mailtrap",
             });
           }
 

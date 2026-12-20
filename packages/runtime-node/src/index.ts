@@ -10,6 +10,8 @@ export { EmailLinksFromEnv } from "./email-links.ts";
 
 export { MailgunProviderLive } from "./mailgun.ts";
 
+export { MailtrapProviderLive } from "./mailtrap.ts";
+
 export { migrateOnBoot } from "./migrate.ts";
 
 export { PostgresPortsLive } from "./postgres.ts";

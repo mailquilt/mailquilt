@@ -33,6 +33,10 @@ const deletedDescription = (
     return `${organization} can’t send through it any more, and its saved API key and webhook signing key are erased. This can’t be undone.`;
   }
 
+  if (connection.provider === "mailtrap") {
+    return `${organization} can’t send through it any more, and its saved API token and webhook signing secret are erased. This can’t be undone.`;
+  }
+
   return connection.signsIn
     ? `${organization} can’t send through it any more, and its saved username and password are erased. This can’t be undone.`
     : `${organization} can’t send through it any more. This can’t be undone.`;

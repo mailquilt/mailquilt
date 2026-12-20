@@ -410,6 +410,18 @@ export type {
   VerifiedMailgunWebhook,
 } from "./mailgun-provider.ts";
 
+export { MailtrapProvider } from "./mailtrap-provider.ts";
+
+export type {
+  MailtrapConfiguredWebhooks,
+  MailtrapConfigureWebhooksInput,
+  MailtrapInspectInput,
+  MailtrapSettings,
+  MailtrapVerifyWebhookInput,
+  VerifiedMailtrapWebhook,
+  VerifiedMailtrapWebhookEvent,
+} from "./mailtrap-provider.ts";
+
 export { SesProvider } from "./ses-provider.ts";
 
 export type { SesSettings } from "./ses-provider.ts";
@@ -420,6 +432,7 @@ export type { SmtpSettings } from "./smtp-provider.ts";
 
 export {
   configureMailgunWebhooks,
+  configureMailtrapWebhooks,
   createProviderConnection,
   createSesDomainIdentity,
   deleteProviderConnection,
@@ -429,6 +442,7 @@ export {
   listProviderConnections,
   ProviderConnections,
   saveMailgunWebhookSigningKey,
+  saveMailtrapWebhookSigningSecret,
   sendTestEmail,
   updateProviderConnection,
 } from "./provider-connections.ts";
@@ -519,6 +533,14 @@ export {
 } from "./mailgun-notifications.ts";
 
 export { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
+
+export {
+  mailtrapNotificationsUrl,
+  receiveMailtrapNotification,
+  verifyMailtrapNotificationsToken,
+} from "./mailtrap-notifications.ts";
+
+export { InvalidMailtrapWebhook } from "./invalid-mailtrap-webhook.ts";
 
 export {
   receiveSesNotification,

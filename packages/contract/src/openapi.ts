@@ -204,6 +204,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.updateTrackingDomain",
   "organizations.verifyTrackingDomain",
   "providerConnections.configureMailgunWebhooks",
+  "providerConnections.configureMailtrapWebhooks",
   "providerConnections.create",
   "providerConnections.createSesDomainIdentity",
   "providerConnections.createSesSetupSession",
@@ -212,9 +213,11 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.inspect",
   "providerConnections.list",
   "providerConnections.mailgunNotificationsUrl",
+  "providerConnections.mailtrapNotificationsUrl",
   "providerConnections.makeCampaignDefault",
   "providerConnections.makeTransactionalDefault",
   "providerConnections.saveMailgunSigningKey",
+  "providerConnections.saveMailtrapSigningSecret",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.update",
@@ -1079,7 +1082,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.create",
     {
       description:
-        "Creates an Amazon SES, Mailgun, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Creates an Amazon SES, Mailgun, Mailtrap, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Create a Provider Connection",
     },
   ],
@@ -1087,7 +1090,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.update",
     {
       description:
-        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, or Mailgun region/domain requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, Mailgun region/domain, or Mailtrap stream requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Update a Provider Connection",
     },
   ],
@@ -1148,6 +1151,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "providerConnections.mailtrapNotificationsUrl",
+    {
+      description:
+        "Returns the signed Mailtrap webhook URL for a Mailtrap Provider Connection's bounce and complaint notifications. Requires admin or owner role.",
+      summary: "Get Mailtrap notifications URL",
+    },
+  ],
+  [
+    "providerConnections.configureMailtrapWebhooks",
+    {
+      description:
+        "Automatically registers Mailtrap bounce and complaint webhooks for a Mailtrap Provider Connection and seals its webhook signing secret. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Configure Mailtrap webhooks",
+    },
+  ],
+  [
+    "providerConnections.saveMailtrapSigningSecret",
+    {
+      description:
+        "Saves a Mailtrap webhook signing secret manually for a Mailtrap Provider Connection (used with narrow send-only API tokens). Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Save Mailtrap webhook signing secret",
+    },
+  ],
+  [
     "providerConnections.createSesSetupSession",
     {
       description:
@@ -1167,7 +1194,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.inspect",
     {
       description:
-        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, or discovering Mailgun domains and DKIM selectors. Requires admin or owner role.",
+        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, or discovering Mailgun/Mailtrap domains and DKIM selectors. Requires admin or owner role.",
       summary: "Inspect Provider credentials",
     },
   ],
@@ -1610,7 +1637,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "providerConnections",
-    "Encrypted credentials, rate limits, domain discovery, and webhook/guided setup for Amazon SES, Mailgun, and SMTP.",
+    "Encrypted credentials, rate limits, domain discovery, and webhook/guided setup for Amazon SES, Mailgun, Mailtrap, and SMTP.",
   ],
   [
     "securityEvents",
@@ -1626,7 +1653,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "transactional",
-    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun bounce and complaint feedback.",
+    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Mailtrap bounce and complaint feedback.",
   ],
   [
     "templates",
