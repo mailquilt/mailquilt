@@ -17,8 +17,8 @@ import {
   useAddressCheckSettings,
   useUpdateAddressCheckSettings,
 } from "./address-checks-api.ts";
+import { AddressVerificationIntegrationCard } from "./address-verification-integration-card.tsx";
 import { hasOrgRole } from "./roles.ts";
-import { ZeroBounceIntegrationCard } from "./zerobounce-integration-card.tsx";
 
 type CheckKey = keyof AddressCheckSettings;
 
@@ -61,7 +61,7 @@ const ACTION_LABELS: Record<AddressCheckAction, string> = {
 
 const activeToneClass = (action: AddressCheckAction) => {
   if (action === "block") {
-    return "text-(--mq-danger-button)";
+    return "text-kumo-danger";
   }
 
   if (action === "flag") {
@@ -293,7 +293,7 @@ export const AddressChecksTab = ({
           </div>
         </LayerCard.Primary>
       </LayerCard>
-      <ZeroBounceIntegrationCard organization={organization} />
+      <AddressVerificationIntegrationCard organization={organization} />
     </div>
   );
 };

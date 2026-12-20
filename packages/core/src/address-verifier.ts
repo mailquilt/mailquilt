@@ -94,8 +94,8 @@ export const applyVerificationVerdict = (input: {
 
 /**
  * Vendor-neutral port for optional customer-owned third-party email address
- * verification integrations (starting with ZeroBounce). API keys are passed
- * strictly as `Redacted` values and never returned or logged.
+ * verification integrations (ZeroBounce, MillionVerifier, and Bouncer). API
+ * keys are passed strictly as `Redacted` values and never returned or logged.
  */
 export class AddressVerifier extends Context.Service<
   AddressVerifier,

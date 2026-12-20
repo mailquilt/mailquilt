@@ -61,9 +61,10 @@ complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
   title="Suppressions and Opt-outs are never blocked by hygiene checks"
 >
   Built-in address checks (MX, disposable, or role-address rules) and optional
-  ZeroBounce verification apply only to `subscribed` and `non_subscribed` rows.
-  Hard bounces, complaints, opt-outs, and unsubscribes are always recorded so
-  your protection history is never skipped.
+  third-party verification (ZeroBounce, MillionVerifier, or Bouncer) apply only
+  to `subscribed` and `non_subscribed` rows. Hard bounces, complaints, opt-outs,
+  and unsubscribes are always recorded so your protection history is never
+  skipped.
 </Callout>
 
 ## Limits and ZIP safety checks
@@ -72,7 +73,7 @@ complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
 - **ZIP archive defenses (Mailchimp):** Mailquilt validates ZIP uploads in memory with strict safety limits—at most **64 entries**, **25 MiB** uncompressed per entry, **50 MiB** total uncompressed across the archive, a **100×** compression-ratio ceiling (checked on entries over 64 KiB), and rejection of path traversal (`..`), absolute paths, symlinks, NUL bytes, and nested archives (`.zip`, `.gz`, `.tar`, etc.).
 - **Pending mapping expiry:** Uploaded imports waiting in `pending_mapping` are retained for **24 hours** before daily maintenance cleans up their staged rows.
 - **Double opt-in tip during migration:** If you are migrating Contacts who already opted in on your previous platform, make sure your target List has **double opt-in turned off** before starting the import—otherwise every imported `subscribed` row enters `pending` and sends a confirmation email. Re-enable double opt-in for new signups after the migration finishes.
-- **Optional ZeroBounce verification:** If you connected your own ZeroBounce API key under **Organization settings → Address checks**, Mailquilt shows an exact pre-import credit estimate (`GET /contact-imports/:importId/verification-estimate`) accounting for deduplication, 90-day cached verdicts, and `onlyUnmailed`, and lets you skip verification on a specific import (`skipAddressVerification: true`).
+- **Optional third-party address verification:** If you connected your own ZeroBounce, MillionVerifier, or Bouncer API key under **Organization settings → Address checks**, Mailquilt shows an exact pre-import credit estimate (`GET /contact-imports/:importId/verification-estimate`) accounting for deduplication, 90-day cached verdicts, and `onlyUnmailed`, and lets you skip verification on a specific import (`skipAddressVerification: true`).
 
 ## Recommended migration checklist
 

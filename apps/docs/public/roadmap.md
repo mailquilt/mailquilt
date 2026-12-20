@@ -18,7 +18,7 @@
 ## Phase 2 · Building Next — Replace Sendy, listmonk, Mailchimp & Kit
 
 - **Exit bar:** Paid hosted launch (after core Automations ship).
-- Importers (Mailchimp, Kit, Substack, Sendy, listmonk), built-in hygiene checks, sample-first sends & auto-pause on bounce spikes, optional BYO ZeroBounce verification.
+- Importers (Mailchimp, Kit, Substack, Sendy, listmonk), built-in hygiene checks, sample-first sends & auto-pause on bounce spikes, optional BYO ZeroBounce, MillionVerifier, or Bouncer verification.
 - Contact timelines & List detail pages, Tags, dynamic Segments, Events API, incoming webhooks, Transactional Messages API with idempotency keys.
 - Visual Automation builder (send, wait, branch, Tag & update steps), SMTP bounce-mailbox polling, native adapters for Resend/Postmark/Mailgun/SendGrid/Brevo, outbound webhooks, TypeScript SDK, paid hosted billing & 14-day trials.
 

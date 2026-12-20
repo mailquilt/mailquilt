@@ -585,5 +585,83 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(remainingRows.length, 0);
         })
     );
+
+    test.effect(
+      "connects MillionVerifier and switches to Bouncer, routing vendor through validation, estimates, and import verification",
+      () =>
+        Effect.gen(function* multiVendorLifecycle() {
+          const { client, params } = yield* ownOrganization;
+          const verifierOutbox = yield* AddressVerifierOutbox;
+          const worker = yield* QueueWorker;
+
+          yield* verifierOutbox.clear;
+
+          const mvConnected =
+            yield* client.integrations.connectAddressVerification({
+              params,
+              payload: {
+                apiKey: Redacted.make("mv_live_key_1"),
+                vendor: "millionverifier",
+              },
+            });
+
+          assert.strictEqual(mvConnected.vendor, "millionverifier");
+
+          const uploaded = yield* client.contactImports.upload({
+            params,
+            payload: csvStream("email\nmv-user@example.com\n"),
+            query: { filename: "mv-test.csv" },
+          });
+
+          const estimate = yield* client.contactImports.verificationEstimate({
+            params: { ...params, importId: uploaded.id },
+            query: { emailColumn: 0 },
+          });
+
+          assert.strictEqual(estimate.vendor, "millionverifier");
+          assert.strictEqual(estimate.billableCount, 1);
+
+          yield* client.contactImports.start({
+            params: { ...params, importId: uploaded.id },
+            payload: { mapping: { emailColumn: 0, fields: {} } },
+          });
+
+          yield* TestClock.withLive(worker.deliverAll);
+
+          const mvVerifyCalls = yield* verifierOutbox.verifyCalls;
+
+          assert.strictEqual(mvVerifyCalls.length, 1);
+          assert.strictEqual(mvVerifyCalls[0]?.vendor, "millionverifier");
+          assert.strictEqual(mvVerifyCalls[0]?.email, "mv-user@example.com");
+
+          const bouncerConnected =
+            yield* client.integrations.connectAddressVerification({
+              params,
+              payload: {
+                apiKey: Redacted.make("bnc_live_key_2"),
+                vendor: "bouncer",
+              },
+            });
+
+          assert.strictEqual(bouncerConnected.id, mvConnected.id);
+          assert.strictEqual(bouncerConnected.vendor, "bouncer");
+
+          const rotated = yield* client.integrations.updateAddressVerification({
+            params,
+            payload: {
+              apiKey: Redacted.make("bnc_live_key_3"),
+            },
+          });
+
+          assert.strictEqual(rotated.vendor, "bouncer");
+
+          const validateCalls = yield* verifierOutbox.validateCalls;
+
+          assert.deepStrictEqual(
+            validateCalls.map((call) => call.vendor),
+            ["millionverifier", "bouncer", "bouncer"]
+          );
+        })
+    );
   }
 );

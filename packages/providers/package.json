@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./address-verifier": "./src/address-verifier.ts",
+    "./bouncer": "./src/bouncer.ts",
     "./ses": "./src/ses.ts",
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./cloudflare-email": "./src/cloudflare-email.ts",
     "./creem": "./src/creem.ts",
+    "./millionverifier": "./src/millionverifier.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",
     "./smtp": "./src/smtp.ts",

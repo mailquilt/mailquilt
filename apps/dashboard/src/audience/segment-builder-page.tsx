@@ -97,9 +97,9 @@ const ADDRESS_FLAG_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "disposable", label: "Disposable" },
   { id: "no_mx", label: "No MX record" },
   { id: "role", label: "Role address" },
-  { id: "vendor-invalid", label: "Invalid (ZeroBounce)" },
-  { id: "vendor-catch-all", label: "Catch-all (ZeroBounce)" },
-  { id: "vendor-unknown", label: "Unknown (ZeroBounce)" },
+  { id: "vendor-invalid", label: "Invalid (address verifier)" },
+  { id: "vendor-catch-all", label: "Catch-all (address verifier)" },
+  { id: "vendor-unknown", label: "Unknown (address verifier)" },
 ];
 
 const EVENT_TIME_WINDOW_OPTIONS: readonly SearchablePickerOption[] = [

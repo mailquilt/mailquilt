@@ -11027,12 +11027,8 @@
                     "$ref": "#/components/schemas/AddressVerificationSettings"
                   },
                   "vendor": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": ["zerobounce"]
-                      }
-                    ]
+                    "type": "string",
+                    "enum": ["zerobounce", "millionverifier", "bouncer"]
                   }
                 },
                 "required": ["apiKey", "vendor"],
@@ -11043,7 +11039,7 @@
           "required": true
         },
         "summary": "Connect address verification integration",
-        "description": "Validates and connects a customer-owned third-party address verification Integration (such as ZeroBounce), sealing the write-only API key under ADR 0009. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Validates and connects a customer-owned third-party address verification Integration (ZeroBounce, MillionVerifier, or Bouncer), sealing the write-only API key under ADR 0009. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       },
       "patch": {
         "tags": ["integrations"],
@@ -23747,12 +23743,8 @@
             "type": "string"
           },
           "vendor": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": ["zerobounce"]
-              }
-            ]
+            "type": "string",
+            "enum": ["zerobounce", "millionverifier", "bouncer"]
           }
         },
         "required": [
@@ -26480,7 +26472,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["zerobounce"]
+                "enum": ["zerobounce", "millionverifier", "bouncer"]
               },
               {
                 "type": "null"
@@ -27843,7 +27835,7 @@
     },
     {
       "name": "integrations",
-      "description": "Optional customer-owned third-party integrations (such as ZeroBounce address verification) with sealed write-only credentials."
+      "description": "Optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification) with sealed write-only credentials."
     },
     {
       "name": "incomingWebhooks",

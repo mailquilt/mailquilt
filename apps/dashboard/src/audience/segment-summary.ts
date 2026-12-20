@@ -128,9 +128,9 @@ const ADDRESS_FLAG_LABELS = new Map<string, string>([
   ["disposable", "Disposable"],
   ["no_mx", "No MX record"],
   ["role", "Role address"],
-  ["vendor-invalid", "Invalid (ZeroBounce)"],
-  ["vendor-catch-all", "Catch-all (ZeroBounce)"],
-  ["vendor-unknown", "Unknown (ZeroBounce)"],
+  ["vendor-invalid", "Invalid (address verifier)"],
+  ["vendor-catch-all", "Catch-all (address verifier)"],
+  ["vendor-unknown", "Unknown (address verifier)"],
 ]);
 
 const NUMERIC_OPERATORS: readonly OperatorOption[] = [

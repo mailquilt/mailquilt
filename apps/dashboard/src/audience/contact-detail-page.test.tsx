@@ -969,7 +969,7 @@ describe("Contact detail page", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
   });
 
-  it("renders ZeroBounce verification status, 90-day cache notice, and vendor address flags", async () => {
+  it("renders address verifier status, 90-day cache notice, and vendor address flags", async () => {
     const vendorFlaggedContact = {
       ...ACTIVE_CONTACT,
       addressFlags: ["vendor-catch-all"],
@@ -984,8 +984,12 @@ describe("Contact detail page", () => {
 
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(/Verified .* via ZeroBounce\./u)).toBeTruthy();
-    expect(screen.getByText("Catch-all domain (ZeroBounce)")).toBeTruthy();
+    expect(
+      screen.getByText(/Verified .* via address verifier\./u)
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Catch-all domain (address verifier)")
+    ).toBeTruthy();
     expect(
       screen.getByText(/Cached for 90 days \(rechecks after/u)
     ).toBeTruthy();
