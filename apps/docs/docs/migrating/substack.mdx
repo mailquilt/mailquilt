@@ -1,0 +1,47 @@
+---
+title: Switching from Substack
+description: Import a Substack subscriber CSV export into Mailquilt while preserving disabled-email opt-outs, subscription tiers, and ISO-8601 join dates.
+---
+
+Mailquilt’s Substack importer (`sourcePlatform=substack`) imports a Substack subscriber `.csv` export while respecting disabled emails and preserving plan tier and signup date metadata.
+
+## Export subscribers from Substack
+
+1. In your Substack publisher dashboard, open **Subscribers**.
+2. Click **Export** to download your subscriber `.csv` file.
+
+## How Substack columns map
+
+Mailquilt determines each row’s subscription status from Substack’s boolean columns:
+
+- If an `email_disabled` (or `emails_disabled`) column is present, truthy values (`true`, `1`, `yes`, `y`, `enabled`, `active`) are imported as `unsubscribed`; all other rows are `subscribed`.
+- Otherwise, if an `active_subscription` column is present, falsy values (`false`, `0`, `no`, `n`, `disabled`) are imported as `unsubscribed`; all other rows are `subscribed`.
+
+### Custom field suggestions and date parsing
+
+Define matching custom fields under **Audience → Contacts → Custom fields** before uploading so Mailquilt maps them automatically:
+
+| Substack column | Suggested custom field key(s) | Recommended type |
+| --- | --- | --- |
+| `plan`, `plan_tier`, `subscription_interval`, `type` | `plan_tier`, `plan`, or `tier` | `text` |
+| `created_at`, `subscription_created_at` | `subscribed_at` or `joined_at` | `date` |
+
+When mapped to a `date` custom field, Mailquilt extracts the `YYYY-MM-DD` date directly from Substack’s ISO-8601 timestamps (such as `2025-04-12T14:30:00Z`).
+
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Create optional custom fields and target List">
+    Under **Audience → Contacts → Custom fields**, add fields such as `plan_tier` (`text`) and `subscribed_at` (`date`) if you want to segment by them later. Create your newsletter List under **Audience → Lists** (with double opt-in off during the initial migration).
+  </Step>
+
+<Step title="Upload the Substack CSV">
+  Open **Audience → Contacts → Import**, choose **Substack**, and upload your
+  `.csv` export. Review the preview counts for `subscribed` and `unsubscribed`
+  rows.
+</Step>
+
+  <Step title="Map columns and start">
+    Confirm column mappings, choose your target List, optionally check **Opt out unsubscribed contacts**, and click **Start import**.
+  </Step>
+</Steps>

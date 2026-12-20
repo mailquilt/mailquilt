@@ -36,6 +36,41 @@ sidebar:
     Publish DKIM, DMARC, and SPF records (including 1-click ephemeral Cloudflare
     DNS setup).
   </Card>
+  <Card
+    title="Tracking Domains & TLS"
+    href="/deliverability/tracking-domains"
+    icon="globe"
+  >
+    Verify custom CNAME Tracking Domains and automate HTTPS certificates with
+    Caddy `on_demand_tls`.
+  </Card>
+  <Card title="Migrate Your Audience" href="/migrating" icon="upload">
+    Switch from Mailchimp, Kit, Substack, Sendy, or listmonk while preserving
+    Subscriptions, Tags, and Suppressions.
+  </Card>
+  <Card title="Segments & Tags" href="/guides/segments-and-tags" icon="filter">
+    Tag Contacts and target dynamic rule-based Segments in Campaigns.
+  </Card>
+  <Card
+    title="Events & Incoming Webhooks"
+    href="/guides/events-and-incoming-webhooks"
+    icon="webhook"
+  >
+    Record Contact Events via API or map signed webhooks from Typeform, Tally,
+    Cal.com, and Calendly.
+  </Card>
+  <Card
+    title="Transactional Messages"
+    href="/guides/transactional-messages"
+    icon="send"
+  >
+    Send single-recipient app emails with 24-hour idempotency and high-priority
+    queue delivery.
+  </Card>
+  <Card title="Core Automations" href="/guides/automations" icon="git-branch">
+    Build versioned multi-step flows with Triggers, waits, branches, and live
+    consent checks.
+  </Card>
   <Card title="Public HTTP API" href="/api-reference" icon="code">
     Authenticate with scoped `mq_…` API keys and browse all 155 endpoints in the
     OpenAPI 3.1 reference.
@@ -56,4 +91,9 @@ Mailquilt uses a small, consistent vocabulary across the dashboard, documentatio
 | **Template & Campaign** | A reusable email design (**Template**, authored visually, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now or on a schedule. |
 | **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, SMTP, or Cloudflare Email (beta). |
 | **Sending Domain** | A domain your Organization sends from whose live DKIM, DMARC, SPF, and return-path DNS records Mailquilt checks before every Campaign send. |
+| **Tracking Domain** | An Organization’s custom CNAME hostname serving open pixels (`/t/o`) and click redirects (`/t/c`) so tracked emails never share a hosted link domain. |
+| **Tag & Segment** | A flat **Tag** records something known about a Contact (no consent meaning). A **Segment** is a live SQL-evaluated rule tree over fields, Tags, Subscriptions, engagement, address flags, and Events. |
+| **Event & Incoming Webhook** | A named fact (**Event**, `evt_…`) reported about a Contact through the API or a signed **Incoming Webhook** (`whk_…`) with JSON-path mapping. |
+| **Transactional Message** | A single-recipient application email (`trx_…`) sent via API that bypasses marketing Subscriptions/Opt-outs while honoring bounce and complaint Suppressions. |
+| **Automation** | An acyclic, versioned multi-step flow (`aut_…`) enrolling Contacts on a Trigger and moving them through send, wait, branch, Tag, and field Steps. |
 | **System Mailer** | The instance-level sender used exclusively for Mailquilt's own account emails (verification, magic links, password resets, invitations, and security alerts). |

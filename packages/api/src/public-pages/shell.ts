@@ -37,6 +37,11 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-legal h2 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 600; font-size: 1.125rem; line-height: 1.35; color: var(--text-color-kumo-strong); }
 .mq-legal ul { margin: 0; padding-left: 20px; list-style: disc; display: flex; flex-direction: column; gap: 8px; color: var(--mq-body); font-size: var(--text-lg); line-height: var(--text-lg--line-height); }
 .mq-legal a { color: var(--text-color-kumo-strong); text-decoration: underline; text-underline-offset: 2px; }
+.mq-legal-table-wrap { width: 100%; overflow-x: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--color-kumo-line); }
+.mq-legal table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--mq-body); }
+.mq-legal th, .mq-legal td { padding: 10px 12px; vertical-align: top; }
+.mq-legal th { font-weight: 600; color: var(--text-color-kumo-strong); background: var(--color-kumo-tint); }
+.mq-legal tr + tr td { border-top: 1px solid var(--color-kumo-hairline); }
 .mq-quilt { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .mq-quilt-block { width: 40px; height: 40px; color: var(--mq-block-ink); }
 .mq-public .mq-lists { width: 100%; margin: 10px 0 0; padding: 0; list-style: none; text-align: left; border-radius: 12px; box-shadow: 0 0 0 1px var(--color-kumo-line); }
@@ -262,7 +267,9 @@ export const page = ({
           h("a", { href: "/abuse" }, "Report abuse"),
           h("a", { href: "/legal/terms" }, "Terms"),
           h("a", { href: "/legal/privacy" }, "Privacy"),
-          h("a", { href: "/legal/acceptable-use" }, "Acceptable use")
+          h("a", { href: "/legal/acceptable-use" }, "Acceptable use"),
+          h("a", { href: "/legal/dpa" }, "DPA"),
+          h("a", { href: "/legal/subprocessors" }, "Subprocessors")
         )
       )
     ),

@@ -180,7 +180,11 @@ layer(
           { path: "/legal/terms", text: "Terms of service" },
           { path: "/legal/privacy", text: "Privacy policy" },
           { path: "/legal/acceptable-use", text: "Acceptable use policy" },
+          { path: "/legal/dpa", text: "Data processing agreement" },
+          { path: "/legal/subprocessors", text: "Subprocessors" },
         ];
+
+        const htmlByPath = new Map<string, string>();
 
         for (const page of pages) {
           const onAppHost = yield* Effect.promise(() =>
@@ -224,10 +228,36 @@ layer(
 
           const html = yield* Effect.promise(() => response.text());
 
+          htmlByPath.set(page.path, html);
+
           assert.include(html, page.text);
           assert.include(html, 'href="/abuse"');
           assert.include(html, "Report abuse");
+          assert.include(html, 'href="/legal/dpa"');
+          assert.include(html, 'href="/legal/subprocessors"');
         }
+
+        const dpaHtml = htmlByPath.get("/legal/dpa") ?? "";
+
+        assert.include(dpaHtml, "13 months");
+        assert.include(dpaHtml, "90 days");
+        assert.include(dpaHtml, "30-day read-only export window");
+        assert.include(dpaHtml, "Personal data breach notification");
+        assert.include(dpaHtml, "48 hours");
+        assert.include(dpaHtml, "AES-256-GCM");
+
+        const subprocessorsHtml = htmlByPath.get("/legal/subprocessors") ?? "";
+
+        assert.include(subprocessorsHtml, "Hetzner Cloud");
+        assert.include(subprocessorsHtml, "Cloudflare / R2");
+        assert.include(subprocessorsHtml, "Creem");
+        assert.include(subprocessorsHtml, "PostHog");
+        assert.include(subprocessorsHtml, "Zero Contact data");
+        assert.include(subprocessorsHtml, "Amazon SES");
+        assert.include(subprocessorsHtml, "SMTP");
+        assert.include(subprocessorsHtml, "Cloudflare Email");
+        assert.include(subprocessorsHtml, "ZeroBounce");
+        assert.include(subprocessorsHtml, "not Mailquilt’s");
 
         const apiOnPublicPagesHost = yield* Effect.promise(() =>
           fetchApp(`${PUBLIC_PAGES_ORIGIN}/api/instance`)

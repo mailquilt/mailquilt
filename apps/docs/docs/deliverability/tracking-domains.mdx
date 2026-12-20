@@ -1,0 +1,157 @@
+---
+title: Tracking Domains & On-Demand TLS
+description: Configure a custom Tracking Domain CNAME for branded open and click tracking, publish DNS records in one click via Cloudflare, and automate HTTPS certificates with Caddy on_demand_tls and /api/internal/tls-allow.
+---
+
+A **Tracking Domain** is an Organization-owned custom hostname (such as `track.example.com` or `links.example.com`) that serves open-tracking pixels (`/t/o`) and signed click-tracking redirects (`/t/c`). Using your own subdomain aligns link domains with your Sending Domain, improves inbox placement, and ensures one tenant’s links never share a reputation with another Organization.
+
+## Hosted vs. self-hosted behavior
+
+- **Hosted mode (`MAILQUILT_HOSTED=true`):** A verified custom Tracking Domain is **required** before sending or scheduling any Campaign—or publishing any Automation—with open or click tracking enabled (`409 TrackingDomainRequired`). Tracking links on `/t/o` and `/t/c` are served **only** on that Organization’s verified Tracking Domain and return `404` on any other hostname or if verification is later lost.
+- **Self-hosted mode (`MAILQUILT_HOSTED=false`):** Custom Tracking Domains are optional. When unset, tracking links use `PUBLIC_PAGES_URL` (which defaults to `APP_URL`). Once an Organization saves a Tracking Domain, `/t/o` and `/t/c` accept only that configured hostname.
+
+<Callout type="note" title="Unsubscribe and preference links">
+  Tracking Domains serve `/t/o` (open pixel) and `/t/c` (click redirects).
+  Unsubscribe (`/unsubscribe`), preference center (`/preferences`), double
+  opt-in confirmation (`/confirm`), and signup pages (`/subscribe/:slug`) are
+  served from `PUBLIC_PAGES_URL`.
+</Callout>
+
+## Set up a Tracking Domain (Organization admin/owner)
+
+<Steps>
+  <Step title="Choose and save your Tracking Domain">
+    Open **Organization settings → General → Tracking domain** (or call `PUT /api/organizations/:organizationId/tracking-domain` as an **admin** or **owner**).
+
+    Enter a dedicated subdomain such as `track.example.com` (never use your apex domain or a hostname already serving a website, because a `CNAME` cannot coexist with other DNS records at the same name). Mailquilt rejects hostnames already claimed by another Organization or reserved for `TRACKING_CNAME_TARGET` (`409 TrackingDomainUnavailable`).
+
+  </Step>
+
+  <Step title="Publish the CNAME record">
+    Point your Tracking Domain to the instance’s **CNAME target** (`TRACKING_CNAME_TARGET`, defaulting to the `PUBLIC_PAGES_URL` hostname—shown directly on the Tracking Domain screen and returned by `GET /api/instance`):
+
+    ```text
+    Type:  CNAME
+    Name:  track           (or full name track.example.com at Route 53 / Hetzner)
+    Value: <TRACKING_CNAME_TARGET>
+    Proxy: DNS only        (do not enable Cloudflare orange-cloud proxy)
+    ```
+
+    If your domain’s authoritative DNS is on **Cloudflare**, click **Add record to Cloudflare** to preview and publish the DNS-only (`proxied: false`) `CNAME` in one click using an ephemeral API token (`Zone: Read`, `DNS: Edit`). Mailquilt discards the token immediately, never overwrites conflicting records, and rate-limits pushes to 10 per 10 minutes per user.
+
+  </Step>
+
+  <Step title="Verify DNS">
+    Click **Check DNS** (`POST /api/organizations/:organizationId/tracking-domain/verify`). Mailquilt resolves live `CNAME` records against `TRACKING_CNAME_TARGET` (case-insensitive, trailing-dot normalized) and marks the Tracking Domain **Verified** once it matches. Changing or clearing the Tracking Domain resets verification atomically.
+  </Step>
+</Steps>
+
+## Operator setup: Caddy `on_demand_tls` and `/api/internal/tls-allow`
+
+When serving custom Tracking Domains over HTTPS—either on Mailquilt Cloud or on a multi-tenant self-hosted install—your reverse proxy needs to issue TLS certificates automatically for each verified Tracking Domain without letting attackers exhaust Let’s Encrypt rate limits for arbitrary hostnames.
+
+Mailquilt exposes a dedicated internal allow-list endpoint for this:
+
+```text
+GET /api/internal/tls-allow?domain=<hostname>
+Authorization: Bearer <TLS_ALLOW_SECRET>
+```
+
+### How `/api/internal/tls-allow` behaves
+
+| Condition | HTTP status |
+| --- | --- |
+| `TLS_ALLOW_SECRET` is unset | `404 Not Found` (endpoint disabled) |
+| Missing, malformed, or wrong `Authorization: Bearer <secret>` (compared in constant time) | `403 Forbidden` |
+| Missing, empty, duplicate, wildcard, port-suffixed, or unrecognized `domain` | `403 Forbidden` |
+| `domain` matches `APP_URL`, `PUBLIC_PAGES_URL`, or an **active (non-suspended)** Organization’s **verified** Tracking Domain | **`200 OK`** |
+| Organization is suspended, or its Tracking Domain is unverified/cleared | `403 Forbidden` |
+
+Every response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex`, and the endpoint is never reachable on `PUBLIC_PAGES_URL` (it answers on `APP_URL` or loopback `http://127.0.0.1:3000`).
+
+### Environment variables
+
+Set these in `.env` on your Mailquilt server:
+
+```bash
+# Public origin for the dashboard & API
+APP_URL=https://app.example.com
+
+# Separate cookieless origin for recipient pages & images
+PUBLIC_PAGES_URL=https://pages.example.com
+
+# Hostname Organizations CNAME their custom Tracking Domains to
+# (defaults to PUBLIC_PAGES_URL's hostname when omitted)
+TRACKING_CNAME_TARGET=track.example.com
+
+# High-entropy shared secret authenticating Caddy's TLS allow checks
+TLS_ALLOW_SECRET=$(openssl rand -hex 32)
+```
+
+Create a DNS `A` / `AAAA` record pointing `TRACKING_CNAME_TARGET` (`track.example.com`) to your Caddy server’s public IP.
+
+### Caddyfile configuration
+
+Caddy’s `on_demand_tls { ask <url> }` sends a plain `GET <url>?domain=<hostname>` without custom HTTP headers, whereas Mailquilt requires `Authorization: Bearer <TLS_ALLOW_SECRET>` so the secret never appears in URLs or access logs.
+
+Use a loopback-only Caddy site block (`127.0.0.1:9001`) to inject the `Authorization` header cleanly with zero external helper services:
+
+```text Caddyfile
+{
+  on_demand_tls {
+    ask http://127.0.0.1:9001/api/internal/tls-allow
+  }
+}
+
+# Loopback-only shim adding the Bearer secret for Mailquilt's TLS allow check
+http://127.0.0.1:9001 {
+  bind 127.0.0.1
+
+  handle /api/internal/tls-allow {
+    reverse_proxy 127.0.0.1:3000 {
+      header_up Authorization "Bearer {$TLS_ALLOW_SECRET}"
+    }
+  }
+
+  respond 404
+}
+
+# Dashboard + API origin
+app.example.com {
+  reverse_proxy 127.0.0.1:3000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+
+# Cookieless public pages origin
+pages.example.com {
+  reverse_proxy 127.0.0.1:3000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+
+# Verified Organization Tracking Domains (on-demand HTTPS certificates)
+https:// {
+  tls {
+    on_demand
+  }
+
+  reverse_proxy 127.0.0.1:3000 {
+    header_up X-Real-IP {remote_host}
+  }
+}
+```
+
+Pass the same `TLS_ALLOW_SECRET` environment variable to both the Mailquilt container and the Caddy process. Caddy preserves the incoming `Host` header automatically, so Mailquilt validates each `/t/o` and `/t/c` request against the Organization’s verified Tracking Domain.
+
+### Verifying your setup
+
+Test the loopback shim directly on your server:
+
+```bash
+# Should return 200 OK for APP_URL, PUBLIC_PAGES_URL, or a verified Tracking Domain
+curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=track.customer.example"
+
+# Should return 403 Forbidden for any unknown or unverified hostname
+curl -i "http://127.0.0.1:9001/api/internal/tls-allow?domain=unverified.example"
+```

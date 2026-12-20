@@ -1,0 +1,116 @@
+---
+title: Events API & Incoming Webhooks
+description: Report Contact Events from your backend with 24-hour idempotency or ingest signed JSON webhooks from Typeform, Tally, Cal.com, Calendly, and custom tools using safe JSON-path mapping.
+---
+
+Mailquilt gives you two ways to feed external activity into your audience:
+
+1. **Events API:** Push structured Contact Events (`evt_…`) directly from your application backend using a scoped `mq_` API key.
+2. **Incoming Webhooks:** Receive signed HTTP POST webhooks (`whk_…`) from form builders, booking tools, or custom systems and map JSON payloads to Contacts, Lists, Tags, and Events—no middleware required.
+
+Events recorded through either path appear on each Contact’s timeline, power `event` predicates in [Segments](/guides/segments-and-tags), and fire `event_recorded` Triggers in [Core Automations](/guides/automations).
+
+## Events API
+
+### Recording an Event
+
+Send `POST /api/organizations/:organizationId/events` with an API key carrying `events:write` (or a signed-in Member session):
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../events \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "ada@example.com",
+    "name": "signed_up",
+    "idempotencyKey": "signup:usr_9f81c2",
+    "properties": {
+      "plan": "pro",
+      "seats": 3,
+      "trial": true
+    }
+  }'
+```
+
+### Rules and limits
+
+- **Target (`contactId` or `email`):** Provide either `contactId` or `email`, never both.
+  - When `email` does not match an existing Contact in the Organization, Mailquilt **auto-creates the Contact with zero List Subscriptions** in the same database transaction—ideal for triggering an Event-based onboarding Automation without enrolling the user in a marketing newsletter List.
+  - When `contactId` does not exist in the Organization, the request returns `404 ContactNotFound`.
+- **Event `name`:** 1–64 lowercase ASCII characters matching `^[a-z0-9._-]{1,64}$` (for example `signed_up`, `order.placed`, `trial-started`).
+- **`properties`:** Optional shallow JSON object with at most **32 keys**, primitive values only (`string | number | boolean | null`), and at most **4 KiB** when serialized as UTF-8 JSON. Prototype keys (`__proto__`, `constructor`, `prototype`) are rejected.
+- **24-hour replay deduplication (`idempotencyKey`):** Optional string (up to 255 characters). Re-sending the same `idempotencyKey` within **24 hours** for the same Organization returns the original `ContactEvent` without creating a duplicate Event or firing Automation Triggers a second time.
+- **Retention:** Stored in monthly `contact_events` partitions controlled by `EVENT_RETENTION_MONTHS` (**13 months** on Mailquilt Cloud; configurable `1`–`1200` or `forever` on self-hosted installs).
+
+### Listing Events for a Contact
+
+Read retained Events newest-first with cursor pagination (up to 50 per page, requires `events:read`):
+
+```bash
+curl "https://mail.example.com/api/organizations/org_.../contacts/cnt_.../events" \
+  -H "Authorization: Bearer mq_..."
+```
+
+## Incoming Webhooks
+
+Create and configure Incoming Webhooks as an Organization **admin** or **owner** under **Organization settings → Incoming webhooks** (webhook management endpoints are session-only and never accessible via API keys).
+
+Every Incoming Webhook receives a unique signed ingestion URL:
+
+```text
+POST <APP_URL>/api/webhooks/incoming/<signed-token>
+```
+
+- **Body size limit:** **64 KiB** (`413` if exceeded).
+- **Rate limit:** **120 requests per minute** per webhook (`429` with `Retry-After`).
+- **Signing secrets:** Encrypted at rest with AES-256-GCM (row-bound under `ENCRYPTION_KEYS`), write-only, and rotatable via **Rotate secret** without changing the endpoint URL.
+
+### Supported signature modes
+
+Mailquilt verifies every request in constant time before parsing JSON or writing data (invalid signatures return `401`):
+
+| Auth mode | Header checked | Expected format |
+| --- | --- | --- |
+| `hmac-typeform` | `Typeform-Signature` | `sha256=<base64-hmac-sha256(rawBody)>` |
+| `hmac-tally` | `Tally-Signature` | `<base64-hmac-sha256(rawBody)>` |
+| `hmac-calcom` | `X-Cal-Signature-256` | `<hex-hmac-sha256(rawBody)>` |
+| `hmac-calendly` | `Calendly-Webhook-Signature` | `t=<unix-seconds>,v1=<hex-hmac-sha256("${t}.${rawBody}")>` (enforces a **5-minute** replay window) |
+| `hmac-custom` | Configured `authHeader` (defaults to `X-Webhook-Signature`) | `<hex-hmac-sha256(rawBody)>` or `sha256=<hex>` |
+| `shared-secret` | Configured `authHeader`, else `X-Mailquilt-Secret`, else `Authorization: Bearer <secret>` | Exact shared secret compared in constant time |
+
+### Capture mode and visual JSON-path mapping
+
+<Steps>
+  <Step title="Create the webhook in capture mode">
+    Under **Organization settings → Incoming webhooks → New webhook**, give the webhook a name, pick a signature mode, and paste the signing secret from your external tool. New webhooks without an `emailPath` start with **Capture mode** enabled.
+  </Step>
+
+<Step title="Send a test payload">
+  Paste the generated endpoint URL into Typeform, Tally, Cal.com, Calendly, or
+  your custom app and trigger a test submission. Mailquilt verifies the
+  signature, scrubs sensitive headers (`Authorization`, cookies,
+  signature/token/key headers), and stores up to **5 rolling sample payloads**
+  (automatically pruned after **24 hours**).
+</Step>
+
+  <Step title="Map JSON paths and enable">
+    Click fields from the captured sample (or type JSON paths directly) to map:
+    - **Email path** (required before enabling the webhook)
+    - **Custom fields** (up to **50** Organization custom fields)
+    - **Target List** (optional; respects double opt-in and queues confirmation emails when enabled on that List)
+    - **Fixed Tags** (up to **20** existing Tags) and an optional **dynamic Tag path**
+    - **Event** (optional Event name plus up to **32** mapped property paths)
+
+    Turn off capture mode if you no longer need sample storage, enable the webhook, and save.
+
+  </Step>
+</Steps>
+
+### JSON-path syntax
+
+Mailquilt evaluates JSON paths using a strict own-property parser (max **256 characters**, max **16 traversal segments**, prototype keys `__proto__`, `constructor`, and `prototype` always blocked):
+
+- **Dot access:** `payload.attendees.email` (optional leading `$.` is allowed)
+- **Array index:** `form_response.answers[0].email` (index `0`–`10000`)
+- **Quoted keys (for keys with hyphens or spaces):** `data["first-name"]`
+- **Equality array filters:** `data.fields[?key=="email"].value` or `form_response.answers[?field.ref=="work_email"].email` (supports string, number, boolean, and `null` literals)

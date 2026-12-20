@@ -1,0 +1,31 @@
+---
+title: Subprocessors
+description: Public list of third-party subprocessors used by Mailquilt Cloud, plus clarification that customer-connected sending Providers and optional ZeroBounce accounts are customer subprocessors.
+---
+
+This page lists the third-party subprocessors engaged by Mailquilt to operate **Mailquilt Cloud**, in connection with our [Data Processing Agreement (DPA)](/legal/dpa). Self-hosted Mailquilt installations run on your own infrastructure and do not use Mailquilt Cloud subprocessors.
+
+<Callout type="note" title="Hosted public mirror">
+  Every hosted Mailquilt Cloud instance also serves this list cookielessly at
+  `/legal/subprocessors` on its public pages origin.
+</Callout>
+
+## Mailquilt Cloud subprocessors
+
+| Subprocessor | Purpose | Data handled |
+| --- | --- | --- |
+| **Hetzner Cloud** | Application compute and PostgreSQL database hosting (EU) | Organization data, Contacts, Subscriptions, Tags, Segments, Events, Templates, Campaigns, Automations, and encrypted credentials. |
+| **Cloudflare / R2** | Edge DNS and network protection, Turnstile bot protection on hosted signup/sign-in forms, and R2 S3-compatible object storage | Edge HTTP routing metadata, Turnstile challenge verification, and uploaded Template images stored in Cloudflare R2. |
+| **Creem** | Merchant of Record billing, invoicing, payment processing, and global VAT/sales tax compliance | Billing Account holder details, Plan tier, and payment/tax records. **Zero Contact data** or email content. |
+| **PostHog** | Anonymous, non-PII server-side product telemetry (PostHog US Cloud, `$geoip_disable: true`, IP discarding enabled) | Coarse enum, boolean, and bucketed feature counts only. **Zero Contact data**, zero email addresses, zero IP addresses, and no browser or public-page tracking. |
+
+## Customer-connected services (not Mailquilt subprocessors)
+
+Mailquilt never operates shared email sending infrastructure and never resells third-party address verification. Each Organization connects and pays its own third-party services directly:
+
+- **Sending Providers (Amazon SES, SMTP, Cloudflare Email):** Each Organization supplies its own Provider Connection credentials and contracts directly with its chosen Provider. Your sending Provider is **your own subprocessor**, not Mailquilt’s.
+- **Optional ZeroBounce account:** Organizations that opt into third-party address verification connect their own ZeroBounce API key under their own ZeroBounce contract. ZeroBounce is the **Customer’s subprocessor**, not Mailquilt’s.
+
+## Updates and advance notice
+
+We keep this list current whenever Mailquilt Cloud adds or replaces an infrastructure or billing subprocessor, providing at least **30 days’ advance notice** to affected Customers before a new subprocessor begins processing Customer personal data.

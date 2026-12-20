@@ -1,0 +1,57 @@
+---
+title: Switching from listmonk
+description: Import a listmonk subscriber CSV export into Mailquilt preserving enabled/blocklisted status and unpacking JSON attributes into typed Contact custom fields.
+---
+
+Mailquilt’s listmonk importer (`sourcePlatform=listmonk`) reads listmonk subscriber CSV exports, converts listmonk’s `blocklisted` status into Organization-wide Opt-outs, and unpacks listmonk’s JSON `attributes` column directly into Mailquilt’s typed Contact custom fields.
+
+## Export subscribers from listmonk
+
+1. In listmonk, open **Subscribers** (optionally filtered to a specific list).
+2. Click **Export** to download the subscribers `.csv` file (including `email`, `name`, `status`, and `attributes`).
+
+## How listmonk statuses and JSON attributes map
+
+### Status mapping
+
+Mailquilt inspects the `status` / `state` column on every row:
+
+| listmonk status | Disposition in Mailquilt | Result |
+| --- | --- | --- |
+| `enabled` (or blank) | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `blocklisted`, `blocked`, `blacklisted` | `opted_out` | Imported with an Organization-wide **Opt-out** (`opted_out_at`), blocking all future marketing Campaigns and Automations. |
+| `disabled`, `unsubscribed` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (or also Organization-wide **Opt-out** if **Opt out unsubscribed contacts** is enabled). |
+
+### JSON `attributes` column unpacking
+
+Mailquilt automatically detects listmonk’s `attributes` column (`attributesColumn` in the API mapping) and parses each row’s JSON object:
+
+- Keys are matched against your Organization’s defined custom fields (`Audience → Contacts → Custom fields`)—either by exact key or normalized lowercase key.
+- Values are validated against each custom field’s declared type (`text`, `number`, `boolean`, or `date`, including ISO-8601 timestamps for `date` fields).
+- Unknown JSON keys that do not match an Organization custom field are ignored safely; nested objects or arrays on a matched key, or malformed JSON in `attributes`, skip only that row with a clear reason in the skipped-rows report.
+- `name` automatically suggests `name`, `full_name`, or `first_name` if defined as a custom field.
+
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Define matching custom fields first">
+    Before uploading, open **Audience → Contacts → Custom fields** and create typed fields (`text`, `number`, `date`, or `boolean`) for every key inside listmonk’s JSON `attributes` you want to keep (for example `company`, `plan`, `mrr`, `signed_up_at`), plus `name` if you use listmonk’s subscriber name column.
+  </Step>
+
+<Step title="Create target List(s) and upload the CSV">
+  Create your target List under **Audience → Lists** (with double opt-in off
+  during migration), then open **Audience → Contacts → Import**, choose
+  **listmonk**, and upload your `.csv`.
+</Step>
+
+  <Step title="Confirm mapping and start">
+    Verify that `email` maps to **Email**, `attributes` maps to **listmonk JSON attributes**, and `name` maps to your chosen custom field. Pick your target List(s) and click **Start import**.
+  </Step>
+</Steps>
+
+<Callout type="tip" title="Replacing listmonk SQL queries">
+  Instead of writing raw SQL subscriber queries, use [Segments &
+  Tags](/guides/segments-and-tags) to build live rule-based Segments over custom
+  fields, Tags, Subscriptions, engagement metrics, and Events—then target them
+  directly in Campaigns.
+</Callout>

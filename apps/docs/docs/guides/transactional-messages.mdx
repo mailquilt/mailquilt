@@ -1,0 +1,112 @@
+---
+title: Transactional Messages API
+description: Send single-recipient application emails (password resets, receipts, alerts) through your own Provider Connection with synchronous validation, 24-hour idempotency, and high-priority queue delivery.
+---
+
+The Transactional Messages API lets your application send single-recipient emails—password resets, magic links, invoices, security alerts—through your Organization’s own **Provider Connection** using the same Templates and Sending Domains you already manage in Mailquilt.
+
+## How it works
+
+1. Your backend calls `POST /api/organizations/:organizationId/transactional/send` with an API key carrying `transactional:send`.
+2. Mailquilt validates the request **synchronously**:
+   - Checks Organization suspension (`403 OrganizationSuspended`)
+   - Checks optional `Idempotency-Key` (deduplicated per Organization for **24 hours**)
+   - Resolves the Provider Connection and Template or inline HTML, rendering Liquid merge tags and generating the plain-text part
+   - Checks `hard-bounce`, `soft-bounce`, and `complaint` Suppressions (`409 RecipientSuppressed`)
+   - Verifies the `From` address’s Sending Domain DKIM and DMARC using a **15-minute cached check** (falling back to live DNS lookup on cache miss or expiry)
+3. Mailquilt persists the `trx_…` record and enqueues it onto the dedicated high-priority `send-transactional` queue in one transaction, returning **`202 Accepted`**.
+4. Workers deliver the email through your Provider Connection (honoring its sending rate) and record the `providerMessageId`. Amazon SES SNS bounces and complaints automatically match `transactional_messages` and update both the message timestamps and Organization Suppressions.
+
+## Choose a default Transactional Provider Connection
+
+An Organization can keep separate default Provider Connections for marketing Campaigns and Transactional Messages:
+
+- Under **Deliverability → Providers**, set a connection as the **default for Transactional Messages** (`defaultForTransactional`), or
+- Pass `providerConnectionId` explicitly on each API request.
+
+## Send a Transactional Message
+
+You can send either from a saved **Template** (`templateId`) or with **inline `subject` and `html`**.
+
+<Tabs>
+  <Tab title="From a Template">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: invoice-2026-0042" \
+      -d '{
+        "to": "ada@example.com",
+        "templateId": "tpl_...",
+        "subject": "Your receipt for invoice #0042",
+        "variables": {
+          "first_name": "Ada",
+          "amount": "$39.00",
+          "invoice_url": "https://app.example.com/invoices/0042"
+        }
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Inline HTML">
+    ```bash
+    curl -X POST https://mail.example.com/api/organizations/org_.../transactional/send \
+      -H "Authorization: Bearer mq_..." \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: reset-usr-8812" \
+      -d '{
+        "to": "ada@example.com",
+        "fromEmail": "auth@example.com",
+        "fromName": "Acme Security",
+        "replyTo": "support@example.com",
+        "subject": "Reset your password",
+        "html": "<p>Hi {{ first_name | default: \"there\" }}, click <a href=\"{{ reset_url }}\">here</a> to reset your password.</p>",
+        "variables": {
+          "first_name": "Ada",
+          "reset_url": "https://app.example.com/reset?code=..."
+        }
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+### Response (`202 Accepted`)
+
+```json
+{
+  "id": "trx_01h455vb4pex5vsknk084sn02q",
+  "status": "queued",
+  "createdAt": "2026-12-20T10:00:00.000Z"
+}
+```
+
+### Request rules and limits
+
+- **Sender defaults:** `fromEmail` and `fromName` default to the chosen Provider Connection’s configured sender when omitted.
+- **Template subject:** When using `templateId`, `subject` overrides the Template’s default subject. If the Template has no default subject and `subject` is omitted, the API returns `422 InvalidTemplateContent`.
+- **Variables:** Up to **100** key/value pairs (`string` up to 4,096 chars, `number`, `boolean`, or `null`). Keys are matched case-insensitively in Liquid merge tags (`{{ first_name }}`), HTML-escaped in the HTML body, stripped of CR/LF in the subject, and rendered cleanly in the auto-generated plain-text part.
+- **`Idempotency-Key` header:** Optional printable ASCII string (1–255 characters). Replays with the same key within **24 hours** return the existing accepted message instead of sending a duplicate.
+
+## Check delivery status
+
+Poll `GET /api/organizations/:organizationId/transactional/:messageId` with `transactional:read` to inspect delivery progress and bounce/complaint feedback:
+
+```bash
+curl https://mail.example.com/api/organizations/org_.../transactional/trx_... \
+  -H "Authorization: Bearer mq_..."
+```
+
+Possible `status` values: `queued`, `sending`, `sent`, `failed`. The response includes `sentAt`, `failedAt`, `failureReason`, `failureDetail`, `providerMessageId`, `hardBouncedAt`, `softBouncedAt`, and `complainedAt`.
+
+## Consent and Suppression boundary
+
+Transactional Messages intentionally follow stricter deliverability rules and a different consent boundary than marketing Campaigns:
+
+| Rule | Transactional Messages | Marketing Campaigns |
+| --- | --- | --- |
+| Creates a marketing Contact? | No—accepts any valid `to` address | Requires existing subscribed Contact |
+| Checks List Subscriptions & Opt-outs? | No—receipts and password resets still deliver to opted-out users | Yes—always blocked |
+| Checks `manual` / `unsubscribed` Suppressions? | No | Yes—always blocked |
+| Checks `hard-bounce`, `soft-bounce`, `complaint` Suppressions? | **Yes** (`409 RecipientSuppressed`) | **Yes** |
+| Adds `List-Unsubscribe` header & marketing footer? | No | Yes |
+| Checks Sending Domain DKIM & DMARC? | **Yes** (15-minute cache) | **Yes** (live check at send/schedule) |
