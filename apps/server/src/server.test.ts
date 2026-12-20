@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { NodeHttpPlatform, NodeServices } from "@effect/platform-node";
+import { BunHttpPlatform, BunServices } from "@effect/platform-bun";
 import { assert, describe, it } from "@effect/vitest";
 import {
   API_CSP,
@@ -862,9 +862,7 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
         makeDashboardLive(dir).pipe(Layer.provide(origins)),
         SecurityHeadersMiddleware
       ).pipe(
-        Layer.provide(
-          Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer)
-        )
+        Layer.provide(Layer.mergeAll(BunHttpPlatform.layer, BunServices.layer))
       ),
       { disableLogger: true, routerConfig: API_ROUTER_CONFIG }
     );
@@ -1252,8 +1250,8 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
                 Layer.provide(
                   Layer.mergeAll(
                     HttpServer.layerServices,
-                    NodeHttpPlatform.layer,
-                    NodeServices.layer
+                    BunHttpPlatform.layer,
+                    BunServices.layer
                   )
                 ),
                 Layer.provide(

@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "blume dev",
-    "build": "blume build",
-    "check-types": "bun check --no-script && blume check --isolated --strict",
-    "doctor": "blume doctor",
-    "sync-openapi": "node scripts/sync-openapi.ts",
-    "test": "vitest run"
+    "dev": "bun --bun blume dev",
+    "build": "bun --bun blume build",
+    "check-types": "bun check --no-script && bun --bun blume check --isolated --strict",
+    "doctor": "bun --bun blume doctor",
+    "sync-openapi": "bun scripts/sync-openapi.ts",
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "blume": "catalog:"

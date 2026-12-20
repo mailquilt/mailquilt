@@ -242,7 +242,6 @@ describe("organizations", () => {
     let createAsked = false;
     let answerCreate = false;
     let createSettled = false;
-    let graceLists = 0;
     const shown = new Set<string>();
 
     server.use(
@@ -252,10 +251,8 @@ describe("organizations", () => {
           return HttpResponse.json([ACME]);
         }
 
-        // WARNING: a refetch that answers at once replaces what the late create wrote before React draws it, so Grace's lists after her first wait until it has drawn, or for a second if it never does.
-        graceLists += 1;
-
-        if (graceLists > 1) {
+        // WARNING: a refetch that answers at once replaces what the late create wrote before React draws it, so any list fetch after the late create answers waits until it has drawn, or for a second if it never does.
+        if (answerCreate) {
           await vi
             .waitUntil(() => shown.has(LATE.name), { timeout: 1000 })
             .catch(() => {});

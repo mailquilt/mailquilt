@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev",
-    "generate-routes": "vite build",
-    "build": "vite build",
-    "preview": "vite preview",
+    "dev": "bun --bun vite dev",
+    "generate-routes": "bun --bun vite build",
+    "build": "bun --bun vite build",
+    "preview": "bun --bun vite preview",
     "check-types": "bun check --no-script",
-    "test": "vitest run"
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "@cloudflare/kumo": "catalog:",

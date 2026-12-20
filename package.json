@@ -11,6 +11,7 @@
     "catalog": {
       "@astrojs/compiler-rs": "0.5.3",
       "@cloudflare/kumo": "2.18.1",
+      "@effect/platform-bun": "4.1.4",
       "@effect/platform-node": "4.1.4",
       "@effect/sql-pg": "4.1.4",
       "@effect/vitest": "4.1.4",
@@ -64,7 +65,6 @@
       "redis": "6.3.1",
       "tailwindcss": "4.3.5",
       "testcontainers": "12.2.1",
-      "tsdown": "0.23.7",
       "turbo": "2.11.13",
       "typescript": "7.0.2",
       "ultracite": "8.3.1",
@@ -78,7 +78,7 @@
     "check-types": "turbo run check-types",
     "check": "bun fmt --check && bun lint",
     "fix": "bun fmt && bun lint --fix",
-    "knip": "knip",
+    "knip": "bun --bun ./node_modules/.bin/knip",
     "test": "turbo run test"
   },
   "devDependencies": {
@@ -99,7 +99,7 @@
     "tar": "7.5.24"
   },
   "engines": {
-    "node": ">=24"
+    "bun": ">=1.5.0"
   },
   "packageManager": "bun@1.5.0",
   "trustedDependencies": [

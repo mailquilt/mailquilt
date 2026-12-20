@@ -1,6 +1,6 @@
 # Architecture
 
-How Mailquilt is built to run on Docker (Node.js 24) with Postgres and any S3-compatible object store ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
+How Mailquilt is built to run on Docker (Bun 1.5 AOT) with Postgres and any S3-compatible object store ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
 This is the design P1 builds toward. Where a part isn't built yet, it says **planned** and names the issue that builds it.
 
@@ -8,7 +8,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 
 | Component | Docker (Coolify or any container host) |
 | --- | --- |
-| Entry app | `apps/server` (one Node.js 24 process) |
+| Entry app | `apps/server` (one AOT-compiled Bun 1.5 executable on Alpine 3.21, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) |
 | Database | Postgres (in `compose.yaml`, or managed Postgres) |
 | Storage | Any S3-compatible store (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |
@@ -30,7 +30,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 | `api` | `HttpApi` handlers: each endpoint calls a `core` use case. Better Auth behind our allow list ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)). One `ApiLive` Layer that every entry app serves | `domain`, `contract`, `core` |
 | `db` | Drizzle Postgres schema, migrations, repository implementations | `domain`, ports in `core` |
 | `providers` | One adapter per Provider, implementing its Provider port from `core`: SMTP through Nodemailer, SES through `aws4fetch` and `fetch`, Cloudflare Email (beta) through its REST API and `fetch`. Use cases reach them through `sendThrough` ([ADR 0015](adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)). SES's bounces and complaints are read from SNS, with SNS's signature checked ([ADR 0019](adr/0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md)) | `domain`, ports in `core` |
-| `runtime-node` | Layers for each port on Node | `domain`, ports in `core`, `db`, `providers` |
+| `runtime-node` | Layers for each runtime port (Postgres, `pg-boss`, DNS, S3 storage, providers) | `domain`, ports in `core`, `db`, `providers` |
 
 Apps only assemble Layers. `apps/server` builds one Postgres pool per process and provides every port as a request requirement of `ApiLive` via `HttpRouter.provideRequest` ([ADR 0003](adr/0003-ports-are-provided-per-request.md), [ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md)). Better Auth is built per request on the same `SqlClient` ([ADR 0005](adr/0005-better-auth-runs-per-request-on-the-sql-client.md)).
 
@@ -74,7 +74,7 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 - Built: unsubscribe (`/unsubscribe`, `packages/api/src/unsubscribe/`), with the one-click post and the Opt-out (#12), the preference center (`/preferences`, `packages/api/src/preferences/`) (#13), double opt-in confirmation (`/confirm`, `packages/api/src/confirm/`) (#29), public signup forms (`/subscribe/:slug`, `packages/api/src/signup/`) (#30), open-tracking pixels (`/t/o`) and click-tracking redirects (`/t/c`, `packages/api/src/tracking/`) (#23), and hosted abuse/legal pages (`/abuse`, `/legal/*`, `packages/api/src/legal/`) (#38). They share one shell and their response headers (`packages/api/src/public-pages/`).
 - Planned: web archive (P2).
-- Rendered on the server by `apps/server` with React and Kumo (`renderToStaticMarkup`), with no client JavaScript needed; only a theme script, allowed by its hash, picks light or dark. They're written in `.ts` with `createElement`, not JSX, because the Node server runs its TypeScript with Node's type stripping, which can't read JSX. They link the dashboard's own stylesheet, which its build also publishes as `/public-pages.css` (`apps/dashboard/vite.config.ts`), so Kumo and the Mailquilt theme look the same as in the dashboard.
+- Rendered on the server by `apps/server` with React and Kumo (`renderToStaticMarkup`), with no client JavaScript needed; only a theme script, allowed by its hash, picks light or dark. They're written in `.ts` with `createElement` and link the dashboard's own stylesheet, which its build also publishes as `/public-pages.css` (`apps/dashboard/vite.config.ts`), so Kumo and the Mailquilt theme look the same as in the dashboard.
 - On hosted, they are served from a separate domain (`PUBLIC_PAGES_URL`) that never receives cookies. On a single-domain self-host, archive pages will be served with `Content-Security-Policy: sandbox`.
 
 ## Observability
@@ -97,9 +97,9 @@ Today a Campaign is sent now, or at a time a member schedules in a time zone the
 
 ## Versions
 
-- Every dependency version is pinned exactly in one pnpm catalog. Upgrades are separate, deliberate changes.
-- Baseline (2026-11-21): Effect 4.1.x (`HttpApi` and SQL modules are marked unstable), Drizzle `1.0.0-rc.6`, Better Auth 1.7.x, TypeScript 7, Vitest 5.
-- `minimumReleaseAge` is 7 days. Exceptions are listed in `minimumReleaseAgeExclude`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
+- Every dependency version is pinned exactly in one `workspaces.catalog` in `package.json`. Upgrades are separate, deliberate changes.
+- Baseline (2026-11-21): Effect 4.1.x (`HttpApi` and SQL modules are marked unstable), Drizzle `1.0.0-rc.6`, Better Auth 1.7.x, TypeScript 7, Vitest 5, Bun 1.5.0.
+- `minimumReleaseAge` is 7 days (`bunfig.toml`). Exceptions are listed in `minimumReleaseAgeExcludes`, reviewed one by one. The first is `drizzle-orm` (and `drizzle-kit`), because the Effect integration exists only in its newest release candidates.
 
 ## Lessons from the earlier prototypes
 
