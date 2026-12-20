@@ -2,10 +2,14 @@ import { Schema } from "effect";
 
 import { noNulCharacters } from "./no-nul-characters.ts";
 import { Organization } from "./organization.ts";
+import { AccessKeyPart } from "./provider-connection.ts";
 import { SendingDomain } from "./sending-domain.ts";
 
 /** How many ephemeral Cloudflare DNS preview/apply requests a user may run in one window. */
 export const CLOUDFLARE_DNS_PUSH_LIMIT = { max: 10, minutes: 10 } as const;
+
+/** Ephemeral Cloudflare API token used only for DNS preview/apply and never stored. */
+export const CloudflareDnsApiToken = AccessKeyPart("Enter the API token.");
 
 const CloudflareDnsRecordTypeSchema = Schema.Literals(["CNAME", "TXT", "MX"]);
 

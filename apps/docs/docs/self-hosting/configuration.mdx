@@ -45,7 +45,7 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | --- | --- | --- |
 | `SYSTEM_MAILER_FROM_EMAIL` | All providers | Required sender email address for account emails. |
 | `SYSTEM_MAILER_FROM_NAME` | All providers | Optional display name for account emails. |
-| `SYSTEM_MAILER_PROVIDER` | Optional | Explicitly picks `smtp`, `ses`, or `cloudflare` (inferred automatically from the provider variables when omitted). |
+| `SYSTEM_MAILER_PROVIDER` | Optional | Explicitly picks `smtp` or `ses` (inferred automatically from the provider variables when omitted). |
 | `SYSTEM_MAILER_SMTP_HOST` | SMTP | SMTP server hostname. |
 | `SYSTEM_MAILER_SMTP_PORT` | SMTP | SMTP server port (`1`–`65535`). |
 | `SYSTEM_MAILER_SMTP_SECURITY` | SMTP | `starttls`, `tls`, or `none`. |
@@ -54,8 +54,6 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | `SYSTEM_MAILER_SES_REGION` | Amazon SES | AWS Region code (for example `us-east-1`). |
 | `SYSTEM_MAILER_SES_ACCESS_KEY_ID` | Amazon SES | IAM access key ID with `ses:SendEmail`. |
 | `SYSTEM_MAILER_SES_SECRET_ACCESS_KEY` | Amazon SES | IAM secret access key. |
-| `SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID` | Cloudflare Email | 32-character hexadecimal Cloudflare Account ID. |
-| `SYSTEM_MAILER_CLOUDFLARE_API_TOKEN` | Cloudflare Email | Cloudflare API token with `Email Sending: Edit`. |
 
 ## S3-compatible object storage
 

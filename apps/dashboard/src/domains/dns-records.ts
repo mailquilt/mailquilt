@@ -60,31 +60,12 @@ export const sesConnectionFor = (
       domainOf(connection.from.email) === domain.domain
   );
 
-const cloudflareConnectionFor = (
-  domain: SendingDomain,
-  connections: readonly ProviderConnection[]
-) =>
-  connections.find(
-    (connection) =>
-      connection.provider === "cloudflare" &&
-      domainOf(connection.from.email) === domain.domain
-  );
-
 const dkimTargetFor = (
   selector: string,
-  ses: ProviderConnection | undefined,
-  cloudflare: ProviderConnection | undefined
+  ses: ProviderConnection | undefined
 ) => {
   if (ses !== undefined) {
     return { type: "CNAME", value: `${selector}.dkim.amazonses.com` };
-  }
-
-  if (cloudflare !== undefined && selector === "cf-bounce") {
-    return {
-      type: "TXT",
-      valueFrom:
-        "Published automatically when Email Sending is enabled on this zone in Cloudflare",
-    };
   }
 
   return {
@@ -93,11 +74,7 @@ const dkimTargetFor = (
   };
 };
 
-const dkimRows = (
-  domain: SendingDomain,
-  ses: ProviderConnection | undefined,
-  cloudflare: ProviderConnection | undefined
-) =>
+const dkimRows = (domain: SendingDomain, ses: ProviderConnection | undefined) =>
   domain.dkimSelectors.map((selector, index) => {
     const result = domain.check?.dkim.find(
       (dkim) => dkim.selector === selector
@@ -119,7 +96,7 @@ const dkimRows = (
       existing = wrong;
     }
 
-    const target = dkimTargetFor(selector, ses, cloudflare);
+    const target = dkimTargetFor(selector, ses);
 
     return {
       existing,
@@ -301,13 +278,8 @@ export const recordsOf = (
   connections: readonly ProviderConnection[]
 ) => {
   const ses = sesConnectionFor(domain, connections);
-  const cloudflare = cloudflareConnectionFor(domain, connections);
 
-  return [
-    ...dkimRows(domain, ses, cloudflare),
-    dmarcRow(domain),
-    ...spfRows(domain, ses),
-  ];
+  return [...dkimRows(domain, ses), dmarcRow(domain), ...spfRows(domain, ses)];
 };
 
 /** A Sending Domain's status, from its last check. */

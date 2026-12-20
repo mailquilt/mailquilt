@@ -30,11 +30,6 @@ export const SystemMailerOutboxLive = Layer.effectContext(
 export { RecordingSmtpProviderLive, SmtpOutbox } from "./smtp-outbox.ts";
 
 export {
-  CloudflareEmailOutbox,
-  RecordingCloudflareEmailProviderLive,
-} from "./cloudflare-email-outbox.ts";
-
-export {
   CloudflareDnsOutbox,
   RecordingCloudflareDnsLive,
 } from "./cloudflare-dns-outbox.ts";

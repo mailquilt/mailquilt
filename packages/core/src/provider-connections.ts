@@ -1,6 +1,4 @@
 import type {
-  CloudflareAccount,
-  CloudflareCredentials,
   CredentialsRequired,
   InsufficientRole,
   OrganizationNotFound,
@@ -29,7 +27,6 @@ import {
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
 
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -91,13 +88,6 @@ interface NewSesTarget {
   readonly setupSessionId?: ProviderSetupSessionId | undefined;
 }
 
-/** Which Cloudflare account a new Cloudflare Email Provider Connection sends through, and its API token. */
-interface NewCloudflareTarget {
-  readonly provider: "cloudflare";
-  readonly cloudflare: typeof CloudflareAccount.Type;
-  readonly credentials: typeof CloudflareCredentials.Type;
-}
-
 /** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
 export type StoredNewProviderConnection = (
   | NewSmtpTarget
@@ -107,7 +97,6 @@ export type StoredNewProviderConnection = (
       readonly credentials: typeof StoredSesCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
-  | NewCloudflareTarget
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -116,11 +105,7 @@ export type StoredNewProviderConnection = (
 };
 
 /** What a new Provider Connection is made from. */
-export type NewProviderConnection = (
-  | NewSmtpTarget
-  | NewSesTarget
-  | NewCloudflareTarget
-) & {
+export type NewProviderConnection = (NewSmtpTarget | NewSesTarget) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
   /** Its sending rate, if it has one. */
@@ -143,9 +128,6 @@ export type ProviderConnectionChanges = (
       readonly ses: typeof SesAccount.Type;
       readonly credentials: "keep" | typeof StoredSesCredentials.Type;
     }
-  | (Omit<NewCloudflareTarget, "credentials"> & {
-      readonly credentials: "keep" | typeof CloudflareCredentials.Type;
-    })
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -190,10 +172,10 @@ export class ProviderConnections extends Context.Service<
     /**
      * Changes a connection, rechecking acting admin/owner under lock. Keeping
      * its saved credentials (`"keep"`) while its Provider, or where it sends
-     * (an SMTP server's host, port or encryption, an SES account's Region, a
-     * Cloudflare account's ID), changes fails with `CredentialsRequired`,
-     * checked in the same statement as the write, so a concurrent change can't
-     * slip between the check and the write.
+     * (an SMTP server's host, port or encryption, or an SES account's Region),
+     * changes fails with `CredentialsRequired`, checked in the same statement
+     * as the write, so a concurrent change can't slip between the check and
+     * the write.
      */
     readonly update: (
       id: ProviderConnectionId,
@@ -288,11 +270,6 @@ export type ProviderInspectionInput =
       readonly setupSessionId?: ProviderSetupSessionId;
     }
   | {
-      readonly provider: "cloudflare";
-      readonly accountId?: string;
-      readonly credentials: typeof CloudflareCredentials.Type;
-    }
-  | {
       readonly provider: "smtp";
       readonly smtp: typeof SmtpServer.Type;
       readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
@@ -311,7 +288,7 @@ const isAllowedCrossAccountRoleArn = (
   return accountId !== null && accountId !== hostedAwsAccountId.value;
 };
 
-/** Connects an SMTP server, an SES account or a Cloudflare Email account to the Organization this request acts in. */
+/** Connects an SMTP server or an SES account to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
     yield* checkRecentSignIn;
@@ -471,8 +448,8 @@ export const listProviderConnections = Effect.gen(
 /**
  * Changes a Provider Connection's settings. Saved credentials are only ever
  * sent where they were entered for: keeping them while changing the
- * Provider, an SMTP server's host, port or encryption, an SES account's
- * Region or a Cloudflare account's ID fails with `CredentialsRequired`, so a member can't point someone
+ * Provider, an SMTP server's host, port or encryption, or an SES account's
+ * Region fails with `CredentialsRequired`, so a member can't point someone
  * else's password at a server they control, or send it unencrypted.
  */
 export const updateProviderConnection = (
@@ -609,15 +586,10 @@ export const deleteProviderConnection = (id: ProviderConnectionId) =>
     });
   });
 
-const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
-  if (opened.provider === "cloudflare") {
-    return "Cloudflare Email";
-  }
-
-  return opened.provider === "ses"
+const sendsThrough = (opened: ProviderConnectionWithCredentials) =>
+  opened.provider === "ses"
     ? `Amazon SES, ${opened.connection.ses.region}`
     : `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
-};
 
 /**
  * Sends a short multipart (HTML and plain-text) email to `to` through a
@@ -701,9 +673,8 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
 
 /**
  * Inspects candidate Provider Connection credentials before saving: validates
- * credentials, reads SES quota/sandbox/identities, discovers Cloudflare
- * accounts and sending readiness, or runs an SMTP handshake through
- * `OutboundGuard`. Never persists credentials.
+ * credentials, reads SES quota/sandbox/identities, or runs an SMTP handshake
+ * through `OutboundGuard`. Never persists credentials.
  */
 export const inspectProviderConnection = (input: ProviderInspectionInput) =>
   Effect.gen(function* inspectConnection() {
@@ -794,12 +765,6 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
           account: input.ses,
           credentials: input.credentials,
         });
-      }
-
-      if (input.provider === "cloudflare") {
-        const cloudflare = yield* CloudflareEmailProvider;
-
-        return yield* cloudflare.inspect(input.credentials, input.accountId);
       }
 
       const smtp = yield* SmtpProvider;

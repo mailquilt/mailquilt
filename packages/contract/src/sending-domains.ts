@@ -1,5 +1,5 @@
 import {
-  CloudflareCredentials,
+  CloudflareDnsApiToken,
   CloudflareDnsRecordInput,
   CloudflareDnsResult,
   NewSendingDomain,
@@ -141,7 +141,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         ],
         params: sendingDomainParams,
         payload: Schema.Struct({
-          apiToken: CloudflareCredentials.fields.apiToken,
+          apiToken: CloudflareDnsApiToken,
           mode: Schema.Literals(["preview", "apply"]),
           records: Schema.optionalKey(
             Schema.Array(CloudflareDnsRecordInput).check(

@@ -1,6 +1,4 @@
 import type {
-  CloudflareAccount,
-  CloudflareCredentials,
   OrganizationId,
   ProviderConnection,
   ProviderConnectionId,
@@ -58,11 +56,6 @@ export type ConnectionToSave =
       readonly provider: "ses";
       readonly ses: SesRoleAccountPayload;
       readonly setupSessionId?: ProviderSetupSessionId;
-    })
-  | (ConnectionBasics & {
-      readonly provider: "cloudflare";
-      readonly cloudflare: typeof CloudflareAccount.Type;
-      readonly credentials?: typeof CloudflareCredentials.Type;
     });
 
 /**
@@ -127,14 +120,8 @@ interface SesAccessKeyConnectionPayload {
   setupSessionId?: ProviderSetupSessionId;
 }
 
-// WARNING: SES always needs its access key and Cloudflare Email its API token, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
+// WARNING: SES always needs its access key, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
 const newConnectionPayload = (connection: ConnectionToSave) => {
-  if (connection.provider === "cloudflare") {
-    return connection.credentials === undefined
-      ? undefined
-      : { ...connection, credentials: connection.credentials };
-  }
-
   if (connection.provider === "ses") {
     if (connection.ses.authMode === "iam-role") {
       if (connection.setupSessionId === undefined) {
@@ -219,7 +206,7 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
     : base;
 };
 
-/** Connects an SMTP server, an SES account or a Cloudflare Email account, with its credentials. */
+/** Connects an SMTP server or an SES account, with its credentials. */
 export const useCreateConnection = (organizationId: OrganizationId) => {
   const changeConnections = useChangeConnections(organizationId);
 
@@ -325,11 +312,6 @@ export type InspectConnectionInput =
       readonly provider: "ses";
       readonly ses: SesRoleAccountPayload;
       readonly setupSessionId: ProviderSetupSessionId;
-    }
-  | {
-      readonly accountId?: string;
-      readonly credentials: typeof CloudflareCredentials.Type;
-      readonly provider: "cloudflare";
     }
   | {
       readonly credentials?: typeof SmtpCredentials.Type;

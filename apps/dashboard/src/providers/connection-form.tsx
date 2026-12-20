@@ -1,5 +1,4 @@
 import {
-  Badge,
   Banner,
   Button,
   Checkbox,
@@ -9,7 +8,6 @@ import {
 } from "@cloudflare/kumo";
 import {
   AwsRoleArn,
-  CloudflareAccountId,
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
   MAX_EMAILS_PER_MINUTE,
@@ -21,7 +19,6 @@ import {
   SmtpSecuritySchema,
 } from "@repo/domain";
 import type {
-  CloudflareAccount,
   OrganizationId,
   ProviderSetupSessionId,
   Sender,
@@ -43,13 +40,11 @@ import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { SettingsSection } from "../layout/settings-section.tsx";
-import { cloudflareEmailTokenTemplateUrl } from "./cloudflare-links.ts";
 import type {
   DiscoveredSendingDomain,
   SesSetupSessionFailure,
 } from "./provider-assistants.tsx";
 import {
-  CloudflareTokenAssistant,
   SesGuidedSetupCard,
   SesVerifyAndDiscover,
   SmtpPresetStrip,
@@ -60,7 +55,7 @@ import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
 const SignInSchema = Schema.Literals(["keep", "new", "none"]);
 
-const ProviderSchema = Schema.Literals(["smtp", "ses", "cloudflare"]);
+const ProviderSchema = Schema.Literals(["smtp", "ses"]);
 
 const AccessKeySchema = Schema.Literals(["keep", "new"]);
 
@@ -81,9 +76,6 @@ const ConnectionFormValues = Schema.Struct({
   accessKey: AccessKeySchema,
   accessKeyId: Schema.String,
   secretAccessKey: Schema.String,
-  accountId: Schema.String,
-  apiTokenChoice: AccessKeySchema,
-  apiToken: Schema.String,
   emailsPerMinute: Schema.String,
 });
 
@@ -134,9 +126,6 @@ const REGION_CHANGED_MESSAGE =
 
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
-
-const ACCOUNT_CHANGED_MESSAGE =
-  "You changed the account ID, so enter its API token again. Mailquilt only sends it to the account it was entered for.";
 
 const RATE_MESSAGE = `Enter a whole number of emails from ${MIN_EMAILS_PER_MINUTE} to ${MAX_EMAILS_PER_MINUTE.toLocaleString("en")} a minute.`;
 
@@ -195,22 +184,10 @@ export interface SavedSesAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A Cloudflare Email account already saved, as the API shows it: its account ID, never its API token. */
-export interface SavedCloudflareAccount {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly cloudflare: typeof CloudflareAccount.Type;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** A connection the form edits: an SMTP server, an SES account or a Cloudflare Email account. */
-export type SavedConnection =
-  | SavedServer
-  | SavedSesAccount
-  | SavedCloudflareAccount;
+/** A connection the form edits: an SMTP server or an SES account. */
+export type SavedConnection = SavedServer | SavedSesAccount;
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
-  cloudflare: ACCOUNT_CHANGED_MESSAGE,
   ses: REGION_CHANGED_MESSAGE,
   smtp: SERVER_CHANGED_MESSAGE,
 };
@@ -280,8 +257,6 @@ const CHECKS = {
   name: { onSubmit: Schema.toStandardSchemaV1(ProviderConnectionName) },
 };
 
-const isAccountId = Schema.is(CloudflareAccountId);
-
 const isConfigurationSetName = Schema.is(SesConfigurationSetName);
 
 const isRoleArn = Schema.is(AwsRoleArn);
@@ -291,23 +266,13 @@ const isSes = (
 ): connection is SavedSesAccount =>
   connection !== undefined && "ses" in connection;
 
-const isCloudflare = (
-  connection: SavedConnection | undefined
-): connection is SavedCloudflareAccount =>
-  connection !== undefined && "cloudflare" in connection;
-
 const isServer = (
   connection: SavedConnection | undefined
 ): connection is SavedServer =>
   connection !== undefined && "smtp" in connection;
 
-const providerOf = (connection?: SavedConnection) => {
-  if (isSes(connection)) {
-    return "ses" satisfies Provider;
-  }
-
-  return isCloudflare(connection) ? "cloudflare" : "smtp";
-};
+const providerOf = (connection?: SavedConnection) =>
+  (isSes(connection) ? "ses" : "smtp") satisfies Provider;
 
 const signInFor = (connection?: SavedServer) => {
   if (connection === undefined) {
@@ -347,14 +312,10 @@ const sesDefaultsFor = (connection?: SavedConnection) => {
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
-  const cloudflare = isCloudflare(connection) ? connection : undefined;
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
     accessKeyId: "",
-    accountId: cloudflare?.cloudflare.accountId ?? "",
-    apiToken: "",
-    apiTokenChoice: cloudflare === undefined ? "new" : "keep",
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
@@ -493,23 +454,6 @@ const resultFrom = (
 
   const basics = { emailsPerMinute, from, name: value.name };
 
-  if (value.provider === "cloudflare") {
-    const account = {
-      ...basics,
-      cloudflare: { accountId: value.accountId.trim() },
-      provider: "cloudflare" as const,
-    };
-
-    if (value.apiTokenChoice === "keep") {
-      return account satisfies ConnectionFormResult;
-    }
-
-    return {
-      ...account,
-      credentials: { apiToken: Redacted.make(value.apiToken.trim()) },
-    } satisfies ConnectionFormResult;
-  }
-
   if (value.provider === "ses") {
     return sesResultFrom(basics, value, setupSession, existingRoleMode);
   }
@@ -565,20 +509,14 @@ const rateIssue = (rate: string) => {
 };
 
 const NAME_EXAMPLE: Record<Provider, string> = {
-  cloudflare: "Cloudflare",
   ses: "SES",
   smtp: "Postmark",
 };
 
 const RATE_DESCRIPTION: Record<Provider, string> = {
-  cloudflare:
-    "Leave it empty to send as fast as Cloudflare takes them. When Cloudflare asks Mailquilt to slow down, it waits and tries again.",
   ses: "Leave it empty to keep to your SES account’s own limit, which Mailquilt reads from SES before each batch.",
   smtp: "Leave it empty to send as fast as your server takes them. Set it if your provider limits you, such as Microsoft 365’s 30 a minute.",
 };
-
-const BOUNCES_ABOUT =
-  "Where receiving servers send the emails they couldn’t deliver.";
 
 const Part = ({
   about,
@@ -815,32 +753,6 @@ const OptionalSesVerify = ({
     />
   );
 
-const OptionalCloudflareAssistant = ({
-  getValues,
-  onSelectAccount,
-  organizationId,
-  resetKey,
-}: Omit<Parameters<typeof CloudflareTokenAssistant>[0], "organizationId"> & {
-  organizationId?: OrganizationId | undefined;
-}) =>
-  organizationId === undefined ? (
-    <a
-      className="self-start text-sm font-medium text-kumo-link underline decoration-kumo-line underline-offset-4 hover:text-kumo-link/80"
-      href={cloudflareEmailTokenTemplateUrl()}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      Create a scoped API token in Cloudflare ↗
-    </a>
-  ) : (
-    <CloudflareTokenAssistant
-      getValues={getValues}
-      onSelectAccount={onSelectAccount}
-      organizationId={organizationId}
-      resetKey={resetKey}
-    />
-  );
-
 const AutoAddDomainOption = ({
   checked,
   discoveredDomain,
@@ -960,31 +872,6 @@ const CancelAction = ({ href }: { href?: string | undefined }) =>
     </LinkButton>
   );
 
-const CloudflareBouncesPart = ({
-  named,
-  nested,
-  provider,
-}: {
-  named: boolean;
-  nested: boolean;
-  provider: Provider;
-}) => {
-  if (!named || provider !== "cloudflare") {
-    return null;
-  }
-
-  return (
-    <Part about={BOUNCES_ABOUT} nested={nested} title="Bounces">
-      <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-        Cloudflare keeps them and sends Mailquilt no bounce reports. For a while
-        after an address bounces, Cloudflare won’t send to it, and Mailquilt
-        records those emails as failed. To stop Campaigns to an address for
-        good, Suppress it on the Suppressions page.
-      </p>
-    </Part>
-  );
-};
-
 const senderEmailForIdentity = (
   currentFromEmail: string,
   identity: { readonly identity: string; readonly type: string }
@@ -1005,7 +892,7 @@ const senderEmailForIdentity = (
 const SYSTEM_MAILER_PROVIDERS = [
   {
     description:
-      "Any provider’s SMTP settings, such as Postmark, Mailgun or your own relay.",
+      "Any provider’s SMTP settings, such as Postmark, Mailgun, Cloudflare Email or your own relay.",
     label: "SMTP server",
     value: "smtp",
   },
@@ -1013,11 +900,6 @@ const SYSTEM_MAILER_PROVIDERS = [
     description: "Amazon SES with an IAM access key.",
     label: "Amazon SES",
     value: "ses",
-  },
-  {
-    description: "Cloudflare’s Email Sending, with an API token.",
-    label: "Cloudflare Email",
-    value: "cloudflare",
   },
 ] as const;
 
@@ -1030,33 +912,21 @@ const PROVIDERS = [
   },
   {
     description:
-      "Any provider’s SMTP settings, such as Postmark, Mailgun or your own relay.",
+      "Any provider’s SMTP settings, such as Postmark, Mailgun, Cloudflare Email or your own relay.",
     label: "SMTP server",
     value: "smtp",
-  },
-  {
-    description:
-      "Cloudflare’s Email Sending, with an API token. Cloudflare describes it for transactional email, such as receipts, so Campaigns through it are in beta.",
-    label: (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        Cloudflare Email <Badge variant="outline">Beta</Badge>
-      </span>
-    ),
-    value: "cloudflare",
   },
 ] as const;
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
- * Mailer's SMTP server. With `chooseProvider`, it first asks which Provider
+ * Mailer's settings. With `chooseProvider`, it first asks which Provider
  * the connection is, and the sections under the choice follow it: an SMTP
- * server's host, port, encryption and sign-in, an SES account's Region and
- * access key, or a Cloudflare Email account's ID and API token (in beta, which
- * its choice says). Editing one with saved credentials offers to keep them,
- * unless where they go changes (the server, the Region or the account): then
+ * server's host, port, encryption and sign-in, or an SES account's Region and
+ * access key. Editing one with saved credentials offers to keep them,
+ * unless where they go changes (the server or the Region): then
  * they must be entered again, as the API requires. With `sendingRate`, it
- * asks for the most emails a minute, empty for none. A Cloudflare Email
- * account says Cloudflare keeps its bounces. Fields are checked with the same
+ * asks for the most emails a minute, empty for none. Fields are checked with the same
  * rules the API uses.
  */
 export const ConnectionForm = ({
@@ -1257,19 +1127,6 @@ export const ConnectionForm = ({
     }
   };
 
-  const accountChanged = (values: typeof form.state.values) =>
-    isCloudflare(connection) &&
-    values.accountId.trim() !== connection.cloudflare.accountId;
-
-  const requireNewTokenIfAccountChanged = () => {
-    if (
-      form.getFieldValue("apiTokenChoice") === "keep" &&
-      accountChanged(form.state.values)
-    ) {
-      form.setFieldValue("apiTokenChoice", "new");
-    }
-  };
-
   const requireNewKeyIfRegionChanged = () => {
     if (
       existingSesRole ||
@@ -1295,10 +1152,6 @@ export const ConnectionForm = ({
       setActivePresetId(undefined);
     },
   };
-
-  const bouncesPart = (provider: Provider) => (
-    <CloudflareBouncesPart named={named} nested={nested} provider={provider} />
-  );
 
   const submit = (
     <Button aria-busy={busy} type="submit" variant="primary">
@@ -1761,115 +1614,8 @@ export const ConnectionForm = ({
     </>
   );
 
-  const cloudflareSections = (
-    <>
-      <Part
-        about="The Cloudflare account Mailquilt sends through. On a Workers Free plan, Cloudflare sends only to addresses verified in it."
-        nested={nested}
-        title="Account"
-      >
-        <form.Field
-          listeners={{ onChange: requireNewTokenIfAccountChanged }}
-          name="accountId"
-          validators={{
-            onSubmit: ({ value }) =>
-              isAccountId(value.trim())
-                ? undefined
-                : issue(
-                    "Enter the 32-character account ID from your Cloudflare dashboard."
-                  ),
-          }}
-        >
-          {(field) => (
-            <FormField
-              autoCapitalize="none"
-              autoComplete="off"
-              className={`${FIELD} font-mono`}
-              description="The 32 letters and numbers after dash.cloudflare.com/ in your browser’s address bar, once you’re signed in."
-              field={field}
-              label="Account ID"
-              placeholder="023e105f4ecef8ad9ca31a8372d0c353"
-              size="base"
-              spellCheck={false}
-            />
-          )}
-        </form.Field>
-      </Part>
-      <Part
-        about="With the Email Sending Write permission for this account. Stored encrypted. Mailquilt never shows it again, not even to you."
-        nested={nested}
-        title="API token"
-      >
-        {isCloudflare(connection) ? (
-          <form.Field
-            name="apiTokenChoice"
-            validators={{
-              onSubmit: ({ fieldApi, value }) =>
-                value === "keep" && accountChanged(fieldApi.form.state.values)
-                  ? issue(ACCOUNT_CHANGED_MESSAGE)
-                  : undefined,
-            }}
-          >
-            {(field) => (
-              <SavedSecretChoice field={field} legend="Saved API token" />
-            )}
-          </form.Field>
-        ) : null}
-        <form.Subscribe selector={(state) => state.values.apiTokenChoice}>
-          {(choice) =>
-            choice === "new" ? (
-              <div className="flex flex-col gap-4">
-                <form.Field
-                  name="apiToken"
-                  validators={{
-                    onSubmit: ({ value }) =>
-                      accessKeyIssue(value, "Enter the API token."),
-                  }}
-                >
-                  {(field) => (
-                    <PasswordField
-                      autoComplete="new-password"
-                      className={FIELD}
-                      field={field}
-                      label="API token"
-                      size="base"
-                    />
-                  )}
-                </form.Field>
-                <form.Subscribe
-                  selector={(state) =>
-                    `${state.values.accountId}|${state.values.apiToken}`
-                  }
-                >
-                  {(cfKey) => (
-                    <OptionalCloudflareAssistant
-                      getValues={() => ({
-                        accountId: form.getFieldValue("accountId"),
-                        apiToken: form.getFieldValue("apiToken"),
-                      })}
-                      onSelectAccount={(accountId) =>
-                        form.setFieldValue("accountId", accountId)
-                      }
-                      organizationId={assistantOrgId}
-                      resetKey={cfKey}
-                    />
-                  )}
-                </form.Subscribe>
-              </div>
-            ) : null
-          }
-        </form.Subscribe>
-      </Part>
-    </>
-  );
-
-  const sectionsFor = (provider: Provider) => {
-    if (provider === "cloudflare") {
-      return cloudflareSections;
-    }
-
-    return provider === "ses" ? sesSections : smtpSections;
-  };
+  const sectionsFor = (provider: Provider) =>
+    provider === "ses" ? sesSections : smtpSections;
 
   return (
     <form
@@ -1980,9 +1726,6 @@ export const ConnectionForm = ({
           </form.Subscribe>
         </Part>
       ) : null}
-      <form.Subscribe selector={(state) => state.values.provider}>
-        {(provider) => bouncesPart(provider)}
-      </form.Subscribe>
       <form.Subscribe selector={(state) => state.values.provider}>
         {(provider) => (
           <Part

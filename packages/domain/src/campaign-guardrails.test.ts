@@ -27,7 +27,6 @@ describe("campaign deliverability guardrails", () => {
   it("gates feedback capability strictly to Amazon SES", () => {
     assert.isTrue(isFeedbackCapableProvider("ses"));
     assert.isFalse(isFeedbackCapableProvider("smtp"));
-    assert.isFalse(isFeedbackCapableProvider("cloudflare"));
   });
 
   it("identifies auto-pause reasons separately from manual pauses", () => {

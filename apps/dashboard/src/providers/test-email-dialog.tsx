@@ -50,12 +50,8 @@ interface Failure {
 
 const SERVER_SAID = "What the server said";
 
-const whereItSends = (connection: ProviderConnection) => {
-  if (connection.provider === "cloudflare") {
-    return { host: "api.cloudflare.com", server: "Cloudflare Email" };
-  }
-
-  return connection.provider === "ses"
+const whereItSends = (connection: ProviderConnection) =>
+  connection.provider === "ses"
     ? {
         host: `email.${connection.ses.region}.amazonaws.com`,
         server: `Amazon SES in ${connection.ses.region}`,
@@ -64,7 +60,6 @@ const whereItSends = (connection: ProviderConnection) => {
         host: connection.smtp.host,
         server: `${connection.smtp.host}:${connection.smtp.port}`,
       };
-};
 
 const sendFailure = (
   connection: ProviderConnection,
@@ -131,34 +126,6 @@ const sendFailure = (
 
   if (connection.provider === "smtp") {
     return { ...byReason[reason], detail } satisfies Failure;
-  }
-
-  if (connection.provider === "cloudflare") {
-    const cloudflareByReason: typeof byReason = {
-      ...byReason,
-      auth: {
-        ...byReason.auth,
-        fix: "Check the account ID, and that the API token is for that account and has the Email Sending Write permission.",
-        title: "Cloudflare refused to send for this account",
-      },
-      failed: {
-        ...byReason.failed,
-        detailLabel: "What went wrong",
-        fix: "It may still arrive. Check the inbox before you send again.",
-        title: "Cloudflare didn’t confirm it sent the email",
-      },
-      rejected: {
-        ...byReason.rejected,
-        fix: "Check that the sender’s domain is set up for Email Sending in Cloudflare. On a Workers Free plan, Cloudflare sends only to addresses verified in your account, and it won’t send to an address on its suppression list.",
-        title: "Cloudflare refused the email",
-      },
-      unreachable: {
-        ...byReason.unreachable,
-        fix: "Check that this Mailquilt server can reach api.cloudflare.com.",
-      },
-    };
-
-    return { ...cloudflareByReason[reason], detail } satisfies Failure;
   }
 
   const sesByReason: typeof byReason = {

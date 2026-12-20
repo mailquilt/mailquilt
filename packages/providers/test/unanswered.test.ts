@@ -53,7 +53,7 @@ describe("unanswered HTTP send errors", () => {
       ),
     });
 
-    const outcome = unanswered("Cloudflare", transportError(dualStackTimeout));
+    const outcome = unanswered("SES", transportError(dualStackTimeout));
 
     assert.strictEqual(outcome._tag, "SendDeferred");
 

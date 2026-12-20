@@ -255,7 +255,6 @@ layer(
         assert.include(subprocessorsHtml, "Zero Contact data");
         assert.include(subprocessorsHtml, "Amazon SES");
         assert.include(subprocessorsHtml, "SMTP");
-        assert.include(subprocessorsHtml, "Cloudflare Email");
         assert.include(subprocessorsHtml, "ZeroBounce");
         assert.include(subprocessorsHtml, "not Mailquilt’s");
 

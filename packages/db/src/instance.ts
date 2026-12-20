@@ -5,8 +5,6 @@ import type {
   SystemMailerTarget,
 } from "@repo/core";
 import {
-  CloudflareAccount,
-  CloudflareCredentials,
   CredentialsRequired,
   normalizeSenderName,
   Sender,
@@ -43,15 +41,9 @@ const decodeSesAccount = Schema.decodeUnknownEffect(SystemMailerSesAccount);
 
 const encodeSesAccount = Schema.encodeEffect(SystemMailerSesAccount);
 
-const decodeCloudflareAccount = Schema.decodeUnknownEffect(CloudflareAccount);
-
-const encodeCloudflareAccount = Schema.encodeEffect(CloudflareAccount);
-
 const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
 
 const SesCredentialsJson = Schema.fromJsonString(SesCredentials);
-
-const CloudflareCredentialsJson = Schema.fromJsonString(CloudflareCredentials);
 
 const encodeSmtpCredentials = Schema.encodeEffect(SmtpCredentialsJson);
 
@@ -60,14 +52,6 @@ const decodeSmtpCredentials = Schema.decodeEffect(SmtpCredentialsJson);
 const encodeSesCredentials = Schema.encodeEffect(SesCredentialsJson);
 
 const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
-
-const encodeCloudflareCredentials = Schema.encodeEffect(
-  CloudflareCredentialsJson
-);
-
-const decodeCloudflareCredentials = Schema.decodeEffect(
-  CloudflareCredentialsJson
-);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -86,22 +70,9 @@ type NewCredentials =
   | {
       readonly provider: "ses";
       readonly credentials: typeof SesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly credentials: typeof CloudflareCredentials.Type;
     };
 
 const enteredCredentials = (changes: SystemMailerChanges) => {
-  if (changes.provider === "cloudflare") {
-    return changes.credentials === "keep"
-      ? Option.none<NewCredentials>()
-      : Option.some<NewCredentials>({
-          credentials: changes.credentials,
-          provider: "cloudflare",
-        });
-  }
-
   if (changes.provider === "ses") {
     return changes.credentials === "keep"
       ? Option.none<NewCredentials>()
@@ -121,10 +92,6 @@ const enteredCredentials = (changes: SystemMailerChanges) => {
 
 const settingsOf = (changes: SystemMailerChanges) =>
   Effect.gen(function* settingsOfMailer() {
-    if (changes.provider === "cloudflare") {
-      return yield* encodeCloudflareAccount(changes.cloudflare);
-    }
-
     if (changes.provider === "ses") {
       return yield* encodeSesAccount(changes.ses);
     }
@@ -136,12 +103,6 @@ const settingsOf = (changes: SystemMailerChanges) =>
 const credentialsJsonOf = (target: NewCredentials) =>
   withoutCredentials(
     Effect.gen(function* credentialsJson() {
-      if (target.provider === "cloudflare") {
-        return Option.some(
-          yield* encodeCloudflareCredentials(target.credentials)
-        );
-      }
-
       if (target.provider === "ses") {
         return Option.some(yield* encodeSesCredentials(target.credentials));
       }
@@ -185,14 +146,6 @@ const savedMailer = (row: MailerRow | undefined) =>
       email: row.fromEmail,
       name: normalizeSenderName(row.fromName),
     });
-
-    if (row.provider === "cloudflare") {
-      return Option.some<SavedSystemMailer>({
-        cloudflare: yield* decodeCloudflareAccount(row.settings),
-        from,
-        provider: "cloudflare",
-      });
-    }
 
     if (row.provider === "ses") {
       return Option.some<SavedSystemMailer>({
@@ -457,22 +410,6 @@ export const InstanceLive = Layer.effect(
                 );
 
           const mailer = saved.value;
-
-          if (mailer.provider === "cloudflare") {
-            const credentials = yield* withoutCredentials(
-              Effect.flatMap(
-                Effect.fromOption(openedJson),
-                decodeCloudflareCredentials
-              )
-            );
-
-            return Option.some<SystemMailerTarget>({
-              cloudflare: mailer.cloudflare,
-              credentials,
-              from: mailer.from,
-              provider: "cloudflare",
-            });
-          }
 
           if (mailer.provider === "ses") {
             const credentials = yield* withoutCredentials(

@@ -31,7 +31,6 @@ import {
 } from "effect";
 
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Instance } from "./instance.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicUrl } from "./public-url.ts";
@@ -59,7 +58,7 @@ export class SystemMailer extends Context.Service<
 
 /**
  * The System Mailer: sends through the provider set by environment
- * variables (SMTP, Amazon SES, or Cloudflare Email), or else the one saved
+ * variables (SMTP or Amazon SES), or else the one saved
  * in the instance settings. With neither, when the saved one can't be read,
  * or when the provider refuses, the email isn't sent and a warning is
  * logged; sending never fails. Warnings never log the address, subject
@@ -72,17 +71,9 @@ export const SystemMailerLive = Layer.effect(
     const instance = yield* Instance;
     const smtp = yield* SmtpProvider;
     const ses = yield* SesProvider;
-    const cloudflare = yield* CloudflareEmailProvider;
 
     const sendWith = (target: SystemMailerTarget, email: SystemEmail) => {
       const outgoing = { ...email, from: target.from };
-
-      if (target.provider === "cloudflare") {
-        return cloudflare.send(
-          { account: target.cloudflare, credentials: target.credentials },
-          outgoing
-        );
-      }
 
       if (target.provider === "ses") {
         return ses.send(

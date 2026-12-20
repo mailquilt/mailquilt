@@ -8,7 +8,6 @@ import {
 } from "@repo/domain";
 import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
 
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { Organizations } from "./organizations.ts";
@@ -165,10 +164,6 @@ const makeCorePorts = (
           };
         }),
       maxSendRate: () => Effect.die("unused"),
-      send: () => Effect.die("unused"),
-    }),
-    Layer.succeed(CloudflareEmailProvider, {
-      inspect: () => Effect.die("unused"),
       send: () => Effect.die("unused"),
     }),
     Layer.succeed(SmtpProvider, {

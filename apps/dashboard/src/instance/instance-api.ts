@@ -1,7 +1,5 @@
 import type {
   BillingAccountId,
-  CloudflareAccount,
-  CloudflareCredentials,
   EmailAddress,
   InstanceBillingAccount,
   InstanceOrganization,
@@ -185,12 +183,6 @@ export type SystemMailerToSave =
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials?: typeof SesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly from: typeof Sender.Type;
-      readonly cloudflare: typeof CloudflareAccount.Type;
-      readonly credentials?: typeof CloudflareCredentials.Type;
     };
 
 /**

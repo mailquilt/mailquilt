@@ -43,8 +43,7 @@ const SETUP_STEPS: readonly SetupStep[] = [
       "Mailquilt sends through your own account, at your provider’s price.",
     built: true,
     title: "Connect your sending provider",
-    youllNeed:
-      "your provider’s credentials (Amazon SES, Cloudflare Email, or SMTP).",
+    youllNeed: "your provider’s credentials (Amazon SES or SMTP).",
   },
   {
     about:

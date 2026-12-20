@@ -25,13 +25,6 @@ const COMPLETE_SES = {
     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
 };
 
-const COMPLETE_CLOUDFLARE = {
-  SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID: "023e105f4ecef8ad9ca31a8372d0c353",
-  SYSTEM_MAILER_CLOUDFLARE_API_TOKEN: "cf-secret-token",
-  SYSTEM_MAILER_FROM_EMAIL: "accounts@example.com",
-  SYSTEM_MAILER_FROM_NAME: "Example",
-};
-
 const readFrom = (env: Record<string, string>) =>
   Effect.gen(function* readSystemMailerConfig() {
     return yield* SystemMailerConfig;
@@ -114,35 +107,6 @@ describe("System Mailer from environment variables", () => {
     })
   );
 
-  it.effect("reads Cloudflare Email account, sender and API token", () =>
-    Effect.gen(function* completeCloudflare() {
-      const config = yield* readFrom({
-        ...COMPLETE_CLOUDFLARE,
-        SYSTEM_MAILER_PROVIDER: "cloudflare",
-      });
-
-      assert.isTrue(Option.isSome(config));
-
-      if (Option.isNone(config) || config.value.provider !== "cloudflare") {
-        assert.fail("expected a Cloudflare system mailer config");
-
-        return;
-      }
-
-      assert.deepStrictEqual(config.value.from, {
-        email: "accounts@example.com",
-        name: "Example",
-      });
-      assert.deepStrictEqual(config.value.cloudflare, {
-        accountId: COMPLETE_CLOUDFLARE.SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID,
-      });
-      assert.strictEqual(
-        Redacted.value(config.value.credentials.apiToken),
-        COMPLETE_CLOUDFLARE.SYSTEM_MAILER_CLOUDFLARE_API_TOKEN
-      );
-    })
-  );
-
   it.effect("sends from the address alone when the from name is blank", () =>
     Effect.gen(function* blankName() {
       const config = yield* readFrom({
@@ -162,7 +126,6 @@ describe("System Mailer from environment variables", () => {
       for (const env of [
         withoutKey(COMPLETE_SMTP, "SYSTEM_MAILER_SMTP_PORT"),
         withoutKey(COMPLETE_SES, "SYSTEM_MAILER_SES_SECRET_ACCESS_KEY"),
-        withoutKey(COMPLETE_CLOUDFLARE, "SYSTEM_MAILER_CLOUDFLARE_API_TOKEN"),
       ]) {
         const exit = yield* readFrom(env).pipe(Effect.exit);
 
@@ -177,15 +140,14 @@ describe("System Mailer from environment variables", () => {
       Effect.gen(function* mixedProviders() {
         const mixed = yield* readFrom({
           ...COMPLETE_SMTP,
-          SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID:
-            COMPLETE_CLOUDFLARE.SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID,
+          SYSTEM_MAILER_SES_REGION: COMPLETE_SES.SYSTEM_MAILER_SES_REGION,
         }).pipe(Effect.exit);
 
         assert.isTrue(Exit.hasDies(mixed));
 
         const mismatched = yield* readFrom({
           ...COMPLETE_SES,
-          SYSTEM_MAILER_PROVIDER: "cloudflare",
+          SYSTEM_MAILER_PROVIDER: "smtp",
         }).pipe(Effect.exit);
 
         assert.isTrue(Exit.hasDies(mismatched));
@@ -211,10 +173,6 @@ describe("System Mailer from environment variables", () => {
         for (const env of [
           { ...COMPLETE_SMTP, SYSTEM_MAILER_SMTP_PASSWORD: longSecret },
           { ...COMPLETE_SES, SYSTEM_MAILER_SES_SECRET_ACCESS_KEY: longSecret },
-          {
-            ...COMPLETE_CLOUDFLARE,
-            SYSTEM_MAILER_CLOUDFLARE_API_TOKEN: longSecret,
-          },
         ]) {
           const exit = yield* readFrom(env).pipe(Effect.exit);
 

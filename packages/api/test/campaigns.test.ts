@@ -2,7 +2,6 @@ import { assert, layer } from "@effect/vitest";
 import { QUEUE_RETRIES, SendDeferred } from "@repo/core";
 import type { OutgoingEmail } from "@repo/core";
 import {
-  CloudflareEmailOutbox,
   DnsZone,
   QueueInbox,
   RECORDING_SES_MAX_SEND_RATE,
@@ -1733,66 +1732,6 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
 
       assert.lengthOf(batches, 2);
     }).pipe(Effect.scoped)
-  );
-
-  test.effect(
-    "sends a Campaign through Cloudflare Email in batches of 100",
-    () =>
-      Effect.gen(function* cloudflareBatches() {
-        const owner = yield* draftCampaign;
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* owner.client.providerConnections.update({
-          params: {
-            ...owner.params,
-            providerConnectionId: owner.connection.id,
-          },
-          payload: {
-            cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
-            credentials: { apiToken: Redacted.make("a Cloudflare API token") },
-            from: owner.connection.from,
-            name: owner.connection.name,
-            provider: "cloudflare",
-          },
-        });
-        yield* sql`
-          with made as (
-            insert into contacts (id, organization_id, email)
-            select 'cnt_2' || lpad(n::text, 25, '0'), ${owner.params.organizationId}, 'cloudflare-' || n || '@batch.example'
-            from generate_series(1, ${ONE_HUNDRED_AND_ONE}) as n
-            returning id
-          )
-          insert into subscriptions (id, organization_id, list_id, contact_id, status)
-          select 'sub_' || substr(id, 5), ${owner.params.organizationId}, ${owner.list.id}, id, 'subscribed'
-          from made`;
-        yield* owner.client.campaigns.send({ params: owner.campaignParams });
-
-        const batches = yield* (yield* QueueInbox).takeAll;
-        const worker = yield* QueueWorker;
-
-        yield* worker.deliver(batches[0] ?? assert.fail());
-
-        const halfway = yield* owner.client.campaigns.get({
-          params: owner.campaignParams,
-        });
-
-        yield* worker.deliver(batches[1] ?? assert.fail());
-        yield* worker.deliverAll;
-
-        const sent = (yield* (yield* CloudflareEmailOutbox).sent).filter(
-          ({ email }) => email.subject === owner.campaign.subject
-        );
-
-        assert.lengthOf(batches, 2);
-        assert.strictEqual(halfway.status, "sending");
-        assert.strictEqual(halfway.recipients.sent, 100);
-        assert.lengthOf(sent, ONE_HUNDRED_AND_ONE);
-        assert.strictEqual(
-          (yield* owner.client.campaigns.get({ params: owner.campaignParams }))
-            .status,
-          "sent"
-        );
-      })
   );
 
   test.effect(

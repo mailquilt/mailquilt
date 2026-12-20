@@ -417,7 +417,7 @@ export const PRICING_FAQS = [
   },
   {
     answer:
-      "Never. You connect your own Amazon SES, Cloudflare Email (beta), or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
+      "Never. You connect your own Amazon SES or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
     question: "Does email sending cost ever appear on my Mailquilt invoice?",
   },
   {
@@ -480,7 +480,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "Visual block editor, MJML & raw HTML Templates",
           "Merge tags, automatic plain text & test sends",
-          "Amazon SES (IAM roles on hosted, access keys on self-hosted), SMTP & Cloudflare Email (beta)",
+          "Amazon SES (IAM roles on hosted, access keys on self-hosted) & SMTP",
           "DKIM & DMARC gate, scheduling, pause/resume/cancel",
         ],
       },
@@ -500,7 +500,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "done",
     statusLabel: "Phase 1 · Built for hosted beta",
     summary:
-      "An Organization can import Contacts, build a Template, verify its Sending Domain, send a throttled Campaign through Amazon SES, Cloudflare Email (beta), or SMTP, and read delivery, click, unsubscribe, and Amazon SES bounce/complaint reports.",
+      "An Organization can import Contacts, build a Template, verify its Sending Domain, send a throttled Campaign through Amazon SES or SMTP, and read delivery, click, unsubscribe, and Amazon SES bounce/complaint reports.",
     tabLabel: "Phase 1 · Beta",
     title: "MVP — Real Campaigns on your own Provider",
   },

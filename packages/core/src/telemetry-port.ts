@@ -46,7 +46,7 @@ type LeadTimeBucket = "<1h" | "1-24h" | "1-7d" | "7d+";
 type ImageSizeBucket = "<100KB" | "100KB-1MB" | "1MB-5MB";
 
 /** Provider kind union for telemetry properties. */
-export type TelemetryProvider = "smtp" | "ses" | "cloudflare";
+export type TelemetryProvider = "smtp" | "ses";
 
 type ProviderErrorCategory =
   | "auth"

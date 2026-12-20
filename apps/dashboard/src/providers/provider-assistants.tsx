@@ -1,6 +1,5 @@
 import { Banner, Button } from "@cloudflare/kumo";
 import type {
-  CloudflareAccountSummary,
   OrganizationId,
   ProviderSetupSessionId,
   SesAccountInspection,
@@ -18,7 +17,6 @@ import {
   rateLimitedMessage,
 } from "../api-errors.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
-import { cloudflareEmailTokenTemplateUrl } from "./cloudflare-links.ts";
 import {
   useCreateSesSetupSession,
   useInspectProviderConnection,
@@ -44,12 +42,6 @@ interface SesSessionPayload {
   configurationSetName?: string;
   domain?: string;
   readonly region: string;
-}
-
-interface CloudflareInspectPayload {
-  accountId?: string;
-  readonly credentials: { readonly apiToken: Redacted.Redacted<string> };
-  readonly provider: "cloudflare";
 }
 
 /** Discovered Sending Domain metadata ready to auto-register when connecting a provider. */
@@ -142,7 +134,7 @@ const DoneLine = ({ children }: { children: React.ReactNode }) => (
 
 /**
  * Curated SMTP preset strip (Postmark, Mailgun, Resend, Brevo, SendGrid,
- * Microsoft 365) that fills server settings in one click.
+ * Microsoft 365, Cloudflare Email) that fills server settings in one click.
  */
 export const SmtpPresetStrip = ({
   activePresetId,
@@ -909,216 +901,6 @@ export const SesVerifyAndDiscover = ({
           selectedIdentity={selectedIdentity}
         />
       )}
-    </div>
-  );
-};
-
-const CloudflareStatusMessage = ({
-  status,
-}: {
-  status?: { readonly done: boolean; readonly text: string } | undefined;
-}) => {
-  if (status === undefined) {
-    return null;
-  }
-
-  return status.done ? (
-    <DoneLine>{status.text}</DoneLine>
-  ) : (
-    <p aria-live="polite" className="text-sm text-kumo-subtle">
-      {status.text}
-    </p>
-  );
-};
-
-/**
- * Pre-filled Cloudflare API token link + automatic Account ID discovery and
- * Email Sending readiness check.
- */
-export const CloudflareTokenAssistant = ({
-  getValues,
-  onSelectAccount,
-  organizationId,
-  resetKey,
-}: {
-  getValues: () => {
-    readonly accountId: string;
-    readonly apiToken: string;
-  };
-  onSelectAccount: (accountId: string) => void;
-  organizationId: OrganizationId;
-  resetKey: string;
-}) => {
-  const inspect = useInspectProviderConnection(organizationId);
-  const { isPending: inspectPending, reset: resetInspect } = inspect;
-  const [localError, setLocalError] = useState<string>();
-
-  const [accounts, setAccounts] = useState<
-    readonly (typeof CloudflareAccountSummary.Type)[]
-  >([]);
-
-  const [status, setStatus] = useState<{
-    readonly done: boolean;
-    readonly text: string;
-  }>();
-
-  const lastResetKey = useRef(resetKey);
-  const autoSelectedKey = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (lastResetKey.current === resetKey) {
-      return;
-    }
-
-    lastResetKey.current = resetKey;
-
-    if (autoSelectedKey.current === resetKey) {
-      autoSelectedKey.current = undefined;
-
-      return;
-    }
-
-    setLocalError(undefined);
-    setStatus(undefined);
-    setAccounts([]);
-
-    if (!inspectPending) {
-      resetInspect();
-    }
-  }, [inspectPending, resetInspect, resetKey]);
-
-  const handleCheck = () => {
-    if (inspect.isPending) {
-      return;
-    }
-
-    const values = getValues();
-    const token = values.apiToken.trim();
-
-    if (token === "") {
-      setLocalError("Paste your Cloudflare API token first.");
-      setStatus(undefined);
-
-      return;
-    }
-
-    setLocalError(undefined);
-    setStatus(undefined);
-    setAccounts([]);
-
-    const accountId = values.accountId.trim();
-
-    const payload: CloudflareInspectPayload = {
-      credentials: { apiToken: Redacted.make(token) },
-      provider: "cloudflare",
-    };
-
-    if (accountId !== "") {
-      payload.accountId = accountId;
-    }
-
-    inspect.mutate(payload, {
-      onSuccess: (result) => {
-        if (result.provider !== "cloudflare") {
-          return;
-        }
-
-        setAccounts(result.accounts);
-
-        if (result.selectedAccountId !== null) {
-          const matched = result.accounts.find(
-            (account) => account.id === result.selectedAccountId
-          );
-
-          const label = matched === undefined ? "Account" : matched.name;
-
-          autoSelectedKey.current = `${result.selectedAccountId}|${values.apiToken}`;
-          onSelectAccount(result.selectedAccountId);
-          setStatus({
-            done: true,
-            text: result.sendingReady
-              ? `${label} selected and Email Sending token verified.`
-              : `${label} selected.`,
-          });
-
-          return;
-        }
-
-        if (result.accounts.length > 1) {
-          setStatus({
-            done: false,
-            text: "Choose which Cloudflare account to use below.",
-          });
-
-          return;
-        }
-
-        if (!result.accountLookupAllowed) {
-          setStatus({
-            done: false,
-            text: "Token is active, but can’t list accounts automatically. Enter your 32-character Account ID above.",
-          });
-        }
-      },
-    });
-  };
-
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ExternalLink href={cloudflareEmailTokenTemplateUrl()}>
-          Create API token in Cloudflare
-        </ExternalLink>
-        <Button
-          aria-disabled={inspect.isPending || undefined}
-          onClick={handleCheck}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          {inspect.isPending
-            ? "Checking token…"
-            : "Find account and check token"}
-        </Button>
-      </div>
-
-      {localError === undefined ? null : (
-        <p className="text-sm text-kumo-danger" role="alert">
-          {localError}
-        </p>
-      )}
-
-      {inspect.error === null ? null : (
-        <Banner
-          description={inspectErrorText(inspect.error)}
-          role="alert"
-          title="Cloudflare token check failed"
-          variant="error"
-        />
-      )}
-
-      <CloudflareStatusMessage status={status} />
-
-      {accounts.length > 1 ? (
-        <div className="flex flex-wrap gap-2">
-          {accounts.map((account) => (
-            <Button
-              className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
-              key={account.id}
-              onClick={() => {
-                autoSelectedKey.current = `${account.id}|${getValues().apiToken}`;
-                onSelectAccount(account.id);
-                setStatus({ done: true, text: `Selected ${account.name}.` });
-              }}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              {account.name} ({account.id.slice(0, 6)}…)
-            </Button>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 };

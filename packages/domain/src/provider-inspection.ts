@@ -1,6 +1,5 @@
 import { Schema } from "effect";
 
-import { CloudflareAccountId } from "./provider-connection.ts";
 import { DkimSelector, DomainName } from "./sending-domain.ts";
 
 /** How many Provider credential inspections a user may run in one window across Organizations. */
@@ -32,21 +31,6 @@ export const SesAccountInspection = Schema.Struct({
   sentLast24Hours: Schema.Number,
 });
 
-/** One Cloudflare account returned by `GET /accounts` for an API token. */
-export const CloudflareAccountSummary = Schema.Struct({
-  id: CloudflareAccountId,
-  name: Schema.String,
-});
-
-/** What Mailquilt learned by inspecting a Cloudflare API token before saving. */
-export const CloudflareInspection = Schema.Struct({
-  accountLookupAllowed: Schema.Boolean,
-  accounts: Schema.Array(CloudflareAccountSummary),
-  provider: Schema.Literal("cloudflare"),
-  selectedAccountId: Schema.NullOr(CloudflareAccountId),
-  sendingReady: Schema.Boolean,
-});
-
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -55,7 +39,6 @@ const SmtpInspection = Schema.Struct({
 /** The result of inspecting candidate Provider Connection credentials before saving. */
 export const ProviderInspectionResult = Schema.Union([
   SesAccountInspection,
-  CloudflareInspection,
   SmtpInspection,
 ]);
 

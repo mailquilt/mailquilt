@@ -101,15 +101,6 @@ export const InstanceHandlers = HttpApiBuilder.group(
       .handle("updateSystemMailer", ({ payload }) => {
         const from = normalizeSender(payload.from);
 
-        if (payload.provider === "cloudflare") {
-          return updateSystemMailer({
-            cloudflare: payload.cloudflare,
-            credentials: payload.credentials ?? "keep",
-            from,
-            provider: "cloudflare",
-          }).pipe(asInstanceAdmin, signedIn);
-        }
-
         if (payload.provider === "ses") {
           return updateSystemMailer({
             credentials: payload.credentials ?? "keep",

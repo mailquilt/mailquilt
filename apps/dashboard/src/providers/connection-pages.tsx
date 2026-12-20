@@ -36,8 +36,6 @@ interface AutoAddDomainPayload {
 }
 
 const SENDER_DESCRIPTION = {
-  cloudflare:
-    "Who email sent through this connection is from. Its domain must be set up for Email Sending in Cloudflare.",
   ses: "Who email sent through this connection is from. It must be an address or domain verified in SES.",
   smtp: "Who email sent through this connection is from. Your provider must allow this address.",
 } as const;
@@ -85,7 +83,7 @@ const AdminOnlyConnectionState = ({ description }: { description: string }) => (
 );
 
 /**
- * Connects an SMTP server, an SES account or a Cloudflare Email account, then opens its test email on
+ * Connects an SMTP server or an SES account, then opens its test email on
  * Providers.
  */
 export const ConnectPage = ({
@@ -215,10 +213,6 @@ const editDescription = (connection: ProviderConnection | undefined) => {
     return connection.ses.authMode === "iam-role"
       ? "Change this connection’s display name, sender, configuration set, or sending rate."
       : "Changing the Region asks for the access key again.";
-  }
-
-  if (connection?.provider === "cloudflare") {
-    return "Changing the account ID asks for the API token again.";
   }
 
   return connection?.signsIn === true

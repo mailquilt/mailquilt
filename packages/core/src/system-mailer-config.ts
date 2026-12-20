@@ -1,6 +1,4 @@
 import {
-  CloudflareAccountId,
-  CloudflareCredentials,
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
   SenderNameInput,
@@ -11,12 +9,7 @@ import {
   SmtpPort,
   SmtpSecuritySchema,
 } from "@repo/domain";
-import type {
-  CloudflareAccount,
-  Sender,
-  SmtpServer,
-  SystemMailerSesAccount,
-} from "@repo/domain";
+import type { Sender, SmtpServer, SystemMailerSesAccount } from "@repo/domain";
 import {
   Config,
   Context,
@@ -40,12 +33,6 @@ export type SystemMailerTarget =
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials: typeof SesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly from: typeof Sender.Type;
-      readonly cloudflare: typeof CloudflareAccount.Type;
-      readonly credentials: typeof CloudflareCredentials.Type;
     };
 
 /**
@@ -57,17 +44,11 @@ export class SystemMailerConfig extends Context.Service<
   Option.Option<SystemMailerTarget>
 >()("@repo/core/SystemMailerConfig") {}
 
-const SystemMailerProviderSchema = Schema.Literals([
-  "smtp",
-  "ses",
-  "cloudflare",
-]);
+const SystemMailerProviderSchema = Schema.Literals(["smtp", "ses"]);
 
 type SystemMailerProvider = typeof SystemMailerProviderSchema.Type;
 
 const VARIABLES = {
-  cloudflareAccountId: "SYSTEM_MAILER_CLOUDFLARE_ACCOUNT_ID",
-  cloudflareApiToken: "SYSTEM_MAILER_CLOUDFLARE_API_TOKEN",
   fromEmail: "SYSTEM_MAILER_FROM_EMAIL",
   fromName: "SYSTEM_MAILER_FROM_NAME",
   host: "SYSTEM_MAILER_SMTP_HOST",
@@ -85,14 +66,10 @@ const decodeSmtpCredentials = Schema.decodeUnknownOption(SmtpCredentials);
 
 const decodeSesCredentials = Schema.decodeUnknownOption(SesCredentials);
 
-const decodeCloudflareCredentials = Schema.decodeUnknownOption(
-  CloudflareCredentials
-);
-
 const misconfigured = (problem: string) =>
   Effect.die(
     new Error(
-      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus either SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}), Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}), or Cloudflare Email (${VARIABLES.cloudflareAccountId}, ${VARIABLES.cloudflareApiToken}), optionally naming ${VARIABLES.provider} (smtp, ses or cloudflare). Leave them all unset to set the System Mailer on the instance settings page.`
+      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus either SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}) or Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}), optionally naming ${VARIABLES.provider} (smtp or ses). Leave them all unset to set the System Mailer on the instance settings page.`
     )
   );
 
@@ -102,13 +79,9 @@ const anySome = (options: readonly Option.Option<unknown>[]) =>
 const resolveProvider = (
   explicit: Option.Option<SystemMailerProvider>,
   hasSmtp: boolean,
-  hasSes: boolean,
-  hasCloudflare: boolean
+  hasSes: boolean
 ) => {
-  const providerCount =
-    Number(hasSmtp) + Number(hasSes) + Number(hasCloudflare);
-
-  if (providerCount > 1) {
+  if (hasSmtp && hasSes) {
     return misconfigured(
       "SYSTEM_MAILER_ variables from more than one provider are set"
     );
@@ -117,11 +90,7 @@ const resolveProvider = (
   if (Option.isSome(explicit)) {
     const chosen = explicit.value;
 
-    if (
-      (chosen === "smtp" && (hasSes || hasCloudflare)) ||
-      (chosen === "ses" && (hasSmtp || hasCloudflare)) ||
-      (chosen === "cloudflare" && (hasSmtp || hasSes))
-    ) {
+    if ((chosen === "smtp" && hasSes) || (chosen === "ses" && hasSmtp)) {
       return misconfigured(
         `SYSTEM_MAILER_ variables do not match ${VARIABLES.provider}=${chosen}`
       );
@@ -132,10 +101,6 @@ const resolveProvider = (
 
   if (hasSes) {
     return Effect.succeed<SystemMailerProvider>("ses");
-  }
-
-  if (hasCloudflare) {
-    return Effect.succeed<SystemMailerProvider>("cloudflare");
   }
 
   return Effect.succeed<SystemMailerProvider>("smtp");
@@ -152,12 +117,6 @@ export const SystemMailerConfigFromEnv = Layer.effect(
   SystemMailerConfig,
   Effect.gen(function* systemMailerConfigFromEnv() {
     const values = yield* Config.all({
-      cloudflareAccountId: Config.option(
-        Config.schema(CloudflareAccountId, VARIABLES.cloudflareAccountId)
-      ),
-      cloudflareApiToken: Config.option(
-        Config.Redacted(VARIABLES.cloudflareApiToken)
-      ),
       fromEmail: Config.option(Config.schema(MailAddress, VARIABLES.fromEmail)),
       fromName: Config.option(
         Config.schema(SenderNameInput, VARIABLES.fromName)
@@ -197,17 +156,7 @@ export const SystemMailerConfigFromEnv = Layer.effect(
       values.sesSecretAccessKey,
     ]);
 
-    const hasCloudflare = anySome([
-      values.cloudflareAccountId,
-      values.cloudflareApiToken,
-    ]);
-
-    const provider = yield* resolveProvider(
-      values.provider,
-      hasSmtp,
-      hasSes,
-      hasCloudflare
-    );
+    const provider = yield* resolveProvider(values.provider, hasSmtp, hasSes);
 
     if (Option.isNone(values.fromEmail)) {
       return yield* misconfigured("Some SYSTEM_MAILER_ variables are missing");
@@ -246,35 +195,6 @@ export const SystemMailerConfigFromEnv = Layer.effect(
         from,
         provider: "ses",
         ses: { region: values.sesRegion.value },
-      });
-    }
-
-    if (provider === "cloudflare") {
-      if (
-        Option.isNone(values.cloudflareAccountId) ||
-        Option.isNone(values.cloudflareApiToken)
-      ) {
-        return yield* misconfigured(
-          "Some SYSTEM_MAILER_CLOUDFLARE_ variables are missing"
-        );
-      }
-
-      // WARNING: a Schema error quotes the value it failed on, so credentials are checked here, where the error is replaced.
-      const credentials = decodeCloudflareCredentials({
-        apiToken: Redacted.value(values.cloudflareApiToken.value),
-      });
-
-      if (Option.isNone(credentials)) {
-        return yield* misconfigured(
-          `${VARIABLES.cloudflareApiToken} must be 1 to ${MAX_CREDENTIAL_LENGTH} printable ASCII characters`
-        );
-      }
-
-      return Option.some<SystemMailerTarget>({
-        cloudflare: { accountId: values.cloudflareAccountId.value },
-        credentials: credentials.value,
-        from,
-        provider: "cloudflare",
       });
     }
 

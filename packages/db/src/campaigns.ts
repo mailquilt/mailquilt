@@ -1868,13 +1868,9 @@ export const CampaignsLive = Layer.effect(
             );
           }
 
-          let finishedProvider: "smtp" | "ses" | "cloudflare" | null = null;
+          let finishedProvider: "smtp" | "ses" | null = null;
 
-          if (
-            finished?.provider === "smtp" ||
-            finished?.provider === "ses" ||
-            finished?.provider === "cloudflare"
-          ) {
+          if (finished?.provider === "smtp" || finished?.provider === "ses") {
             finishedProvider = finished.provider;
           }
 

@@ -1,6 +1,4 @@
 import type {
-  CloudflareConnection,
-  CloudflareCredentials,
   SesConnection,
   SmtpConnection,
   SmtpCredentials,
@@ -8,7 +6,6 @@ import type {
 } from "@repo/domain";
 import { Effect, Option } from "effect";
 
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
@@ -28,11 +25,6 @@ export type ProviderConnectionWithCredentials =
       readonly provider: "ses";
       readonly connection: SesConnection;
       readonly credentials: typeof StoredSesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly connection: CloudflareConnection;
-      readonly credentials: typeof CloudflareCredentials.Type;
     };
 
 /**
@@ -46,18 +38,6 @@ export const sendThrough = (
   email: OutgoingEmail
 ) =>
   Effect.gen(function* sendThroughConnection() {
-    if (opened.provider === "cloudflare") {
-      const cloudflare = yield* CloudflareEmailProvider;
-
-      return yield* cloudflare.send(
-        {
-          account: opened.connection.cloudflare,
-          credentials: opened.credentials,
-        },
-        email
-      );
-    }
-
     if (opened.provider === "ses") {
       const ses = yield* SesProvider;
 
@@ -84,7 +64,7 @@ const LOWEST_SES_RATE_PER_SECOND = 1;
  * The most emails a minute that go through a Provider Connection: its own
  * sending rate when it has one; for SES without one, the account's sending
  * limit, read now, or 1 a second when it can't be read; `None` for SMTP
- * or Cloudflare Email without one, as Cloudflare publishes no sending rate.
+ * without one.
  */
 export const sendingRateOf = (opened: ProviderConnectionWithCredentials) =>
   Effect.gen(function* sendingRateOfConnection() {

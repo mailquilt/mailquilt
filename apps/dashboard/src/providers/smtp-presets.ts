@@ -68,6 +68,16 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     security: "starttls",
   },
   {
+    defaultUsername: "api_token",
+    docsUrl: "https://developers.cloudflare.com/email-service/",
+    host: "smtp.mx.cloudflare.net",
+    id: "cloudflare-email",
+    label: "Cloudflare Email",
+    note: "Username is always api_token; password is a Cloudflare API token with Email Sending: Edit.",
+    port: "465",
+    security: "tls",
+  },
+  {
     docsUrl:
       "https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/how-to-set-up-a-multifunction-device-or-application-to-send-email-using-microsoft-365-or-office-365",
     host: "smtp.office365.com",

@@ -389,10 +389,6 @@ export type { OutgoingEmail, SentEmail } from "./provider-port.ts";
 
 export type { ProviderConnectionWithCredentials } from "./provider.ts";
 
-export { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
-
-export type { CloudflareEmailSettings } from "./cloudflare-email-provider.ts";
-
 export {
   CloudflareDns,
   publishSendingDomainToCloudflare,

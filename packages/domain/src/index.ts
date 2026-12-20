@@ -604,9 +604,6 @@ export { ProviderConnectionNotFound } from "./provider-connection-not-found.ts";
 export {
   AwsRoleArn,
   awsRoleArnAccountId,
-  CloudflareAccount,
-  CloudflareAccountId,
-  CloudflareCredentials,
   EmailsPerMinute,
   MailAddress,
   MAX_CREDENTIAL_LENGTH,
@@ -647,8 +644,6 @@ export { SesSetupSessionNotFound } from "./ses-setup-session-not-found.ts";
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 
 export {
-  CloudflareAccountSummary,
-  CloudflareInspection,
   PROVIDER_INSPECT_LIMIT,
   ProviderInspectionResult,
   SES_IDENTITY_CREATE_LIMIT,
@@ -658,8 +653,6 @@ export {
 } from "./provider-inspection.ts";
 
 export type { ProviderConnection } from "./provider-connection-schema.ts";
-
-export { CloudflareConnection } from "./cloudflare-connection.ts";
 
 export { SesConnection } from "./ses-connection.ts";
 
@@ -759,6 +752,7 @@ export type { DnsHost } from "./sending-domain.ts";
 
 export {
   CLOUDFLARE_DNS_PUSH_LIMIT,
+  CloudflareDnsApiToken,
   CloudflareDnsApplied,
   CloudflareDnsPreview,
   CloudflareDnsRecordInput,

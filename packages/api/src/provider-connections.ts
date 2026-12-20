@@ -71,15 +71,6 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           name: payload.name,
         };
 
-        if (payload.provider === "cloudflare") {
-          return createProviderConnection({
-            ...basics,
-            cloudflare: payload.cloudflare,
-            credentials: payload.credentials,
-            provider: "cloudflare",
-          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
-        }
-
         if (payload.provider === "ses") {
           return createProviderConnection({
             ...basics,
@@ -106,15 +97,6 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           from: normalizeSender(payload.from),
           name: payload.name,
         };
-
-        if (payload.provider === "cloudflare") {
-          return updateProviderConnection(params.providerConnectionId, {
-            ...basics,
-            cloudflare: payload.cloudflare,
-            credentials: payload.credentials ?? "keep",
-            provider: "cloudflare",
-          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
-        }
 
         if (payload.provider === "ses") {
           return updateProviderConnection(params.providerConnectionId, {
@@ -190,10 +172,6 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               provider: "smtp",
               smtp: payload.smtp,
             });
-          }
-
-          if (payload.provider === "cloudflare") {
-            return inspectProviderConnection(payload);
           }
 
           const ses = normalizeSesAccount(payload.ses);

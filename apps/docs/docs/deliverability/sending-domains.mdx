@@ -44,8 +44,7 @@ If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered dom
 
     1. **DKIM (`<selector>._domainkey.<domain>`)**
        - **Amazon SES:** `CNAME` pointing to `<selector>.dkim.amazonses.com`
-       - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider
-       - **Cloudflare Email:** published automatically when Email Sending is enabled on that zone in Cloudflare
+       - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider (or published automatically when Cloudflare Email Sending is enabled on that zone)
     2. **DMARC (`_dmarc.<domain>`)**
        - Type: `TXT`
        - Suggested value: `v=DMARC1; p=quarantine`
@@ -69,7 +68,7 @@ Mailquilt detects your domain's DNS host automatically via `NS` lookups (walking
 - **1-click ephemeral Cloudflare DNS publishing:** When Mailquilt detects Cloudflare name servers, click **Add records to Cloudflare**:
   1. Click **Create one-time token in Cloudflare** (pre-selects `Zone: Read` and `DNS: Edit`).
   2. Paste the token and click **Preview changes** to inspect every planned record, value, and MX priority.
-  3. Click **Add records** to create only the missing records and re-check DNS automatically. For **Amazon SES** Sending Domains this publishes missing DKIM, DMARC, SPF, and custom return-path MX records; for **non-SES** providers (SMTP or Cloudflare Email) Mailquilt creates only the missing **DMARC** record, so add your provider's DKIM records separately.
+  3. Click **Add records** to create only the missing records and re-check DNS automatically. For **Amazon SES** Sending Domains this publishes missing DKIM, DMARC, SPF, and custom return-path MX records; for **non-SES** providers (SMTP, including Cloudflare Email) Mailquilt creates only the missing **DMARC** record, so add your provider's DKIM records separately.
   4. Revoke the token in Cloudflare if desired—Mailquilt discards it immediately after the request and never stores it. Every created record uses **DNS only (`proxied: false`)**, and Mailquilt never overwrites existing DMARC, SPF, or apex MX records.
 - **BIND zone file export:** Click **Download BIND file** to save an RFC 1035 BIND zone file (`<domain>-mailquilt-dns.txt`) containing only missing, non-conflicting records with known values (never including existing DMARC/SPF records or apex MX records) for bulk import at registrars that support zone files.
 

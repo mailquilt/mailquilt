@@ -1,13 +1,13 @@
 ---
 title: Mailquilt Documentation
-description: Documentation for Mailquilt covering self-hosting on Docker and Coolify, connecting Amazon SES, SMTP, and Cloudflare Email, Sending Domain DNS setup, and the OpenAPI 3.1 HTTP API.
+description: Documentation for Mailquilt covering self-hosting on Docker and Coolify, connecting Amazon SES and SMTP, Sending Domain DNS setup, and the OpenAPI 3.1 HTTP API.
 sidebar:
   label: Introduction
   icon: book-open
   order: 1
 ---
 
-**Mailquilt** is an open-source, flat-price email marketing platform that sends through your own Provider—**Amazon SES**, **SMTP**, or **Cloudflare Email (beta)**. Run the AGPL-3.0 core yourself on Docker and PostgreSQL, or join the hosted beta.
+**Mailquilt** is an open-source, flat-price email marketing platform that sends through your own Provider—**Amazon SES** or **SMTP**. Run the AGPL-3.0 core yourself on Docker and PostgreSQL, or join the hosted beta.
 
 ## Where to start
 
@@ -25,8 +25,9 @@ sidebar:
     Traefik HTTPS.
   </Card>
   <Card title="Connect a Provider" href="/providers" icon="plug">
-    Wire Amazon SES (1-click CloudFormation + SNS bounces), SMTP relays, or
-    Cloudflare Email (beta).
+    Wire Amazon SES (1-click CloudFormation + SNS bounces) or SMTP relays
+    (including one-click presets for Cloudflare Email, Postmark, Mailgun, and
+    more).
   </Card>
   <Card
     title="Sending Domain DNS"
@@ -97,7 +98,7 @@ Mailquilt uses a small, consistent vocabulary across the dashboard, documentatio
 | **List & Subscription** | A named consent group (**List**) and a Contact's membership status in it (**Subscription**: `pending`, `subscribed`, or `unsubscribed`), with optional double opt-in and hosted signup forms. |
 | **Opt-out & Suppression** | An **Opt-out** is a Contact's refusal of all marketing email (liftable only by the Contact). A **Suppression** is an Organization-wide block from a hard bounce, repeated soft bounces, spam complaint, or manual block. |
 | **Template & Campaign** | A reusable email design (**Template**, authored visually, in MJML, or in raw HTML) and a one-time email (**Campaign**) that copies its content independently and sends now or on a schedule. |
-| **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES, SMTP, or Cloudflare Email (beta). |
+| **Provider Connection** | One Organization's encrypted credentials and optional sending rate for Amazon SES or SMTP. |
 | **Sending Domain** | A domain your Organization sends from whose live DKIM, DMARC, SPF, and return-path DNS records Mailquilt checks before every Campaign send. |
 | **Tracking Domain** | An Organization’s custom CNAME hostname serving open pixels (`/t/o`) and click redirects (`/t/c`) so tracked emails never share a hosted link domain. |
 | **Tag & Segment** | A flat **Tag** records something known about a Contact (no consent meaning). A **Segment** is a live SQL-evaluated rule tree over fields, Tags, Subscriptions, engagement, address flags, and Events. |
