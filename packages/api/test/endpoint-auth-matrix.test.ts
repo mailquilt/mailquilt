@@ -1448,6 +1448,14 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.billing.createPortal({ params: { organizationId } }),
   },
+  "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
+    {
+      access: "session-only",
+      call: (client, { organizationId }) =>
+        client.billing.requestHighVolumeVerification({
+          params: { organizationId },
+        }),
+    },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
     call: (client, { organizationId }) =>

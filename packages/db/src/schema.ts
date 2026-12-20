@@ -1,6 +1,7 @@
 import type { IncomingWebhookMapping, JsonValue } from "@repo/domain";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   boolean,
   check,
@@ -233,6 +234,12 @@ export const billingAccounts = pgTable(
     readOnlySince: timestamp("read_only_since", { withTimezone: true }),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     readOnlyLastReminderDay: integer("read_only_last_reminder_day"),
+    highVolumeVerificationRequestedAt: timestamp(
+      "high_volume_verification_requested_at",
+      {
+        withTimezone: true,
+      }
+    ),
     highVolumeVerifiedAt: timestamp("high_volume_verified_at", {
       withTimezone: true,
     }),
@@ -389,6 +396,51 @@ export const organizations = pgTable(
     uniqueIndex("organizations_tracking_domain_unique")
       .on(table.trackingDomain)
       .where(sql`${table.trackingDomain} is not null`),
+  ]
+);
+
+/**
+ * Per-Organization monthly (or trial-window) accepted email send volume and
+ * idempotent 80%/100% owner alert timestamps for hosted Billing Accounts
+ * (ADR 0028). Unused on self-hosted installs (`MAILQUILT_HOSTED=false`).
+ */
+export const billingUsagePeriods = pgTable(
+  "billing_usage_periods",
+  {
+    billingAccountId: text("billing_account_id")
+      .notNull()
+      .references(() => billingAccounts.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+    sentCount: bigint("sent_count", { mode: "number" }).notNull().default(0),
+    alert80SentAt: timestamp("alert_80_sent_at", { withTimezone: true }),
+    alert100SentAt: timestamp("alert_100_sent_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.billingAccountId,
+        table.organizationId,
+        table.periodStart,
+      ],
+      name: "billing_usage_periods_pkey",
+    }),
+    index("billing_usage_periods_organization_id_idx").on(table.organizationId),
+    index("billing_usage_periods_account_period_idx").on(
+      table.billingAccountId,
+      table.periodStart
+    ),
+    check(
+      "billing_usage_periods_sent_count_check",
+      sql`${table.sentCount} >= 0`
+    ),
+    check(
+      "billing_usage_periods_period_range_check",
+      sql`${table.periodEnd} > ${table.periodStart}`
+    ),
   ]
 );
 

@@ -427,7 +427,10 @@ layer(
           })
           .pipe(Effect.flip);
 
-        assert.strictEqual(highVolBlocked._tag, "BillingPlanChangeNotAllowed");
+        assert.strictEqual(
+          highVolBlocked._tag,
+          "HighVolumeVerificationRequired"
+        );
 
         const checkout = yield* owner.billing.createCheckout({
           params,
@@ -1191,6 +1194,7 @@ layer(
   test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management and read-only previews", () => {
     const EXEMPT_MUTATING_ENDPOINTS = new Set([
       "POST /api/organizations/{organizationId}/billing/checkout",
+      "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",
       "PUT /api/organizations/{organizationId}/billing/plan",
       "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",

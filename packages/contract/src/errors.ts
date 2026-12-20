@@ -32,6 +32,7 @@ import {
   CredentialsRequired,
   DatabaseUnreachable,
   DnsLookupFailed,
+  HighVolumeVerificationRequired,
   ImageNotFound,
   IncomingWebhookMappingRequired,
   IncomingWebhookNotFound,
@@ -59,6 +60,7 @@ import {
   OrganizationNotFound,
   OrganizationSuspended,
   PasswordCompromised,
+  PlanVolumeLimitReached,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   RateLimited,
@@ -499,5 +501,14 @@ export const BillingProviderUnavailableError = BillingProviderUnavailable.pipe(
 
 /** The hosted Billing Account has reached its maximum number of Organizations for its Plan and add-ons. */
 export const OrganizationLimitReachedError = OrganizationLimitReached.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** Purchasing extra 10M/month send-volume blocks above 10M/month requires one-time high-volume verification by an instance admin. */
+export const HighVolumeVerificationRequiredError =
+  HighVolumeVerificationRequired.pipe(HttpApiSchema.status(409));
+
+/** The hosted Billing Account (or Agency Organization) has reached its monthly send-volume ceiling. */
+export const PlanVolumeLimitReachedError = PlanVolumeLimitReached.pipe(
   HttpApiSchema.status(409)
 );

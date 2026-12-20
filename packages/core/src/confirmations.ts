@@ -19,7 +19,11 @@ import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
-import { isOrganizationBillingReadOnly } from "./billing.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSend,
+  requireSoftBufferVolumeAvailable,
+} from "./billing.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
 import { InvalidToken } from "./invalid-token.ts";
@@ -249,6 +253,19 @@ export const sendConfirmationEmail = (
       return;
     }
 
+    const volumeAllowed = yield* requireSoftBufferVolumeAvailable.pipe(
+      Effect.as(true),
+      Effect.catchTag("PlanVolumeLimitReached", () =>
+        Effect.logWarning(
+          "Confirmation email skipped: monthly plan send volume soft buffer (110%) reached"
+        ).pipe(Effect.as(false))
+      )
+    );
+
+    if (!volumeAllowed) {
+      return;
+    }
+
     const confirmations = yield* Confirmations;
 
     const found = yield* confirmations.pendingFor(
@@ -397,11 +414,15 @@ export const sendConfirmationEmail = (
       )
     );
 
-    if (Option.isSome(sent) && sent.value.messageId.length > 0) {
-      yield* confirmations.recordDelivery({
-        contactId: message.contactId,
-        email: current.email,
-        providerMessageId: sent.value.messageId,
-      });
+    if (Option.isSome(sent)) {
+      if (sent.value.messageId.length > 0) {
+        yield* confirmations.recordDelivery({
+          contactId: message.contactId,
+          email: current.email,
+          providerMessageId: sent.value.messageId,
+        });
+      }
+
+      yield* recordHostedAcceptedSend;
     }
   }).pipe(asQueuedFor(message));

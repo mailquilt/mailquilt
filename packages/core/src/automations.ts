@@ -32,7 +32,11 @@ import type {
   SendStepClaimResult,
 } from "./automations-port.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
-import { isOrganizationBillingReadOnly } from "./billing.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSend,
+  requireSoftBufferVolumeAvailable,
+} from "./billing.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Organizations } from "./organizations.ts";
@@ -510,6 +514,26 @@ const executeSendStep = (
       return false;
     }
 
+    const volumeAllowed = yield* requireSoftBufferVolumeAvailable.pipe(
+      Effect.as(true),
+      Effect.catchTag("PlanVolumeLimitReached", () =>
+        automations
+          .recordSendStepFailed({
+            automationId: run.automationId,
+            detail:
+              "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
+            runId: run.runId,
+            stepId: step.id,
+            versionId: run.versionId,
+          })
+          .pipe(Effect.as(false))
+      )
+    );
+
+    if (!volumeAllowed) {
+      return false;
+    }
+
     const connectionId = yield* resolveProviderConnectionId(
       step.providerConnectionId,
       run.automationProviderConnectionId
@@ -678,7 +702,7 @@ const executeSendStep = (
           Effect.gen(function* recordDelivered() {
             const sentAt = yield* DateTime.now;
 
-            return yield* automations.recordSendStepSent({
+            const advanced = yield* automations.recordSendStepSent({
               automationId: run.automationId,
               contactEmail: claim.contactEmail,
               contactId: run.contactId,
@@ -689,6 +713,10 @@ const executeSendStep = (
               stepId: step.id,
               versionId: run.versionId,
             });
+
+            yield* recordHostedAcceptedSend;
+
+            return advanced;
           }),
       })
     );

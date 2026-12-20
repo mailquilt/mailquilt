@@ -15,6 +15,7 @@ import {
 } from "@repo/domain";
 import { DateTime, Effect, Option } from "effect";
 
+import { requireSoftBufferVolumeAvailable } from "./billing.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
@@ -68,6 +69,8 @@ export const sendTransactionalMessageRequest = (
         return existing.value;
       }
     }
+
+    yield* requireSoftBufferVolumeAvailable;
 
     const connections = yield* ProviderConnections;
 

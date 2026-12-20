@@ -1,6 +1,7 @@
 import {
   billingPaymentFailedEmailContent,
   billingReadOnlyReminderEmailContent,
+  billingUsageAlertEmailContent,
   campaignAutoPausedEmailContent,
   emailVerificationContent,
   invitationEmailContent,
@@ -11,8 +12,11 @@ import {
 import type {
   AutoPauseReason,
   CampaignId,
+  Plan,
+  PlanVolumeLimitScope,
   ReadOnlyReminderDay,
   Role,
+  UsageAlertThreshold,
 } from "@repo/domain";
 import type { DateTime } from "effect";
 import {
@@ -352,6 +356,43 @@ export const sendBillingReadOnlyReminderEmail = (input: {
       billingUrl: appOrigin,
       day: input.day,
       deleteAfterIso: DateTimeMod.formatIso(input.deleteAfter),
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends a once-per-period 80% or 100% monthly send-volume alert email to a
+ * hosted Billing Account's owner via the System Mailer with a 1-click link
+ * to `/settings?tab=billing`.
+ */
+export const sendBillingUsageAlertEmail = (input: {
+  readonly allowance: number;
+  readonly organizationName: string | null;
+  readonly plan: Plan;
+  readonly scope: PlanVolumeLimitScope;
+  readonly sentCount: number;
+  readonly softBufferLimit: number;
+  readonly threshold: UsageAlertThreshold;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendUsageAlert() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const billingUrl =
+      appOrigin === null ? null : `${appOrigin}/settings?tab=billing`;
+
+    const rendered = billingUsageAlertEmailContent({
+      allowance: input.allowance,
+      appOrigin,
+      billingUrl,
+      organizationName: input.organizationName,
+      plan: input.plan,
+      scope: input.scope,
+      sentCount: input.sentCount,
+      softBufferLimit: input.softBufferLimit,
+      threshold: input.threshold,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

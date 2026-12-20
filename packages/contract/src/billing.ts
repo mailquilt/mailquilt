@@ -11,6 +11,7 @@ import {
   BillingNotConfiguredError,
   BillingPlanChangeNotAllowedError,
   BillingProviderUnavailableError,
+  HighVolumeVerificationRequiredError,
   InsufficientRoleError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -45,6 +46,7 @@ export class BillingApi extends HttpApiGroup.make("billing")
           BillingNotConfiguredError,
           BillingPlanChangeNotAllowedError,
           BillingProviderUnavailableError,
+          HighVolumeVerificationRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -84,10 +86,28 @@ export class BillingApi extends HttpApiGroup.make("billing")
           BillingNotConfiguredError,
           BillingPlanChangeNotAllowedError,
           BillingProviderUnavailableError,
+          HighVolumeVerificationRequiredError,
           RateLimitedError,
         ],
         params: organizationParams,
         payload: UpdateBillingPlanInput,
+        success: OrganizationBilling,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "requestHighVolumeVerification",
+      "/organizations/:organizationId/billing/high-volume-verification-request",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
         success: OrganizationBilling,
       }
     )

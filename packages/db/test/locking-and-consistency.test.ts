@@ -48,6 +48,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ApiKeysLive } from "../src/api-keys.ts";
+import { BillingAccountsLive } from "../src/billing-accounts.ts";
 import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
 import { InstanceLive } from "../src/instance.ts";
@@ -149,6 +150,10 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     ApiKeysLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    BillingAccountsLive.pipe(
       Layer.provide(database),
       Layer.provide(SecureRandom.layerWebCrypto)
     ),

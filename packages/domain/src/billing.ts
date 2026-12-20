@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { DateTime, Duration, Schema } from "effect";
 
 /** Supported hosted Merchant of Record billing providers (ADR 0028). */
 export const BillingProviderKindSchema = Schema.Literals(["creem"]);
@@ -49,6 +49,8 @@ const AGENCY_INCLUDED_ORGANIZATIONS = 5;
 
 const PRO_MONTHLY_SEND_LIMIT = 1_000_000;
 
+const DEFAULT_BETA_MONTHLY_SEND_LIMIT = 1_000_000;
+
 const SCALE_MONTHLY_SEND_LIMIT = 10_000_000;
 
 const AGENCY_PER_ORG_MONTHLY_SEND_LIMIT = 1_000_000;
@@ -56,6 +58,15 @@ const AGENCY_PER_ORG_MONTHLY_SEND_LIMIT = 1_000_000;
 const AGENCY_POOL_MONTHLY_SEND_LIMIT = 10_000_000;
 
 const EXTRA_VOLUME_BLOCK_SENDS = 10_000_000;
+
+const SOFT_BUFFER_NUMERATOR = 11;
+
+const SOFT_BUFFER_DENOMINATOR = 10;
+
+const USAGE_ALERT_THRESHOLDS = [80, 100] as const;
+
+/** Percentage thresholds at which hosted owners receive a once-per-period send-volume alert. */
+export type UsageAlertThreshold = (typeof USAGE_ALERT_THRESHOLDS)[number];
 
 const MAX_EXTRA_ORGANIZATIONS = 1000;
 
@@ -110,7 +121,7 @@ export const organizationLimitFor = (plan: Plan, extraOrganizations: number) =>
   includedOrganizationsForPlan(plan) +
   (plan === "agency" ? extraOrganizations : 0);
 
-/** Effective combined monthly send limit for a Billing Account (`null` means unlimited beta). */
+/** Effective combined monthly send limit for a Billing Account (`beta` defaults to 1M/mo when unset). */
 export const monthlySendLimitFor = (account: {
   readonly betaMonthlyLimit: number | null;
   readonly extraVolumeBlocks: number;
@@ -122,7 +133,7 @@ export const monthlySendLimitFor = (account: {
   }
 
   if (account.status === "beta") {
-    return account.betaMonthlyLimit;
+    return account.betaMonthlyLimit ?? DEFAULT_BETA_MONTHLY_SEND_LIMIT;
   }
 
   if (account.plan === "pro") {
@@ -135,6 +146,67 @@ export const monthlySendLimitFor = (account: {
       : AGENCY_POOL_MONTHLY_SEND_LIMIT;
 
   return base + account.extraVolumeBlocks * EXTRA_VOLUME_BLOCK_SENDS;
+};
+
+/** 110% soft-buffer send ceiling granted to Transactional Messages and active Automations. */
+export const softBufferLimitFor = (allowance: number) =>
+  Math.floor((allowance * SOFT_BUFFER_NUMERATOR) / SOFT_BUFFER_DENOMINATOR);
+
+/** Exact integer comparison checking whether `sentCount` has reached the 80% or 100% alert threshold. */
+export const hasReachedUsageThreshold = (
+  sentCount: number,
+  allowance: number,
+  threshold: UsageAlertThreshold
+) => {
+  if (threshold === 100) {
+    return sentCount >= allowance;
+  }
+
+  return sentCount * 5 >= allowance * 4;
+};
+
+/**
+ * Resolves the active send-volume metering period `[periodStart, periodEnd)`
+ * for a hosted Billing Account at `now`:
+ * - `trialing`: spans the entire 14-day trial (`[createdAt, trialEndsAt]`) so
+ *   the 10,000-send cap applies across the full trial even when it crosses a
+ *   calendar month boundary.
+ * - all other statuses (`beta`, `active`, `past_due`, `read_only`): spans the
+ *   current UTC calendar month `[YYYY-MM-01T00:00:00Z, next-YYYY-MM-01T00:00:00Z)`.
+ */
+export const billingUsagePeriodFor = (
+  account: {
+    readonly createdAt: Date;
+    readonly status: BillingStatus;
+    readonly trialEndsAt: Date | null;
+  },
+  now: DateTime.Utc
+) => {
+  if (account.status === "trialing") {
+    const periodStart = account.createdAt;
+
+    const periodEnd =
+      account.trialEndsAt !== null &&
+      account.trialEndsAt.getTime() > periodStart.getTime()
+        ? account.trialEndsAt
+        : DateTime.toDateUtc(
+            DateTime.addDuration(
+              DateTime.fromDateUnsafe(periodStart),
+              Duration.days(TRIAL_DURATION_DAYS)
+            )
+          );
+
+    return { periodEnd, periodStart };
+  }
+
+  const nowDate = DateTime.toDateUtc(now);
+  const year = nowDate.getUTCFullYear();
+  const month = nowDate.getUTCMonth();
+
+  return {
+    periodEnd: new Date(Date.UTC(year, month + 1, 1, 0, 0, 0, 0)),
+    periodStart: new Date(Date.UTC(year, month, 1, 0, 0, 0, 0)),
+  };
 };
 
 /** Effective per-Organization monthly send cap (`null` when governed solely by the combined pool). */

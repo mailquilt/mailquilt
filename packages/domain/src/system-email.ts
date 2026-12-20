@@ -1,4 +1,8 @@
-import type { ReadOnlyReminderDay } from "./billing.ts";
+import type {
+  Plan,
+  ReadOnlyReminderDay,
+  UsageAlertThreshold,
+} from "./billing.ts";
 import { PAST_DUE_GRACE_DAYS, READ_ONLY_RETENTION_DAYS } from "./billing.ts";
 import type { AutoPauseReason } from "./campaign-guardrails.ts";
 import { escapeHtml } from "./html-scan.ts";
@@ -62,6 +66,17 @@ export const billingReadOnlyReminderEmailSubject = (
   }
 
   return "Your Mailquilt billing account is now read-only";
+};
+
+/** The subject of a hosted 80% or 100% monthly send-volume alert email sent to Billing Account owners. */
+export const billingUsageAlertEmailSubject = (
+  threshold: UsageAlertThreshold
+) => {
+  if (threshold === 100) {
+    return "Action required: you've reached 100% of your Mailquilt send volume";
+  }
+
+  return "Heads up: you've reached 80% of your Mailquilt send volume";
 };
 
 /** Public path where the official dark-background Mailquilt logo PNG is served for app emails. */
@@ -850,6 +865,115 @@ export const billingReadOnlyReminderEmailContent = (input: {
       heading: copy.heading,
       note: "Resubscribing before the deletion date immediately restores full access to your organizations.",
       preheader: copy.body,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const usageUpgradeRecommendation = (plan: Plan) => {
+  if (plan === "pro") {
+    return "Upgrade to Scale (10M emails/month) from Billing settings whenever you're ready.";
+  }
+
+  return "Add a +$150/mo (+10M emails/month) capacity block from Billing settings whenever you're ready.";
+};
+
+/**
+ * Renders the HTML and plain-text parts of the once-per-period 80% or 100%
+ * monthly send-volume alert email sent to hosted Billing Account owners.
+ * Mailquilt never silently auto-charges for overages.
+ */
+export const billingUsageAlertEmailContent = (input: {
+  readonly allowance: number;
+  readonly appOrigin?: string | null | undefined;
+  readonly billingUrl?: string | null | undefined;
+  readonly organizationName?: string | null | undefined;
+  readonly plan: Plan;
+  readonly scope: "account" | "organization";
+  readonly sentCount: number;
+  readonly softBufferLimit: number;
+  readonly threshold: UsageAlertThreshold;
+}) => {
+  const subject = billingUsageAlertEmailSubject(input.threshold);
+  const trimmedUrl = input.billingUrl?.trim() ?? "";
+  const safeBillingHref = trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+  const sentLabel = input.sentCount.toLocaleString("en-US");
+  const allowanceLabel = input.allowance.toLocaleString("en-US");
+  const bufferLabel = input.softBufferLimit.toLocaleString("en-US");
+  const recommendation = usageUpgradeRecommendation(input.plan);
+
+  const scopeLabel =
+    input.scope === "organization" &&
+    input.organizationName !== undefined &&
+    input.organizationName !== null
+      ? `${input.organizationName} (per-organization cap)`
+      : "Billing account";
+
+  const heading =
+    input.threshold === 100
+      ? "100% of send volume reached"
+      : "80% of send volume used";
+
+  const bodyText =
+    input.threshold === 100
+      ? `You have reached 100% of your current Mailquilt send allowance (${sentLabel} of ${allowanceLabel} emails). Already-sending campaigns will finish normally, and transactional emails and active automations remain protected up to the 10% soft buffer (${bufferLabel} emails), while starting or scheduling new campaigns is paused until you upgrade or the next billing period begins. ${recommendation}`
+      : `You have used 80% of your current Mailquilt send allowance (${sentLabel} of ${allowanceLabel} emails). Already-sending campaigns are never interrupted mid-batch, and transactional emails and active automations have a 10% soft buffer (up to ${bufferLabel} emails). ${recommendation}`;
+
+  const rows: DetailRow[] = [
+    {
+      emphasis: true,
+      label: "Usage",
+      value: `${sentLabel} / ${allowanceLabel} emails`,
+    },
+    {
+      label: "Soft buffer",
+      value: `Up to ${bufferLabel} emails (transactional & automations)`,
+    },
+    { label: "Scope", value: scopeLabel },
+  ];
+
+  const textLines = [
+    heading,
+    "",
+    bodyText,
+    "",
+    `Usage: ${sentLabel} / ${allowanceLabel} emails`,
+    `Soft buffer: Up to ${bufferLabel} emails (transactional & automations)`,
+    `Scope: ${scopeLabel}`,
+  ];
+
+  if (safeBillingHref !== null) {
+    textLines.push("", "Upgrade or add capacity:", "", safeBillingHref);
+  }
+
+  textLines.push(
+    "",
+    "Mailquilt never silently auto-charges overages. Changes only happen when an owner confirms in Billing settings."
+  );
+
+  const actionHtml =
+    safeBillingHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Open billing settings",
+          kind: "action",
+          url: safeBillingHref,
+        });
+
+  const bodyHtml = `${escapeHtml(bodyText)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading,
+      note: "Mailquilt never silently auto-charges overages. Plan upgrades and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
+      preheader: `${sentLabel} of ${allowanceLabel} emails sent in this billing period.`,
       section: {
         kind: "none",
       },

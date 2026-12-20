@@ -18,7 +18,11 @@ import type { Types } from "effect";
 
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
-import { isOrganizationBillingReadOnly } from "./billing.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSend,
+  requireSoftBufferVolumeAvailable,
+} from "./billing.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
@@ -182,6 +186,12 @@ const CREDENTIALS_UNREADABLE_FAILURE = new SendFailed({
   reason: "failed",
 });
 
+const VOLUME_SOFT_BUFFER_FAILURE = new SendFailed({
+  detail:
+    "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
+  reason: "failed",
+});
+
 /** Returns one Transactional Message's delivery status, timestamps, and failure/feedback details. */
 export const getTransactionalMessage = (id: TransactionalMessageId) =>
   Effect.gen(function* readTransactionalMessage() {
@@ -205,6 +215,46 @@ const claimAndFail = (messageId: TransactionalMessageId, failure: SendFailed) =>
       yield* messages.recordFailed(messageId, failure, yield* DateTime.now);
     }
   });
+
+const waitForTransactionalSendSlot = (
+  connectionId: ProviderConnectionId,
+  rate: Option.Option<number>,
+  messageId: TransactionalMessageId
+) =>
+  Effect.gen(function* waitTransactionalSlot() {
+    if (Option.isNone(rate)) {
+      return { _tag: "ready" as const, waited: false };
+    }
+
+    const connections = yield* ProviderConnections;
+    const interval = Duration.millis(MINUTE_MILLIS / rate.value);
+    const now = yield* DateTime.now;
+    const slot = yield* connections.takeSendSlot(connectionId, interval, now);
+
+    if (Option.isNone(slot)) {
+      yield* claimAndFail(messageId, CONNECTION_REMOVED_FAILURE);
+
+      return { _tag: "aborted" as const };
+    }
+
+    const reserved = yield* DateTime.now;
+
+    if (DateTime.isGreaterThan(slot.value, reserved)) {
+      yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+
+      return { _tag: "ready" as const, waited: true };
+    }
+
+    return { _tag: "ready" as const, waited: false };
+  });
+
+const ensureSoftBufferOrFail = (messageId: TransactionalMessageId) =>
+  requireSoftBufferVolumeAvailable.pipe(
+    Effect.as(true),
+    Effect.catchTag("PlanVolumeLimitReached", () =>
+      claimAndFail(messageId, VOLUME_SOFT_BUFFER_FAILURE).pipe(Effect.as(false))
+    )
+  );
 
 /**
  * Delivers one queued Transactional Message (`trx_…`) through `sendThrough`
@@ -255,6 +305,10 @@ export const deliverTransactionalMessage = (
       return yield* claimAndFail(row.id, CONNECTION_REMOVED_FAILURE);
     }
 
+    if (!(yield* ensureSoftBufferOrFail(row.id))) {
+      return;
+    }
+
     const connections = yield* ProviderConnections;
 
     const loadConnection = (id: ProviderConnectionId) =>
@@ -285,29 +339,18 @@ export const deliverTransactionalMessage = (
       initial.opened.connection.emailsPerMinute === null;
 
     const rate = yield* sendingRateOf(initial.opened);
-    let waited = false;
 
-    if (Option.isSome(rate)) {
-      const interval = Duration.millis(MINUTE_MILLIS / rate.value);
-      const now = yield* DateTime.now;
+    const slotOutcome = yield* waitForTransactionalSendSlot(
+      initial.opened.connection.id,
+      rate,
+      row.id
+    );
 
-      const slot = yield* connections.takeSendSlot(
-        initial.opened.connection.id,
-        interval,
-        now
-      );
-
-      if (Option.isNone(slot)) {
-        return yield* claimAndFail(row.id, CONNECTION_REMOVED_FAILURE);
-      }
-
-      const reserved = yield* DateTime.now;
-
-      if (DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
-        waited = true;
-      }
+    if (slotOutcome._tag === "aborted") {
+      return;
     }
+
+    const { waited } = slotOutcome;
 
     const claimTime = yield* DateTime.now;
     const staleBefore = DateTime.subtractDuration(claimTime, CLAIM_EXPIRY);
@@ -379,7 +422,8 @@ export const deliverTransactionalMessage = (
           DateTime.now.pipe(
             Effect.flatMap((at) =>
               messages.recordSent(row.id, sent.messageId, at)
-            )
+            ),
+            Effect.andThen(recordHostedAcceptedSend)
           ),
       })
     );
