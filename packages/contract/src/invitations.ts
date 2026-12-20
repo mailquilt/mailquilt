@@ -14,6 +14,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   AccountAlreadyExistsError,
+  BillingAccountReadOnlyError,
   CaptchaFailedError,
   InsufficientRoleError,
   InvitationAlreadyExistsError,
@@ -68,6 +69,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           OrganizationNotFoundError,
           OrganizationSuspendedError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           MemberAlreadyExistsError,
           InvitationAlreadyExistsError,
@@ -92,6 +94,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           OrganizationNotFoundError,
           OrganizationSuspendedError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           InvitationNotFoundError,
           MemberAlreadyExistsError,
@@ -111,6 +114,7 @@ export class InvitationsApi extends HttpApiGroup.make("invitations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           InvitationNotFoundError,
           RateLimitedError,
         ],

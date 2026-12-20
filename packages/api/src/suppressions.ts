@@ -6,7 +6,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Suppressions, for its members or scoped API keys (ADR 0007). */
 export const SuppressionsHandlers = HttpApiBuilder.group(
@@ -24,7 +27,7 @@ export const SuppressionsHandlers = HttpApiBuilder.group(
       )
       .handle("add", ({ params, payload }) =>
         addSuppressions(payload.emails).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "suppressions:write",
           })
@@ -32,7 +35,7 @@ export const SuppressionsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         removeSuppression(params.suppressionId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "suppressions:write",
           })

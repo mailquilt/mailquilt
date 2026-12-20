@@ -19,6 +19,7 @@ import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
+import { isOrganizationBillingReadOnly } from "./billing.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "./current-organization.ts";
 import { InvalidToken } from "./invalid-token.ts";
@@ -244,6 +245,10 @@ export const sendConfirmationEmail = (
   attempt: number
 ) =>
   Effect.gen(function* sendConfirmation() {
+    if (yield* isOrganizationBillingReadOnly) {
+      return;
+    }
+
     const confirmations = yield* Confirmations;
 
     const found = yield* confirmations.pendingFor(

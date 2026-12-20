@@ -2,12 +2,14 @@ import { PgClient } from "@effect/sql-pg";
 import { MailquiltApi } from "@repo/contract";
 import {
   AbuseContact,
+  BillingAccounts,
+  BillingCampaignDispatchLaneLive,
+  BillingProviderUnconfigured,
   Campaigns,
   ContactEventPartitions,
   ContactEvents,
   ContactImports,
   credentialCipherLayer,
-  DefaultCampaignDispatchLaneLive,
   DeliveryEventPartitions,
   deploymentModeLayer,
   handleQueueMessage,
@@ -30,6 +32,7 @@ import type {
   AddressVerifier,
   BatchDeferred,
   BatchStillSending,
+  BillingProvider,
   CampaignDispatchLaneResolver,
   Captcha,
   DeploymentMode,
@@ -130,6 +133,7 @@ type DatabasePorts =
 type Fakes =
   | AddressVerifier
   | AddressVerifierOutbox
+  | BillingProvider
   | CampaignDispatchLaneResolver
   | Captcha
   | DeploymentMode
@@ -252,7 +256,7 @@ interface TestAppOptions {
   readonly socialProviders?: SocialProvidersConfig;
   /** Override for the `Captcha` port (defaults to `HoneypotCaptchaLive`). */
   readonly captcha?: Layer.Layer<Captcha>;
-  /** Override for the `CampaignDispatchLaneResolver` port (defaults to `"standard"`). */
+  /** Override for the `CampaignDispatchLaneResolver` port (defaults to `BillingCampaignDispatchLaneLive`). */
   readonly campaignDispatchLane?: Layer.Layer<CampaignDispatchLaneResolver>;
   /** Whether the test install runs in hosted mode (defaults to `false`). */
   readonly hosted?: boolean;
@@ -270,6 +274,8 @@ interface TestAppOptions {
   readonly telemetryDisabledByEnvironment?: boolean;
   /** Optional Effect logger layer installed on requests handled by the test app. */
   readonly logger?: Layer.Layer<never>;
+  /** Override for the `BillingProvider` port (defaults to `BillingProviderUnconfigured`). */
+  readonly billingProvider?: Layer.Layer<BillingProvider>;
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -466,7 +472,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
 
       const snsSigner = makeSnsSigner();
 
-      const fakes = yield* Layer.build(
+      const baseFakes = yield* Layer.build(
         Layer.mergeAll(
           SystemMailerOutboxLive,
           RecordingAddressVerifierLive,
@@ -484,7 +490,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
               options.telemetryDisabledByEnvironment ?? false,
           }),
           options.captcha ?? HoneypotCaptchaLive,
-          options.campaignDispatchLane ?? DefaultCampaignDispatchLaneLive,
+          options.billingProvider ?? BillingProviderUnconfigured,
           deploymentModeLayer(options.hosted ?? false),
           options.passwordBreachChecker ?? passwordBreachCheckerDisabled,
           options.updateCheck === undefined
@@ -543,6 +549,23 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         )
       );
 
+      const laneContext = yield* Layer.build(
+        options.campaignDispatchLane ??
+          BillingCampaignDispatchLaneLive.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeedContext(databasePorts),
+                Layer.succeedContext(baseFakes)
+              )
+            )
+          )
+      );
+
+      const fakes: Context.Context<Fakes> = Context.merge(
+        baseFakes,
+        laneContext
+      );
+
       const database = yield* Layer.build(
         PgClient.layer({ url: Redacted.make(databaseUrl) })
       );
@@ -599,6 +622,11 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Context.add(AppFetch, fetchInProcess),
         Context.add(AppFetchWithClock, fetchWithClock),
         Context.add(SnsSigner, snsSigner),
+        Context.add(
+          BillingAccounts,
+          Context.get(databasePorts, BillingAccounts)
+        ),
+        Context.add(PublicUrl, Context.get(databasePorts, PublicUrl)),
         Context.add(Campaigns, Context.get(databasePorts, Campaigns)),
         Context.add(
           ContactEventPartitions,

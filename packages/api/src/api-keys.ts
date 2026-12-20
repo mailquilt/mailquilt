@@ -7,6 +7,7 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -23,13 +24,13 @@ export const ApiKeysHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createApiKey(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("revoke", ({ params }) =>
         revokeApiKey(params.apiKeyId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

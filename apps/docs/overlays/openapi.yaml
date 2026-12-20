@@ -11,6 +11,9 @@ actions:
   - target: $.tags[?@.name=='organizations']
     update:
       x-displayName: Organizations
+  - target: $.tags[?@.name=='billing']
+    update:
+      x-displayName: Billing
   - target: $.tags[?@.name=='apiKeys']
     update:
       x-displayName: API Keys

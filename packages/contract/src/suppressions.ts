@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   InsufficientScopeError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -46,6 +47,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
       ],
       params: organizationParams,
@@ -66,6 +68,7 @@ export class SuppressionsApi extends HttpApiGroup.make("suppressions")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           SuppressionNotFoundError,
           SuppressionNotRemovableError,

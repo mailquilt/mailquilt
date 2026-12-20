@@ -159,6 +159,37 @@ const isDestructiveRoleEndpoint = (name: string) =>
   name.endsWith("/start");
 
 const TENANT_ENDPOINT_ROLES = {
+  "GET /api/organizations/:organizationId/billing": {
+    call: (client, { organizationId }) =>
+      client.billing.get({ params: { organizationId } }),
+    role: "member",
+  },
+  "POST /api/organizations/:organizationId/billing/checkout": {
+    call: (client, { organizationId }) =>
+      client.billing.createCheckout({
+        params: { organizationId },
+        payload: { billingInterval: "monthly", plan: "pro" },
+      }),
+    role: "owner",
+  },
+  "POST /api/organizations/:organizationId/billing/portal": {
+    call: (client, { organizationId }) =>
+      client.billing.createPortal({ params: { organizationId } }),
+    role: "owner",
+  },
+  "PUT /api/organizations/:organizationId/billing/plan": {
+    call: (client, { organizationId }) =>
+      client.billing.updatePlan({
+        params: { organizationId },
+        payload: {
+          billingInterval: "monthly",
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
+          plan: "pro",
+        },
+      }),
+    role: "owner",
+  },
   "GET /api/organizations/:organizationId/api-keys": {
     call: (client, { organizationId }) =>
       client.apiKeys.list({ params: { organizationId } }),

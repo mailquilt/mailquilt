@@ -9,9 +9,9 @@ import {
   SecurityHeadersMiddleware,
 } from "@repo/api";
 import {
+  BillingCampaignDispatchLaneLive,
   Captcha,
   CaptchaFromEnv,
-  DefaultCampaignDispatchLaneLive,
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
@@ -28,6 +28,7 @@ import {
 } from "@repo/core";
 import {
   AddressVerifierLive,
+  BillingProviderFromEnv,
   CloudflareDnsLive,
   CloudflareEmailProviderLive,
   DnsFromEnv,
@@ -95,6 +96,10 @@ const CaptchaLive = CaptchaFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
 const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
+const BillingProviderLive = BillingProviderFromEnv.pipe(
+  Layer.provide(FetchHttpClient.layer)
+);
+
 const TelemetryRuntimeInfoLive = Layer.effect(
   TelemetryRuntimeInfo,
   Effect.gen(function* buildTelemetryRuntimeInfo() {
@@ -150,10 +155,10 @@ const TelemetryRuntimeInfoLive = Layer.effect(
 const BaseConfigLive = Layer.mergeAll(
   AddressVerifierLive,
   AuthConfigFromEnv,
+  BillingProviderLive,
   CaptchaLive,
   CloudflareDnsLive,
   CloudflareEmailProviderLive,
-  DefaultCampaignDispatchLaneLive,
   DnsFromEnv,
   EmailLinksFromEnv,
   EventRetentionFromEnv,
@@ -176,6 +181,7 @@ const TelemetryLive = TelemetryFromEnv.pipe(
 );
 
 const RuntimePortsLive = Layer.mergeAll(
+  BillingCampaignDispatchLaneLive,
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive
 ).pipe(Layer.provideMerge(PostgresPortsLive));

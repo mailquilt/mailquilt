@@ -1,0 +1,94 @@
+import {
+  BillingCheckoutSession,
+  BillingPortalSession,
+  CreateBillingCheckoutInput,
+  OrganizationBilling,
+  UpdateBillingPlanInput,
+} from "@repo/domain";
+import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
+
+import {
+  BillingNotConfiguredError,
+  BillingPlanChangeNotAllowedError,
+  BillingProviderUnavailableError,
+  InsufficientRoleError,
+  OrganizationNotFoundError,
+  RateLimitedError,
+  SignInRequiredError,
+} from "./errors.ts";
+import { organizationParams } from "./params.ts";
+
+/**
+ * Hosted Billing Account view and management endpoints scoped to an
+ * Organization's path (ADR 0007, ADR 0028). Session-only: members may read
+ * billing status, while owners manage checkout, portal sessions, and Plan
+ * upgrades. Self-hosted installs return `hosted: false, billingAccount: null`
+ * on read and refuse mutations with `503 BillingNotConfigured`.
+ */
+export class BillingApi extends HttpApiGroup.make("billing")
+  .add(
+    HttpApiEndpoint.get("get", "/organizations/:organizationId/billing", {
+      error: [SignInRequiredError, OrganizationNotFoundError, RateLimitedError],
+      params: organizationParams,
+      success: OrganizationBilling,
+    })
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createCheckout",
+      "/organizations/:organizationId/billing/checkout",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          BillingPlanChangeNotAllowedError,
+          BillingProviderUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: CreateBillingCheckoutInput,
+        success: BillingCheckoutSession,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "createPortal",
+      "/organizations/:organizationId/billing/portal",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          BillingPlanChangeNotAllowedError,
+          BillingProviderUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: BillingPortalSession,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updatePlan",
+      "/organizations/:organizationId/billing/plan",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          BillingPlanChangeNotAllowedError,
+          BillingProviderUnavailableError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: UpdateBillingPlanInput,
+        success: OrganizationBilling,
+      }
+    )
+  ) {}

@@ -154,6 +154,10 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",
+  "billing.createCheckout",
+  "billing.createPortal",
+  "billing.get",
+  "billing.updatePlan",
   "campaigns.testSend",
   "contacts.export",
   "incomingWebhooks.create",
@@ -163,7 +167,10 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "incomingWebhooks.remove",
   "incomingWebhooks.rotateSecret",
   "incomingWebhooks.update",
+  "instance.listBillingAccounts",
   "instance.listOrganizations",
+  "instance.setBillingAccountBeta",
+  "instance.setBillingAccountHighVolumeVerification",
   "instance.settings",
   "instance.suspendOrganization",
   "instance.unsuspendOrganization",
@@ -223,6 +230,62 @@ interface OperationMetadata {
 }
 
 const OPERATION_METADATA = new Map<string, OperationMetadata>([
+  [
+    "billing.get",
+    {
+      description:
+        "Returns hosted Billing Account details for the Organization, or `hosted: false, billingAccount: null` on self-hosted installs.",
+      summary: "Get Organization billing",
+    },
+  ],
+  [
+    "billing.createCheckout",
+    {
+      description:
+        "Creates a Creem checkout session URL for the Organization's hosted Billing Account (owner only).",
+      summary: "Create billing checkout session",
+    },
+  ],
+  [
+    "billing.createPortal",
+    {
+      description:
+        "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (owner only).",
+      summary: "Create billing portal session",
+    },
+  ],
+  [
+    "billing.updatePlan",
+    {
+      description:
+        "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).",
+      summary: "Update billing Plan and add-ons",
+    },
+  ],
+  [
+    "instance.listBillingAccounts",
+    {
+      description:
+        "Lists every hosted Billing Account on this install for instance-admin oversight.",
+      summary: "List all Billing Accounts",
+    },
+  ],
+  [
+    "instance.setBillingAccountBeta",
+    {
+      description:
+        "Enables or disables comped `beta` status and its optional monthly send cap on a hosted Billing Account (instance admin only).",
+      summary: "Set Billing Account beta status",
+    },
+  ],
+  [
+    "instance.setBillingAccountHighVolumeVerification",
+    {
+      description:
+        "Sets or clears `high_volume_verified_at` on a hosted Billing Account to gate >10M/month send-volume block purchases (instance admin only).",
+      summary: "Set Billing Account high-volume verification",
+    },
+  ],
   [
     "incomingWebhooks.list",
     {
@@ -1460,6 +1523,10 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   [
     "organizations",
     "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings.",
+  ],
+  [
+    "billing",
+    "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management (ADR 0028).",
   ],
   [
     "apiKeys",

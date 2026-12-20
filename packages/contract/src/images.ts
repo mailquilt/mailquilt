@@ -9,6 +9,7 @@ import { ByteSize, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   ImageNotFoundError,
   InsufficientScopeError,
   InvalidImageFileError,
@@ -51,6 +52,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         InvalidImageFileError,
         StorageUnavailableError,
@@ -81,6 +83,7 @@ export class ImagesApi extends HttpApiGroup.make("images")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ImageNotFoundError,
           StorageUnavailableError,

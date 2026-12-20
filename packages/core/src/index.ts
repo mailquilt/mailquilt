@@ -87,8 +87,8 @@ export {
 export { CampaignChanged } from "./campaign-changed.ts";
 
 export {
+  BillingCampaignDispatchLaneLive,
   CampaignDispatchLaneResolver,
-  DefaultCampaignDispatchLaneLive,
 } from "./campaign-dispatch-lane.ts";
 
 export type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -628,3 +628,35 @@ export {
 } from "./telemetry-snapshot.ts";
 
 export type { TelemetryDbSnapshot } from "./telemetry-snapshot.ts";
+
+export {
+  BillingAccounts,
+  createBillingCheckout,
+  createBillingPortal,
+  ensureHostedTrialBillingAccountForUser,
+  getOrganizationBilling,
+  listAllBillingAccounts,
+  maintainBillingLifecycle,
+  receiveBillingWebhook,
+  requireBillingAccountWritable,
+  setBillingAccountBeta,
+  setBillingAccountHighVolumeVerification,
+  updateBillingPlan,
+} from "./billing.ts";
+
+export type {
+  AppliedBillingWebhookResult,
+  DueReadOnlyReminder,
+  PurgedBillingOrganization,
+} from "./billing.ts";
+
+export {
+  BillingProvider,
+  BillingProviderUnconfigured,
+} from "./billing-provider.ts";
+
+export type { BillingWebhookEvent } from "./billing-provider.ts";
+
+export { InvalidBillingWebhookPayload } from "./invalid-billing-webhook-payload.ts";
+
+export { InvalidBillingWebhookSignature } from "./invalid-billing-webhook-signature.ts";

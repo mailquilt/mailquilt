@@ -8,7 +8,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Contact custom field definitions, for its members or scoped API keys (ADR 0007). */
 export const ContactFieldsHandlers = HttpApiBuilder.group(
@@ -26,7 +29,7 @@ export const ContactFieldsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createContactField(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -42,7 +45,7 @@ export const ContactFieldsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateContactField(params.contactFieldId, payload.name).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -50,7 +53,7 @@ export const ContactFieldsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         removeContactField(params.contactFieldId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })

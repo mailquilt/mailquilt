@@ -4,6 +4,7 @@ import {
   AddressVerifier,
   AdvanceAutomationRun,
   Automations,
+  BillingAccounts,
   CampaignDispatchLaneResolver,
   Campaigns,
   CloudflareEmailProvider,
@@ -37,6 +38,7 @@ import {
   SignedTokens,
   SmtpProvider,
   StartScheduledCampaign,
+  Storage,
   SystemMailer,
   TransactionalMessages,
 } from "@repo/core";
@@ -901,6 +903,7 @@ const consumerPorts = (
   Layer.mergeAll(
     campaigns,
     Layer.mock(AddressVerifier, {}),
+    Layer.mock(BillingAccounts, {}),
     Layer.mock(CloudflareEmailProvider, {}),
     Layer.mock(Confirmations, {}),
     contactImports ??
@@ -924,6 +927,7 @@ const consumerPorts = (
     Layer.mock(SesProvider, {}),
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
+    Layer.mock(Storage, {}),
     Layer.mock(SystemMailer, {}),
     Layer.mock(Automations, {}),
     Layer.mock(TransactionalMessages, {

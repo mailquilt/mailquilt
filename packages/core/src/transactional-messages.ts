@@ -18,6 +18,7 @@ import type { Types } from "effect";
 
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
+import { isOrganizationBillingReadOnly } from "./billing.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
@@ -216,6 +217,10 @@ export const deliverTransactionalMessage = (
   attempt: number
 ) =>
   Effect.gen(function* deliverTransactional() {
+    if (yield* isOrganizationBillingReadOnly) {
+      return;
+    }
+
     const messages = yield* TransactionalMessages;
     const loaded = yield* messages.loadForDelivery(message.messageId);
 

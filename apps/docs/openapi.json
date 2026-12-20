@@ -76,6 +76,26 @@
               }
             }
           },
+          "403": {
+            "description": "BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "OrganizationLimitReached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationLimitReachedEncoded"
+                }
+              }
+            }
+          },
           "429": {
             "description": "RateLimited",
             "content": {
@@ -199,13 +219,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -278,11 +301,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -367,11 +397,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -473,11 +510,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -714,11 +758,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -887,11 +938,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -929,6 +987,443 @@
         },
         "summary": "Update address check settings",
         "description": "Updates the Organization's built-in email address check policy (`block`, `flag`, or `off` per check; syntax is always enforced and recipient SMTP servers on port 25 are never probed). Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/billing": {
+      "get": {
+        "tags": ["billing"],
+        "operationId": "billing.get",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OrganizationBilling",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationBillingEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Organization billing",
+        "description": "Returns hosted Billing Account details for the Organization, or `hosted: false, billingAccount: null` on self-hosted installs.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/billing/checkout": {
+      "post": {
+        "tags": ["billing"],
+        "operationId": "billing.createCheckout",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "BillingCheckoutSession",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingCheckoutSessionEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "BillingPlanChangeNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "BillingProviderUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingProviderUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "billingInterval": {
+                    "type": "string",
+                    "enum": ["monthly", "annual"]
+                  },
+                  "extraOrganizations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "extraVolumeBlocks": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "plan": {
+                    "type": "string",
+                    "enum": ["pro", "scale", "agency"]
+                  }
+                },
+                "required": ["billingInterval", "plan"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Create billing checkout session",
+        "description": "Creates a Creem checkout session URL for the Organization's hosted Billing Account (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/billing/portal": {
+      "post": {
+        "tags": ["billing"],
+        "operationId": "billing.createPortal",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "BillingPortalSession",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingPortalSessionEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "BillingPlanChangeNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "BillingProviderUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingProviderUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create billing portal session",
+        "description": "Creates a Creem customer billing portal URL for the Organization's hosted Billing Account (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/billing/plan": {
+      "put": {
+        "tags": ["billing"],
+        "operationId": "billing.updatePlan",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OrganizationBilling",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationBillingEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "BillingPlanChangeNotAllowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "BillingProviderUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingProviderUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "billingInterval": {
+                    "type": "string",
+                    "enum": ["monthly", "annual"]
+                  },
+                  "extraOrganizations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  "extraVolumeBlocks": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "plan": {
+                    "type": "string",
+                    "enum": ["pro", "scale", "agency"]
+                  }
+                },
+                "required": [
+                  "billingInterval",
+                  "extraOrganizations",
+                  "extraVolumeBlocks",
+                  "plan"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update billing Plan and add-ons",
+        "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/api-keys": {
@@ -1042,13 +1537,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -1192,11 +1690,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -1345,13 +1850,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -1461,13 +1969,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -1630,7 +2141,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
@@ -1640,6 +2151,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -1759,7 +2273,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole | RecentSignInRequired",
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
@@ -1769,6 +2283,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -1860,11 +2377,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -2370,11 +2894,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -2586,11 +3117,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -2686,11 +3224,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -2885,11 +3430,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -3232,11 +3784,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -3694,11 +4253,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4131,11 +4697,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4277,11 +4850,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4579,11 +5159,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4683,11 +5270,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4795,11 +5389,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -4881,11 +5482,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5021,11 +5629,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5151,11 +5766,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5446,11 +6068,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5551,11 +6180,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5721,11 +6357,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -5949,11 +6592,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6081,11 +6731,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6183,11 +6840,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6397,11 +7061,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6637,11 +7308,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6966,11 +7644,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7075,11 +7760,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7355,11 +8047,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7564,11 +8263,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7674,11 +8380,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -7836,13 +8549,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -8308,13 +9024,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -8732,13 +9451,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -8837,13 +9559,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -8942,13 +9667,16 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | RecentSignInRequired",
+            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -9116,11 +9844,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9490,11 +10225,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9808,11 +10550,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -9926,7 +10675,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientRole",
+            "description": "OrganizationSuspended | InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -9936,6 +10685,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -10106,11 +10858,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10227,11 +10986,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10339,11 +11105,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10491,11 +11264,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -10810,11 +11590,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11033,11 +11820,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11121,11 +11915,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11495,11 +12296,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11706,11 +12514,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11823,11 +12638,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -11911,11 +12733,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12158,11 +12987,18 @@
             }
           },
           "403": {
-            "description": "InsufficientRole",
+            "description": "InsufficientRole | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12390,11 +13226,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -12908,11 +13751,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13211,11 +14061,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13303,7 +14160,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -13313,6 +14170,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -13444,7 +14304,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -13454,6 +14314,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -13615,11 +14478,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13717,11 +14587,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -13819,7 +14696,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -13829,6 +14706,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -13951,11 +14831,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14188,11 +15075,18 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended",
+            "description": "OrganizationSuspended | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14429,11 +15323,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14640,11 +15541,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14765,11 +15673,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -14867,7 +15782,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -14877,6 +15792,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -15027,11 +15945,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -15136,7 +16061,7 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
@@ -15146,6 +16071,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     }
                   ]
                 }
@@ -15252,11 +16180,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -15692,13 +16627,16 @@
             }
           },
           "403": {
-            "description": "OrganizationSuspended | InsufficientScope",
+            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/InsufficientScopeEncoded"
@@ -16168,11 +17106,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16419,11 +17364,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16578,11 +17530,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16670,11 +17629,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -16968,11 +17934,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17116,11 +18089,18 @@
             }
           },
           "403": {
-            "description": "InsufficientScope",
+            "description": "InsufficientScope | BillingAccountReadOnly",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -17985,6 +18965,251 @@
         "description": "Lifts a suspension on an Organization. Requires instance admin.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/instance/billing-accounts": {
+      "get": {
+        "tags": ["instance"],
+        "operationId": "instance.listBillingAccounts",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InstanceBillingAccountEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InstanceAdminRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAdminRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List all Billing Accounts",
+        "description": "Lists every hosted Billing Account on this install for instance-admin oversight.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/instance/billing-accounts/{billingAccountId}/beta": {
+      "put": {
+        "tags": ["instance"],
+        "operationId": "instance.setBillingAccountBeta",
+        "parameters": [
+          {
+            "name": "billingAccountId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "InstanceBillingAccount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceBillingAccountEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InstanceAdminRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAdminRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "BillingAccountNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingAccountNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "betaMonthlyLimit": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["betaMonthlyLimit", "enabled"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Set Billing Account beta status",
+        "description": "Enables or disables comped `beta` status and its optional monthly send cap on a hosted Billing Account (instance admin only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/instance/billing-accounts/{billingAccountId}/high-volume-verification": {
+      "put": {
+        "tags": ["instance"],
+        "operationId": "instance.setBillingAccountHighVolumeVerification",
+        "parameters": [
+          {
+            "name": "billingAccountId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "InstanceBillingAccount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceBillingAccountEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InstanceAdminRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceAdminRequiredEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "BillingAccountNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingAccountNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "verified": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["verified"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Set Billing Account high-volume verification",
+        "description": "Sets or clears `high_volume_verified_at` on a hosted Billing Account to gate >10M/month send-volume block purchases (instance admin only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/health": {
       "get": {
         "tags": ["system"],
@@ -18058,12 +19283,12 @@
         "required": ["_tag", "retryAfterSeconds"],
         "additionalProperties": false
       },
-      "OrganizationNotFoundEncoded": {
+      "BillingAccountNotFoundEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["OrganizationNotFound"]
+            "enum": ["BillingAccountNotFound"]
           }
         },
         "required": ["_tag"],
@@ -18086,6 +19311,224 @@
           "_tag": {
             "type": "string",
             "enum": ["SignInRequired"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "InstanceBillingAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "betaMonthlyLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billingInterval": {
+            "type": "string",
+            "enum": ["monthly", "annual"]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deleteAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extraOrganizations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "extraVolumeBlocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "graceEndsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "highVolumeVerifiedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "monthlySendLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizationCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "organizationLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "ownerEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownerUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "perOrganizationMonthlySendLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "type": "string",
+            "enum": ["pro", "scale", "agency"]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["creem"]
+              }
+            ]
+          },
+          "providerCustomerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerSubscriptionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "readOnlySince": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
+          },
+          "trialEndsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "betaMonthlyLimit",
+          "billingInterval",
+          "createdAt",
+          "deleteAfter",
+          "extraOrganizations",
+          "extraVolumeBlocks",
+          "graceEndsAt",
+          "highVolumeVerifiedAt",
+          "id",
+          "monthlySendLimit",
+          "organizationCount",
+          "organizationLimit",
+          "ownerEmail",
+          "ownerUserId",
+          "perOrganizationMonthlySendLimit",
+          "plan",
+          "provider",
+          "providerCustomerId",
+          "providerSubscriptionId",
+          "readOnlySince",
+          "status",
+          "trialEndsAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "OrganizationNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationNotFound"]
           }
         },
         "required": ["_tag"],
@@ -18508,6 +19951,17 @@
           }
         },
         "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "BillingAccountReadOnlyEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingAccountReadOnly"]
+          }
+        },
+        "required": ["_tag"],
         "additionalProperties": false
       },
       "InsufficientScopeEncoded": {
@@ -25662,6 +27116,270 @@
         ],
         "additionalProperties": false
       },
+      "BillingProviderUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingProviderUnavailable"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "BillingPlanChangeNotAllowedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingPlanChangeNotAllowed"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "BillingNotConfiguredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingNotConfigured"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "OrganizationBillingEncoded": {
+        "type": "object",
+        "properties": {
+          "billingAccount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingAccountEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billingConfigured": {
+            "type": "boolean"
+          },
+          "hosted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["billingAccount", "billingConfigured", "hosted"],
+        "additionalProperties": false
+      },
+      "BillingAccountEncoded": {
+        "type": "object",
+        "properties": {
+          "betaMonthlyLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "billingInterval": {
+            "type": "string",
+            "enum": ["monthly", "annual"]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "deleteAfter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extraOrganizations": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "extraVolumeBlocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "graceEndsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasProviderCustomer": {
+            "type": "boolean"
+          },
+          "hasProviderSubscription": {
+            "type": "boolean"
+          },
+          "highVolumeVerifiedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "monthlySendLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizationCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "organizationLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "ownerUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "perOrganizationMonthlySendLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "type": "string",
+            "enum": ["pro", "scale", "agency"]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["creem"]
+              }
+            ]
+          },
+          "readOnlySince": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["trialing", "beta", "active", "past_due", "read_only"]
+          },
+          "trialEndsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "betaMonthlyLimit",
+          "billingInterval",
+          "createdAt",
+          "deleteAfter",
+          "extraOrganizations",
+          "extraVolumeBlocks",
+          "graceEndsAt",
+          "hasProviderCustomer",
+          "hasProviderSubscription",
+          "highVolumeVerifiedAt",
+          "id",
+          "monthlySendLimit",
+          "organizationCount",
+          "organizationLimit",
+          "ownerUserId",
+          "perOrganizationMonthlySendLimit",
+          "plan",
+          "provider",
+          "readOnlySince",
+          "status",
+          "trialEndsAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BillingPortalSessionEncoded": {
+        "type": "object",
+        "properties": {
+          "portalUrl": {
+            "type": "string"
+          }
+        },
+        "required": ["portalUrl"],
+        "additionalProperties": false
+      },
+      "BillingCheckoutSessionEncoded": {
+        "type": "object",
+        "properties": {
+          "checkoutUrl": {
+            "type": "string"
+          }
+        },
+        "required": ["checkoutUrl"],
+        "additionalProperties": false
+      },
       "AddressCheckSettings": {
         "type": "object",
         "properties": {
@@ -25695,6 +27413,26 @@
         },
         "required": ["_tag"],
         "additionalProperties": false
+      },
+      "OrganizationLimitReachedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["OrganizationLimitReached"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "plan": {
+            "type": "string",
+            "enum": ["pro", "scale", "agency"]
+          }
+        },
+        "required": ["_tag", "limit", "plan"],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -25711,6 +27449,10 @@
     {
       "name": "organizations",
       "description": "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings."
+    },
+    {
+      "name": "billing",
+      "description": "Hosted Billing Accounts (`bac_…`), Plans (`pro`, `scale`, `agency`), checkout/portal sessions, and add-on management (ADR 0028)."
     },
     {
       "name": "apiKeys",

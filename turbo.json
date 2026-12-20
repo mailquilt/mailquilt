@@ -40,6 +40,7 @@
         "BLOCK_PRIVATE_NETWORKS",
         "CI",
         "CLIENT_IP_HEADER",
+        "CREEM_*",
         "DATABASE_URL",
         "DEV_DNS_RECORDS",
         "DISABLE_TELEMETRY",

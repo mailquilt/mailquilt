@@ -1,4 +1,6 @@
 import {
+  billingPaymentFailedEmailContent,
+  billingReadOnlyReminderEmailContent,
   campaignAutoPausedEmailContent,
   emailVerificationContent,
   invitationEmailContent,
@@ -6,8 +8,15 @@ import {
   passwordResetEmailContent,
   securityAlertEmailContent,
 } from "@repo/domain";
-import type { AutoPauseReason, CampaignId, Role } from "@repo/domain";
+import type {
+  AutoPauseReason,
+  CampaignId,
+  ReadOnlyReminderDay,
+  Role,
+} from "@repo/domain";
+import type { DateTime } from "effect";
 import {
+  DateTime as DateTimeMod,
   Cause,
   Context,
   Duration,
@@ -299,6 +308,50 @@ export const sendCampaignAutoPausedEmail = (input: {
       organizationName: input.organizationName,
       reason: input.reason,
       remaining: input.remaining,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends the 7-day payment-failure grace alert email to a Billing Account's
+ * owner via the System Mailer.
+ */
+export const sendBillingPaymentFailedEmail = (input: {
+  readonly graceEndsAt: DateTime.Utc;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendPaymentFailedAlert() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = billingPaymentFailedEmailContent({
+      appOrigin,
+      billingUrl: appOrigin,
+      graceEndsIso: DateTimeMod.formatIso(input.graceEndsAt),
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends a Day 1, Day 23, or Day 29 read-only export/deletion reminder email to
+ * a Billing Account's owner via the System Mailer.
+ */
+export const sendBillingReadOnlyReminderEmail = (input: {
+  readonly day: ReadOnlyReminderDay;
+  readonly deleteAfter: DateTime.Utc;
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendReadOnlyReminder() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = billingReadOnlyReminderEmailContent({
+      appOrigin,
+      billingUrl: appOrigin,
+      day: input.day,
+      deleteAfterIso: DateTimeMod.formatIso(input.deleteAfter),
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

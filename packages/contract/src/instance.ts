@@ -2,6 +2,7 @@ import {
   CloudflareAccount,
   CloudflareCredentials,
   EmailAddress,
+  InstanceBillingAccount,
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
@@ -9,6 +10,8 @@ import {
   PersonName,
   SenderInput,
   SesCredentials,
+  SetBillingAccountBetaInput,
+  SetBillingAccountHighVolumeVerificationInput,
   SignUpPolicySchema,
   SmtpCredentials,
   SmtpServer,
@@ -20,6 +23,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountNotFoundError,
   CredentialsRequiredError,
   InstanceAdminRequiredError,
   OrganizationNotFoundError,
@@ -30,7 +34,7 @@ import {
   SystemMailerFromEnvironmentError,
   TelemetryDisabledByEnvironmentError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { billingAccountParams, organizationParams } from "./params.ts";
 
 const SmtpSystemMailerChanges = Schema.Struct({
   provider: Schema.optionalKey(Schema.Literal("smtp")),
@@ -187,6 +191,50 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         ],
         params: organizationParams,
         success: InstanceOrganization,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get("listBillingAccounts", "/instance/billing-accounts", {
+      error: [
+        SignInRequiredError,
+        InstanceAdminRequiredError,
+        RateLimitedError,
+      ],
+      success: Schema.Array(InstanceBillingAccount),
+    })
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "setBillingAccountBeta",
+      "/instance/billing-accounts/:billingAccountId/beta",
+      {
+        error: [
+          SignInRequiredError,
+          InstanceAdminRequiredError,
+          BillingAccountNotFoundError,
+          RateLimitedError,
+        ],
+        params: billingAccountParams,
+        payload: SetBillingAccountBetaInput,
+        success: InstanceBillingAccount,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "setBillingAccountHighVolumeVerification",
+      "/instance/billing-accounts/:billingAccountId/high-volume-verification",
+      {
+        error: [
+          SignInRequiredError,
+          InstanceAdminRequiredError,
+          BillingAccountNotFoundError,
+          RateLimitedError,
+        ],
+        params: billingAccountParams,
+        payload: SetBillingAccountHighVolumeVerificationInput,
+        success: InstanceBillingAccount,
       }
     )
   ) {}

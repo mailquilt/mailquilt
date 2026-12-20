@@ -14,6 +14,7 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -38,25 +39,25 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updatePostalAddress", ({ params, payload }) =>
         updatePostalAddress(payload.postalAddress).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("updateTrackingDomain", ({ params, payload }) =>
         updateTrackingDomain(payload.trackingDomain).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("verifyTrackingDomain", ({ params }) =>
         verifyTrackingDomain.pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("publishTrackingDomainCloudflareDns", ({ params, payload }) =>
         publishTrackingDomainToCloudflare(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -68,13 +69,13 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateAddressCheckSettings", ({ params, payload }) =>
         updateAddressCheckSettings(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("delete", ({ params }) =>
         deleteOrganization.pipe(
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

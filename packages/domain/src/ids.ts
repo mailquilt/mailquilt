@@ -374,3 +374,15 @@ export type AutomationRunId = typeof AutomationRunIdSchema.Type;
 export const newAutomationRunId = newId("aur").pipe(
   Effect.map((id) => AutomationRunIdSchema.make(id))
 );
+
+/** A hosted Billing Account's ID, `bac_…` (ADR 0028). */
+export const BillingAccountIdSchema = Schema.String.check(
+  hasPrefix("bac")
+).pipe(Schema.brand("BillingAccountId"));
+
+export type BillingAccountId = typeof BillingAccountIdSchema.Type;
+
+/** A new Billing Account ID. IDs made later sort after earlier ones. */
+export const newBillingAccountId = newId("bac").pipe(
+  Effect.map((id) => BillingAccountIdSchema.make(id))
+);

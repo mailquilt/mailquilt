@@ -7,6 +7,7 @@
     "./ses": "./src/ses.ts",
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./cloudflare-email": "./src/cloudflare-email.ts",
+    "./creem": "./src/creem.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",
     "./smtp": "./src/smtp.ts",

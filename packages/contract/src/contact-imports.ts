@@ -15,6 +15,7 @@ import { ByteSize, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   ContactImportNotFoundError,
   ContactImportNotStartableError,
   InsufficientScopeError,
@@ -78,6 +79,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           InvalidCsvFileError,
         ],
@@ -147,6 +149,7 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ContactImportNotFoundError,
           ContactImportNotStartableError,

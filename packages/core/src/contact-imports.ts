@@ -26,6 +26,7 @@ import {
   AddressVerifier,
   applyVerificationVerdict,
 } from "./address-verifier.ts";
+import { isOrganizationBillingReadOnly } from "./billing.ts";
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import type { PendingSubscription } from "./contacts.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -320,6 +321,10 @@ export const processContactImport = (
   attempt = 1
 ) =>
   Effect.gen(function* runContactImport() {
+    if (yield* isOrganizationBillingReadOnly) {
+      return;
+    }
+
     const contactImports = yield* ContactImports;
     const dns = yield* Dns.Dns;
     const integrations = yield* Integrations;

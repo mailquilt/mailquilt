@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   InsufficientScopeError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -39,6 +40,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         TagAlreadyExistsError,
         TagLimitReachedError,
@@ -72,6 +74,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           TagNotFoundError,
           TagAlreadyExistsError,
@@ -93,6 +96,7 @@ export class TagsApi extends HttpApiGroup.make("tags")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           TagNotFoundError,
         ],

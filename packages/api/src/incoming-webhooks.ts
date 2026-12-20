@@ -11,6 +11,7 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -36,25 +37,25 @@ export const IncomingWebhooksHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createIncomingWebhook(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("update", ({ params, payload }) =>
         updateIncomingWebhook(params.webhookId, payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("rotateSecret", ({ params, payload }) =>
         rotateIncomingWebhookSecret(params.webhookId, payload.secret).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         deleteIncomingWebhook(params.webhookId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

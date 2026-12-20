@@ -151,6 +151,7 @@ const API_ENDPOINT_AUTH = {
     scopes: ["campaigns:write"],
   },
   "GET /api/instance": { access: "public" },
+  "GET /api/instance/billing-accounts": { access: "session-only" },
   "GET /api/instance/organizations": { access: "session-only" },
   "GET /api/instance/settings": { access: "session-only" },
   "GET /api/instance/update": { access: "session-only" },
@@ -607,6 +608,25 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/tracking-domain": {
     access: "session-only",
   },
+  "GET /api/organizations/:organizationId/billing": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/billing/checkout": {
+    access: "session-only",
+  },
+  "POST /api/organizations/:organizationId/billing/portal": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/billing/plan": {
+    access: "session-only",
+  },
+  "PUT /api/instance/billing-accounts/:billingAccountId/beta": {
+    access: "session-only",
+  },
+  "PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification":
+    {
+      access: "session-only",
+    },
 } as const satisfies Readonly<Record<string, EndpointAuth>>;
 
 const OPENAPI_HTTP_METHODS = [

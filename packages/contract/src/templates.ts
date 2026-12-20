@@ -9,6 +9,7 @@ import {
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   InsufficientScopeError,
   InvalidTemplateContentError,
   ListNotFoundError,
@@ -54,6 +55,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         InvalidTemplateContentError,
       ],
@@ -88,6 +90,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
           InvalidTemplateContentError,
@@ -107,6 +110,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
         ],
@@ -124,6 +128,7 @@ export class TemplatesApi extends HttpApiGroup.make("templates")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           TemplateNotFoundError,
           InvalidTemplateContentError,

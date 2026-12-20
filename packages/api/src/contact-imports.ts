@@ -10,7 +10,11 @@ import {
 import { Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization, requireListScopes } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+  requireListScopes,
+} from "./auth/authorize.ts";
 
 /** An Organization's Contact CSV imports, for its members or scoped API keys (ADR 0007). */
 export const ContactImportsHandlers = HttpApiBuilder.group(
@@ -32,7 +36,7 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           Stream.orDie(payload),
           query.sourcePlatform ?? "csv"
         ).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -65,7 +69,7 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           payload.optOutUnsubscribed ?? false,
           payload.skipAddressVerification ?? false
         ).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             extraScopes: requireListScopes("write", payload),
             role: "member",
             scope: "contacts:write",

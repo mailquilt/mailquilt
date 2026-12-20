@@ -1,8 +1,13 @@
-import { OrganizationIdSchema } from "@repo/domain";
+import { BillingAccountIdSchema, OrganizationIdSchema } from "@repo/domain";
 import { Schema } from "effect";
 
 /** The path parameter of every endpoint for one Organization's data (ADR 0007). */
 export const organizationParams = { organizationId: OrganizationIdSchema };
+
+/** The path parameter of instance-admin Billing Account endpoints (ADR 0028). */
+export const billingAccountParams = {
+  billingAccountId: BillingAccountIdSchema,
+};
 
 /** Rejects cursor queries that pass both `after` and `before` at once (ADR 0008). */
 export const singleCursorFilter = Schema.makeFilter(

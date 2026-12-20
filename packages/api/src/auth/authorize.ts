@@ -1,4 +1,8 @@
-import { asApiKeyOf, asMemberOf } from "@repo/core";
+import {
+  asApiKeyOf,
+  asMemberOf,
+  requireBillingAccountWritable,
+} from "@repo/core";
 import type { RequiredApiKeyScope } from "@repo/core";
 import type {
   ApiKeyScope,
@@ -123,3 +127,40 @@ export const authorizeOrganization =
         )
       );
     });
+
+/**
+ * Same as `asMemberOf`, plus refuses writes with `403 BillingAccountReadOnly`
+ * when `MAILQUILT_HOSTED=true` and the Organization's Billing Account is in
+ * `read_only`. Completely inert on self-hosted installs.
+ */
+export const asWritableMemberOf =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    requireBillingAccountWritable.pipe(
+      Effect.andThen(effect),
+      asMemberOf(organizationId, minimumRole)
+    );
+
+/**
+ * Same as `authorizeOrganization`, plus refuses writes with
+ * `403 BillingAccountReadOnly` when `MAILQUILT_HOSTED=true` and the
+ * Organization's Billing Account is in `read_only`. Completely inert on
+ * self-hosted installs.
+ */
+export const authorizeOrganizationWrite =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    required: {
+      readonly role: MinRole;
+      readonly scope: RequiredApiKeyScope;
+      readonly extraScopes?: readonly RequiredApiKeyScope[];
+    }
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    requireBillingAccountWritable.pipe(
+      Effect.andThen(effect),
+      authorizeOrganization(organizationId, required)
+    );

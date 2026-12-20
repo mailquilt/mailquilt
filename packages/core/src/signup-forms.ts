@@ -24,6 +24,7 @@ import { Context, Duration, Effect, Option, Schema } from "effect";
 
 import { checkContactEmail } from "./address-checks.ts";
 import { emitAutomationTrigger } from "./automation-triggers.ts";
+import { isOrganizationIdBillingReadOnly } from "./billing.ts";
 import { Captcha } from "./captcha.ts";
 import {
   CurrentOrganization,
@@ -248,7 +249,10 @@ export const publicSignupPage = (slug: string) =>
     const { challenge } = yield* Captcha;
     const found = yield* signupForms.findPublishedBySlug(slug);
 
-    if (Option.isNone(found)) {
+    if (
+      Option.isNone(found) ||
+      (yield* isOrganizationIdBillingReadOnly(found.value.organizationId))
+    ) {
       return yield* new SignupFormNotFound();
     }
 
@@ -286,7 +290,10 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
     const signupForms = yield* SignupForms;
     const found = yield* signupForms.findPublishedBySlug(input.slug);
 
-    if (Option.isNone(found)) {
+    if (
+      Option.isNone(found) ||
+      (yield* isOrganizationIdBillingReadOnly(found.value.organizationId))
+    ) {
       return yield* new SignupFormNotFound();
     }
 

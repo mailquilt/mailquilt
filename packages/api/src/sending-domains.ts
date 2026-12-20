@@ -13,6 +13,7 @@ import { CLOUDFLARE_DNS_PUSH_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
@@ -30,7 +31,7 @@ export const SendingDomainsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         addSendingDomain(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -42,13 +43,13 @@ export const SendingDomainsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateSendingDomain(params.sendingDomainId, payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("check", ({ params }) =>
         checkSendingDomain(params.sendingDomainId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -62,13 +63,13 @@ export const SendingDomainsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         removeSendingDomain(params.sendingDomainId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

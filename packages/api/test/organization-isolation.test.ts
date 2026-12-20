@@ -110,6 +110,35 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { organizationId }: Target
   ) => client.apiKeys.list({ params: { organizationId } }),
+  "GET /api/organizations/:organizationId/billing": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.billing.get({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/billing/checkout": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.billing.createCheckout({
+      params: { organizationId },
+      payload: { billingInterval: "monthly", plan: "pro" },
+    }),
+  "POST /api/organizations/:organizationId/billing/portal": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.billing.createPortal({ params: { organizationId } }),
+  "PUT /api/organizations/:organizationId/billing/plan": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.billing.updatePlan({
+      params: { organizationId },
+      payload: {
+        billingInterval: "monthly",
+        extraOrganizations: 0,
+        extraVolumeBlocks: 0,
+        plan: "pro",
+      },
+    }),
   "POST /api/organizations/:organizationId/api-keys": (
     client: Client,
     { organizationId }: Target

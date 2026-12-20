@@ -5,7 +5,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Transactional Messages, for its members or scoped API keys (ADR 0007, ADR 0025). */
 export const TransactionalHandlers = HttpApiBuilder.group(
@@ -18,7 +21,7 @@ export const TransactionalHandlers = HttpApiBuilder.group(
           payload,
           headers["idempotency-key"]
         ).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "transactional:send",
           })

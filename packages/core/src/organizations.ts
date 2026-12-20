@@ -14,16 +14,17 @@ import {
   OrganizationSuspended,
   TrackingDomainUnavailable,
 } from "@repo/domain";
-import { Context, Effect, Option } from "effect";
-import type { DateTime } from "effect";
+import { Context, DateTime, Effect, Option } from "effect";
 import { HttpClientRequest } from "effect/http";
 
+import { BillingAccounts } from "./billing.ts";
 import { CurrentMembership } from "./current-membership.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
 } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
@@ -202,7 +203,20 @@ export const createOrganization = (name: string) =>
   Effect.gen(function* createOwnedOrganization() {
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
-    const created = yield* organizations.create(user.id, name);
+    const { hosted } = yield* DeploymentMode;
+
+    const created = hosted
+      ? yield* Effect.gen(function* createHostedOrg() {
+          const billingAccounts = yield* BillingAccounts;
+          const now = yield* DateTime.now;
+
+          return yield* billingAccounts.createHostedOrganization(
+            user.id,
+            name,
+            now
+          );
+        })
+      : yield* organizations.create(user.id, name);
 
     yield* whenTelemetryEnabled(
       Effect.gen(function* recordOrganizationCreated() {

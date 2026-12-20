@@ -11,8 +11,10 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   DnsLookupFailedError,
   InsufficientRoleError,
+  OrganizationLimitReachedError,
   OrganizationNotFoundError,
   RateLimitedError,
   RecentSignInRequiredError,
@@ -37,7 +39,12 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
   )
   .add(
     HttpApiEndpoint.post("create", "/organizations", {
-      error: [SignInRequiredError, RateLimitedError],
+      error: [
+        SignInRequiredError,
+        BillingAccountReadOnlyError,
+        OrganizationLimitReachedError,
+        RateLimitedError,
+      ],
       payload: Schema.Struct({ name: OrganizationName }),
       success: Organization.pipe(HttpApiSchema.status(201)),
     })
@@ -58,6 +65,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -75,6 +83,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           TrackingDomainUnavailableError,
           RateLimitedError,
         ],
@@ -93,6 +102,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
           DnsLookupFailedError,
           RateLimitedError,
@@ -111,6 +121,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           TrackingDomainRequiredError,
           SendFailedError,
           RateLimitedError,
@@ -148,6 +159,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
         ],
         params: organizationParams,
@@ -162,6 +174,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientRoleError,
+        BillingAccountReadOnlyError,
         RecentSignInRequiredError,
         RateLimitedError,
       ],

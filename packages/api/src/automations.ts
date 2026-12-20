@@ -15,7 +15,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Core Automations, for its members or scoped API keys (ADR 0007, ADR 0026). */
 export const AutomationsHandlers = HttpApiBuilder.group(
@@ -33,7 +36,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createAutomation(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -49,7 +52,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateAutomation(params.automationId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -57,7 +60,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteAutomation(params.automationId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -65,7 +68,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("publish", ({ params }) =>
         publishAutomation(params.automationId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -73,7 +76,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("pause", ({ params }) =>
         pauseAutomation(params.automationId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -81,7 +84,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("resume", ({ params }) =>
         resumeAutomation(params.automationId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
@@ -89,7 +92,7 @@ export const AutomationsHandlers = HttpApiBuilder.group(
       )
       .handle("archive", ({ params }) =>
         archiveAutomation(params.automationId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
           })
