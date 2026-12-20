@@ -4,7 +4,7 @@ import {
   StorageError,
   StorageUnconfigured,
 } from "@repo/core";
-import { AwsV4Signer } from "aws4fetch";
+import { S3Client } from "bun";
 import {
   Config,
   Duration,
@@ -12,9 +12,8 @@ import {
   Layer,
   Option,
   Redacted,
-  Stream,
+  Schema,
 } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
 
@@ -39,43 +38,73 @@ export interface S3StorageConfig {
   readonly secretAccessKey: Redacted.Redacted;
 }
 
-const objectUrl = (config: S3StorageConfig, key: string) => {
-  const base = trimTrailingSlashes(config.endpoint);
-  const bucket = encodeURIComponent(config.bucket);
+const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
 
-  const encodedKey = key
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+const S3ErrorFieldsSchema = Schema.Struct({
+  code: Schema.optional(Schema.String),
+});
 
-  return `${base}/${bucket}/${encodedKey}`;
+const decodeS3ErrorFields = Schema.decodeUnknownOption(S3ErrorFieldsSchema);
+
+const S3_NOT_FOUND_CODES = new Set(["ERR_S3_NOT_FOUND", "NoSuchKey"]);
+
+const S3_CLIENT_ERROR_CODES = new Set([
+  "AccessDenied",
+  "AuthorizationHeaderMalformed",
+  "BadRequest",
+  "EntityTooLarge",
+  "ExpiredToken",
+  "Forbidden",
+  "IllegalLocationConstraintException",
+  "InvalidAccessKeyId",
+  "InvalidArgument",
+  "InvalidBucketName",
+  "InvalidRequest",
+  "InvalidToken",
+  "KeyTooLongError",
+  "MalformedXML",
+  "MethodNotAllowed",
+  "NoSuchBucket",
+  "PermanentRedirect",
+  "PreconditionFailed",
+  "SignatureDoesNotMatch",
+]);
+
+const s3ErrorCodeOf = (cause: unknown) => {
+  const fields = decodeS3ErrorFields(cause);
+
+  return Option.isSome(fields) ? fields.value.code : undefined;
 };
 
-const URL_PATTERN = /\bhttps?:\/\/[^\s)]+/giu;
+const isNotFoundS3Error = (cause: unknown) => {
+  const code = s3ErrorCodeOf(cause);
+
+  return code !== undefined && S3_NOT_FOUND_CODES.has(code);
+};
 
 const sanitizeStorageCause = (message: string) =>
   scrubLogText(message.replaceAll(URL_PATTERN, "[redacted-url]"));
 
-const releaseResponseBody = (response: HttpClientResponse.HttpClientResponse) =>
-  Option.match(HttpClientResponse.toWeb(response), {
-    onNone: () => Stream.runDrain(response.stream).pipe(Effect.ignore),
-    onSome: (web) => {
-      const { body } = web;
+const toStorageError = (operation: string, cause: unknown) => {
+  const code = s3ErrorCodeOf(cause);
 
-      return body === null
-        ? Effect.void
-        : Effect.promise(() => body.cancel()).pipe(Effect.ignore);
-    },
-  });
+  const reason =
+    code !== undefined && S3_CLIENT_ERROR_CODES.has(code)
+      ? "failed"
+      : "unavailable";
 
-const toStorageError = (operation: string, cause: unknown) =>
-  new StorageError({
-    detail:
-      cause instanceof Error && cause.message.length > 0
-        ? `S3 ${operation} failed: ${sanitizeStorageCause(cause.message)}`
-        : `S3 ${operation} failed.`,
-    reason: "unavailable",
+  if (cause instanceof Error && cause.message.length > 0) {
+    return new StorageError({
+      detail: `S3 ${operation} failed: ${sanitizeStorageCause(cause.message)}`,
+      reason,
+    });
+  }
+
+  return new StorageError({
+    detail: `S3 ${operation} failed.`,
+    reason,
   });
+};
 
 const withRequestTimeout = <A, R>(
   operation: string,
@@ -95,142 +124,77 @@ const withRequestTimeout = <A, R>(
   );
 
 /**
- * S3-compatible `Storage` adapter signed with AWS Signature Version 4 via
- * `aws4fetch` and executed through Effect's `HttpClient`. Uses path-style URLs
- * so it works identically against AWS S3, Cloudflare R2, and self-hosted MinIO.
+ * S3-compatible `Storage` adapter backed by Bun's native `S3Client` (Zig
+ * SigV4 signing and HTTP client). Uses path-style URLs so it works identically
+ * against AWS S3, Cloudflare R2, and self-hosted MinIO.
  */
 export const s3StorageLayer = (config: S3StorageConfig) =>
-  Layer.effect(
-    Storage,
-    Effect.gen(function* s3Storage() {
-      const http = yield* HttpClient.HttpClient;
+  Layer.sync(Storage, () => {
+    const client = new S3Client({
+      accessKeyId: Redacted.value(config.accessKeyId),
+      bucket: config.bucket,
+      endpoint: trimTrailingSlashes(config.endpoint),
+      region: config.region,
+      secretAccessKey: Redacted.value(config.secretAccessKey),
+    });
 
-      const signAndSend = (
-        method: "GET" | "PUT" | "DELETE",
-        key: string,
-        body?: Uint8Array,
-        contentType?: string
-      ) =>
-        Effect.gen(function* signedS3Request() {
-          const url = objectUrl(config, key);
-          const payload = body === undefined ? null : new Uint8Array(body);
-
-          const extraHeaders: Record<string, string> =
-            contentType === undefined ? {} : { "content-type": contentType };
-
-          const signed = yield* Effect.tryPromise({
-            catch: (cause) => toStorageError(method, cause),
-            try: () =>
-              new AwsV4Signer({
-                accessKeyId: Redacted.value(config.accessKeyId),
-                body: payload,
-                headers: extraHeaders,
-                method,
-                region: config.region,
-                secretAccessKey: Redacted.value(config.secretAccessKey),
-                service: "s3",
-                url,
-              }).sign(),
-          });
-
-          const headers = Object.fromEntries(signed.headers.entries());
-
-          const unsent = HttpClientRequest.make(method)(url).pipe(
-            HttpClientRequest.setHeaders(headers)
-          );
-
-          const request =
-            payload === undefined || payload === null
-              ? unsent
-              : HttpClientRequest.bodyUint8Array(unsent, payload, contentType);
-
-          return yield* http
-            .execute(request)
-            .pipe(Effect.mapError((cause) => toStorageError(method, cause)));
-        });
-
-      return {
-        delete: (key) =>
-          withRequestTimeout(
-            "DELETE",
-            Effect.gen(function* deleteObject() {
-              const response = yield* signAndSend("DELETE", key);
-              yield* releaseResponseBody(response);
-
-              if (
-                response.status === 404 ||
-                (response.status >= 200 && response.status < 300)
-              ) {
-                return;
+    return {
+      delete: (key) =>
+        withRequestTimeout(
+          "DELETE",
+          Effect.tryPromise({
+            catch: (cause) => toStorageError("DELETE", cause),
+            try: async () => {
+              try {
+                await client.delete(key);
+              } catch (error) {
+                if (!isNotFoundS3Error(error)) {
+                  throw error;
+                }
               }
+            },
+          })
+        ),
 
-              return yield* new StorageError({
-                detail: `S3 DELETE returned HTTP ${response.status}.`,
-                reason: response.status >= 500 ? "unavailable" : "failed",
-              });
-            })
-          ),
+      get: (key) =>
+        withRequestTimeout(
+          "GET",
+          Effect.tryPromise({
+            catch: (cause) => toStorageError("GET", cause),
+            try: async () => {
+              const file = client.file(key);
 
-        get: (key) =>
-          withRequestTimeout(
-            "GET",
-            Effect.gen(function* getObject() {
-              const response = yield* signAndSend("GET", key);
+              try {
+                const body = await file.bytes();
 
-              if (response.status === 404) {
-                yield* releaseResponseBody(response);
-
-                return Option.none();
-              }
-
-              if (response.status < 200 || response.status >= 300) {
-                yield* releaseResponseBody(response);
-
-                return yield* new StorageError({
-                  detail: `S3 GET returned HTTP ${response.status}.`,
-                  reason: response.status >= 500 ? "unavailable" : "failed",
+                return Option.some({
+                  body,
+                  contentType:
+                    file.type.length > 0
+                      ? file.type
+                      : "application/octet-stream",
                 });
+              } catch (error) {
+                if (isNotFoundS3Error(error)) {
+                  return Option.none();
+                }
+
+                throw error;
               }
+            },
+          })
+        ),
 
-              const buffer = yield* response.arrayBuffer.pipe(
-                Effect.mapError((cause) => toStorageError("GET", cause))
-              );
-
-              return Option.some({
-                body: new Uint8Array(buffer),
-                contentType:
-                  response.headers["content-type"] ??
-                  "application/octet-stream",
-              });
-            })
-          ),
-
-        put: (key, body, contentType) =>
-          withRequestTimeout(
-            "PUT",
-            Effect.gen(function* putObject() {
-              const response = yield* signAndSend(
-                "PUT",
-                key,
-                body,
-                contentType
-              );
-
-              yield* releaseResponseBody(response);
-
-              if (response.status >= 200 && response.status < 300) {
-                return;
-              }
-
-              return yield* new StorageError({
-                detail: `S3 PUT returned HTTP ${response.status}.`,
-                reason: response.status >= 500 ? "unavailable" : "failed",
-              });
-            })
-          ),
-      };
-    })
-  );
+      put: (key, body, contentType) =>
+        withRequestTimeout(
+          "PUT",
+          Effect.tryPromise({
+            catch: (cause) => toStorageError("PUT", cause),
+            try: () => client.write(key, body, { type: contentType }),
+          }).pipe(Effect.asVoid)
+        ),
+    };
+  });
 
 /**
  * Parses optional S3 environment variables (`S3_ENDPOINT`, `S3_BUCKET`,

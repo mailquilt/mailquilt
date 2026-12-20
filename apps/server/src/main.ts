@@ -96,8 +96,6 @@ const PasswordBreachCheckerLive = HibpPasswordBreachCheckerLive.pipe(
 
 const CaptchaLive = CaptchaFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
 
-const StorageLive = StorageFromEnv.pipe(Layer.provide(FetchHttpClient.layer));
-
 const BillingProviderLive = BillingProviderFromEnv.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
@@ -169,7 +167,7 @@ const BaseConfigLive = Layer.mergeAll(
   SesNotificationsLive,
   SesProviderLive.pipe(Layer.provideMerge(SesSetupConfigFromEnv)),
   SmtpProviderLive,
-  StorageLive,
+  StorageFromEnv,
   SystemMailerConfigFromEnv,
   UpdateCheckerLive
 ).pipe(Layer.provideMerge(DeploymentModeFromEnv));

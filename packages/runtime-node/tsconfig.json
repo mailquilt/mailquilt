@@ -1,5 +1,5 @@
 {
   "extends": "@repo/typescript-config/library.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": { "types": ["node", "bun"] },
   "include": ["src", "test"]
 }

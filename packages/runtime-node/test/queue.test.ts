@@ -1668,9 +1668,12 @@ describe("QueueWorkersLive and maintenance", () => {
       Effect.sync(() => {
         const url = "postgres://mailquilt:secret@localhost:5432/mailquilt";
 
-        assert.deepStrictEqual(createRuntimeBossOptions(url), {
-          application_name: "mailquilt-queue",
-          connectionString: url,
+        const db = {
+          executeSql: () => Promise.resolve({ rows: [] }),
+        };
+
+        assert.deepStrictEqual(createRuntimeBossOptions(db), {
+          db,
           migrate: false,
           reindex: false,
         });

@@ -84,17 +84,20 @@ const localRedirectServer = () =>
 const makeRecordingFetch = (baseUrl: string) => {
   const calls: RecordedFetchCall[] = [];
 
-  const fetchImpl: typeof globalThis.fetch = (input, init) => {
-    const url = input instanceof Request ? input.url : String(input);
+  const fetchImpl: typeof globalThis.fetch = Object.assign(
+    (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
 
-    calls.push({ redirect: init?.redirect, url });
+      calls.push({ redirect: init?.redirect, url });
 
-    const route = url.startsWith("https://sns.eu-west-1.amazonaws.com/")
-      ? "/sns"
-      : "/cloudflare";
+      const route = url.startsWith("https://sns.eu-west-1.amazonaws.com/")
+        ? "/sns"
+        : "/cloudflare";
 
-    return globalThis.fetch(`${baseUrl}${route}`, init);
-  };
+      return globalThis.fetch(`${baseUrl}${route}`, init);
+    },
+    { preconnect: globalThis.fetch.preconnect }
+  );
 
   return { calls, fetchImpl };
 };
