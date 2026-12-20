@@ -892,7 +892,7 @@ describe("Organization Billing tab", () => {
     expect(planDialog.textContent).toContain("5 extra organizations");
   });
 
-  it("clamps unverified extra volume blocks to zero when reactivating a read-only account", async () => {
+  it("submits zero add-ons and quotes base plan price when reactivating a read-only account with prior add-ons", async () => {
     const requested = makeSignal<unknown>();
 
     server.use(
@@ -903,7 +903,7 @@ describe("Organization Billing tab", () => {
             extraOrganizations: 2,
             extraVolumeBlocks: 1,
             hasProviderSubscription: false,
-            highVolumeVerifiedAt: null,
+            highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
             monthlySendLimit: 20_000_000,
             organizationCount: 6,
             organizationLimit: 7,
@@ -929,8 +929,12 @@ describe("Organization Billing tab", () => {
       name: "Reactivate",
     });
 
-    expect(reactivateRegion.textContent).toContain("$129/month");
-    expect(reactivateRegion.textContent).toContain("2 extra organizations");
+    expect(reactivateRegion.textContent).toContain("Checkout total");
+    expect(reactivateRegion.textContent).toContain("$99/month");
+    expect(reactivateRegion.textContent).not.toContain("$279/month");
+    expect(reactivateRegion.textContent).toContain(
+      "Extra organizations or +10M volume blocks can be added after checkout under Add-ons."
+    );
 
     fireEvent.click(
       within(reactivateRegion).getByRole("button", { name: "Reactivate plan" })
@@ -938,7 +942,66 @@ describe("Organization Billing tab", () => {
 
     await expect(requested.promise).resolves.toStrictEqual({
       billingInterval: "monthly",
-      extraOrganizations: 2,
+      extraOrganizations: 0,
+      extraVolumeBlocks: 0,
+      plan: "agency",
+    });
+  });
+
+  it("submits zero add-ons and quotes base plan price in checkout-based Change plan dialog", async () => {
+    const requested = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            betaMonthlyLimit: 2_500_000,
+            extraOrganizations: 2,
+            extraVolumeBlocks: 1,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+            monthlySendLimit: 2_500_000,
+            organizationCount: 6,
+            organizationLimit: 7,
+            plan: "agency",
+            status: "beta",
+          })
+        )
+      ),
+      http.post(`${BILLING_URL}/checkout`, async ({ request }) => {
+        requested.resolve(await request.json());
+
+        return HttpResponse.json({
+          checkoutUrl: "ftp://creem.io/unsafe",
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Choose a paid plan" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Choose a paid plan",
+    });
+
+    expect(dialog.textContent).toContain("Checkout total");
+    expect(within(dialog).getAllByText("$99/month")).toHaveLength(2);
+    expect(dialog.textContent).not.toContain("$279/month");
+    expect(dialog.textContent).toContain(
+      "Extra organizations or +10M volume blocks can be added after checkout under Add-ons."
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Continue to checkout" })
+    );
+
+    await expect(requested.promise).resolves.toStrictEqual({
+      billingInterval: "monthly",
+      extraOrganizations: 0,
       extraVolumeBlocks: 0,
       plan: "agency",
     });

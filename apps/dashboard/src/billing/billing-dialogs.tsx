@@ -50,6 +50,78 @@ const parseNonNegativeInt = (raw: string) => {
   return Number.isSafeInteger(parsed) ? parsed : null;
 };
 
+const resolveChangePlanState = (
+  account: BillingAccount,
+  selectedPlan: Plan,
+  selectedInterval: BillingInterval
+) => {
+  const isCheckoutFlow =
+    !account.hasProviderSubscription ||
+    (account.status !== "active" && account.status !== "past_due");
+
+  const nextExtraOrganizations =
+    !isCheckoutFlow && selectedPlan === "agency"
+      ? account.extraOrganizations
+      : 0;
+
+  const nextExtraVolumeBlocks =
+    !isCheckoutFlow && selectedPlan !== "pro" ? account.extraVolumeBlocks : 0;
+
+  const nextTotal = billingTotalBreakdown({
+    billingInterval: selectedInterval,
+    extraOrganizations: nextExtraOrganizations,
+    extraVolumeBlocks: nextExtraVolumeBlocks,
+    plan: selectedPlan,
+  });
+
+  const unchanged =
+    !isCheckoutFlow &&
+    selectedPlan === account.plan &&
+    selectedInterval === account.billingInterval;
+
+  const nextOrgLimit = organizationLimitFor(
+    selectedPlan,
+    nextExtraOrganizations
+  );
+
+  const orgLimitError =
+    (!isCheckoutFlow || selectedPlan !== "agency") &&
+    account.organizationCount > nextOrgLimit
+      ? `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planDefinition(selectedPlan).name}.`
+      : null;
+
+  let actionLabel = "Update plan";
+
+  if (isCheckoutFlow) {
+    actionLabel = "Continue to checkout";
+  } else if (unchanged) {
+    actionLabel = "Done";
+  }
+
+  const showAddOnNote =
+    isCheckoutFlow &&
+    (account.extraOrganizations > 0 || account.extraVolumeBlocks > 0);
+
+  return {
+    actionLabel,
+    description: isCheckoutFlow
+      ? "Pick a hosted plan and billing cadence. You’ll finish checkout in Creem."
+      : "Changes apply immediately and prorate through Creem.",
+    errorFallback: isCheckoutFlow
+      ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
+      : "Mailquilt couldn’t update your plan. Check your connection, then try again.",
+    isCheckoutFlow,
+    nextExtraOrganizations,
+    nextExtraVolumeBlocks,
+    nextTotal,
+    orgLimitError,
+    showAddOnNote,
+    title: isCheckoutFlow ? "Choose a paid plan" : "Change plan",
+    totalLabel: isCheckoutFlow ? "Checkout total" : "New total",
+    unchanged,
+  };
+};
+
 /**
  * Dialog for changing an active/past-due subscription's Plan or interval, or
  * starting checkout from a comped Beta account.
@@ -73,10 +145,6 @@ export const ChangePlanDialog = ({
   readonly open: boolean;
   readonly organizationId: OrganizationId;
 }) => {
-  const isCheckoutFlow =
-    !account.hasProviderSubscription ||
-    (account.status !== "active" && account.status !== "past_due");
-
   const update = useUpdateBillingPlan(organizationId);
   const checkout = useCreateBillingCheckout(organizationId);
   const toasts = useConfirmationToast();
@@ -92,26 +160,9 @@ export const ChangePlanDialog = ({
 
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const nextExtraOrganizations =
-    selectedPlan === "agency" ? account.extraOrganizations : 0;
-
-  const nextExtraVolumeBlocks =
-    selectedPlan === "pro" ? 0 : account.extraVolumeBlocks;
-
-  const nextTotal = billingTotalBreakdown({
-    billingInterval: selectedInterval,
-    extraOrganizations: nextExtraOrganizations,
-    extraVolumeBlocks: nextExtraVolumeBlocks,
-    plan: selectedPlan,
-  });
-
+  const state = resolveChangePlanState(account, selectedPlan, selectedInterval);
   const busy = update.isPending || checkout.isPending;
-  const activeError = isCheckoutFlow ? checkout.error : update.error;
-
-  const unchanged =
-    !isCheckoutFlow &&
-    selectedPlan === account.plan &&
-    selectedInterval === account.billingInterval;
+  const activeError = state.isCheckoutFlow ? checkout.error : update.error;
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -120,20 +171,13 @@ export const ChangePlanDialog = ({
       return;
     }
 
-    const nextOrgLimit = organizationLimitFor(
-      selectedPlan,
-      nextExtraOrganizations
-    );
-
-    if (account.organizationCount > nextOrgLimit) {
-      setValidationError(
-        `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planDefinition(selectedPlan).name}.`
-      );
+    if (state.orgLimitError !== null) {
+      setValidationError(state.orgLimitError);
 
       return;
     }
 
-    if (unchanged) {
+    if (state.unchanged) {
       onOpenChange(false);
 
       return;
@@ -141,12 +185,12 @@ export const ChangePlanDialog = ({
 
     setValidationError(null);
 
-    if (isCheckoutFlow) {
+    if (state.isCheckoutFlow) {
       checkout.mutate(
         {
           billingInterval: selectedInterval,
-          extraOrganizations: nextExtraOrganizations,
-          extraVolumeBlocks: nextExtraVolumeBlocks,
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
           plan: selectedPlan,
         },
         {
@@ -166,14 +210,14 @@ export const ChangePlanDialog = ({
     update.mutate(
       {
         billingInterval: selectedInterval,
-        extraOrganizations: nextExtraOrganizations,
-        extraVolumeBlocks: nextExtraVolumeBlocks,
+        extraOrganizations: state.nextExtraOrganizations,
+        extraVolumeBlocks: state.nextExtraVolumeBlocks,
         plan: selectedPlan,
       },
       {
         onSuccess: () => {
           toasts.add({
-            description: `${planDefinition(selectedPlan).name} · ${intervalLabel(selectedInterval)} (${nextTotal.formattedTotal})`,
+            description: `${planDefinition(selectedPlan).name} · ${intervalLabel(selectedInterval)} (${state.nextTotal.formattedTotal})`,
             title: "Updated your plan",
           });
           onOpenChange(false);
@@ -182,29 +226,17 @@ export const ChangePlanDialog = ({
     );
   };
 
-  let actionLabel = "Update plan";
-
-  if (isCheckoutFlow) {
-    actionLabel = "Continue to checkout";
-  } else if (unchanged) {
-    actionLabel = "Done";
-  }
-
   return (
     <ActionDialog
-      actionLabel={actionLabel}
+      actionLabel={state.actionLabel}
       busy={busy}
-      description={
-        isCheckoutFlow
-          ? "Pick a hosted plan and billing cadence. You’ll finish checkout in Creem."
-          : "Changes apply immediately and prorate through Creem."
-      }
+      description={state.description}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title={isCheckoutFlow ? "Choose a paid plan" : "Change plan"}
+      title={state.title}
     >
       <form
         className="flex flex-col gap-4"
@@ -231,17 +263,25 @@ export const ChangePlanDialog = ({
           organizationCount={account.organizationCount}
           plan={selectedPlan}
         />
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-kumo-hairline pt-3 text-sm">
-          <span className="text-kumo-subtle">New total</span>
-          <span className="font-medium text-kumo-strong tabular-nums">
-            {nextTotal.formattedTotal}
-            {nextTotal.breakdown === null ? null : (
-              <span className="font-normal text-kumo-subtle">
-                {" "}
-                ({nextTotal.breakdown})
-              </span>
-            )}
-          </span>
+        <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="text-kumo-subtle">{state.totalLabel}</span>
+            <span className="font-medium text-kumo-strong tabular-nums">
+              {state.nextTotal.formattedTotal}
+              {state.nextTotal.breakdown === null ? null : (
+                <span className="font-normal text-kumo-subtle">
+                  {" "}
+                  ({state.nextTotal.breakdown})
+                </span>
+              )}
+            </span>
+          </div>
+          {state.showAddOnNote ? (
+            <p className="text-xs text-pretty text-kumo-subtle">
+              Extra organizations or +10M volume blocks can be added after
+              checkout under Add-ons.
+            </p>
+          ) : null}
         </div>
         {validationError === null ? null : (
           <Banner
@@ -255,12 +295,7 @@ export const ChangePlanDialog = ({
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={billingActionErrorMessage(
-              activeError,
-              isCheckoutFlow
-                ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
-                : "Mailquilt couldn’t update your plan. Check your connection, then try again."
-            )}
+            title={billingActionErrorMessage(activeError, state.errorFallback)}
             variant="error"
           />
         )}

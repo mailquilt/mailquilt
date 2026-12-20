@@ -11,10 +11,9 @@ import {
   BillingAccountIdSchema,
   BillingCheckoutSession,
   BillingIntervalSchema,
+  BillingNotConfigured,
   BillingPortalSession,
   BillingProviderUnavailable,
-  ExtraOrganizations,
-  ExtraVolumeBlocks,
   PlanSchema,
 } from "@repo/domain";
 import type { BillingAccountId, BillingInterval, Plan } from "@repo/domain";
@@ -43,8 +42,6 @@ export const CREEM_TIMEOUT = Duration.seconds(15);
 const MAX_RESPONSE_BYTES = 128 * 1024;
 
 const HEX_64 = /^[0-9a-f]{64}$/iu;
-
-const DIGITS_ONLY = /^\d+$/u;
 
 /** Creem product IDs for the three Mailquilt Cloud Plans across monthly and annual intervals. */
 export interface CreemPlanProducts {
@@ -76,8 +73,6 @@ interface CreemCheckoutRequestBody {
   readonly metadata: {
     readonly billingAccountId: BillingAccountId;
     readonly billingInterval: BillingInterval;
-    readonly extraOrganizations: number;
-    readonly extraVolumeBlocks: number;
     readonly plan: Plan;
   };
   readonly product_id: string;
@@ -127,17 +122,9 @@ const CreemIdOrObjectSchema = Schema.Union([
   }),
 ]);
 
-const CreemMetadataCountSchema = Schema.Union([Schema.Number, Schema.String]);
-
 const CreemWebhookMetadataSchema = Schema.Struct({
   billingAccountId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   billingInterval: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  extraOrganizations: Schema.optionalKey(
-    Schema.NullOr(CreemMetadataCountSchema)
-  ),
-  extraVolumeBlocks: Schema.optionalKey(
-    Schema.NullOr(CreemMetadataCountSchema)
-  ),
   plan: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
@@ -179,10 +166,6 @@ const decodeBillingAccountId = Schema.decodeUnknownOption(
 const decodePlan = Schema.decodeUnknownOption(PlanSchema);
 
 const decodeInterval = Schema.decodeUnknownOption(BillingIntervalSchema);
-
-const decodeExtraOrganizations = Schema.decodeUnknownOption(ExtraOrganizations);
-
-const decodeExtraVolumeBlocks = Schema.decodeUnknownOption(ExtraVolumeBlocks);
 
 const creemHostForApiKey = (apiKey: string) =>
   apiKey.startsWith("creem_test_") ? CREEM_TEST_HOST : CREEM_LIVE_HOST;
@@ -232,20 +215,6 @@ const extractEntityId = (
   return id === "" ? null : id;
 };
 
-const parseCountValue = (raw: number | string | null | undefined) => {
-  if (raw === undefined || raw === null) {
-    return null;
-  }
-
-  if (Predicate.isNumber(raw)) {
-    return raw;
-  }
-
-  const trimmed = raw.trim();
-
-  return DIGITS_ONLY.test(trimmed) ? Number(trimmed) : null;
-};
-
 const decodeNullableString = <A>(
   raw: string | null | undefined,
   decode: (value: string) => Option.Option<A>
@@ -289,14 +258,6 @@ const extractWebhookFields = (
     planByProductId
   );
 
-  const extraOrganizations = Option.getOrNull(
-    decodeExtraOrganizations(parseCountValue(metadata?.extraOrganizations))
-  );
-
-  const extraVolumeBlocks = Option.getOrNull(
-    decodeExtraVolumeBlocks(parseCountValue(metadata?.extraVolumeBlocks))
-  );
-
   const providerCustomerId = extractEntityId(object?.customer);
 
   const providerSubscriptionId =
@@ -308,8 +269,6 @@ const extractWebhookFields = (
   return {
     billingAccountId,
     billingInterval,
-    extraOrganizations,
-    extraVolumeBlocks,
     plan,
     providerCustomerId,
     providerSubscriptionId,
@@ -363,8 +322,8 @@ const classifyWebhookEvent = (
       billingAccountId: fields.billingAccountId,
       billingInterval: fields.billingInterval,
       eventId,
-      extraOrganizations: fields.extraOrganizations,
-      extraVolumeBlocks: fields.extraVolumeBlocks,
+      extraOrganizations: activationTag === "checkout_completed" ? 0 : null,
+      extraVolumeBlocks: activationTag === "checkout_completed" ? 0 : null,
       plan: fields.plan,
       provider: "creem",
       providerCustomerId: fields.providerCustomerId,
@@ -575,7 +534,14 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
             ? config.addOns?.extraOrganizationAnnual
             : config.addOns?.extraOrganizationMonthly;
 
-        if (extraOrganizations > 0 && extraOrgProductId !== undefined) {
+        if (extraOrganizations > 0) {
+          if (
+            extraOrgProductId === undefined ||
+            extraOrgProductId.trim() === ""
+          ) {
+            return Effect.fail(new BillingNotConfigured());
+          }
+
           items.push({
             product_id: extraOrgProductId,
             units: extraOrganizations,
@@ -587,14 +553,21 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
             ? config.addOns?.extraVolumeAnnual
             : config.addOns?.extraVolumeMonthly;
 
-        if (extraVolumeBlocks > 0 && extraVolumeProductId !== undefined) {
+        if (extraVolumeBlocks > 0) {
+          if (
+            extraVolumeProductId === undefined ||
+            extraVolumeProductId.trim() === ""
+          ) {
+            return Effect.fail(new BillingNotConfigured());
+          }
+
           items.push({
             product_id: extraVolumeProductId,
             units: extraVolumeBlocks,
           });
         }
 
-        return items;
+        return Effect.succeed(items);
       };
 
       return {
@@ -612,8 +585,6 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
               metadata: {
                 billingAccountId: input.billingAccountId,
                 billingInterval: input.billingInterval,
-                extraOrganizations: input.extraOrganizations,
-                extraVolumeBlocks: input.extraVolumeBlocks,
                 plan: input.plan,
               },
               product_id: productId,
@@ -680,7 +651,7 @@ export const creemBillingProviderLayer = (config: CreemBillingConfig) =>
               input.billingInterval
             );
 
-            const addOnItems = addOnItemsFor(
+            const addOnItems = yield* addOnItemsFor(
               input.billingInterval,
               input.extraOrganizations,
               input.extraVolumeBlocks

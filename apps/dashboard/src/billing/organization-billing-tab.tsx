@@ -44,6 +44,7 @@ import {
   formatBillingDate,
   formatOrganizationsIncluded,
   formatPastDueHeadline,
+  formatPlanPrice,
   formatSendAllowance,
   formatShortBillingDate,
   formatUsd,
@@ -686,20 +687,10 @@ const ReadOnlyReactivateSection = ({
 
   const [urlError, setUrlError] = useState<string | null>(null);
 
-  const nextExtraOrganizations =
-    selectedPlan === "agency" ? account.extraOrganizations : 0;
+  const checkoutPrice = formatPlanPrice(selectedPlan, selectedInterval);
 
-  const nextExtraVolumeBlocks =
-    selectedPlan === "pro" || account.highVolumeVerifiedAt === null
-      ? 0
-      : account.extraVolumeBlocks;
-
-  const reactivateTotal = billingTotalBreakdown({
-    billingInterval: selectedInterval,
-    extraOrganizations: nextExtraOrganizations,
-    extraVolumeBlocks: nextExtraVolumeBlocks,
-    plan: selectedPlan,
-  });
+  const hadAddOns =
+    account.extraOrganizations > 0 || account.extraVolumeBlocks > 0;
 
   const handleReactivate = () => {
     if (checkout.isPending || !billingConfigured) {
@@ -710,8 +701,8 @@ const ReadOnlyReactivateSection = ({
     checkout.mutate(
       {
         billingInterval: selectedInterval,
-        extraOrganizations: nextExtraOrganizations,
-        extraVolumeBlocks: nextExtraVolumeBlocks,
+        extraOrganizations: 0,
+        extraVolumeBlocks: 0,
         plan: selectedPlan,
       },
       {
@@ -801,17 +792,19 @@ const ReadOnlyReactivateSection = ({
           organizationCount={account.organizationCount}
           plan={selectedPlan}
         />
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-kumo-hairline pt-3 text-sm">
-          <span className="text-kumo-subtle">Reactivation total</span>
-          <span className="font-medium text-kumo-strong tabular-nums">
-            {reactivateTotal.formattedTotal}
-            {reactivateTotal.breakdown === null ? null : (
-              <span className="font-normal text-kumo-subtle">
-                {" "}
-                ({reactivateTotal.breakdown})
-              </span>
-            )}
-          </span>
+        <div className="flex flex-col gap-1 border-t border-kumo-hairline pt-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="text-kumo-subtle">Checkout total</span>
+            <span className="font-medium text-kumo-strong tabular-nums">
+              {checkoutPrice}
+            </span>
+          </div>
+          {hadAddOns ? (
+            <p className="text-xs text-pretty text-kumo-subtle">
+              Extra organizations or +10M volume blocks can be added after
+              checkout under Add-ons.
+            </p>
+          ) : null}
         </div>
         {reactivateError === null ? null : (
           <Banner

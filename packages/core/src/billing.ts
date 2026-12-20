@@ -547,13 +547,22 @@ export const createBillingCheckout = (input: {
     const extraVolumeBlocks = input.extraVolumeBlocks ?? 0;
     const { account } = record.value;
 
-    yield* validatePlanAndAddOns({
-      extraOrganizations,
-      extraVolumeBlocks,
-      highVolumeVerifiedAt: account.highVolumeVerifiedAt,
-      organizationCount: account.organizationCount,
-      plan: input.plan,
-    });
+    if (extraOrganizations > 0 || extraVolumeBlocks > 0) {
+      return yield* new BillingPlanChangeNotAllowed({
+        detail:
+          "Add-ons are billed after checkout through a plan update. Complete checkout for your base plan first, then add extra organizations or +10M volume blocks under Add-ons.",
+      });
+    }
+
+    if (input.plan !== "agency") {
+      yield* validatePlanAndAddOns({
+        extraOrganizations: 0,
+        extraVolumeBlocks: 0,
+        highVolumeVerifiedAt: account.highVolumeVerifiedAt,
+        organizationCount: account.organizationCount,
+        plan: input.plan,
+      });
+    }
 
     const successUrl = `${publicUrl.origin}/settings?tab=billing&checkout=success`;
 
@@ -561,8 +570,6 @@ export const createBillingCheckout = (input: {
       billingAccountId: account.id,
       billingInterval: input.billingInterval,
       customerEmail: record.value.ownerEmail ?? user.email,
-      extraOrganizations,
-      extraVolumeBlocks,
       plan: input.plan,
       successUrl,
     });

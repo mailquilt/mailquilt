@@ -48,7 +48,7 @@ Every hosted Billing Account is in one of five states:
 | `beta` | Enabled by an instance admin (`PUT /api/instance/billing-accounts/:billingAccountId/beta`) | Full access up to **1,000,000 sends/month** by default, or a custom positive `betaMonthlyLimit` (up to 1B/mo) | Monthly UTC calendar periods; disabling `beta` restores `active` (if subscribed), `trialing` (if trial remains), or `read_only` |
 | `active` | Creem `checkout.completed`, `subscription.active`, or `subscription.paid` webhook | Full access per Plan, interval, and add-ons | Monthly UTC calendar periods (`YYYY-MM-01T00:00:00Z` to next month) |
 | `past_due` | Creem `subscription.payment_failed` or `subscription.past_due` webhook | **Sending and writes preserved** (including Scale’s priority lane) while owners fix payment; owners receive a payment-failure email via the System Mailer | **7-day grace window** (`graceEndsAt`); transitions to `read_only` if payment is still unresolved |
-| `read_only` | Expired trial, expired 7-day `past_due` grace, or Creem `subscription.canceled` / `subscription.expired` / `subscription.unpaid` webhook | **Read-only export window:** active Campaigns and Automations are paused; sends, imports, public signup forms, Incoming Webhooks, and mutating writes fail with `403 BillingAccountReadOnly`. Reports, CSV Contact exports, GDPR JSON exports, and reactivation checkout stay open | **30-day retention window** (`deleteAfter`) with owner reminder emails on **Day 1, Day 23, and Day 29**; daily maintenance permanently deletes Organizations and S3/R2 images after `deleteAfter` |
+| `read_only` | Expired trial, expired 7-day `past_due` grace, or Creem `subscription.canceled` / `subscription.expired` / `subscription.unpaid` webhook | **Read-only export window:** active Campaigns and Automations are paused; authenticated mutating API endpoints (sends, imports, and writes) fail with `403 BillingAccountReadOnly`, while public signup forms and Incoming Webhooks return `404`. Reports, CSV Contact exports, GDPR JSON exports, and reactivation checkout stay open | **30-day retention window** (`deleteAfter`) with owner reminder emails on **Day 1, Day 23, and Day 29**; daily maintenance permanently deletes Organizations and S3/R2 images after `deleteAfter` |
 
 Reactivating a `read_only` Billing Account through Creem checkout (`POST /api/organizations/:organizationId/billing/checkout`) immediately returns the account to `active`, clears `readOnlySince` and `deleteAfter`, and re-enables writes and sending.
 
@@ -86,16 +86,16 @@ On **Agency** Plans, per-Organization caps (1M / 1.1M soft buffer) and the combi
 
 Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) on Scale or Agency, a Billing Account must complete a one-time high-volume check:
 
-1. Attempting checkout or a Plan upgrade with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
+1. Attempting a Plan upgrade (`PUT /api/organizations/:organizationId/billing/plan`) with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
 2. An Organization owner requests verification from **Settings → Billing** (or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
 3. An instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`.
-4. Once verified, the owner can add 10M/month blocks cleanly through checkout or `PUT /api/organizations/:organizationId/billing/plan`.
+4. Once verified, the owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
 
 ## Creem Merchant of Record integration
 
 Mailquilt Cloud uses **Creem** as Merchant of Record for checkout, customer billing portal, invoicing, and global VAT/sales tax compliance behind a vendor-neutral `BillingProvider` port:
 
-- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/organizations/:organizationId/settings/billing?checkout=success`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
+- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/settings?tab=billing&checkout=success`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
 - **Plan & add-on upgrades:** `PUT /api/organizations/:organizationId/billing/plan` updates an active subscription via Creem with immediate proration (`proration-charge-immediately`) and synchronizes local allowances immediately.
 - **Signed webhooks (`POST /api/webhooks/creem`):**
   - Enforces a **256 KiB** payload limit (`413` if exceeded) and responds with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.

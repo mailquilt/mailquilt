@@ -213,8 +213,6 @@ describe("Creem BillingProvider adapter", () => {
           billingAccountId: BILLING_ACCOUNT_ID,
           billingInterval: "annual",
           customerEmail: "owner@example.com",
-          extraOrganizations: 2,
-          extraVolumeBlocks: 1,
           plan: "agency",
           successUrl: "https://app.mailquilt.com/settings/billing",
         });
@@ -277,8 +275,6 @@ describe("Creem BillingProvider adapter", () => {
           metadata: {
             billingAccountId: BILLING_ACCOUNT_ID,
             billingInterval: "annual",
-            extraOrganizations: 2,
-            extraVolumeBlocks: 1,
             plan: "agency",
           },
           product_id: "prod_agency_yr",
@@ -316,6 +312,91 @@ describe("Creem BillingProvider adapter", () => {
           update_behavior: "proration-charge-immediately",
         });
       }).pipe(Effect.provide(makeFakeCreemLayer()))
+  );
+
+  it.effect(
+    "refuses updateSubscription with BillingNotConfigured and makes zero HTTP calls when requested add-on product IDs are missing",
+    () =>
+      Effect.gen(function* testMissingAddOnProducts() {
+        const billing = yield* BillingProvider;
+        const fake = yield* FakeCreem;
+
+        const missingOrgMonthly = yield* billing
+          .updateSubscription({
+            billingAccountId: BILLING_ACCOUNT_ID,
+            billingInterval: "monthly",
+            extraOrganizations: 2,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+            providerSubscriptionId: "sub_missing_org_mo",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingOrgMonthly._tag, "BillingNotConfigured");
+
+        const missingOrgAnnual = yield* billing
+          .updateSubscription({
+            billingAccountId: BILLING_ACCOUNT_ID,
+            billingInterval: "annual",
+            extraOrganizations: 1,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+            providerSubscriptionId: "sub_missing_org_yr",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingOrgAnnual._tag, "BillingNotConfigured");
+
+        const missingVolumeMonthly = yield* billing
+          .updateSubscription({
+            billingAccountId: BILLING_ACCOUNT_ID,
+            billingInterval: "monthly",
+            extraOrganizations: 0,
+            extraVolumeBlocks: 1,
+            plan: "scale",
+            providerSubscriptionId: "sub_missing_vol_mo",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingVolumeMonthly._tag, "BillingNotConfigured");
+
+        const missingVolumeAnnual = yield* billing
+          .updateSubscription({
+            billingAccountId: BILLING_ACCOUNT_ID,
+            billingInterval: "annual",
+            extraOrganizations: 0,
+            extraVolumeBlocks: 2,
+            plan: "agency",
+            providerSubscriptionId: "sub_missing_vol_yr",
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingVolumeAnnual._tag, "BillingNotConfigured");
+        assert.deepStrictEqual(yield* fake.requests, []);
+
+        yield* fake.nextResponse({
+          body: JSON.stringify({ id: "sub_base_only", status: "active" }),
+          status: 200,
+        });
+
+        yield* billing.updateSubscription({
+          billingAccountId: BILLING_ACCOUNT_ID,
+          billingInterval: "monthly",
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
+          plan: "scale",
+          providerSubscriptionId: "sub_base_only",
+        });
+
+        assert.strictEqual((yield* fake.requests).length, 1);
+      }).pipe(
+        Effect.provide(
+          makeFakeCreemLayer({
+            ...DEFAULT_CONFIG,
+            addOns: undefined,
+          })
+        )
+      )
   );
 
   it.effect(
@@ -450,8 +531,8 @@ describe("Creem BillingProvider adapter", () => {
             customer: { id: "cust_1" },
             metadata: {
               billingAccountId: BILLING_ACCOUNT_ID,
-              extraOrganizations: 1,
-              extraVolumeBlocks: 0,
+              extraOrganizations: 1000,
+              extraVolumeBlocks: 100,
             },
             product: { id: "prod_agency_yr" },
             subscription: { id: "sub_1" },
@@ -498,8 +579,32 @@ describe("Creem BillingProvider adapter", () => {
           assert.strictEqual(parsedCheckout.providerSubscriptionId, "sub_1");
           assert.strictEqual(parsedCheckout.plan, "agency");
           assert.strictEqual(parsedCheckout.billingInterval, "annual");
-          assert.strictEqual(parsedCheckout.extraOrganizations, 1);
+          assert.strictEqual(parsedCheckout.extraOrganizations, 0);
           assert.strictEqual(parsedCheckout.extraVolumeBlocks, 0);
+        }
+
+        const parsedSubUpdate = yield* billing.parseWebhookEvent(
+          JSON.stringify({
+            eventType: "subscription.update",
+            id: "evt_creem_sub_update",
+            object: {
+              customer: { id: "cust_1" },
+              id: "sub_1",
+              metadata: {
+                billingAccountId: BILLING_ACCOUNT_ID,
+                extraOrganizations: 1000,
+                extraVolumeBlocks: 100,
+              },
+              product: { id: "prod_agency_yr" },
+            },
+          })
+        );
+
+        assert.strictEqual(parsedSubUpdate._tag, "subscription_updated");
+
+        if (parsedSubUpdate._tag === "subscription_updated") {
+          assert.isNull(parsedSubUpdate.extraOrganizations);
+          assert.isNull(parsedSubUpdate.extraVolumeBlocks);
         }
 
         const pastDue = yield* billing.parseWebhookEvent(
