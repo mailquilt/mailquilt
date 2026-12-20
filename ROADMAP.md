@@ -5,7 +5,7 @@ Mailquilt ships in four phases. Each phase ends with a demonstrable outcome, wri
 | Phase | Goal | Ends with |
 | --- | --- | --- |
 | **P1: MVP** _(shipped in `v0.1.0`)_ | Send a real Campaign on Docker and Postgres | Open-source release (`v0.1.0`) and a free hosted beta |
-| **P2 Core: Replace Sendy, listmonk and Kit** _(`v0.2.0` – `v0.4.0`)_ | Everything a switcher needs: Contact/List management, Tags, Segments, importers, Events, Transactional Messages, Core Automations, and Cloud billing | Paid hosted launch (`v0.4.0`) |
+| **P2 Core: Replace Sendy, listmonk and Kit** _(shipped in `v0.2.0` – `v0.4.0`)_ | Everything a switcher needs: Contact/List management, Tags, Segments, importers, Events, Transactional Messages, Core Automations, and Cloud billing | Paid hosted launch (`v0.4.0`) |
 | **P2b: Post-launch expansion** | Native Provider adapters, SMTP bounce polling, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins | — |
 | **P3: Commerce, deliverability and growth** | Shopify and WooCommerce, deliverability tooling, more Integrations | — |
 | **P4: Business and scale** | `ee/` features and the self-host Business license | Self-host Business license on sale |
@@ -115,7 +115,7 @@ P2 Core ships in three incremental minor releases so self-hosters and hosted bet
   2. Tags and Segments (with live SQL evaluation and Segment-targeted Campaigns)
   3. Built-in address checks, platform file-export importers, optional ZeroBounce Integration, Sample-first sending, and automatic Campaign pause
 - **`v0.3.0` — Events, Incoming Webhooks, Transactional Messages, Tracking & Core Automations** _(shipped 2026-12-19)_ 4. Per-link click reporting and guided Tracking Domain CNAME verification + automated TLS (hosted Caddy `on_demand_tls`) 5. Events API, Incoming Webhooks, and Transactional Messages API ([ADR 0025](docs/adr/0025-transactional-messages-validate-synchronously-and-deliver-on-a-priority-queue.md)) 6. Core Automations engine and visual vertical flowchart builder ([ADR 0026](docs/adr/0026-automations-run-as-acyclic-immutable-versions-on-postgres-and-pg-boss.md))
-- **`v0.4.0` — Paid Hosted Launch** 7. Priority `pg-boss` queues & sliding-window per-Organization fair Campaign dispatch ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md)) 8. Billing Accounts, Creem billing for Pro/Scale/Agency, monthly send-volume metering, 30-day read-only post-cancellation deletion, and DPA / subprocessor pages ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
+- **`v0.4.0` — Paid Hosted Launch** _(shipped 2026-12-20)_ 7. Priority `pg-boss` queues & sliding-window per-Organization fair Campaign dispatch ([ADR 0027](docs/adr/0027-campaigns-dispatch-in-a-bounded-sliding-window-across-priority-queues.md)) 8. Billing Accounts, Creem billing for Pro/Scale/Agency, monthly send-volume metering, 30-day read-only post-cancellation deletion, and DPA / subprocessor pages ([ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md))
 
 ### 1. Contact and List management, GDPR & Campaign duplication (`v0.2.0`)
 
