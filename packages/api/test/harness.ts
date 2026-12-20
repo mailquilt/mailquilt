@@ -7,6 +7,7 @@ import {
   ContactEvents,
   ContactImports,
   credentialCipherLayer,
+  DefaultCampaignDispatchLaneLive,
   DeliveryEventPartitions,
   deploymentModeLayer,
   handleQueueMessage,
@@ -29,6 +30,7 @@ import type {
   AddressVerifier,
   BatchDeferred,
   BatchStillSending,
+  CampaignDispatchLaneResolver,
   Captcha,
   DeploymentMode,
   PasswordBreachChecker,
@@ -128,6 +130,7 @@ type DatabasePorts =
 type Fakes =
   | AddressVerifier
   | AddressVerifierOutbox
+  | CampaignDispatchLaneResolver
   | Captcha
   | DeploymentMode
   | SystemMailer
@@ -249,6 +252,8 @@ interface TestAppOptions {
   readonly socialProviders?: SocialProvidersConfig;
   /** Override for the `Captcha` port (defaults to `HoneypotCaptchaLive`). */
   readonly captcha?: Layer.Layer<Captcha>;
+  /** Override for the `CampaignDispatchLaneResolver` port (defaults to `"standard"`). */
+  readonly campaignDispatchLane?: Layer.Layer<CampaignDispatchLaneResolver>;
   /** Whether the test install runs in hosted mode (defaults to `false`). */
   readonly hosted?: boolean;
   /** Optional separate public-pages origin (`PUBLIC_PAGES_URL`); defaults to `APP_URL`. */
@@ -479,6 +484,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
               options.telemetryDisabledByEnvironment ?? false,
           }),
           options.captcha ?? HoneypotCaptchaLive,
+          options.campaignDispatchLane ?? DefaultCampaignDispatchLaneLive,
           deploymentModeLayer(options.hosted ?? false),
           options.passwordBreachChecker ?? passwordBreachCheckerDisabled,
           options.updateCheck === undefined

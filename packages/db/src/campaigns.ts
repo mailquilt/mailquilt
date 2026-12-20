@@ -3,7 +3,12 @@ import type {
   CheckedCampaignSend,
   RecipientOutcome,
 } from "@repo/core";
-import { CampaignChanged, Campaigns, currentOrganizationId } from "@repo/core";
+import {
+  CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CampaignChanged,
+  Campaigns,
+  currentOrganizationId,
+} from "@repo/core";
 import type {
   CampaignDraft,
   CampaignId,
@@ -41,7 +46,7 @@ import {
   SegmentDefinitionSchema,
   SegmentNotFound,
 } from "@repo/domain";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -1287,6 +1292,7 @@ export const CampaignsLive = Layer.effect(
                 .select({
                   autoPauseOverriddenAt: campaigns.autoPauseOverriddenAt,
                   id: campaigns.id,
+                  nextDispatchBatch: campaigns.nextDispatchBatch,
                   pauseReason: campaigns.pauseReason,
                   sampleEvaluateAt: campaigns.sampleEvaluateAt,
                   sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
@@ -1312,24 +1318,24 @@ export const CampaignsLive = Layer.effect(
 
               const plan = resumePlanFor(locked, now);
 
-              yield* db
-                .update(campaigns)
-                .set({
-                  autoPauseOverriddenAt: plan.wasAutoPaused
-                    ? sql`now()`
-                    : locked.autoPauseOverriddenAt,
-                  pauseDetail: null,
-                  pauseReason: null,
-                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
-                    ? sql`now()`
-                    : locked.sampleEvaluatedAt,
-                  status: "sending",
-                  updatedAt: sql`now()`,
-                })
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
-
               if (plan.stillWaitingOnSampleHold) {
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    autoPauseOverriddenAt: plan.wasAutoPaused
+                      ? sql`now()`
+                      : locked.autoPauseOverriddenAt,
+                    pauseDetail: null,
+                    pauseReason: null,
+                    sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                      ? sql`now()`
+                      : locked.sampleEvaluatedAt,
+                    status: "sending",
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
                 yield* enqueue([]);
 
                 return yield* one(organization, id).pipe(Effect.orDie);
@@ -1349,13 +1355,38 @@ export const CampaignsLive = Layer.effect(
                   )
                 )
                 .orderBy(asc(campaignRecipients.batch))
+                .limit(CAMPAIGN_DISPATCH_WINDOW_SIZE)
                 .pipe(Effect.orDie);
 
-              if (unfinished.length === 0 && !plan.stillSendingSample) {
+              const batches = unfinished.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  autoPauseOverriddenAt: plan.wasAutoPaused
+                    ? sql`now()`
+                    : locked.autoPauseOverriddenAt,
+                  nextDispatchBatch:
+                    lastBatch === undefined
+                      ? locked.nextDispatchBatch
+                      : lastBatch + 1,
+                  pauseDetail: null,
+                  pauseReason: null,
+                  sampleEvaluatedAt: plan.shouldMarkSampleEvaluated
+                    ? sql`now()`
+                    : locked.sampleEvaluatedAt,
+                  status: "sending",
+                  updatedAt: sql`now()`,
+                })
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              if (batches.length === 0 && !plan.stillSendingSample) {
                 yield* finishIfDone(organization, id).pipe(Effect.orDie);
               }
 
-              yield* enqueue(unfinished.map((row) => row.batch));
+              yield* enqueue(batches);
 
               return yield* one(organization, id).pipe(Effect.orDie);
             })
@@ -1624,7 +1655,8 @@ export const CampaignsLive = Layer.effect(
         claimedBefore,
         cutOff,
         sampleEvaluateAt,
-        scheduleSampleEvaluation
+        scheduleSampleEvaluation,
+        enqueueNextBatch
       ) =>
         Effect.gen(function* settleBatch() {
           const organization = yield* currentOrganizationId;
@@ -1698,6 +1730,89 @@ export const CampaignsLive = Layer.effect(
             ) as "unsettled"
           `);
 
+          const unsettled = rows[0]?.unsettled === true;
+
+          // WARNING: refill the sliding dispatch window atomically under row lock only once this batch has settled and while the Campaign is still `sending` (ADR 0027).
+          if (
+            enqueueNextBatch !== undefined &&
+            finished === undefined &&
+            !unsettled
+          ) {
+            yield* db.transaction(() =>
+              Effect.gen(function* refillDispatchWindow() {
+                const [org] = yield* db
+                  .select({ suspendedAt: organizations.suspendedAt })
+                  .from(organizations)
+                  .where(eq(organizations.id, organization))
+                  .for("share");
+
+                if (org !== undefined && org.suspendedAt !== null) {
+                  return;
+                }
+
+                const [locked] = yield* db
+                  .select({
+                    nextDispatchBatch: campaigns.nextDispatchBatch,
+                    sampleEvaluateAt: campaigns.sampleEvaluateAt,
+                    sampleEvaluatedAt: campaigns.sampleEvaluatedAt,
+                    sampleSize: campaigns.sampleSize,
+                    status: campaigns.status,
+                  })
+                  .from(campaigns)
+                  .where(inOrganization(organization, id))
+                  .for("update");
+
+                if (locked === undefined || locked.status !== "sending") {
+                  return;
+                }
+
+                const waitingOnSampleHold =
+                  locked.sampleSize !== null &&
+                  locked.sampleEvaluatedAt === null &&
+                  locked.sampleEvaluateAt !== null;
+
+                if (waitingOnSampleHold) {
+                  return;
+                }
+
+                const sampleOnly =
+                  locked.sampleSize !== null &&
+                  locked.sampleEvaluatedAt === null;
+
+                const [next] = yield* db
+                  .select({ batch: campaignRecipients.batch })
+                  .from(campaignRecipients)
+                  .where(
+                    and(
+                      eq(campaignRecipients.organizationId, organization),
+                      eq(campaignRecipients.campaignId, id),
+                      gte(campaignRecipients.batch, locked.nextDispatchBatch),
+                      inArray(campaignRecipients.status, ["queued", "sending"]),
+                      sampleOnly
+                        ? eq(campaignRecipients.isSample, true)
+                        : undefined
+                    )
+                  )
+                  .orderBy(asc(campaignRecipients.batch))
+                  .limit(1);
+
+                if (next === undefined) {
+                  return;
+                }
+
+                yield* db
+                  .update(campaigns)
+                  .set({
+                    nextDispatchBatch: next.batch + 1,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id));
+
+                yield* enqueueNextBatch(next.batch);
+              })
+            );
+          }
+
           let finishedProvider: "smtp" | "ses" | "cloudflare" | null = null;
 
           if (
@@ -1728,7 +1843,7 @@ export const CampaignsLive = Layer.effect(
 
           return {
             completed,
-            unsettled: rows[0]?.unsettled === true,
+            unsettled,
           };
         }).pipe(Effect.orDie),
 
@@ -1826,15 +1941,6 @@ export const CampaignsLive = Layer.effect(
                 });
               }
 
-              yield* db
-                .update(campaigns)
-                .set({
-                  sampleEvaluatedAt: sql`now()`,
-                  updatedAt: sql`now()`,
-                })
-                .where(inOrganization(organization, id))
-                .pipe(Effect.orDie);
-
               const remaining = yield* db
                 .selectDistinct({ batch: campaignRecipients.batch })
                 .from(campaignRecipients)
@@ -1846,11 +1952,33 @@ export const CampaignsLive = Layer.effect(
                   )
                 )
                 .orderBy(asc(campaignRecipients.batch))
+                .limit(CAMPAIGN_DISPATCH_WINDOW_SIZE)
                 .pipe(Effect.orDie);
 
-              yield* remaining.length === 0
+              const batches = remaining.map((row) => row.batch);
+              const lastBatch = batches.at(-1);
+
+              const evaluatedUpdate =
+                lastBatch === undefined
+                  ? {
+                      sampleEvaluatedAt: sql`now()`,
+                      updatedAt: sql`now()`,
+                    }
+                  : {
+                      nextDispatchBatch: lastBatch + 1,
+                      sampleEvaluatedAt: sql`now()`,
+                      updatedAt: sql`now()`,
+                    };
+
+              yield* db
+                .update(campaigns)
+                .set(evaluatedUpdate)
+                .where(inOrganization(organization, id))
+                .pipe(Effect.orDie);
+
+              yield* batches.length === 0
                 ? finishIfDone(organization, id).pipe(Effect.orDie)
-                : enqueueRemainder(remaining.map((row) => row.batch));
+                : enqueueRemainder(batches);
 
               return Option.none<AutoPausedCampaign>();
             })
@@ -2048,16 +2176,27 @@ export const CampaignsLive = Layer.effect(
                 return yield* new NoSubscribedContacts();
               }
 
+              const initialWindowCount = Math.min(
+                CAMPAIGN_DISPATCH_WINDOW_SIZE,
+                batchesToEnqueue
+              );
+
+              const initialBatches = Array.from(
+                { length: initialWindowCount },
+                (_, batch) => batch
+              );
+
               yield* db
                 .update(campaigns)
                 .set({
+                  nextDispatchBatch: initialWindowCount,
                   recipientsTotal: recipients,
                   sampleSize,
                 })
                 .where(inOrganization(organization, id))
                 .pipe(Effect.orDie);
 
-              yield* enqueue(batchesToEnqueue);
+              yield* enqueue(initialBatches);
 
               return yield* one(organization, id).pipe(Effect.orDie);
             })

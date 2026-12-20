@@ -42,21 +42,15 @@ import {
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
-import {
-  Array as Arr,
-  Context,
-  DateTime,
-  Duration,
-  Effect,
-  Option,
-  Ref,
-} from "effect";
+import { Context, DateTime, Duration, Effect, Option, Ref } from "effect";
 import type { Types } from "effect";
 
 import { advanceAutomationRun } from "./automations.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
+import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
@@ -106,6 +100,9 @@ import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 /** How many of a Campaign's recipients one queue message sends to. */
 export const SEND_BATCH_SIZE = 100;
+
+/** Maximum number of in-flight batch jobs kept queued per Campaign (ADR 0027). */
+export const CAMPAIGN_DISPATCH_WINDOW_SIZE = 4;
 
 /** Which page of Campaigns to list (ADR 0008). */
 export interface CampaignFilter {
@@ -233,8 +230,9 @@ export class Campaigns extends Context.Service<
      * who it goes to: every Contact with a subscribed Subscription to any of
      * its Lists, none to a List it leaves out, no Opt-out and an address that
      * isn't Suppressed, once each, in one query, split into batches of
-     * `batchSize`. `enqueue` is given the number of batches and runs inside
-     * that transaction, so if it fails nothing changes. Fails with
+     * `batchSize`. `enqueue` is given the initial bounded window of batch
+     * numbers (at most `CAMPAIGN_DISPATCH_WINDOW_SIZE`, ADR 0027) and runs
+     * inside that transaction, so if it fails nothing changes. Fails with
      * `CampaignChanged` if the Campaign is still in the expected status but
      * one of its `checked` fields changed concurrently, or fails, changing
      * nothing, if the Campaign isn't a draft (or isn't scheduled for
@@ -247,7 +245,7 @@ export class Campaigns extends Context.Service<
       id: CampaignId,
       batchSize: number,
       checked: CheckedCampaignSend,
-      enqueue: (batches: number) => Effect.Effect<void>,
+      enqueue: (batches: readonly number[]) => Effect.Effect<void>,
       scheduledAt?: DateTime.Utc
     ) => Effect.Effect<
       Campaign,
@@ -380,10 +378,13 @@ export class Campaigns extends Context.Service<
      * as `cutOff` every recipient in it claimed before `claimedBefore` and
      * never recorded, whose delivery must have stopped, then, in a statement
      * of its own, marks the Campaign, sending or paused, `sent` once none of
-     * its recipients are queued or claimed. Says whether any in the batch are
-     * still unsettled: claimed by a delivery that may still be sending to
-     * them, or queued, such as put back by another delivery after this one
-     * read the batch.
+     * its recipients are queued or claimed. When `enqueueNextBatch` is given
+     * and the batch is settled while the Campaign is still `sending`,
+     * atomically claims the next undispatched batch under row lock and
+     * enqueues it in the same transaction (ADR 0027). Says whether any in the
+     * batch are still unsettled: claimed by a delivery that may still be
+     * sending to them, or queued, such as put back by another delivery after
+     * this one read the batch.
      */
     readonly settleBatch: (
       id: CampaignId,
@@ -391,7 +392,8 @@ export class Campaigns extends Context.Service<
       claimedBefore: DateTime.Utc,
       cutOff: SendFailed,
       sampleEvaluateAt: DateTime.Utc,
-      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>
+      scheduleSampleEvaluation: (at: DateTime.Utc) => Effect.Effect<void>,
+      enqueueNextBatch?: (batch: number) => Effect.Effect<void>
     ) => Effect.Effect<
       {
         readonly completed?: CompletedCampaignSummary | undefined;
@@ -797,11 +799,12 @@ export const sendCampaignTest = (
 const batchMessages = (
   organizationId: OrganizationId,
   campaignId: CampaignId,
-  batches: number
+  batches: readonly number[],
+  lane: CampaignDispatchLane
 ) =>
-  Arr.makeBy(
-    batches,
-    (batch) => new SendCampaignBatch({ batch, campaignId, organizationId })
+  batches.map(
+    (batch) =>
+      new SendCampaignBatch({ batch, campaignId, lane, organizationId })
   );
 
 /**
@@ -907,6 +910,7 @@ export const sendCampaign = (id: CampaignId) =>
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
+    const lane = yield* resolveCampaignDispatchLane(organization.id);
 
     for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
       const campaign = yield* campaigns.get(id);
@@ -919,7 +923,7 @@ export const sendCampaign = (id: CampaignId) =>
 
       const started = yield* campaigns
         .startSending(id, SEND_BATCH_SIZE, checkedSendOf(campaign), (batches) =>
-          queue.enqueue(batchMessages(organization.id, id, batches))
+          queue.enqueue(batchMessages(organization.id, id, batches, lane))
         )
         .pipe(
           Effect.map(Option.some),
@@ -1012,18 +1016,10 @@ export const resumeCampaign = (id: CampaignId) =>
     yield* requireCampaignReadyToSend(campaign);
 
     const now = yield* DateTime.now;
+    const lane = yield* resolveCampaignDispatchLane(organization.id);
 
     const resumed = yield* campaigns.resume(id, now, (batches) =>
-      queue.enqueue(
-        batches.map(
-          (batch) =>
-            new SendCampaignBatch({
-              batch,
-              campaignId: id,
-              organizationId: organization.id,
-            })
-        )
-      )
+      queue.enqueue(batchMessages(organization.id, id, batches, lane))
     );
 
     yield* captureTelemetry({
@@ -1055,6 +1051,7 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
   Effect.gen(function* startScheduled() {
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
 
     const missed = (reason: MissedScheduleReason) => () =>
       campaigns.missSchedule(message.campaignId, message.at, reason).pipe(
@@ -1109,7 +1106,12 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
           checkedSendOf(campaign.value),
           (batches) =>
             queue.enqueue(
-              batchMessages(message.organizationId, message.campaignId, batches)
+              batchMessages(
+                message.organizationId,
+                message.campaignId,
+                batches,
+                lane
+              )
             ),
           message.at
         )
@@ -1232,50 +1234,73 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     const campaigns = yield* Campaigns;
     const connections = yield* ProviderConnections;
+    const queue = yield* Queue;
     const scheduler = yield* Scheduler;
 
-    const settle = Effect.gen(function* settleBatch() {
-      const now = yield* DateTime.now;
+    const settle = (allowRefill: boolean) =>
+      Effect.gen(function* settleBatch() {
+        const now = yield* DateTime.now;
 
-      const evaluateAt = DateTime.addDuration(
-        now,
-        Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
-      );
+        const evaluateAt = DateTime.addDuration(
+          now,
+          Duration.minutes(SAMPLE_FIRST_WAIT_MINUTES)
+        );
 
-      const { completed, unsettled } = yield* campaigns.settleBatch(
-        message.campaignId,
-        message.batch,
-        DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
-        CUT_OFF,
-        evaluateAt,
-        (at) =>
-          scheduler.schedule(
-            new EvaluateCampaignSample({
-              campaignId: message.campaignId,
-              evaluateAt: at,
-              organizationId: message.organizationId,
-            }),
-            at
-          )
-      );
+        const lane = allowRefill
+          ? yield* resolveCampaignDispatchLane(
+              message.organizationId,
+              message.lane
+            )
+          : undefined;
 
-      if (completed !== undefined && completed.provider !== null) {
-        yield* captureTelemetry({
-          dedupKey: message.campaignId,
-          event: "campaign_completed",
-          organizationId: message.organizationId,
-          properties: {
-            duration_bucket: bucketDurationMs(completed.durationMs),
-            failed_bucket: bucketCount(completed.failed),
-            had_failures: completed.failed > 0,
-            provider: completed.provider,
-            sent_bucket: bucketCount(completed.sent),
-          },
-        });
-      }
+        const enqueueNextBatch =
+          lane === undefined
+            ? undefined
+            : (nextBatch: number) =>
+                queue.enqueue(
+                  batchMessages(
+                    message.organizationId,
+                    message.campaignId,
+                    [nextBatch],
+                    lane
+                  )
+                );
 
-      return unsettled;
-    });
+        const { completed, unsettled } = yield* campaigns.settleBatch(
+          message.campaignId,
+          message.batch,
+          DateTime.subtractDuration(now, CLAIM_EXPIRES_AFTER),
+          CUT_OFF,
+          evaluateAt,
+          (at) =>
+            scheduler.schedule(
+              new EvaluateCampaignSample({
+                campaignId: message.campaignId,
+                evaluateAt: at,
+                organizationId: message.organizationId,
+              }),
+              at
+            ),
+          enqueueNextBatch
+        );
+
+        if (completed !== undefined && completed.provider !== null) {
+          yield* captureTelemetry({
+            dedupKey: message.campaignId,
+            event: "campaign_completed",
+            organizationId: message.organizationId,
+            properties: {
+              duration_bucket: bucketDurationMs(completed.durationMs),
+              failed_bucket: bucketCount(completed.failed),
+              had_failures: completed.failed > 0,
+              provider: completed.provider,
+              sent_bucket: bucketCount(completed.sent),
+            },
+          });
+        }
+
+        return unsettled;
+      });
 
     const campaign = yield* campaigns
       .get(message.campaignId)
@@ -1287,7 +1312,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     if (campaign.value.status !== "sending") {
       if (campaign.value.status === "paused") {
-        yield* settle;
+        yield* settle(false);
       }
 
       return;
@@ -1303,7 +1328,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     }
 
     if (found.value.recipients.length === 0) {
-      if (yield* settle) {
+      if (yield* settle(true)) {
         return yield* new BatchStillSending();
       }
 
@@ -1607,7 +1632,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
     yield* Effect.forEach(batch.recipients, sendOnce, { discard: true });
 
-    const unsettled = yield* settle;
+    const allowRefill =
+      !(yield* Ref.get(stopped)) && !(yield* Ref.get(anyPutOff));
+
+    const unsettled = yield* settle(allowRefill);
 
     // WARNING: a paused or cancelled Campaign's batch is done for now; resuming queues again every batch with anyone left, so asking the queue to deliver it again would only spend its retries.
     if (yield* Ref.get(stopped)) {
@@ -1633,19 +1661,18 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
 
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
+    const lane = yield* resolveCampaignDispatchLane(message.organizationId);
 
     const autoPaused = yield* campaigns.evaluateSample(
       message.campaignId,
       message.evaluateAt,
       (batches) =>
         queue.enqueue(
-          batches.map(
-            (batch) =>
-              new SendCampaignBatch({
-                batch,
-                campaignId: message.campaignId,
-                organizationId: message.organizationId,
-              })
+          batchMessages(
+            message.organizationId,
+            message.campaignId,
+            batches,
+            lane
           )
         )
     );

@@ -62,6 +62,7 @@ export {
 export type { RequiredApiKeyScope } from "./api-keys.ts";
 
 export {
+  CAMPAIGN_DISPATCH_WINDOW_SIZE,
   Campaigns,
   cancelCampaign,
   cancelCampaignSchedule,
@@ -84,6 +85,13 @@ export {
 } from "./campaigns.ts";
 
 export { CampaignChanged } from "./campaign-changed.ts";
+
+export {
+  CampaignDispatchLaneResolver,
+  DefaultCampaignDispatchLaneLive,
+} from "./campaign-dispatch-lane.ts";
+
+export type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 
 export type { CheckedCampaignSend, RecipientOutcome } from "./campaigns.ts";
 
@@ -142,6 +150,8 @@ export type { QueueMessage } from "./queue.ts";
 export { ProcessContactImport } from "./process-contact-import.ts";
 
 export { SendCampaignBatch } from "./send-campaign-batch.ts";
+
+export { SendConfirmationEmail } from "./send-confirmation-email.ts";
 
 export { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 

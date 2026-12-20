@@ -1,0 +1,67 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6f8c475d-ac8f-4810-92b7-d47108b217ee",
+  "prevIds": ["824cf897-a8ea-40cb-95ae-d1692d0be177"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "next_dispatch_batch"
+      ],
+      "writes": [
+        "s|col|public.campaigns.next_dispatch_batch",
+        "n|col|public.campaigns.next_dispatch_batch",
+        "e|col|public.campaigns.next_dispatch_batch"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_next_dispatch_batch_check",
+        "n|ck|public.campaigns.campaigns_next_dispatch_batch_check",
+        "e|ck|public.campaigns.campaigns_next_dispatch_batch_check",
+        "n|con|public.campaigns.campaigns_next_dispatch_batch_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.next_dispatch_batch"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "next_dispatch_batch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_next_dispatch_batch_check",
+        "value": "\"next_dispatch_batch\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

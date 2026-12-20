@@ -11,6 +11,7 @@ import {
 import {
   Captcha,
   CaptchaFromEnv,
+  DefaultCampaignDispatchLaneLive,
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
@@ -152,6 +153,7 @@ const BaseConfigLive = Layer.mergeAll(
   CaptchaLive,
   CloudflareDnsLive,
   CloudflareEmailProviderLive,
+  DefaultCampaignDispatchLaneLive,
   DnsFromEnv,
   EmailLinksFromEnv,
   EventRetentionFromEnv,
