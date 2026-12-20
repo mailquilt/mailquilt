@@ -58,8 +58,6 @@
       "msw": "3.0.5",
       "nanostores": "1.5.5",
       "nodemailer": "10.5.0",
-      "oxfmt": "0.79.0",
-      "oxlint": "1.94.0",
       "pg-boss": "12.38.2",
       "react": "19.3.1",
       "react-dom": "19.3.1",
@@ -78,8 +76,8 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "check-types": "turbo run check-types",
-    "check": "ultracite check",
-    "fix": "ultracite fix",
+    "check": "bun fmt --check && bun lint",
+    "fix": "bun fmt && bun lint --fix",
     "knip": "knip",
     "test": "turbo run test"
   },
@@ -88,8 +86,6 @@
     "@interfere/landmines": "catalog:",
     "@shadcn/lint": "catalog:",
     "knip": "catalog:",
-    "oxfmt": "catalog:",
-    "oxlint": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:",
     "ultracite": "catalog:"

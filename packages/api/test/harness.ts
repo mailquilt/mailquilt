@@ -185,7 +185,12 @@ const acquireTestDatabase = Effect.gen(function* acquireTestDatabase() {
 
     yield* migrateDatabase.pipe(
       Effect.provide(DatabaseLive),
-      Effect.provide(PgClient.layer({ url: Redacted.make(databaseUrl) }))
+      Effect.provide(PgClient.layer({ url: Redacted.make(databaseUrl) })),
+      Effect.mapError((cause) =>
+        cause instanceof Error
+          ? new Error(cause.message, { cause })
+          : new Error(String(cause))
+      )
     );
 
     return databaseUrl;

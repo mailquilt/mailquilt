@@ -17,9 +17,9 @@ You need Bun (the version in `packageManager` in `package.json`), Node 24, and D
 ```sh
 bun install
 bun run dev          # run the apps
-bun run check        # lint and formatting (Ultracite)
-bun run fix          # fix what can be fixed automatically
-bun run check-types  # type-check every package
+bun run check        # format and lint (bun fmt --check && bun lint)
+bun run fix          # fix what can be fixed automatically (bun fmt && bun lint --fix)
+bun run check-types  # type-check every package (bun check)
 bun run test         # run the tests
 ```
 

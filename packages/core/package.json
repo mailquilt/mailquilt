@@ -8,7 +8,7 @@
     "./testing": "./src/testing.ts"
   },
   "scripts": {
-    "check-types": "tsc --noEmit",
+    "check-types": "bun check --no-script",
     "test": "vitest run"
   },
   "dependencies": {

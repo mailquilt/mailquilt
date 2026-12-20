@@ -1,4 +1,3 @@
-import { defineConfig } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import astro from "ultracite/oxlint/astro";
 import core from "ultracite/oxlint/core";
@@ -8,6 +7,16 @@ import react from "ultracite/oxlint/react";
 import shadcn from "ultracite/oxlint/shadcn";
 import tanstack from "ultracite/oxlint/tanstack";
 import vitest from "ultracite/oxlint/vitest";
+
+const coreForBunLint = {
+  ...core,
+  plugins: (core.plugins ?? []).filter((plugin) => plugin !== "jsdoc"),
+  rules: Object.fromEntries(
+    Object.entries(core.rules ?? {}).filter(
+      ([rule]) => !rule.startsWith("jsdoc/")
+    )
+  ),
+};
 
 const RESTRICT_PREDICATE_IS_TAGGED = {
   message:
@@ -22,10 +31,10 @@ const RESTRICT_SET_QUERY_DATA = {
   property: "setQueryData",
 } as const;
 
-export default defineConfig({
+export default {
   env: core.env,
   extends: [
-    core,
+    coreForBunLint,
     react,
     tanstack,
     astro,
@@ -127,4 +136,4 @@ export default defineConfig({
       },
     },
   ],
-});
+};

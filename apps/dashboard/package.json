@@ -7,7 +7,7 @@
     "generate-routes": "vite build",
     "build": "vite build",
     "preview": "vite preview",
-    "check-types": "tsc --noEmit",
+    "check-types": "bun check --no-script",
     "test": "vitest run"
   },
   "dependencies": {

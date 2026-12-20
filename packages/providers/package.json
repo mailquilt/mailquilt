@@ -14,7 +14,7 @@
     "./zerobounce": "./src/zerobounce.ts"
   },
   "scripts": {
-    "check-types": "tsc --noEmit",
+    "check-types": "bun check --no-script",
     "test": "vitest run"
   },
   "dependencies": {

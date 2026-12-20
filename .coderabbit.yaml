@@ -41,7 +41,7 @@ reviews:
       instructions: The change affects keyboard or screen reader use of the dashboard.
 
   path_filters:
-    - "!pnpm-lock.yaml"
+    - "!bun.lock"
     - "!skills-lock.json"
     - "!**/migrations/meta/**"
     - "!.agents/skills/**"

@@ -109,6 +109,7 @@ export const MailquiltLogo = ({ className }: { className?: string }) => {
     <svg
       aria-label="Mailquilt"
       className={className}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- inline vector wordmark requires role="img" on <svg> so screen readers announce it with its aria-label.
       role="img"
       viewBox="-6 -6 584.27 131.15"
     >

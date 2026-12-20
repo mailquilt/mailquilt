@@ -9,7 +9,7 @@
     "./testing": "./test/postgres.ts"
   },
   "scripts": {
-    "check-types": "tsc --noEmit",
+    "check-types": "bun check --no-script",
     "generate": "drizzle-kit generate",
     "migrate": "node scripts/migrate.ts",
     "test": "vitest run"
