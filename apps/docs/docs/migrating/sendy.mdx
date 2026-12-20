@@ -1,0 +1,45 @@
+---
+title: Switching from Sendy
+description: Migrate Sendy lists, unsubscribes, bounces, and complaints into Mailquilt while reusing your existing Amazon SES account.
+---
+
+Mailquilt’s Sendy importer (`sourcePlatform=sendy`) supports Sendy’s per-status CSV exports as well as combined CSVs with explicit status or flag columns—and because Mailquilt sends through your own Amazon SES account, you can keep your existing SES domain reputation and wholesale rate.
+
+## Export your lists from Sendy
+
+Sendy exports subscribers per list segment (active, unsubscribed, bounced, and marked as spam/complained):
+
+1. Open each Sendy brand and list.
+2. Export **All active**, **Unsubscribed**, **Bounced**, and **Marked as spam** CSVs.
+3. Keep the descriptive filenames (for example `active.csv`, `unsubscribed.csv`, `bounced.csv`, `complained.csv`)—Mailquilt uses them automatically when a CSV has no status column.
+
+## How Sendy rows and filenames map
+
+Mailquilt checks each row in priority order:
+
+1. **Explicit `status` / `state` column:**
+   - `complained`, `complaint`, `marked as spam`, `spam` → `complaint` Suppression
+   - `bounced`, `hard-bounce` → `hard_bounce` Suppression
+   - `unsubscribed` → `unsubscribed`
+   - `subscribed`, `active` → `subscribed`
+2. **Boolean flag columns (`complained` / `complaint` / `marked_as_spam`, `bounced`, `unsubscribed`):** truthy values (`true`, `1`, `yes`, `y`, `enabled`, `active`) classify the row in precedence order (`complaint` → `hard_bounce` → `unsubscribed`).
+3. **Filename fallback (when no status/flag column is present):**
+   - Filename contains `complain` or `spam` → `complaint` Suppression
+   - Filename contains `bounce` → `hard_bounce` Suppression
+   - Filename contains `unsub` → `unsubscribed`
+   - Otherwise → `subscribed`
+
+### Custom field suggestions
+
+- `name` automatically suggests `name`, `full_name`, or `first_name` if defined under **Audience → Contacts → Custom fields**, and any other Sendy custom field column matches by normalized key name.
+
+## Recommended import order for Sendy
+
+When uploading separate Sendy CSVs for the same list, upload them in any order—or upload **bounced**, **complained**, and **unsubscribed** CSVs first so Suppressions and unsubscribes are recorded before active subscribers:
+
+- Importing a `subscribed` row never re-subscribes an address already marked `unsubscribed` on that List, and never overrides a `hard-bounce` or `complaint` Suppression.
+- If you manage multiple Sendy brands for different clients, create one isolated **Organization** per brand in Mailquilt so Contacts, Sending Domains, Provider Connections, and Suppressions stay completely separated.
+
+## Reusing your Amazon SES account
+
+Connect the same AWS account and Region under **Deliverability → Providers → Connect a provider → Amazon SES** (see [Amazon SES Setup](/providers/amazon-ses)). Mailquilt discovers your verified SES domain identities, configures SNS bounce and complaint webhooks per Provider Connection, and enforces DKIM and DMARC before every Campaign send.

@@ -1,0 +1,84 @@
+---
+title: Segments & Tags
+description: Organize Contacts with flat Tags and build live SQL-evaluated Segments over custom fields, Tags, List Subscriptions, engagement metrics, address flags, and Events.
+---
+
+Mailquilt separates **consent** from **classification**:
+
+- **Lists** represent what a Contact agreed to receive (carrying `pending`, `subscribed`, or `unsubscribed` **Subscriptions**).
+- **Tags** record facts known about a Contact (such as `vip`, `beta-user`, or `customer`) with **no consent meaning**.
+- **Segments** are saved rule trees evaluated live in PostgreSQL whenever you browse them or send a Campaign.
+
+## Tags
+
+Manage Tags in the dashboard under **Audience → Contacts → Tags** (or via `/api/organizations/:organizationId/tags` using `tags:read` / `tags:write`).
+
+### Rules and limits
+
+- **Naming:** 1–64 trimmed characters, unique case-insensitively per Organization (`lower(name)`).
+- **Capacity:** up to **500 Tags** per Organization and **50 Tags** per Contact.
+- **Bulk tagging:** attach or detach Tags on up to **50 Contacts** per request (`POST /api/organizations/:organizationId/contacts/tags/attach` and `/detach`, accepting either `contacts:write` or `tags:write`).
+- **Single-Contact tagging:** `POST` / `DELETE /api/organizations/:organizationId/contacts/:contactId/tags/:tagId`.
+- **Automation & webhook integration:** Tags can be added or removed automatically by [Incoming Webhooks](/guides/events-and-incoming-webhooks), [Core Automations](/guides/automations) (`add_tag` / `remove_tag` Steps), and [platform importers](/migrating) (Mailchimp and Kit), and can fire `tag_added` / `tag_removed` Automation Triggers.
+
+<Callout type="note" title="Tags never grant sending permission">
+  Adding a Tag to a Contact never subscribes them to a List and never overrides
+  an Opt-out or Suppression.
+</Callout>
+
+## Dynamic Segments
+
+Build and manage Segments under **Audience → Contacts → Segments** (or via `/api/organizations/:organizationId/segments` using `segments:read` / `segments:write`).
+
+Every Segment is a two-level rule tree (`definition`):
+
+- A root group with `match: "all"` (AND) or `match: "any"` (OR)
+- Optional nested depth-2 sub-groups (`kind: "group"`, each with its own `all` / `any`)
+- **1 to 25** leaf predicates total across the definition
+
+### Supported predicate kinds
+
+| Predicate `kind` | Operators | Notes |
+| --- | --- | --- |
+| `email` | `eq`, `neq`, `contains`, `ends_with` | Matches against the Contact’s email address (for example `ends_with: "@acme.com"`). |
+| `field` | `is_set`, `is_empty`, `eq`, `neq`, `contains`, `gt`, `gte`, `lt`, `lte` | Matches an Organization custom field by `fieldKey`. `contains` is valid for `text` fields; `gt`/`gte`/`lt`/`lte` are valid for `number` and `date` fields. |
+| `tag` | `has`, `not_has` | Matches a specific `tagId`. |
+| `list_subscription` | `subscribed`, `pending`, `unsubscribed`, `not_in` | Matches a Contact’s Subscription status on a specific `listId`. |
+| `opted_out` | `eq` (`true` / `false`) | Matches whether the Contact has an Organization-wide Opt-out. |
+| `engagement` (counts) | `eq`, `neq`, `gt`, `gte`, `lt`, `lte` | Metrics: `sent_count`, `opened_count`, `clicked_count`. |
+| `engagement` (timestamps) | `within_last_days`, `more_than_days_ago` (1–3,650 days), `before`, `after`, `on` (`YYYY-MM-DD`), `is_set`, `is_empty` | Metrics: `last_sent_at`, `last_opened_at`, `last_clicked_at`. |
+| `address_flag` | `has`, `not_has` (specific flag), `any_flag`, `clean` | Matches built-in and verification address flags on the Contact. |
+| `event` | `occurred`, `not_occurred` | Matches a retained Contact Event `eventName`, optionally scoped by `withinDays` (1–3,650) and an exact `property: { key, value }` match. |
+
+### Previewing and evaluating Segments via API
+
+Test unsaved rules live without saving a Segment using `POST /api/organizations/:organizationId/segments/preview` (requires `segments:read` and `contacts:read`):
+
+```bash
+curl -X POST https://mail.example.com/api/organizations/org_.../segments/preview \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "definition": {
+      "match": "all",
+      "rules": [
+        { "kind": "tag", "operator": "has", "tagId": "tag_..." },
+        {
+          "kind": "event",
+          "eventName": "signed_up",
+          "operator": "occurred",
+          "withinDays": 30
+        }
+      ]
+    }
+  }'
+```
+
+To browse Contacts matching a saved Segment, call `GET /api/organizations/:organizationId/segments/:segmentId/contacts` (cursor-paged up to 50 Contacts per page).
+
+## Targeting Segments in Campaigns
+
+A Campaign can target up to **20 Lists** (`listIds`) and up to **10 Segments** (`segmentIds`), and exclude up to **20 Lists** (`excludedListIds`) and up to **10 Segments** (`excludedSegmentIds`). No List or Segment may be both targeted and excluded.
+
+- **Consent invariant for Segment-only Campaigns:** When a Campaign targets a Segment without an explicit List, Mailquilt includes only matching Contacts who hold **at least one `subscribed` List Subscription** and have no Opt-out or Suppression. Contacts with zero Subscriptions (for example, auto-created by the Events API) are never mailed by a marketing Campaign until they subscribe to a List.
+- **Deletion protection:** A Segment referenced by an active or draft Campaign cannot be deleted (`409 SegmentInUse`) until it is removed from those Campaigns.

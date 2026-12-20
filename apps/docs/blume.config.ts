@@ -25,6 +25,8 @@ export default defineConfig({
       { href: "/agencies", label: "Agencies" },
       { href: "/roadmap", label: "Roadmap" },
       { href: "/docs", label: "Docs" },
+      { href: "/docs/legal/dpa", label: "DPA" },
+      { href: "/docs/legal/subprocessors", label: "Subprocessors" },
     ],
     socials: {
       github: GITHUB_REPO_URL,

@@ -1,0 +1,82 @@
+---
+title: Migrating to Mailquilt
+description: Switch from Mailchimp, Kit, Substack, Sendy, or listmonk using Mailquilt's platform-aware importers that preserve Subscriptions, Tags, custom fields, Opt-outs, and bounce/complaint Suppressions.
+sidebar:
+  label: Overview
+---
+
+Mailquilt includes dedicated file-export importers for **Mailchimp**, **Kit**, **Substack**, **Sendy**, and **listmonk** (plus standard CSV), available in the dashboard under **Audience → Contacts → Import** and through the HTTP API (`POST /api/organizations/:organizationId/contact-imports`).
+
+Unlike generic CSV uploads, platform importers preserve your audience’s consent and deliverability history—so unsubscribed contacts, opt-outs, hard bounces, and spam complaints are never accidentally re-emailed after you switch.
+
+<CardGroup cols={2}>
+  <Card title="Switch from Mailchimp" href="/migrating/mailchimp" icon="mail">
+    Upload a full Mailchimp audience ZIP (or CSV) to import subscribed,
+    unsubscribed, cleaned bounces, non-subscribed contacts, and Tags in one
+    pass.
+  </Card>
+  <Card title="Switch from Kit" href="/migrating/kit" icon="tag">
+    Import a Kit subscriber CSV preserving active, cancelled, bounced, and
+    complained statuses along with comma-separated Tags.
+  </Card>
+  <Card
+    title="Switch from Substack"
+    href="/migrating/substack"
+    icon="book-open"
+  >
+    Import a Substack export preserving `email_disabled` / `active_subscription`
+    status, plan tier, and ISO-8601 join timestamps.
+  </Card>
+  <Card title="Switch from Sendy" href="/migrating/sendy" icon="send">
+    Import Sendy active, unsubscribed, bounced, and complained CSVs using
+    filename detection and status/flag columns.
+  </Card>
+  <Card title="Switch from listmonk" href="/migrating/listmonk" icon="database">
+    Import a listmonk CSV preserving enabled/blocklisted status and unpacking
+    JSON `attributes` into typed Contact custom fields.
+  </Card>
+</CardGroup>
+
+## How platform importers handle consent and Suppressions
+
+Every staged row is classified into one of six dispositions based on the source file and status columns:
+
+| Disposition | What Mailquilt records |
+| --- | --- |
+| `subscribed` | Creates or updates the Contact, attaches mapped custom fields and Tags, and subscribes them to your chosen target Lists (creating `pending` Subscriptions if a target List has double opt-in enabled; never overwriting an existing `unsubscribed` or `pending` Subscription). |
+| `non_subscribed` | Creates or updates the Contact with mapped custom fields and Tags, without subscribing them to any target List. |
+| `unsubscribed` | Creates or updates the Contact and marks them `unsubscribed` on your chosen target Lists. Enable **Opt out unsubscribed contacts** (`optOutUnsubscribed: true`) to also record an Organization-wide **Opt-out**. |
+| `opted_out` | Creates or updates the Contact and records an Organization-wide **Opt-out** (`opted_out_at`). |
+| `hard_bounce` | Creates a non-removable Organization-wide `hard-bounce` **Suppression** without subscribing the address. |
+| `complaint` | Creates a non-removable Organization-wide `complaint` **Suppression** without subscribing the address. |
+
+When the same email address appears more than once in an upload (for example across multiple CSVs inside a Mailchimp ZIP), Mailquilt merges dispositions so stricter states always win:
+
+```text
+complaint > hard_bounce > opted_out > unsubscribed > non_subscribed > subscribed
+```
+
+<Callout
+  type="note"
+  title="Suppressions and Opt-outs are never blocked by hygiene checks"
+>
+  Built-in address checks (MX, disposable, or role-address rules) and optional
+  ZeroBounce verification apply only to `subscribed` and `non_subscribed` rows.
+  Hard bounces, complaints, opt-outs, and unsubscribes are always recorded so
+  your protection history is never skipped.
+</Callout>
+
+## Limits and ZIP safety checks
+
+- **Upload size:** up to **10 MiB** per upload (CSV or Mailchimp ZIP), **100 columns**, **100,000 data rows**, and up to **20 target Lists** per import.
+- **ZIP archive defenses (Mailchimp):** Mailquilt validates ZIP uploads in memory with strict safety limits—at most **64 entries**, **25 MiB** uncompressed per entry, **50 MiB** total uncompressed across the archive, a **100×** compression-ratio ceiling (checked on entries over 64 KiB), and rejection of path traversal (`..`), absolute paths, symlinks, NUL bytes, and nested archives (`.zip`, `.gz`, `.tar`, etc.).
+- **Pending mapping expiry:** Uploaded imports waiting in `pending_mapping` are retained for **24 hours** before daily maintenance cleans up their staged rows.
+- **Double opt-in tip during migration:** If you are migrating Contacts who already opted in on your previous platform, make sure your target List has **double opt-in turned off** before starting the import—otherwise every imported `subscribed` row enters `pending` and sends a confirmation email. Re-enable double opt-in for new signups after the migration finishes.
+- **Optional ZeroBounce verification:** If you connected your own ZeroBounce API key under **Organization settings → Address checks**, Mailquilt shows an exact pre-import credit estimate (`GET /contact-imports/:importId/verification-estimate`) accounting for deduplication, 90-day cached verdicts, and `onlyUnmailed`, and lets you skip verification on a specific import (`skipAddressVerification: true`).
+
+## Recommended migration checklist
+
+1. Create any [custom fields](/quickstart) (`Audience → Contacts → Custom fields`) you want to map before uploading your export so Mailquilt can auto-suggest column mappings.
+2. Create your target **List(s)** (`Audience → Lists`) and confirm whether double opt-in should be off during historical import.
+3. Run the platform importer (`Audience → Contacts → Import`) and inspect the summary counts (`createdCount`, `updatedCount`, `taggedCount`, `unsubscribedCount`, `optedOutCount`, `suppressedCount`, `skippedCount`) plus any skipped-row reasons.
+4. Connect your sending [Provider](/providers) and verify your [Sending Domain](/deliverability/sending-domains) and [Tracking Domain](/deliverability/tracking-domains) before sending your first Campaign.

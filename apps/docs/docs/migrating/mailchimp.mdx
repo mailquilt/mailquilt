@@ -1,0 +1,61 @@
+---
+title: Switching from Mailchimp
+description: Import a Mailchimp audience export ZIP or CSV into Mailquilt while preserving subscribed, unsubscribed, cleaned hard-bounce, non-subscribed statuses, custom fields, and Tags.
+---
+
+Mailquilt’s Mailchimp importer (`sourcePlatform=mailchimp`) accepts either a **full Mailchimp audience export `.zip`** or an individual `.csv` file—importing active subscribers, unsubscribes, cleaned bounces, non-subscribed contacts, and Tags in one pass.
+
+## Export your audience from Mailchimp
+
+1. In Mailchimp, open **Audience → All contacts**.
+2. Click **Export Audience**, then download the exported `.zip` archive once Mailchimp finishes generating it.
+3. Keep the `.zip` intact (up to 10 MiB)—you do not need to unzip it before uploading to Mailquilt.
+
+## How Mailchimp files and columns map
+
+Mailquilt recognizes Mailchimp’s standard audience export CSV filenames inside a `.zip` (or when uploaded individually):
+
+| Mailchimp file | Disposition in Mailquilt | Result |
+| --- | --- | --- |
+| `subscribed_members*.csv` | `subscribed` | Imported and subscribed to your selected target Lists. |
+| `unsubscribed_members*.csv` | `unsubscribed` | Imported and marked `unsubscribed` on target Lists (or also Organization-wide **Opt-out** if **Opt out unsubscribed contacts** is enabled). |
+| `cleaned_members*.csv` | `hard_bounce` | Recorded as a non-removable `hard-bounce` **Suppression**. |
+| `nonsubscribed_members*.csv` | `non_subscribed` | Imported as a Contact with mapped fields and Tags, with zero List Subscriptions. |
+
+If you upload a single CSV whose filename does not match one of the patterns above, Mailquilt falls back to a `status` / `state` / `member_status` column (`unsubscribed` → `unsubscribed`, `cleaned`/`bounced` → `hard_bounce`, `non-subscribed`/`nonsubscribed`/`transactional` → `non_subscribed`, otherwise `subscribed`).
+
+### Auto-detected columns and Tags
+
+- **Email column:** Automatically matches `Email Address` (and common `email` variants).
+- **Tags (`TAGS` column):** Parses Mailchimp’s quoted comma-separated format (for example `"VIP","Press"`), creates missing Tags up to the 500-Tag Organization limit, and attaches them to each Contact (case-insensitively deduplicated).
+- **Custom field suggestions:** Automatically suggests Organization custom fields for `FNAME` → `first_name`, `LNAME` → `last_name`, `ADDRESS` → `address`, and `PHONE_NUMBER` → `phone_number` / `phone` (plus any exact matching custom field key). Create those custom fields under **Audience → Contacts → Custom fields** first if you want to keep them.
+
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Prepare custom fields and target List">
+    Create any custom fields you want to preserve (such as `first_name` and `last_name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
+  </Step>
+
+<Step title="Upload the Mailchimp ZIP or CSV">
+  Go to **Audience → Contacts → Import**, select **Mailchimp**, and drop your
+  exported `.zip` (or `.csv`). Mailquilt inspects all recognized CSVs inside the
+  archive and shows a preview breakdown of subscribed, unsubscribed, cleaned
+  bounce, non-subscribed rows, and detected Tags.
+</Step>
+
+  <Step title="Review mapping and start">
+    Confirm the `email`, `TAGS`, and custom field column mappings, pick your target List(s), decide whether to enable **Opt out unsubscribed contacts** (`optOutUnsubscribed`), and click **Start import**.
+  </Step>
+</Steps>
+
+### Importing via the HTTP API
+
+```bash
+curl -X POST "https://mail.example.com/api/organizations/org_.../contact-imports?sourcePlatform=mailchimp&filename=audience-export.zip" \
+  -H "Authorization: Bearer mq_..." \
+  -H "Content-Type: application/zip" \
+  --data-binary @audience-export.zip
+```
+
+Then start the staged import with `POST /api/organizations/:organizationId/contact-imports/:importId/start` passing `listIds`, `mapping` (`emailColumn`, `fields`, `tagsColumn`), and optional `optOutUnsubscribed`.

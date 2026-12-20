@@ -6,7 +6,9 @@ import { legalHtmlPage } from "../public-pages/responses.ts";
 import {
   renderAbusePage,
   renderAcceptableUsePage,
+  renderDpaPage,
   renderPrivacyPage,
+  renderSubprocessorsPage,
   renderTermsPage,
 } from "./pages.ts";
 
@@ -24,7 +26,8 @@ const handlePrivacyPage = Effect.gen(function* privacyPage() {
 
 /**
  * Cookieless public abuse-reporting and legal pages:
- * `/abuse`, `/legal/terms`, `/legal/privacy`, and `/legal/acceptable-use`.
+ * `/abuse`, `/legal/terms`, `/legal/privacy`, `/legal/acceptable-use`,
+ * `/legal/dpa`, and `/legal/subprocessors`.
  */
 export const LegalRoutes = Layer.mergeAll(
   HttpRouter.add("GET", "/abuse", handleAbusePage),
@@ -34,5 +37,11 @@ export const LegalRoutes = Layer.mergeAll(
   HttpRouter.add("GET", "/legal/privacy", handlePrivacyPage),
   HttpRouter.add("GET", "/legal/acceptable-use", () =>
     Effect.succeed(legalHtmlPage(renderAcceptableUsePage()))
+  ),
+  HttpRouter.add("GET", "/legal/dpa", () =>
+    Effect.succeed(legalHtmlPage(renderDpaPage()))
+  ),
+  HttpRouter.add("GET", "/legal/subprocessors", () =>
+    Effect.succeed(legalHtmlPage(renderSubprocessorsPage()))
   )
 );

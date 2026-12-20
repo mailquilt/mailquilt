@@ -128,7 +128,11 @@ export const renderPrivacyPage = (options?: { readonly hosted?: boolean }) =>
       h(
         "p",
         null,
-        "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs."
+        "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs. For GDPR processing terms and infrastructure disclosures, see our ",
+        h("a", { href: "/legal/dpa" }, "Data Processing Agreement"),
+        " and ",
+        h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
+        " page."
       )
     ),
     sender: "Mailquilt",
@@ -183,4 +187,299 @@ export const renderAcceptableUsePage = () =>
     ),
     sender: "Mailquilt",
     title: "Acceptable use policy",
+  });
+
+/** Server-rendered `/legal/dpa` page (GDPR Data Processing Agreement). */
+export const renderDpaPage = () =>
+  page({
+    align: "left",
+    body: h(
+      "div",
+      { className: "mq-legal" },
+      h(
+        "p",
+        null,
+        "This Data Processing Agreement (DPA) forms part of the ",
+        h("a", { href: "/legal/terms" }, "Terms of service"),
+        " for Mailquilt Cloud and governs Mailquilt’s processing of personal data on behalf of each Customer Organization under the EU General Data Protection Regulation (GDPR), the UK GDPR, and applicable data protection laws. Self-hosted Mailquilt installations run exclusively on infrastructure operated by the self-hoster and are not processed by Mailquilt."
+      ),
+      h("h2", null, "Roles and scope of processing"),
+      h(
+        "p",
+        null,
+        "Each Customer acts as the data controller (or processor on behalf of its own clients) for Contact records, Subscriptions, Tags, Segments, Events, Templates, Campaigns, Automations, and delivery records stored in its Organization. Mailquilt acts solely as a data processor processing personal data on documented Customer instructions to provide, secure, and maintain Mailquilt Cloud."
+      ),
+      h("h2", null, "Categories of personal data"),
+      h(
+        "ul",
+        null,
+        h(
+          "li",
+          null,
+          "Contact identifiers and attributes: email addresses, Customer-defined typed custom fields, Tags, List Subscriptions, Opt-outs, Suppressions, and append-only consent records."
+        ),
+        h(
+          "li",
+          null,
+          "Activity and delivery metadata: Contact Events reported through the Events API or Incoming Webhooks, plus per-recipient delivery, open, click, bounce, complaint, and unsubscribe events."
+        ),
+        h(
+          "li",
+          null,
+          "Member account records: Member names, email addresses, role assignments, and security audit entries."
+        )
+      ),
+      h("h2", null, "Data retention and post-cancellation deletion"),
+      h(
+        "div",
+        { className: "mq-legal-table-wrap" },
+        h(
+          "table",
+          null,
+          h(
+            "thead",
+            null,
+            h(
+              "tr",
+              null,
+              h("th", null, "Data category"),
+              h("th", null, "Retention window")
+            )
+          ),
+          h(
+            "tbody",
+            null,
+            h(
+              "tr",
+              null,
+              h(
+                "td",
+                null,
+                "Contacts, Lists, Subscriptions, Tags, Segments, Templates, Campaigns, Automations, Suppressions, aggregate Campaign totals, and Contact engagement summaries"
+              ),
+              h("td", null, "Retained while the hosted Plan remains active.")
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, "Raw delivery events and Contact Events"),
+              h(
+                "td",
+                null,
+                "13 months, after which monthly database partitions are dropped automatically."
+              )
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, "Organization security event log"),
+              h("td", null, "90 days, pruned daily.")
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, "All Organization data after Plan cancellation"),
+              h(
+                "td",
+                null,
+                "30-day read-only export window, followed by permanent deletion of database records and uploaded object-storage images."
+              )
+            )
+          )
+        )
+      ),
+      h("h2", null, "Security controls"),
+      h(
+        "ul",
+        null,
+        h(
+          "li",
+          null,
+          "Strict tenant isolation: every Organization endpoint and database repository query is scoped to a single Organization, backed by automated cross-Organization isolation tests."
+        ),
+        h(
+          "li",
+          null,
+          "Encryption in transit and at rest: HTTPS with HSTS for web and API traffic; AES-256-GCM row-bound encryption under versioned keys for Provider Connection credentials and Incoming Webhook signing secrets, which are write-only and never logged."
+        ),
+        h(
+          "li",
+          null,
+          "Access and authentication controls: role-based access control (owner, admin, member), optional TOTP two-factor authentication, 10-minute recent sign-in re-confirmation on sensitive actions, scoped SHA-256-hashed API keys, and SSRF protection on outbound network requests."
+        ),
+        h(
+          "li",
+          null,
+          "Cookieless public pages: unsubscribe, preference center, double opt-in confirmation, signup, tracking, and legal pages run on a separate domain without session cookies and with strict Content Security Policy headers."
+        ),
+        h(
+          "li",
+          null,
+          "Scrubbed logs and no Contact telemetry: application logs exclude email addresses and message content, and server-side telemetry contains zero Contact data or IP addresses."
+        )
+      ),
+      h("h2", null, "Data subject rights assistance"),
+      h(
+        "p",
+        null,
+        "Mailquilt Cloud provides built-in tools enabling Customers to respond to GDPR data subject requests directly: single-Contact GDPR JSON export (including custom fields, Subscriptions, Tags, consent history, Events, and delivery history), append-only consent logs, self-service unsubscribe and preference center pages, and Contact deletion (which erases personal attributes while preserving a non-removable unsubscribed Suppression when required to keep honoring an Opt-out or unsubscribe)."
+      ),
+      h("h2", null, "Subprocessors"),
+      h(
+        "p",
+        null,
+        "Mailquilt Cloud engages a limited set of infrastructure and billing subprocessors listed on our public ",
+        h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
+        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (such as Amazon SES, SMTP relays, and Cloudflare Email) and optional ZeroBounce accounts are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
+      ),
+      h("h2", null, "Personal data breach notification"),
+      h(
+        "p",
+        null,
+        "If Mailquilt confirms a personal data breach affecting Customer data on Mailquilt Cloud, Mailquilt will notify affected Organization owners without undue delay—and no later than 48 hours after confirmation—with the nature of the breach, the categories and approximate scope of affected records, mitigation steps taken or planned, and a contact point to assist the Customer with GDPR Articles 33 and 34 obligations."
+      )
+    ),
+    sender: "Mailquilt",
+    title: "Data processing agreement",
+  });
+
+/** Server-rendered `/legal/subprocessors` page (Public Subprocessor List). */
+export const renderSubprocessorsPage = () =>
+  page({
+    align: "left",
+    body: h(
+      "div",
+      { className: "mq-legal" },
+      h(
+        "p",
+        null,
+        "This page lists the third-party subprocessors engaged by Mailquilt to operate Mailquilt Cloud, in connection with our ",
+        h("a", { href: "/legal/dpa" }, "Data processing agreement"),
+        " and ",
+        h("a", { href: "/legal/privacy" }, "Privacy policy"),
+        ". Self-hosted Mailquilt installations run on your own infrastructure and do not use Mailquilt Cloud subprocessors."
+      ),
+      h("h2", null, "Mailquilt Cloud subprocessors"),
+      h(
+        "div",
+        { className: "mq-legal-table-wrap" },
+        h(
+          "table",
+          null,
+          h(
+            "thead",
+            null,
+            h(
+              "tr",
+              null,
+              h("th", null, "Subprocessor"),
+              h("th", null, "Purpose"),
+              h("th", null, "Data handled")
+            )
+          ),
+          h(
+            "tbody",
+            null,
+            h(
+              "tr",
+              null,
+              h("td", null, h("strong", null, "Hetzner Cloud")),
+              h(
+                "td",
+                null,
+                "Application compute and PostgreSQL database hosting (EU)"
+              ),
+              h(
+                "td",
+                null,
+                "Organization data, Contacts, Subscriptions, Templates, Campaigns, Automations, and encrypted credentials."
+              )
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, h("strong", null, "Cloudflare / R2")),
+              h(
+                "td",
+                null,
+                "Edge DNS/network protection, Turnstile bot protection on hosted forms and sign-in, and R2 object storage"
+              ),
+              h(
+                "td",
+                null,
+                "Edge HTTP routing metadata, Turnstile challenge verification, and uploaded Template images stored in R2."
+              )
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, h("strong", null, "Creem")),
+              h(
+                "td",
+                null,
+                "Merchant of Record billing, invoicing, payment processing, and global VAT/tax compliance"
+              ),
+              h(
+                "td",
+                null,
+                "Billing Account holder details, Plan tier, and payment/tax records. Zero Contact data or email content."
+              )
+            ),
+            h(
+              "tr",
+              null,
+              h("td", null, h("strong", null, "PostHog")),
+              h(
+                "td",
+                null,
+                "Anonymous, non-PII server-side product telemetry (PostHog US Cloud, IP discarding enabled)"
+              ),
+              h(
+                "td",
+                null,
+                "Coarse enum, boolean, and bucketed feature counts only. Zero Contact data, zero email addresses, zero IP addresses, and no browser or public-page tracking."
+              )
+            )
+          )
+        )
+      ),
+      h(
+        "h2",
+        null,
+        "Customer-connected services (not Mailquilt subprocessors)"
+      ),
+      h(
+        "p",
+        null,
+        "Mailquilt does not operate email sending infrastructure or resell third-party list verification. Each Organization connects and pays its own third-party services directly:"
+      ),
+      h(
+        "ul",
+        null,
+        h(
+          "li",
+          null,
+          h(
+            "strong",
+            null,
+            "Sending Providers (Amazon SES, SMTP, Cloudflare Email): "
+          ),
+          "Each Organization connects its own Provider Connection credentials and contracts directly with its chosen Provider. Your sending Provider is your own subprocessor, not Mailquilt’s."
+        ),
+        h(
+          "li",
+          null,
+          h("strong", null, "Optional ZeroBounce account: "),
+          "Organizations that opt into third-party address verification supply their own ZeroBounce API key under their own ZeroBounce contract. ZeroBounce is the Customer’s subprocessor, not Mailquilt’s."
+        )
+      ),
+      h("h2", null, "Updates and notice"),
+      h(
+        "p",
+        null,
+        "We keep this list current whenever Mailquilt Cloud adds or replaces an infrastructure or billing subprocessor, with at least 30 days’ advance notice to affected Customers for new subprocessors handling personal data."
+      )
+    ),
+    sender: "Mailquilt",
+    title: "Subprocessors",
   });

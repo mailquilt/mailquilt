@@ -1,0 +1,63 @@
+---
+title: Data Processing Agreement (DPA)
+description: GDPR Data Processing Agreement for Mailquilt Cloud covering data retention windows, technical and organizational security controls, subprocessors, and breach notification.
+---
+
+This Data Processing Agreement (DPA) forms part of the Mailquilt Cloud Terms of Service and governs Mailquilt’s processing of personal data on behalf of each Customer Organization under the EU General Data Protection Regulation (GDPR), the UK GDPR, and applicable data protection laws.
+
+<Callout type="note" title="Self-hosted deployments">
+  Self-hosted Mailquilt installations run exclusively on infrastructure operated
+  by the self-hoster and are not processed by Mailquilt. Every hosted Cloud
+  instance also serves this agreement cookielessly at `/legal/dpa` on its public
+  pages origin.
+</Callout>
+
+## Roles and scope of processing
+
+Each Customer acts as the data controller (or processor on behalf of its own clients) for Contact records, Subscriptions, Tags, Segments, Events, Templates, Campaigns, Automations, and delivery records stored in its Organization. Mailquilt acts solely as a data processor processing personal data on documented Customer instructions to provide, secure, and maintain Mailquilt Cloud.
+
+## Categories of personal data
+
+- **Contact identifiers and attributes:** email addresses, Customer-defined typed custom fields (`text`, `number`, `date`, `boolean`), Tags, List Subscriptions, Opt-outs, Suppressions, and append-only consent records.
+- **Activity and delivery metadata:** Contact Events reported through the Events API or Incoming Webhooks, plus per-recipient delivery, open, click, bounce, complaint, and unsubscribe events.
+- **Member account records:** Member names, email addresses, role assignments (`owner`, `admin`, `member`), and security audit entries.
+
+## Data retention and post-cancellation deletion
+
+| Data category | Mailquilt Cloud retention window |
+| --- | --- |
+| Contacts, Lists, Subscriptions, Tags, Segments, Templates, Campaigns, Automations, Suppressions, aggregate Campaign totals, and Contact engagement summaries | Retained while the hosted Plan remains active. |
+| Raw delivery events (`delivery_events`) and Contact Events (`contact_events`) | **13 months**, after which monthly database partitions are dropped automatically. |
+| Organization security event log | **90 days**, pruned daily. |
+| All Organization data after Plan cancellation | **30-day read-only export window**, followed by permanent deletion of database records and uploaded object-storage images. |
+
+## Technical and organizational security controls
+
+- **Strict tenant isolation:** Every Organization endpoint and database repository query is scoped to a single Organization (`CurrentOrganization`), backed by automated cross-Organization isolation tests in CI.
+- **Encryption in transit and at rest:** HTTPS with HSTS (`max-age=31536000; includeSubDomains`) for web and API traffic; AES-256-GCM row-bound encryption under versioned `ENCRYPTION_KEYS` for Provider Connection credentials and Incoming Webhook signing secrets, which are write-only and never logged.
+- **Authentication and access controls:** Role-based access control (`owner`, `admin`, `member`), optional TOTP two-factor authentication with backup codes, 10-minute recent sign-in re-confirmation on sensitive actions, scoped SHA-256-hashed `mq_` API keys, and SSRF protection blocking private, loopback, link-local, and cloud metadata networks on outbound connections.
+- **Cookieless public pages:** Unsubscribe, preference center, double opt-in confirmation, signup, tracking, and legal pages run on a separate domain (`PUBLIC_PAGES_URL`) without session cookies and with strict Content Security Policy headers.
+- **Scrubbed logs and zero Contact telemetry:** Application logs exclude email addresses and message content, and server-side product telemetry contains zero Contact data or IP addresses.
+
+## Data subject rights assistance
+
+Mailquilt Cloud provides built-in tools enabling Customers to fulfill GDPR data subject requests directly:
+
+- **Single-Contact GDPR JSON export:** Exports a Contact’s profile, typed custom fields, Subscriptions, Tags, append-only consent history, Contact Events, and delivery history.
+- **Append-only consent records:** Tracks subscription sources and opt-out changes per Contact.
+- **Recipient self-service:** Every Campaign and Automation email includes signed one-click unsubscribe (`RFC 8058`), preference center, and Opt-out controls.
+- **Contact deletion:** Atomically clears personal attributes (`campaign_recipients.email`, custom fields, Subscriptions, and engagement rows) while preserving a non-removable `unsubscribed` Suppression whenever required to keep honoring an Opt-out or unsubscribe.
+
+## Subprocessors
+
+Mailquilt Cloud engages a limited set of infrastructure and billing subprocessors listed on the [Subprocessors](/legal/subprocessors) page and provides at least **30 days’ advance notice** before adding a new subprocessor that processes Customer personal data.
+
+Customer-connected sending Providers (**Amazon SES**, **SMTP**, **Cloudflare Email**) and optional **ZeroBounce** accounts are contracted and controlled directly by the Customer as the Customer’s own subprocessors, not Mailquilt’s.
+
+## Personal data breach notification
+
+If Mailquilt confirms a personal data breach affecting Customer data on Mailquilt Cloud, Mailquilt will notify affected Organization owners without undue delay—and **no later than 48 hours** after confirmation—with:
+
+- The nature of the breach and the categories and approximate scope of affected records
+- Mitigation and remediation steps taken or planned
+- A contact point to assist the Customer with GDPR Articles 33 and 34 notifications
