@@ -265,7 +265,10 @@ const matchesCheckedSend = (checked: CheckedCampaignSend) =>
   );
 
 const isFeedbackCapable = (provider: string) =>
-  (provider === "smtp" || provider === "ses" || provider === "mailgun") &&
+  (provider === "smtp" ||
+    provider === "ses" ||
+    provider === "mailgun" ||
+    provider === "mailtrap") &&
   isFeedbackCapableProvider(provider);
 
 const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
@@ -1871,12 +1874,14 @@ export const CampaignsLive = Layer.effect(
             );
           }
 
-          let finishedProvider: "smtp" | "ses" | "mailgun" | null = null;
+          let finishedProvider: "smtp" | "ses" | "mailgun" | "mailtrap" | null =
+            null;
 
           if (
             finished?.provider === "smtp" ||
             finished?.provider === "ses" ||
-            finished?.provider === "mailgun"
+            finished?.provider === "mailgun" ||
+            finished?.provider === "mailtrap"
           ) {
             finishedProvider = finished.provider;
           }

@@ -803,4 +803,77 @@ describe("connecting and editing an SMTP server", () => {
       "You changed the region or sending domain, so enter the Mailgun API key again."
     );
   });
+
+  it("connects a Mailtrap Bulk stream connection with automatic webhook setup enabled by default", async () => {
+    const create = answerWith(201);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, create.handler)
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailtrap$/u);
+    type("Name", "Mailtrap Bulk");
+    expect(document.body.textContent).toContain(
+      "Bulk stream (bulk.api.mailtrap.io) is required for Campaigns and newsletters."
+    );
+    fireEvent.change(
+      screen.getByLabelText("Mailtrap API token", { selector: "input" }),
+      { target: { value: " test-tok-aaaa " } }
+    );
+    type("From email", "news@mt.acme.example");
+    submit();
+
+    await expect(create.received).resolves.toStrictEqual({
+      autoConfigureWebhook: true,
+      credentials: { apiToken: "test-tok-aaaa" },
+      emailsPerMinute: null,
+      from: { email: "news@mt.acme.example", name: null },
+      mailtrap: { domainId: null, stream: "bulk" },
+      name: "Mailtrap Bulk",
+      provider: "mailtrap",
+    });
+  });
+
+  it("requires re-entering the Mailtrap API token when changing the sending stream on edit", async () => {
+    const mailtrap = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mt.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02z",
+      mailtrap: {
+        domainId: 42,
+        stream: "bulk",
+        webhookConfigured: true,
+      },
+      name: "Mailtrap Bulk",
+      provider: "mailtrap",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailtrap]))
+    );
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(mailtrap.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Mailtrap Bulk");
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Transactional stream" })
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
+    submit();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "You changed the sending stream, so enter the Mailtrap API token again."
+    );
+  });
 });

@@ -41,6 +41,12 @@ export {
 } from "./mailgun-outbox.ts";
 
 export {
+  RECORDING_MAILTRAP_SIGNING_SECRET,
+  RecordingMailtrapProviderLive,
+  MailtrapOutbox,
+} from "./mailtrap-outbox.ts";
+
+export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,

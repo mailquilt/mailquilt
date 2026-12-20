@@ -10,6 +10,7 @@
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./creem": "./src/creem.ts",
     "./mailgun": "./src/mailgun.ts",
+    "./mailtrap": "./src/mailtrap.ts",
     "./millionverifier": "./src/millionverifier.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",

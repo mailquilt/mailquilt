@@ -41,6 +41,7 @@ import { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Integrations } from "./integrations.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
+import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
@@ -465,6 +466,7 @@ describe("campaign sending and resume reliability", () => {
                   },
                   update: unused,
                   updateMailgunWebhookConfig: unused,
+                  updateMailtrapWebhookConfig: unused,
                   withCredentials: () => {
                     credentialLoads += 1;
 
@@ -479,6 +481,12 @@ describe("campaign sending and resume reliability", () => {
                   send: unused,
                 }),
                 Layer.succeed(MailgunProvider, {
+                  configureWebhooks: unused,
+                  inspect: unused,
+                  send: unused,
+                  verifyWebhook: unused,
+                }),
+                Layer.succeed(MailtrapProvider, {
                   configureWebhooks: unused,
                   inspect: unused,
                   send: unused,
@@ -558,6 +566,7 @@ describe("campaign sending and resume reliability", () => {
                 },
                 update: unused,
                 updateMailgunWebhookConfig: unused,
+                updateMailtrapWebhookConfig: unused,
                 withCredentials: () =>
                   deleted
                     ? Effect.fail(new ProviderConnectionNotFound())
@@ -584,6 +593,12 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
@@ -666,6 +681,7 @@ describe("campaign sending and resume reliability", () => {
                 },
                 update: unused,
                 updateMailgunWebhookConfig: unused,
+                updateMailtrapWebhookConfig: unused,
                 withCredentials: () =>
                   Effect.succeed(smtpOpened(currentPassword)),
               }),
@@ -690,6 +706,12 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
@@ -868,6 +890,7 @@ describe("campaign sending and resume reliability", () => {
                 takeSendSlot: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
+                updateMailtrapWebhookConfig: unused,
                 withCredentials: unused,
               }),
               Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
@@ -878,6 +901,12 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,

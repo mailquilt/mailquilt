@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { MailgunRegionSchema } from "./mailgun-connection.ts";
+import { MailtrapStreamSchema } from "./mailtrap-connection.ts";
 import { DkimSelector, DomainName } from "./sending-domain.ts";
 
 /** How many Provider credential inspections a user may run in one window across Organizations. */
@@ -49,6 +50,24 @@ export const MailgunAccountInspection = Schema.Struct({
   region: MailgunRegionSchema,
 });
 
+/** One Mailtrap sending domain discovered from `GET /api/accounts/{accountId}/sending_domains`. */
+export const MailtrapDiscoveredDomain = Schema.Struct({
+  dkimSelectors: Schema.Array(DkimSelector),
+  domain: DomainName,
+  id: Schema.Int,
+  verified: Schema.Boolean,
+});
+
+/** What Mailquilt learned by inspecting a Mailtrap API token before saving. */
+export const MailtrapAccountInspection = Schema.Struct({
+  accountId: Schema.NullOr(Schema.Int),
+  canConfigureWebhooks: Schema.Boolean,
+  canListDomains: Schema.Boolean,
+  domains: Schema.Array(MailtrapDiscoveredDomain),
+  provider: Schema.Literal("mailtrap"),
+  stream: MailtrapStreamSchema,
+});
+
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -58,6 +77,7 @@ const SmtpInspection = Schema.Struct({
 export const ProviderInspectionResult = Schema.Union([
   SesAccountInspection,
   MailgunAccountInspection,
+  MailtrapAccountInspection,
   SmtpInspection,
 ]);
 

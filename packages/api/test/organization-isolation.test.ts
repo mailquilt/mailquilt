@@ -934,6 +934,22 @@ const TENANT_ENDPOINTS = {
         params: { organizationId, providerConnectionId },
         payload: { httpSigningKey: Redacted.make("key-intruder-signing") },
       }),
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-notifications-url":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.mailtrapNotificationsUrl({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/setup":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.configureMailtrapWebhooks({
+        params: { organizationId, providerConnectionId },
+      }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/signing-secret":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.saveMailtrapSigningSecret({
+        params: { organizationId, providerConnectionId },
+        payload: { webhookSigningSecret: Redacted.make("test-sign-bbbb") },
+      }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
@@ -1537,6 +1553,38 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignMailtrap = yield* owner.providerConnections.create({
+            params: { organizationId: target.organizationId },
+            payload: {
+              credentials: { apiToken: Redacted.make("test-tok-aaaa") },
+              from: { email: "hello@acme.example" },
+              mailtrap: { stream: "bulk" },
+              name: "Mailtrap Bulk",
+              provider: "mailtrap",
+            },
+          });
+
+          const mailtrapUrl = yield* outsider.providerConnections
+            .mailtrapNotificationsUrl({
+              params: { ...params, providerConnectionId: foreignMailtrap.id },
+            })
+            .pipe(Effect.flip);
+
+          const mailtrapSetup = yield* outsider.providerConnections
+            .configureMailtrapWebhooks({
+              params: { ...params, providerConnectionId: foreignMailtrap.id },
+            })
+            .pipe(Effect.flip);
+
+          const mailtrapSecret = yield* outsider.providerConnections
+            .saveMailtrapSigningSecret({
+              params: { ...params, providerConnectionId: foreignMailtrap.id },
+              payload: {
+                webhookSigningSecret: Redacted.make("test-sign-bbbb"),
+              },
+            })
+            .pipe(Effect.flip);
+
           const connections = yield* outsider.providerConnections.list({
             params,
           });
@@ -1553,11 +1601,14 @@ layer(TestApp, { timeout: "2 minutes" })(
             notificationsUrl._tag,
             "ProviderConnectionNotFound"
           );
+          assert.strictEqual(mailtrapUrl._tag, "ProviderConnectionNotFound");
+          assert.strictEqual(mailtrapSetup._tag, "ProviderConnectionNotFound");
+          assert.strictEqual(mailtrapSecret._tag, "ProviderConnectionNotFound");
           assert.lengthOf(
             yield* owner.providerConnections.list({
               params: { organizationId: target.organizationId },
             }),
-            2
+            3
           );
           assert.deepStrictEqual(
             connections.map((connection) => connection.id),
