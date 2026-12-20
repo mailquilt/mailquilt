@@ -6,7 +6,7 @@ It runs anywhere Docker runs, backed by Postgres and optional S3-compatible obje
 
 ## Status
 
-**v0.4.0** is Mailquilt's latest open-source release (Phase 2 Core complete: Paid Hosted Launch, priority sending queues & fair Campaign dispatch, hosted Billing Accounts & monthly send-volume metering). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.5.0** is Mailquilt's latest open-source release (Bun 1.5 runtime with dual JIT default and opt-in `-aot` single-binary Docker images, native `Bun.S3Client` and `pg-boss` `Bun.SQL` adapters, and full Phase 2 Core feature set). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
