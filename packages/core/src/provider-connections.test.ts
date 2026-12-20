@@ -13,6 +13,7 @@ import { CurrentUser } from "./current-user.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
 import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { Organizations } from "./organizations.ts";
+import { PostmarkProvider } from "./postmark-provider.ts";
 import {
   createProviderConnection,
   inspectProviderConnection,
@@ -133,6 +134,7 @@ const makeCorePorts = (
       update: () => Effect.die("unused"),
       updateMailgunWebhookConfig: () => Effect.die("unused"),
       updateMailtrapWebhookConfig: () => Effect.die("unused"),
+      updatePostmarkWebhookConfig: () => Effect.die("unused"),
       withCredentials: () => Effect.die("unused"),
     }),
     Layer.succeed(PublicUrl, { origin: "https://mailquilt.test" }),
@@ -148,6 +150,13 @@ const makeCorePorts = (
     }),
     Layer.succeed(MailtrapProvider, {
       configureWebhooks: () => Effect.die("unused"),
+      inspect: () => Effect.die("unused"),
+      send: () => Effect.die("unused"),
+      verifyWebhook: () => Effect.die("unused"),
+    }),
+    Layer.succeed(PostmarkProvider, {
+      configureWebhooks: () => Effect.die("unused"),
+      createBroadcastStream: () => Effect.die("unused"),
       inspect: () => Effect.die("unused"),
       send: () => Effect.die("unused"),
       verifyWebhook: () => Effect.die("unused"),

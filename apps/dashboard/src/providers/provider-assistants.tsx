@@ -7,6 +7,8 @@ import type {
   MailtrapDiscoveredDomain,
   MailtrapStream,
   OrganizationId,
+  PostmarkAccountInspection,
+  PostmarkDiscoveredStream,
   ProviderSetupSessionId,
   SesAccountInspection,
   SesDiscoveredIdentity,
@@ -24,6 +26,7 @@ import {
 } from "../api-errors.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import {
+  useCreatePostmarkBroadcastStream,
   useCreateSesSetupSession,
   useInspectProviderConnection,
   useSesSetupSession,
@@ -1390,6 +1393,336 @@ export const MailtrapVerifyAndDiscover = ({
             onPickDomain(item, discovered);
           }}
           selectedDomainId={selectedDomainId}
+        />
+      )}
+    </div>
+  );
+};
+
+const POSTMARK_SERVERS_URL = "https://account.postmarkapp.com/servers";
+
+const streamTypeLabel = (streamType: "broadcast" | "transactional") =>
+  streamType === "broadcast" ? "Broadcast" : "Transactional";
+
+const PostmarkInspectionSummary = ({
+  createError,
+  creatingStream,
+  inspection,
+  onCreateBroadcastStream,
+  onPickStream,
+  selectedStreamId,
+  streamButtonRefs,
+}: {
+  createError: Error | null;
+  creatingStream: boolean;
+  inspection: typeof PostmarkAccountInspection.Type;
+  onCreateBroadcastStream: () => void;
+  onPickStream: (stream: typeof PostmarkDiscoveredStream.Type) => void;
+  selectedStreamId?: string | undefined;
+  streamButtonRefs: React.RefObject<Map<string, HTMLButtonElement>>;
+}) => (
+  <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    <DoneLine>
+      Postmark server “{inspection.serverName}” verified. Automatic webhook
+      setup is ready.
+    </DoneLine>
+
+    {inspection.streams.length === 0 ? (
+      <p className="text-sm text-kumo-subtle">
+        No outbound Message Streams were found on this Postmark server yet.
+      </p>
+    ) : (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-medium text-kumo-strong">
+          Discovered Message Streams. Choose one to fill Message stream ID.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {inspection.streams.map((stream) => {
+            const isSelected = selectedStreamId === stream.id;
+
+            return (
+              <Button
+                aria-pressed={isSelected}
+                className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+                key={stream.id}
+                onClick={() => onPickStream(stream)}
+                ref={(element) => {
+                  if (element === null) {
+                    streamButtonRefs.current.delete(stream.id);
+                  } else {
+                    streamButtonRefs.current.set(stream.id, element);
+                  }
+                }}
+                size="sm"
+                type="button"
+                variant={isSelected ? "primary" : "secondary"}
+              >
+                {stream.id} ({streamTypeLabel(stream.streamType)})
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+    )}
+
+    {inspection.hasBroadcastStream ? null : (
+      <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-2.5">
+        <p className="text-sm text-pretty text-kumo-subtle">
+          This server doesn’t have a Broadcast stream yet. Postmark requires a
+          Broadcast stream for Campaigns and bulk newsletters.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            aria-disabled={creatingStream || undefined}
+            onClick={onCreateBroadcastStream}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {creatingStream
+              ? "Creating Broadcast stream…"
+              : "Create Broadcast stream"}
+          </Button>
+        </div>
+        {createError === null ? null : (
+          <Banner
+            description={inspectErrorText(createError)}
+            role="alert"
+            title="Couldn’t create Broadcast stream"
+            variant="error"
+          />
+        )}
+      </div>
+    )}
+  </div>
+);
+
+/**
+ * Live Postmark Server API token verification, Message Stream discovery, and
+ * 1-click Broadcast stream creation panel rendered below the token field.
+ */
+export const PostmarkVerifyAndDiscover = ({
+  getValues,
+  onPickStream,
+  organizationId,
+  resetKey,
+}: {
+  getValues: () => {
+    readonly messageStream: string;
+    readonly serverToken: string;
+  };
+  onPickStream: (stream: typeof PostmarkDiscoveredStream.Type) => void;
+  organizationId: OrganizationId;
+  resetKey: string;
+}) => {
+  const inspect = useInspectProviderConnection(organizationId);
+  const createStream = useCreatePostmarkBroadcastStream(organizationId);
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
+  const { isPending: createPending, reset: resetCreate } = createStream;
+  const [localError, setLocalError] = useState<string>();
+  const [selectedStreamId, setSelectedStreamId] = useState<string>();
+
+  const [inspection, setInspection] =
+    useState<typeof PostmarkAccountInspection.Type>();
+
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
+  const lastResetKey = useRef(resetKey);
+  const pendingFocusStreamId = useRef<string | undefined>(undefined);
+  const streamButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  useEffect(() => {
+    const targetId = pendingFocusStreamId.current;
+
+    if (targetId === undefined || inspection === undefined) {
+      return;
+    }
+
+    pendingFocusStreamId.current = undefined;
+    streamButtonRefs.current.get(targetId)?.focus();
+  }, [inspection]);
+
+  useEffect(() => {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
+      setLocalError(undefined);
+      setInspection(undefined);
+      setSelectedStreamId(undefined);
+      setInspectedResetKey(undefined);
+
+      if (!inspectPending) {
+        resetInspect();
+      }
+
+      if (!createPending) {
+        resetCreate();
+      }
+    }
+  }, [createPending, inspectPending, resetCreate, resetInspect, resetKey]);
+
+  const handleInspect = () => {
+    if (inspect.isPending) {
+      return;
+    }
+
+    const token = getValues().serverToken.trim();
+
+    if (token === "") {
+      setLocalError("Enter your Postmark Server API token first.");
+
+      return;
+    }
+
+    setLocalError(undefined);
+    setInspection(undefined);
+    setSelectedStreamId(undefined);
+
+    if (!createStream.isPending) {
+      createStream.reset();
+    }
+
+    const startedResetKey = resetKey;
+
+    setInspectedResetKey(startedResetKey);
+    inspect.mutate(
+      {
+        credentials: { serverToken: Redacted.make(token) },
+        provider: "postmark",
+      },
+      {
+        onSuccess: (result) => {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "postmark"
+          ) {
+            setInspection(result);
+
+            const currentStream = getValues().messageStream.trim();
+
+            const existing =
+              currentStream === ""
+                ? undefined
+                : result.streams.find((s) => s.id === currentStream);
+
+            if (existing !== undefined) {
+              setSelectedStreamId(existing.id);
+            } else if (currentStream === "") {
+              const preferred =
+                result.streams.find((s) => s.streamType === "broadcast") ??
+                result.streams[0];
+
+              if (preferred !== undefined) {
+                setSelectedStreamId(preferred.id);
+                onPickStream(preferred);
+              }
+            }
+          }
+        },
+      }
+    );
+  };
+
+  const handleCreateBroadcastStream = () => {
+    if (createStream.isPending) {
+      return;
+    }
+
+    const token = getValues().serverToken.trim();
+
+    if (token === "") {
+      setLocalError("Enter your Postmark Server API token first.");
+
+      return;
+    }
+
+    const startedResetKey = resetKey;
+
+    createStream.mutate(
+      {
+        credentials: { serverToken: Redacted.make(token) },
+      },
+      {
+        onSuccess: (created) => {
+          if (lastResetKey.current !== startedResetKey) {
+            return;
+          }
+
+          const newStream: typeof PostmarkDiscoveredStream.Type = {
+            id: created.id,
+            name: created.name,
+            streamType: "broadcast",
+          };
+
+          setInspection((current) =>
+            current === undefined
+              ? current
+              : {
+                  ...current,
+                  hasBroadcastStream: true,
+                  streams: current.streams.some((s) => s.id === newStream.id)
+                    ? current.streams
+                    : [...current.streams, newStream],
+                }
+          );
+          setSelectedStreamId(newStream.id);
+          pendingFocusStreamId.current = newStream.id;
+          onPickStream(newStream);
+        },
+      }
+    );
+  };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey ? inspect.error : null;
+
+  const visibleCreateError =
+    inspectedResetKey === resetKey ? createStream.error : null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          aria-disabled={inspect.isPending || undefined}
+          onClick={handleInspect}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {inspect.isPending
+            ? "Checking Postmark token…"
+            : "Check token and discover streams"}
+        </Button>
+        <ExternalLink href={POSTMARK_SERVERS_URL}>
+          Open Postmark Servers
+        </ExternalLink>
+      </div>
+
+      {localError === undefined ? null : (
+        <p className="text-sm text-kumo-danger" role="alert">
+          {localError}
+        </p>
+      )}
+
+      {visibleInspectError === null ? null : (
+        <Banner
+          description={inspectErrorText(visibleInspectError)}
+          role="alert"
+          title="Postmark check failed"
+          variant="error"
+        />
+      )}
+
+      {inspection === undefined ? null : (
+        <PostmarkInspectionSummary
+          createError={visibleCreateError}
+          creatingStream={createStream.isPending}
+          inspection={inspection}
+          onCreateBroadcastStream={handleCreateBroadcastStream}
+          onPickStream={(stream) => {
+            setSelectedStreamId(stream.id);
+            onPickStream(stream);
+          }}
+          selectedStreamId={selectedStreamId}
+          streamButtonRefs={streamButtonRefs}
         />
       )}
     </div>

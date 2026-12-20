@@ -14,6 +14,13 @@ import {
   MailtrapStreamSchema,
   StoredMailtrapCredentials,
 } from "./mailtrap-connection.ts";
+import {
+  PostmarkAccount,
+  PostmarkCredentials,
+  PostmarkMessageStreamId,
+  PostmarkStreamTypeSchema,
+  StoredPostmarkCredentials,
+} from "./postmark-connection.ts";
 import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
@@ -246,6 +253,77 @@ describe("Mailtrap schemas", () => {
       assert.strictEqual(
         Redacted.value(stored.value.webhookSigningSecret ?? Redacted.make("")),
         "test-sign-aaaa"
+      );
+    }
+  });
+});
+
+describe("Postmark schemas", () => {
+  const decodePostmarkAccount = Schema.decodeUnknownOption(PostmarkAccount);
+  const decodePostmarkCreds = Schema.decodeUnknownOption(PostmarkCredentials);
+
+  const decodeStoredPostmarkCreds = Schema.decodeUnknownOption(
+    StoredPostmarkCredentials
+  );
+
+  const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
+  const decodeStreamType = Schema.decodeUnknownOption(PostmarkStreamTypeSchema);
+
+  it("validates stream IDs, stream types, and trims Server API tokens and webhook secrets", () => {
+    assert.deepStrictEqual(
+      decodeStreamType("broadcast"),
+      Option.some("broadcast")
+    );
+    assert.deepStrictEqual(
+      decodeStreamType("transactional"),
+      Option.some("transactional")
+    );
+    assert.isTrue(Option.isNone(decodeStreamType("inbound")));
+
+    assert.deepStrictEqual(
+      decodeStreamId("  broadcast_main-1  "),
+      Option.some("broadcast_main-1")
+    );
+    assert.isTrue(Option.isNone(decodeStreamId("")));
+    assert.isTrue(Option.isNone(decodeStreamId("-invalid")));
+    assert.isTrue(Option.isNone(decodeStreamId("bad stream")));
+
+    const account = decodePostmarkAccount({
+      messageStream: "  broadcast  ",
+      streamType: "broadcast",
+      webhookConfigured: true,
+    });
+
+    assert.deepStrictEqual(
+      account,
+      Option.some({
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      })
+    );
+
+    const creds = decodePostmarkCreds({ serverToken: "  test-pm-aaaa  " });
+    assert.isTrue(Option.isSome(creds));
+
+    if (Option.isSome(creds)) {
+      assert.strictEqual(
+        Redacted.value(creds.value.serverToken),
+        "test-pm-aaaa"
+      );
+    }
+
+    const stored = decodeStoredPostmarkCreds({
+      serverToken: "test-pm-aaaa",
+      webhookSecret: "test-sec-aaaa",
+    });
+
+    assert.isTrue(Option.isSome(stored));
+
+    if (Option.isSome(stored)) {
+      assert.strictEqual(
+        Redacted.value(stored.value.webhookSecret ?? Redacted.make("")),
+        "test-sec-aaaa"
       );
     }
   });

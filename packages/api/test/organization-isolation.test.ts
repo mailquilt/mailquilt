@@ -950,6 +950,30 @@ const TENANT_ENDPOINTS = {
         params: { organizationId, providerConnectionId },
         payload: { webhookSigningSecret: Redacted.make("test-sign-bbbb") },
       }),
+  "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
+    (client: Client, { organizationId }: Target) =>
+      client.providerConnections.createPostmarkBroadcastStream({
+        params: { organizationId },
+        payload: {
+          credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+        },
+      }),
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.postmarkNotificationsUrl({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.configurePostmarkWebhooks({
+        params: { organizationId, providerConnectionId },
+      }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.savePostmarkWebhookSecret({
+        params: { organizationId, providerConnectionId },
+        payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
+      }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
@@ -1449,19 +1473,27 @@ layer(TestApp, { timeout: "2 minutes" })(
       () =>
         Effect.gen(function* otherOrganization() {
           const owner = yield* signedInClient;
-          const outsider = yield* signedInClient;
+          const foreignOutsider = yield* signedInClient;
+          const missingOutsider = yield* signedInClient;
 
           const target = yield* ownedData(owner);
 
-          yield* outsider.organizations.create({ payload: { name: "Bolt" } });
+          yield* foreignOutsider.organizations.create({
+            payload: { name: "Bolt" },
+          });
+          yield* missingOutsider.organizations.create({
+            payload: { name: "Bolt Missing" },
+          });
 
           const calls: [string, TenantCall][] =
             Object.entries(TENANT_ENDPOINTS);
 
           for (const [endpoint, call] of calls) {
-            const foreign = yield* call(outsider, target).pipe(Effect.flip);
+            const foreign = yield* call(foreignOutsider, target).pipe(
+              Effect.flip
+            );
 
-            const missing = yield* call(outsider, {
+            const missing = yield* call(missingOutsider, {
               ...target,
               organizationId: NO_SUCH_ORGANIZATION,
             }).pipe(Effect.flip);
@@ -1585,6 +1617,40 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignPostmark = yield* owner.providerConnections.create({
+            params: { organizationId: target.organizationId },
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "hello@acme.example" },
+              name: "Postmark",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          const foreignPostmarkParams = {
+            ...params,
+            providerConnectionId: foreignPostmark.id,
+          };
+
+          const postmarkNotificationsUrl = yield* outsider.providerConnections
+            .postmarkNotificationsUrl({ params: foreignPostmarkParams })
+            .pipe(Effect.flip);
+
+          const postmarkWebhookSetup = yield* outsider.providerConnections
+            .configurePostmarkWebhooks({ params: foreignPostmarkParams })
+            .pipe(Effect.flip);
+
+          const postmarkWebhookSecret = yield* outsider.providerConnections
+            .savePostmarkWebhookSecret({
+              params: foreignPostmarkParams,
+              payload: { webhookSecret: Redacted.make("test-sec-bbbb") },
+            })
+            .pipe(Effect.flip);
+
           const connections = yield* outsider.providerConnections.list({
             params,
           });
@@ -1604,11 +1670,23 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(mailtrapUrl._tag, "ProviderConnectionNotFound");
           assert.strictEqual(mailtrapSetup._tag, "ProviderConnectionNotFound");
           assert.strictEqual(mailtrapSecret._tag, "ProviderConnectionNotFound");
+          assert.strictEqual(
+            postmarkNotificationsUrl._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            postmarkWebhookSetup._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            postmarkWebhookSecret._tag,
+            "ProviderConnectionNotFound"
+          );
           assert.lengthOf(
             yield* owner.providerConnections.list({
               params: { organizationId: target.organizationId },
             }),
-            3
+            4
           );
           assert.deepStrictEqual(
             connections.map((connection) => connection.id),

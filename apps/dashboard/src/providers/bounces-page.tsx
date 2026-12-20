@@ -18,6 +18,8 @@ import type {
   MailtrapConnection,
   MailtrapWebhookSetupResult,
   Organization,
+  PostmarkConnection,
+  PostmarkWebhookSetupResult,
   ProviderConnection,
   ProviderConnectionId,
   SesConnection,
@@ -47,11 +49,14 @@ import { DoneLine } from "./provider-assistants.tsx";
 import {
   useConfigureMailgunWebhooks,
   useConfigureMailtrapWebhooks,
+  useConfigurePostmarkWebhooks,
   useMailgunNotificationsUrl,
   useMailtrapNotificationsUrl,
+  usePostmarkNotificationsUrl,
   useProviderConnections,
   useSaveMailgunSigningKey,
   useSaveMailtrapSigningSecret,
+  useSavePostmarkWebhookSecret,
   useSesNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
@@ -190,6 +195,8 @@ const mailgunWebhooksConsoleUrl = (domain: string) =>
 
 const MAILTRAP_WEBHOOKS_CONSOLE_URL = "https://mailtrap.io/sending/webhooks";
 
+const POSTMARK_SERVERS_URL = "https://account.postmarkapp.com/servers";
+
 const signingSecretIssue = (value: string, label: string) => {
   const trimmed = value.trim();
 
@@ -234,7 +241,8 @@ const NotificationsAddress = ({
   address:
     | ReturnType<typeof useSesNotificationsUrl>
     | ReturnType<typeof useMailgunNotificationsUrl>
-    | ReturnType<typeof useMailtrapNotificationsUrl>;
+    | ReturnType<typeof useMailtrapNotificationsUrl>
+    | ReturnType<typeof usePostmarkNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
@@ -842,27 +850,267 @@ const MailtrapBounces = ({
   );
 };
 
+const PostmarkBounces = ({
+  address,
+  connection,
+  organization,
+}: {
+  address: ReturnType<typeof usePostmarkNotificationsUrl>;
+  connection: PostmarkConnection;
+  organization: Organization;
+}) => {
+  const configure = useConfigurePostmarkWebhooks(
+    organization.id,
+    connection.id
+  );
+
+  const saveSecret = useSavePostmarkWebhookSecret(
+    organization.id,
+    connection.id
+  );
+
+  const confirmations = useConfirmationToast();
+
+  const [setupOutcome, setSetupOutcome] =
+    useState<typeof PostmarkWebhookSetupResult.Type>();
+
+  const form = useForm({
+    defaultValues: { webhookSecret: "" },
+    onSubmit: ({ formApi, value }) => {
+      if (saveSecret.isPending) {
+        return;
+      }
+
+      setSetupOutcome(undefined);
+      saveSecret.mutate(Redacted.make(value.webhookSecret.trim()), {
+        onSuccess: () => {
+          formApi.reset();
+          confirmations.add({
+            title: "Saved Postmark webhook secret",
+          });
+        },
+      });
+    },
+  });
+
+  const handleAutoSetup = () => {
+    if (configure.isPending) {
+      return;
+    }
+
+    setSetupOutcome(undefined);
+    configure.mutate(undefined, {
+      onSuccess: (result) => {
+        setSetupOutcome(result);
+
+        if (result.webhookConfigured) {
+          confirmations.add({
+            title: `Postmark webhook configured on ${connection.postmark.messageStream}`,
+          });
+        }
+      },
+    });
+  };
+
+  if (connection.postmark.webhookConfigured) {
+    return (
+      <section
+        aria-labelledby="postmark-webhook-status"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="sr-only" id="postmark-webhook-status">
+            Postmark webhook status
+          </h2>
+          <DoneLine>
+            Webhook configured on {connection.postmark.messageStream} (
+            {connection.postmark.streamType})
+          </DoneLine>
+          <Badge variant="outline">Secret header verified</Badge>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          Postmark sends Bounce and SpamComplaint events to this connection’s
+          signed webhook URL. Mailquilt checks the{" "}
+          <span className="font-mono text-kumo-strong">
+            X-Mailquilt-Webhook-Secret
+          </span>{" "}
+          header in constant time before recording any event.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Checking webhook…"
+              : "Re-check or repair webhook"}
+          </Button>
+          <ConsoleLink href={POSTMARK_SERVERS_URL}>
+            Open Postmark Servers
+          </ConsoleLink>
+        </div>
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring Postmark webhooks",
+              "Postmark"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic repair couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="postmark-manual-setup"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="postmark-manual-setup"
+        >
+          Manual webhook setup
+        </h2>
+        <Badge variant="outline">Not configured</Badge>
+      </div>
+      <p className={`max-w-[42rem] ${BODY}`}>
+        In Postmark, open stream{" "}
+        <span className="font-medium text-kumo-strong">
+          {connection.postmark.messageStream}
+        </span>
+        , add a webhook for Bounce and Spam complaint events using this URL and
+        a custom HTTP header named{" "}
+        <span className="font-mono text-kumo-strong">
+          X-Mailquilt-Webhook-Secret
+        </span>
+        , then paste the same secret below.
+      </p>
+      <NotificationsAddress address={address} />
+      <form
+        className="flex flex-col gap-3 pt-1"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          name="webhookSecret"
+          validators={{
+            onSubmit: ({ value }) =>
+              signingSecretIssue(value, "Postmark webhook secret"),
+          }}
+        >
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              className={SIGNING_KEY_FIELD}
+              field={field}
+              label="Postmark webhook secret"
+              size="base"
+            />
+          )}
+        </form.Field>
+        {saveSecret.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              saveSecret.error,
+              "Saving the Postmark webhook secret",
+              "Postmark"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring Postmark webhooks",
+              "Postmark"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic setup couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            aria-busy={saveSecret.isPending}
+            type="submit"
+            variant="primary"
+          >
+            {saveSecret.isPending ? "Saving…" : "Save webhook secret"}
+          </Button>
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Setting up webhook…"
+              : "Try automatic setup"}
+          </Button>
+          <ConsoleLink href={POSTMARK_SERVERS_URL}>
+            Open Postmark Servers
+          </ConsoleLink>
+        </div>
+      </form>
+    </section>
+  );
+};
+
+const BOUNCES_HEADER_DESCRIPTION: Record<
+  Exclude<ProviderConnection["provider"], "smtp">,
+  string
+> = {
+  mailgun:
+    "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
+  mailtrap:
+    "Mailquilt verifies Mailtrap bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
+  postmark:
+    "Mailquilt verifies Postmark bounce and spam complaint webhooks with a secret header so addresses that bounce or complain stop getting Campaigns.",
+  ses: "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.",
+};
+
 const bouncesHeaderDescription = (
   connection: ProviderConnection | undefined,
   canManage: boolean
 ) => {
-  if (connection === undefined || !canManage) {
+  if (
+    connection === undefined ||
+    !canManage ||
+    connection.provider === "smtp"
+  ) {
     return "How bounce and complaint notifications reach Mailquilt.";
   }
 
-  if (connection.provider === "ses") {
-    return "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.";
-  }
-
-  if (connection.provider === "mailgun") {
-    return "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
-  }
-
-  if (connection.provider === "mailtrap") {
-    return "Mailquilt verifies Mailtrap bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
-  }
-
-  return "How bounce and complaint notifications reach Mailquilt.";
+  return BOUNCES_HEADER_DESCRIPTION[connection.provider];
 };
 
 const NotHere = ({
@@ -906,6 +1154,7 @@ const BouncesBody = ({
   mailgunAddress,
   mailtrapAddress,
   organization,
+  postmarkAddress,
   sesAddress,
 }: {
   canManage: boolean;
@@ -914,6 +1163,7 @@ const BouncesBody = ({
   mailgunAddress: ReturnType<typeof useMailgunNotificationsUrl>;
   mailtrapAddress: ReturnType<typeof useMailtrapNotificationsUrl>;
   organization: Organization;
+  postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
 }) => {
   if (connections.data === undefined) {
@@ -940,8 +1190,8 @@ const BouncesBody = ({
   if (connection.provider === "smtp") {
     return (
       <NotHere
-        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, and Mailtrap.`}
-        title="This page is for Amazon SES, Mailgun, and Mailtrap connections"
+        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Mailtrap, and Postmark.`}
+        title="This page is for Amazon SES, Mailgun, Mailtrap, and Postmark connections"
       />
     );
   }
@@ -964,6 +1214,16 @@ const BouncesBody = ({
       return (
         <MailgunBounces
           address={mailgunAddress}
+          connection={connection}
+          organization={organization}
+        />
+      );
+    }
+
+    if (connection.provider === "postmark") {
+      return (
+        <PostmarkBounces
+          address={postmarkAddress}
           connection={connection}
           organization={organization}
         />
@@ -1005,11 +1265,32 @@ const BouncesBody = ({
   );
 };
 
+const neededNotificationsUrls = (
+  connection: ProviderConnection | undefined,
+  canManage: boolean
+) => {
+  if (connection === undefined || !canManage) {
+    return { mailgun: false, mailtrap: false, postmark: false, ses: false };
+  }
+
+  return {
+    mailgun:
+      connection.provider === "mailgun" &&
+      !connection.mailgun.webhookConfigured,
+    mailtrap:
+      connection.provider === "mailtrap" &&
+      !connection.mailtrap.webhookConfigured,
+    postmark:
+      connection.provider === "postmark" &&
+      !connection.postmark.webhookConfigured,
+    ses: connection.provider === "ses",
+  };
+};
+
 /**
- * How to have an SES connection's bounces and complaints reach Mailquilt:
- * three steps in the AWS console, with the connection's notifications
- * address in the second. Waits for the connection and the address, and
- * draws once.
+ * How to have an SES, Mailgun, Mailtrap, or Postmark connection's bounces and
+ * complaints reach Mailquilt. Waits for the connection and any needed
+ * notifications address, and draws once.
  */
 export const BouncesPage = ({
   organization,
@@ -1025,46 +1306,39 @@ export const BouncesPage = ({
   );
 
   const canManage = hasOrgRole(organization.role, "admin");
-  const isSes = connection?.provider === "ses";
-  const isMailgun = connection?.provider === "mailgun";
-  const isMailtrap = connection?.provider === "mailtrap";
+  const needed = neededNotificationsUrls(connection, canManage);
 
   const sesAddress = useSesNotificationsUrl(
     organization.id,
     providerConnectionId,
-    {
-      enabled: isSes && canManage,
-    }
+    { enabled: needed.ses }
   );
-
-  const needsMailgunUrl =
-    isMailgun && canManage && !connection.mailgun.webhookConfigured;
 
   const mailgunAddress = useMailgunNotificationsUrl(
     organization.id,
     providerConnectionId,
-    {
-      enabled: needsMailgunUrl,
-    }
+    { enabled: needed.mailgun }
   );
-
-  const needsMailtrapUrl =
-    isMailtrap && canManage && !connection.mailtrap.webhookConfigured;
 
   const mailtrapAddress = useMailtrapNotificationsUrl(
     organization.id,
     providerConnectionId,
-    {
-      enabled: needsMailtrapUrl,
-    }
+    { enabled: needed.mailtrap }
   );
 
-  const waitingForAddress =
-    (isSes && canManage && loadingFirstTime(sesAddress)) ||
-    (needsMailgunUrl && loadingFirstTime(mailgunAddress)) ||
-    (needsMailtrapUrl && loadingFirstTime(mailtrapAddress));
+  const postmarkAddress = usePostmarkNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    { enabled: needed.postmark }
+  );
 
-  if (loadingFirstTime(connections) || waitingForAddress) {
+  const addressLoading =
+    (needed.ses && loadingFirstTime(sesAddress)) ||
+    (needed.mailgun && loadingFirstTime(mailgunAddress)) ||
+    (needed.mailtrap && loadingFirstTime(mailtrapAddress)) ||
+    (needed.postmark && loadingFirstTime(postmarkAddress));
+
+  if (loadingFirstTime(connections) || addressLoading) {
     return <PageAreaLoading label="Loading the connection" />;
   }
 
@@ -1090,6 +1364,7 @@ export const BouncesPage = ({
           mailgunAddress={mailgunAddress}
           mailtrapAddress={mailtrapAddress}
           organization={organization}
+          postmarkAddress={postmarkAddress}
           sesAddress={sesAddress}
         />
       </div>

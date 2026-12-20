@@ -171,7 +171,7 @@ describe("sample-first sending and auto-pause UI", () => {
     expect(smtpToggle.dataset.disabled).toBeDefined();
     expect(
       screen.getByText(
-        "Available on Amazon SES, Mailgun, and Mailtrap connections, which report bounce and complaint feedback."
+        "Available on Amazon SES, Mailgun, Mailtrap, and Postmark connections, which report bounce and complaint feedback."
       )
     ).toBeDefined();
   });

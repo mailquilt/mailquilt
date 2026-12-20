@@ -12,6 +12,7 @@ const TelemetryProviderSchema = Schema.Literals([
   "ses",
   "mailgun",
   "mailtrap",
+  "postmark",
 ]);
 
 const TemplateFormatSchema = Schema.Literals(["visual", "html", "mjml"]);

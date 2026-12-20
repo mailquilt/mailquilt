@@ -1,11 +1,11 @@
 ---
 title: Provider Connections
-description: How Mailquilt sends Campaigns through your own Amazon SES, Mailgun, Mailtrap, or SMTP Provider Connections with encrypted credentials and per-connection throttling.
+description: How Mailquilt sends Campaigns through your own Amazon SES, Mailgun, Mailtrap, Postmark, or SMTP Provider Connections with encrypted credentials and per-connection throttling.
 sidebar:
   label: Overview
 ---
 
-Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account, Mailgun domain, Mailtrap stream, or SMTP server—and pays the Provider directly at its wholesale rate.
+Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account, Mailgun domain, Mailtrap stream, Postmark Message Stream, or SMTP server—and pays the Provider directly at its wholesale rate.
 
 ## Supported Providers
 
@@ -21,6 +21,10 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
   <Card title="Mailtrap" href="/providers/mailtrap" icon="send">
     Bulk and Transactional REST API streams, verified domain and DKIM discovery,
     and automatic HMAC-SHA256 bounce and complaint webhooks.
+  </Card>
+  <Card title="Postmark" href="/providers/postmark" icon="inbox">
+    Broadcast and Transactional Message Streams, 1-click Broadcast stream
+    creation, and automatic bounce and spam complaint webhooks.
   </Card>
   <Card title="SMTP" href="/providers/smtp" icon="mail">
     One-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare
@@ -58,5 +62,5 @@ All Provider Connection credentials are:
 
 - **Encrypted at rest** with AES-256-GCM under your versioned `ENCRYPTION_KEYS`, cryptographically bound to their database row.
 - **Write-only**—no API endpoint or UI screen ever returns a stored secret, password, access key, or API token.
-- **Bound to their destination**—editing an SMTP server's host, port, or encryption, an access-key Amazon SES connection's Region, a Mailgun connection's region or sending domain, or a Mailtrap connection's sending stream requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES provider instead.)
+- **Bound to their destination**—editing an SMTP server's host, port, or encryption, an access-key Amazon SES connection's Region, a Mailgun connection's region or sending domain, a Mailtrap connection's sending stream, or a Postmark connection's Message Stream ID requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server or stream. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES provider instead.)
 - **Protected by recent sign-in**—creating, editing, deleting, or changing the default on a Provider Connection requires a sign-in within the last 10 minutes (`403 RecentSignInRequired`), logs a security event, and emails Organization owners.

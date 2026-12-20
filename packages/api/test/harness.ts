@@ -39,6 +39,7 @@ import type {
   MailgunProvider,
   MailtrapProvider,
   PasswordBreachChecker,
+  PostmarkProvider,
   Queue,
   QueueMessage,
   Scheduler,
@@ -59,6 +60,7 @@ import type {
   InMemoryStorage,
   MailgunOutbox,
   MailtrapOutbox,
+  PostmarkOutbox,
   SesOutbox,
   SmtpOutbox,
   SystemMailerOutbox,
@@ -73,6 +75,7 @@ import {
   RecordingCloudflareDnsLive,
   RecordingMailgunProviderLive,
   RecordingMailtrapProviderLive,
+  RecordingPostmarkProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
   recordingTelemetryLayer,
@@ -150,6 +153,8 @@ type Fakes =
   | MailgunOutbox
   | MailtrapProvider
   | MailtrapOutbox
+  | PostmarkProvider
+  | PostmarkOutbox
   | CloudflareDns
   | CloudflareDnsOutbox
   | SesNotifications
@@ -490,6 +495,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
           RecordingMailtrapProviderLive,
+          RecordingPostmarkProviderLive,
           RecordingCloudflareDnsLive,
           sesNotificationsFor(snsSigner),
           sesSetupConfigLayer(),

@@ -318,6 +318,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             update: () => Effect.die("unused"),
             updateMailgunWebhookConfig: () => Effect.die("unused"),
             updateMailtrapWebhookConfig: () => Effect.die("unused"),
+            updatePostmarkWebhookConfig: () => Effect.die("unused"),
             withCredentials: () => Effect.die("unused"),
           }),
           Layer.succeed(Organizations, {

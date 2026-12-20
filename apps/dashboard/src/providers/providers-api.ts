@@ -4,6 +4,8 @@ import type {
   MailtrapCredentials,
   MailtrapStream,
   OrganizationId,
+  PostmarkCredentials,
+  PostmarkStreamType,
   ProviderConnection,
   ProviderConnectionId,
   ProviderSetupSessionId,
@@ -45,6 +47,11 @@ interface MailtrapAccountPayload {
   readonly stream: MailtrapStream;
 }
 
+interface PostmarkAccountPayload {
+  readonly messageStream: string;
+  readonly streamType: PostmarkStreamType;
+}
+
 interface ConnectionBasics {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -82,6 +89,12 @@ export type ConnectionToSave =
       readonly provider: "mailtrap";
       readonly mailtrap: MailtrapAccountPayload;
       readonly credentials?: typeof MailtrapCredentials.Type;
+      readonly autoConfigureWebhook?: boolean;
+    })
+  | (ConnectionBasics & {
+      readonly provider: "postmark";
+      readonly postmark: PostmarkAccountPayload;
+      readonly credentials?: typeof PostmarkCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
     });
 
@@ -236,6 +249,25 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
   }
 
+  if (connection.provider === "postmark") {
+    if (connection.credentials === undefined) {
+      return;
+    }
+
+    const base = {
+      credentials: connection.credentials,
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      postmark: connection.postmark,
+      provider: "postmark" as const,
+    };
+
+    return connection.autoConfigureWebhook === undefined
+      ? base
+      : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
+  }
+
   const { credentials, ...settings } = connection;
 
   return credentials === undefined || credentials === null
@@ -265,6 +297,20 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
       mailtrap: connection.mailtrap,
       name: connection.name,
       provider: "mailtrap" as const,
+    };
+
+    return connection.credentials === undefined
+      ? base
+      : { ...base, credentials: connection.credentials };
+  }
+
+  if (connection.provider === "postmark") {
+    const base = {
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      postmark: connection.postmark,
+      provider: "postmark" as const,
     };
 
     return connection.credentials === undefined
@@ -420,6 +466,10 @@ export type InspectConnectionInput =
         readonly stream: MailtrapStream;
       };
       readonly provider: "mailtrap";
+    }
+  | {
+      readonly credentials: typeof PostmarkCredentials.Type;
+      readonly provider: "postmark";
     }
   | {
       readonly credentials?: typeof SmtpCredentials.Type;
@@ -667,6 +717,97 @@ export const useSaveMailtrapSigningSecret = (
         client.providerConnections.saveMailtrapSigningSecret({
           params: { organizationId, providerConnectionId },
           payload: { webhookSigningSecret },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Creates a new Postmark Broadcast Message Stream using a Server API token. */
+export const useCreatePostmarkBroadcastStream = (
+  organizationId: OrganizationId
+) =>
+  useMutation({
+    mutationFn: (payload: {
+      readonly credentials: typeof PostmarkCredentials.Type;
+      readonly id?: string;
+      readonly name?: string;
+    }) =>
+      callApi((client) =>
+        client.providerConnections.createPostmarkBroadcastStream({
+          params: { organizationId },
+          payload,
+        })
+      ),
+  });
+
+/** The permanent signed webhook URL for a Postmark Provider Connection. */
+export const usePostmarkNotificationsUrl = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId,
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.providerConnections.postmarkNotificationsUrl({
+            params: { organizationId, providerConnectionId },
+          }),
+        signal
+      ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      providerConnectionId,
+      "postmark-notifications-url",
+    ],
+    retry: retryUnlessSignedOut,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Automatically configures or repairs Postmark bounce and spam complaint webhooks. */
+export const useConfigurePostmarkWebhooks = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.configurePostmarkWebhooks({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (result) => {
+      if (result.webhookConfigured) {
+        void queryClient.invalidateQueries({
+          queryKey: connectionsKey(organizationId),
+        });
+      }
+    },
+  });
+};
+
+/** Manually saves a Postmark webhook secret header value. */
+export const useSavePostmarkWebhookSecret = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (webhookSecret: Redacted.Redacted<string>) =>
+      callApi((client) =>
+        client.providerConnections.savePostmarkWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: { webhookSecret },
         })
       ),
     onSuccess: (saved) =>

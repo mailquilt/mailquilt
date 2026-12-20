@@ -671,6 +671,25 @@ export { MailtrapNotificationsUrl } from "./mailtrap-notifications-url.ts";
 
 export type { MailtrapStream } from "./mailtrap-connection.ts";
 
+export {
+  POSTMARK_STREAM_CREATE_LIMIT,
+  POSTMARK_WEBHOOK_SETUP_LIMIT,
+  PostmarkAccount,
+  PostmarkConnection,
+  PostmarkCreatedStream,
+  PostmarkCredentials,
+  PostmarkMessageStreamId,
+  PostmarkStreamName,
+  PostmarkStreamTypeSchema,
+  PostmarkWebhookSecretInput,
+  PostmarkWebhookSetupResult,
+  StoredPostmarkCredentials,
+} from "./postmark-connection.ts";
+
+export { PostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
+
+export type { PostmarkStreamType } from "./postmark-connection.ts";
+
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 
 export {
@@ -678,6 +697,8 @@ export {
   MailgunDiscoveredDomain,
   MailtrapAccountInspection,
   MailtrapDiscoveredDomain,
+  PostmarkAccountInspection,
+  PostmarkDiscoveredStream,
   PROVIDER_INSPECT_LIMIT,
   ProviderInspectionResult,
   SES_IDENTITY_CREATE_LIMIT,

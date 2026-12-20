@@ -13,6 +13,12 @@ import type {
   MailtrapStream,
   MailtrapWebhookSetupResult,
   OrganizationNotFound,
+  PostmarkAccount,
+  PostmarkConnection,
+  PostmarkCredentials,
+  PostmarkMessageStreamId,
+  PostmarkStreamType,
+  PostmarkWebhookSetupResult,
   ProviderConnection,
   ProviderConnectionId,
   ProviderConnectionNotFound,
@@ -24,6 +30,7 @@ import type {
   SmtpServer,
   StoredMailgunCredentials,
   StoredMailtrapCredentials,
+  StoredPostmarkCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import {
@@ -32,6 +39,8 @@ import {
   MAILGUN_WEBHOOK_SETUP_LIMIT,
   MAILTRAP_WEBHOOK_SETUP_LIMIT,
   newProviderConnectionId,
+  POSTMARK_STREAM_CREATE_LIMIT,
+  POSTMARK_WEBHOOK_SETUP_LIMIT,
   PROVIDER_INSPECT_LIMIT,
   ProviderConnectionNotFound as ProviderConnectionNotFoundError,
   providerTestEmailContent,
@@ -41,9 +50,9 @@ import {
   TEST_EMAIL_LIMIT,
   TestEmailSent,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
-import type { Redacted } from "effect";
+import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
+import { Hex } from "effect/encoding";
 
 import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -54,6 +63,8 @@ import { MailgunProvider } from "./mailgun-provider.ts";
 import { buildMailtrapNotificationsUrl } from "./mailtrap-notifications-url.ts";
 import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
+import { buildPostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
+import { PostmarkProvider } from "./postmark-provider.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { PublicUrl } from "./public-url.ts";
@@ -132,6 +143,17 @@ interface NewMailtrapTarget {
   readonly autoConfigureWebhook?: boolean | undefined;
 }
 
+/** Which Postmark Message Stream a new Postmark Provider Connection sends through, and its credentials. */
+interface NewPostmarkTarget {
+  readonly provider: "postmark";
+  readonly postmark: {
+    readonly messageStream: typeof PostmarkMessageStreamId.Type;
+    readonly streamType: PostmarkStreamType;
+  };
+  readonly credentials: typeof PostmarkCredentials.Type;
+  readonly autoConfigureWebhook?: boolean | undefined;
+}
+
 /** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
 export type StoredNewProviderConnection = (
   | NewSmtpTarget
@@ -153,6 +175,12 @@ export type StoredNewProviderConnection = (
       readonly credentials: typeof StoredMailtrapCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
+  | {
+      readonly provider: "postmark";
+      readonly postmark: typeof PostmarkAccount.Type;
+      readonly credentials: typeof StoredPostmarkCredentials.Type;
+      readonly reservedId?: ProviderConnectionId;
+    }
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -166,6 +194,7 @@ export type NewProviderConnection = (
   | NewSesTarget
   | NewMailgunTarget
   | NewMailtrapTarget
+  | NewPostmarkTarget
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -206,6 +235,15 @@ export type ProviderConnectionChanges = (
         readonly webhookConfigured?: boolean | undefined;
       };
       readonly credentials: "keep" | typeof StoredMailtrapCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly postmark: {
+        readonly messageStream: typeof PostmarkMessageStreamId.Type;
+        readonly streamType: PostmarkStreamType;
+        readonly webhookConfigured?: boolean | undefined;
+      };
+      readonly credentials: "keep" | typeof StoredPostmarkCredentials.Type;
     }
 ) & {
   readonly name: string;
@@ -303,6 +341,25 @@ export class ProviderConnections extends Context.Service<
       | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
+    /**
+     * Updates a Postmark connection's sealed `webhookSecret` (or clears it when
+     * `undefined`) and `webhookConfigured` flag under lock while preserving its
+     * sealed `serverToken`.
+     */
+    readonly updatePostmarkWebhookConfig: (
+      id: ProviderConnectionId,
+      config: {
+        readonly webhookConfigured: boolean;
+        readonly webhookSecret: Redacted.Redacted<string> | undefined;
+      }
+    ) => Effect.Effect<
+      PostmarkConnection,
+      | ProviderConnectionNotFound
+      | CredentialsUnreadable
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     readonly remove: (id: ProviderConnectionId) => Effect.Effect<
       {
         readonly name: string;
@@ -386,6 +443,25 @@ const MAILTRAP_WEBHOOK_SETUP_RULE = {
   window: Duration.minutes(MAILTRAP_WEBHOOK_SETUP_LIMIT.minutes),
 };
 
+const POSTMARK_WEBHOOK_SETUP_RULE = {
+  max: POSTMARK_WEBHOOK_SETUP_LIMIT.max,
+  window: Duration.minutes(POSTMARK_WEBHOOK_SETUP_LIMIT.minutes),
+};
+
+const POSTMARK_STREAM_CREATE_RULE = {
+  max: POSTMARK_STREAM_CREATE_LIMIT.max,
+  window: Duration.minutes(POSTMARK_STREAM_CREATE_LIMIT.minutes),
+};
+
+const POSTMARK_WEBHOOK_SECRET_BYTES = 32;
+
+const generatePostmarkWebhookSecret = Effect.gen(function* generateSecret() {
+  const random = yield* SecureRandom.SecureRandom;
+  const bytes = yield* random.randomBytes(POSTMARK_WEBHOOK_SECRET_BYTES);
+
+  return Redacted.make(Hex.encode(bytes));
+}).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+
 /** Candidate credentials to inspect before saving a Provider Connection. */
 export type ProviderInspectionInput =
   | {
@@ -408,6 +484,10 @@ export type ProviderInspectionInput =
         readonly stream: MailtrapStream;
       };
       readonly credentials: typeof MailtrapCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly credentials: typeof PostmarkCredentials.Type;
     }
   | {
       readonly provider: "smtp";
@@ -439,6 +519,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
     const organizationId = yield* currentOrganizationId;
 
     let preparedWebhookProvider: StoredNewProviderConnection | undefined;
+    let preparedPostmark: StoredNewProviderConnection | undefined;
 
     if (connection.provider === "mailgun") {
       const reservedId = yield* newProviderConnectionId.pipe(
@@ -572,12 +653,60 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       };
     }
 
+    let pendingPostmarkWebhookSetup:
+      | {
+          readonly messageStream: typeof PostmarkMessageStreamId.Type;
+          readonly serverToken: Redacted.Redacted<string>;
+          readonly webhookSecret: Redacted.Redacted<string>;
+        }
+      | undefined;
+
+    if (connection.provider === "postmark") {
+      const reservedId = yield* newProviderConnectionId.pipe(
+        Effect.provide(SecureRandom.layerWebCrypto)
+      );
+
+      let stagedWebhookSecret: Redacted.Redacted<string> | undefined;
+
+      if (connection.autoConfigureWebhook !== false) {
+        stagedWebhookSecret = yield* generatePostmarkWebhookSecret;
+        pendingPostmarkWebhookSetup = {
+          messageStream: connection.postmark.messageStream,
+          serverToken: connection.credentials.serverToken,
+          webhookSecret: stagedWebhookSecret,
+        };
+      }
+
+      // WARNING: Postmark probes the webhook URL synchronously during POST /webhooks, so the row and sealed secret must commit before configureWebhooks runs.
+      preparedPostmark = {
+        credentials:
+          stagedWebhookSecret === undefined
+            ? { serverToken: connection.credentials.serverToken }
+            : {
+                serverToken: connection.credentials.serverToken,
+                webhookSecret: stagedWebhookSecret,
+              },
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        name: connection.name,
+        postmark: {
+          messageStream: connection.postmark.messageStream,
+          streamType: connection.postmark.streamType,
+          webhookConfigured: false,
+        },
+        provider: "postmark",
+        reservedId,
+      };
+    }
+
     const { created, detail } = yield* withSecurityEventTransaction(
       Effect.gen(function* createAndRecord() {
         let toSave: StoredNewProviderConnection;
 
         if (preparedWebhookProvider !== undefined) {
           toSave = preparedWebhookProvider;
+        } else if (preparedPostmark !== undefined) {
+          toSave = preparedPostmark;
         } else if (connection.provider === "ses") {
           const { authMode } = connection.ses;
 
@@ -680,6 +809,53 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       })
     );
 
+    let finalCreated = created;
+
+    if (
+      pendingPostmarkWebhookSetup !== undefined &&
+      created.provider === "postmark"
+    ) {
+      const postmark = yield* PostmarkProvider;
+
+      const webhookUrl = yield* buildPostmarkNotificationsUrl(
+        organizationId,
+        created.id
+      );
+
+      const configured = yield* postmark
+        .configureWebhooks({
+          messageStream: pendingPostmarkWebhookSetup.messageStream,
+          serverToken: pendingPostmarkWebhookSetup.serverToken,
+          webhookSecret: pendingPostmarkWebhookSetup.webhookSecret,
+          webhookUrl,
+        })
+        .pipe(
+          Effect.catchTag("SendFailed", () => {
+            const eventsConfigured: readonly string[] = [];
+
+            return Effect.succeed({
+              eventsConfigured,
+              reason: null,
+              webhookConfigured: false,
+            });
+          })
+        );
+
+      finalCreated = yield* connections
+        .updatePostmarkWebhookConfig(created.id, {
+          webhookConfigured: configured.webhookConfigured,
+          webhookSecret: configured.webhookConfigured
+            ? pendingPostmarkWebhookSetup.webhookSecret
+            : undefined,
+        })
+        .pipe(
+          Effect.catchTags({
+            CredentialsUnreadable: () => Effect.succeed(created),
+            ProviderConnectionNotFound: () => Effect.succeed(created),
+          })
+        );
+    }
+
     yield* notifyOrganizationOwners({
       action: "Provider connection added",
       detail,
@@ -693,24 +869,28 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
           event: "provider_connection_created",
           organizationId,
           properties: {
-            has_rate_limit: created.emailsPerMinute !== null,
+            has_rate_limit: finalCreated.emailsPerMinute !== null,
             is_first_connection: allConnections.length <= 1,
-            provider: created.provider,
+            provider: finalCreated.provider,
             ses_auth_mode:
-              created.provider === "ses" ? created.ses.authMode : "none",
+              finalCreated.provider === "ses"
+                ? finalCreated.ses.authMode
+                : "none",
             setup_mode:
               connection.provider === "ses" &&
               connection.setupSessionId !== undefined
                 ? "guided_cfn"
                 : "manual",
             smtp_security:
-              created.provider === "smtp" ? created.smtp.security : "n/a",
+              finalCreated.provider === "smtp"
+                ? finalCreated.smtp.security
+                : "n/a",
           },
         });
       })
     );
 
-    return created;
+    return finalCreated;
   });
 
 /** Every Provider Connection in the Organization, oldest first. */
@@ -874,6 +1054,10 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
 
   if (opened.provider === "mailtrap") {
     return `Mailtrap (${opened.connection.mailtrap.stream === "bulk" ? "Bulk" : "Transactional"} stream)`;
+  }
+
+  if (opened.provider === "postmark") {
+    return `Postmark, ${opened.connection.postmark.messageStream} (${opened.connection.postmark.streamType})`;
   }
 
   return `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
@@ -1071,6 +1255,14 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
         return yield* mailtrap.inspect({
           apiToken: input.credentials.apiToken,
           stream: input.mailtrap.stream,
+        });
+      }
+
+      if (input.provider === "postmark") {
+        const postmark = yield* PostmarkProvider;
+
+        return yield* postmark.inspect({
+          serverToken: input.credentials.serverToken,
         });
       }
 
@@ -1414,6 +1606,208 @@ export const saveMailtrapWebhookSigningSecret = (
           );
 
         const summary = `Saved Mailtrap webhook signing secret for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+const DEFAULT_POSTMARK_BROADCAST_STREAM_ID = "broadcast";
+
+const DEFAULT_POSTMARK_BROADCAST_STREAM_NAME = "Broadcasts";
+
+/**
+ * Creates a new Postmark Broadcast Message Stream using a Server API token
+ * (used during 1-click onboarding when a Postmark server only has its default
+ * Transactional stream). Never persists the token.
+ */
+export const createPostmarkBroadcastStream = (input: {
+  readonly id?: typeof PostmarkMessageStreamId.Type | undefined;
+  readonly name?: string | undefined;
+  readonly serverToken: Redacted.Redacted<string>;
+}) =>
+  Effect.gen(function* createBroadcastStream() {
+    const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(
+      `postmark-stream-create:user:${user.id}`,
+      POSTMARK_STREAM_CREATE_RULE
+    );
+
+    const postmark = yield* PostmarkProvider;
+
+    return yield* postmark.createBroadcastStream({
+      id: input.id ?? DEFAULT_POSTMARK_BROADCAST_STREAM_ID,
+      name: input.name ?? DEFAULT_POSTMARK_BROADCAST_STREAM_NAME,
+      serverToken: input.serverToken,
+    });
+  });
+
+/**
+ * Configures (or repairs) Postmark bounce and spam complaint webhooks for an
+ * existing Postmark Provider Connection using its stored Server API token,
+ * sealing the generated webhook secret in Postgres when successful.
+ */
+export const configurePostmarkWebhooks = (id: ProviderConnectionId) =>
+  Effect.gen(function* setupPostmarkWebhooks() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
+
+    yield* consumeRateLimit(
+      `postmark-webhook-setup:user:${user.id}`,
+      POSTMARK_WEBHOOK_SETUP_RULE
+    );
+
+    const connections = yield* ProviderConnections;
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
+    if (opened.provider !== "postmark") {
+      return yield* new ProviderConnectionNotFoundError();
+    }
+
+    const webhookUrl = yield* buildPostmarkNotificationsUrl(organizationId, id);
+    const postmark = yield* PostmarkProvider;
+    const existingSecret = opened.credentials.webhookSecret;
+    const stagedNewSecret = existingSecret === undefined;
+
+    const webhookSecret =
+      existingSecret ?? (yield* generatePostmarkWebhookSecret);
+
+    const clearStagedSecret = connections
+      .updatePostmarkWebhookConfig(id, {
+        webhookConfigured: false,
+        webhookSecret: undefined,
+      })
+      .pipe(Effect.ignore);
+
+    // WARNING: Postmark probes the webhook URL synchronously during POST/PUT /webhooks, so any newly generated secret must be persisted before calling Postmark.
+    if (stagedNewSecret) {
+      yield* connections
+        .updatePostmarkWebhookConfig(id, {
+          webhookConfigured: false,
+          webhookSecret,
+        })
+        .pipe(
+          Effect.catchTag("CredentialsUnreadable", () =>
+            Effect.fail(
+              new SendFailed({
+                detail:
+                  "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                reason: "failed",
+              })
+            )
+          )
+        );
+    }
+
+    const configured = yield* postmark
+      .configureWebhooks({
+        messageStream: opened.connection.postmark.messageStream,
+        serverToken: opened.credentials.serverToken,
+        webhookSecret,
+        webhookUrl,
+      })
+      .pipe(
+        Effect.tapError(() =>
+          stagedNewSecret ? clearStagedSecret : Effect.void
+        )
+      );
+
+    if (configured.webhookConfigured) {
+      const { detail } = yield* withSecurityEventTransaction(
+        Effect.gen(function* saveConfiguredWebhook() {
+          const saved = yield* connections
+            .updatePostmarkWebhookConfig(id, {
+              webhookConfigured: true,
+              webhookSecret,
+            })
+            .pipe(
+              Effect.catchTag("CredentialsUnreadable", () =>
+                Effect.fail(
+                  new SendFailed({
+                    detail:
+                      "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                    reason: "failed",
+                  })
+                )
+              )
+            );
+
+          const summary = `Configured bounce and complaint webhooks for "${saved.name}" (postmark).`;
+          yield* recordSecurityEvent("provider_connection_updated", summary);
+
+          return { detail: summary };
+        })
+      );
+
+      yield* notifyOrganizationOwners({
+        action: "Provider connection updated",
+        detail,
+      });
+    } else if (stagedNewSecret) {
+      yield* clearStagedSecret;
+    }
+
+    return {
+      eventsConfigured: [...configured.eventsConfigured],
+      reason: configured.reason,
+      webhookConfigured: configured.webhookConfigured,
+    } satisfies typeof PostmarkWebhookSetupResult.Type;
+  });
+
+/**
+ * Manually saves a Postmark webhook secret header value for an existing
+ * Postmark Provider Connection and marks its bounce and spam complaint webhook
+ * as configured.
+ */
+export const savePostmarkWebhookSecret = (
+  id: ProviderConnectionId,
+  webhookSecret: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* saveSecret() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* saveSecretAndRecord() {
+        const saved = yield* connections
+          .updatePostmarkWebhookConfig(id, {
+            webhookConfigured: true,
+            webhookSecret,
+          })
+          .pipe(
+            Effect.catchTag("CredentialsUnreadable", () =>
+              Effect.fail(
+                new SendFailed({
+                  detail:
+                    "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                  reason: "failed",
+                })
+              )
+            )
+          );
+
+        const summary = `Saved Postmark webhook secret for "${saved.name}".`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 
         return { detail: summary, updated: saved };

@@ -26,6 +26,7 @@ export type TokenPurpose =
   | "ses-notifications"
   | "mailgun-notifications"
   | "mailtrap-notifications"
+  | "postmark-notifications"
   | "incoming-webhook"
   | "track-open"
   | "track-click";

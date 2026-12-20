@@ -15,6 +15,15 @@ import {
   MailtrapStreamSchema,
   MailtrapWebhookSetupResult,
   MailtrapWebhookSigningSecretInput,
+  PostmarkConnection,
+  PostmarkCreatedStream,
+  PostmarkCredentials,
+  PostmarkMessageStreamId,
+  PostmarkNotificationsUrl,
+  PostmarkStreamName,
+  PostmarkStreamTypeSchema,
+  PostmarkWebhookSecretInput,
+  PostmarkWebhookSetupResult,
   ProviderConnectionSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionName,
@@ -204,6 +213,31 @@ const InspectMailtrapConnection = Schema.Struct({
   provider: Schema.Literal("mailtrap"),
 });
 
+const PostmarkAccountInput = Schema.Struct({
+  messageStream: PostmarkMessageStreamId,
+  streamType: PostmarkStreamTypeSchema,
+});
+
+const NewPostmarkConnection = Schema.Struct({
+  autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
+  credentials: PostmarkCredentials,
+  ...connectionBasics,
+  postmark: PostmarkAccountInput,
+  provider: Schema.Literal("postmark"),
+});
+
+const PostmarkConnectionChanges = Schema.Struct({
+  credentials: Schema.optionalKey(PostmarkCredentials),
+  ...connectionBasics,
+  postmark: PostmarkAccountInput,
+  provider: Schema.Literal("postmark"),
+});
+
+const InspectPostmarkConnection = Schema.Struct({
+  credentials: PostmarkCredentials,
+  provider: Schema.Literal("postmark"),
+});
+
 const InspectSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
   provider: Schema.Literal("smtp"),
@@ -294,6 +328,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           NewSesConnection,
           NewMailgunConnection,
           NewMailtrapConnection,
+          NewPostmarkConnection,
         ]),
         success: ProviderConnectionSchema.pipe(HttpApiSchema.status(201)),
       }
@@ -320,6 +355,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           SesConnectionChanges,
           MailgunConnectionChanges,
           MailtrapConnectionChanges,
+          PostmarkConnectionChanges,
         ]),
         success: ProviderConnectionSchema,
       }
@@ -517,6 +553,87 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
   )
   .add(
     HttpApiEndpoint.post(
+      "createPostmarkBroadcastStream",
+      "/organizations/:organizationId/provider-connections/postmark/broadcast-stream",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          credentials: PostmarkCredentials,
+          id: Schema.optionalKey(PostmarkMessageStreamId),
+          name: Schema.optionalKey(PostmarkStreamName),
+        }),
+        success: PostmarkCreatedStream.pipe(HttpApiSchema.status(201)),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "postmarkNotificationsUrl",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: PostmarkNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "configurePostmarkWebhooks",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: PostmarkWebhookSetupResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "savePostmarkWebhookSecret",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: PostmarkWebhookSecretInput,
+        success: PostmarkConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
       "createSesSetupSession",
       "/organizations/:organizationId/ses-setup-sessions",
       {
@@ -574,6 +691,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           InspectSesConnection,
           InspectMailgunConnection,
           InspectMailtrapConnection,
+          InspectPostmarkConnection,
           InspectSmtpConnection,
         ]),
         success: ProviderInspectionResult,

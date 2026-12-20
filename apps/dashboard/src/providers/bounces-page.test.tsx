@@ -61,6 +61,42 @@ const MAILTRAP_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/mailtrap-webhoo
 
 const MAILTRAP_SIGNING_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/mailtrap-webhooks/signing-secret`;
 
+const POSTMARK_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/postmark-notifications-url`;
+
+const POSTMARK_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/setup`;
+
+const POSTMARK_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/secret`;
+
+const POSTMARK_CONFIGURED = {
+  createdAt: "2026-12-20T09:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@pm.acme.example", name: "Acme News" },
+  id: "pcn_01h455vb4pex5vsknk084sn02r",
+  name: "Postmark Broadcast",
+  postmark: {
+    messageStream: "broadcast",
+    streamType: "broadcast",
+    webhookConfigured: true,
+  },
+  provider: "postmark",
+};
+
+const POSTMARK_MANUAL = {
+  ...POSTMARK_CONFIGURED,
+  id: "pcn_01h455vb4pex5vsknk084sn02t",
+  name: "Postmark Manual",
+  postmark: {
+    messageStream: "outbound",
+    streamType: "transactional",
+    webhookConfigured: false,
+  },
+};
+
+const POSTMARK_ADDRESS =
+  "https://mail.acme.example/api/webhooks/postmark?token=1.pm.sig";
+
 const MAILGUN_CONFIGURED = {
   createdAt: "2026-12-20T09:00:00.000Z",
   defaultForCampaigns: true,
@@ -242,7 +278,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     renderBounces(POSTMARK.id);
 
     await screen.findByRole("heading", {
-      name: "This page is for Amazon SES, Mailgun, and Mailtrap connections",
+      name: "This page is for Amazon SES, Mailgun, Mailtrap, and Postmark connections",
     });
 
     expect(asked).toBeFalsy();
@@ -467,6 +503,84 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     await screen.findByText("Saved Mailtrap webhook signing secret");
     expect(savedPayload).toStrictEqual({
       webhookSigningSecret: "test-sign-aaaa",
+    });
+  });
+
+  it("shows configured Postmark webhook status without fetching URL and repairs webhook on demand", async () => {
+    let urlCalls = 0;
+    let setupCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_CONFIGURED])),
+      http.get(POSTMARK_ADDRESS_URL, () => {
+        urlCalls += 1;
+
+        return HttpResponse.json({ url: POSTMARK_ADDRESS });
+      }),
+      http.post(POSTMARK_SETUP_URL, () => {
+        setupCalls += 1;
+
+        return HttpResponse.json({
+          eventsConfigured: ["Bounce", "SpamComplaint"],
+          reason: null,
+          webhookConfigured: true,
+        });
+      })
+    );
+
+    renderBounces(POSTMARK_CONFIGURED.id);
+
+    await screen.findByText("Webhook configured on broadcast (broadcast)");
+    expect(screen.getByText("Secret header verified")).toBeTruthy();
+    expect(urlCalls).toBe(0);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Re-check or repair webhook" })
+    );
+
+    await screen.findByText("Postmark webhook configured on broadcast");
+    expect(setupCalls).toBe(1);
+  });
+
+  it("shows manual Postmark webhook setup, reveals masked URL, and saves webhook secret", async () => {
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
+      http.get(POSTMARK_ADDRESS_URL, () =>
+        HttpResponse.json({ url: POSTMARK_ADDRESS })
+      ),
+      http.put(POSTMARK_SECRET_URL, async ({ request }) => {
+        savedPayload = await request.json();
+
+        return HttpResponse.json({
+          ...POSTMARK_MANUAL,
+          postmark: { ...POSTMARK_MANUAL.postmark, webhookConfigured: true },
+        });
+      })
+    );
+
+    renderBounces(POSTMARK_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    expect(document.body.textContent).not.toContain(POSTMARK_ADDRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the address" }));
+    await expect(screen.findByText(POSTMARK_ADDRESS)).resolves.toBeTruthy();
+
+    fireEvent.change(
+      screen.getByLabelText("Postmark webhook secret", { selector: "input" }),
+      { target: { value: "test-sec-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save webhook secret" })
+    );
+
+    await screen.findByText("Saved Postmark webhook secret");
+    expect(savedPayload).toStrictEqual({
+      webhookSecret: "test-sec-aaaa",
     });
   });
 });

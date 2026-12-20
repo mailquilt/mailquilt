@@ -78,6 +78,13 @@ const whereItSends = (connection: ProviderConnection) => {
     };
   }
 
+  if (connection.provider === "postmark") {
+    return {
+      host: "api.postmarkapp.com",
+      server: `Postmark (${connection.postmark.messageStream})`,
+    };
+  }
+
   return {
     host: connection.smtp.host,
     server: `${connection.smtp.host}:${connection.smtp.port}`,
@@ -217,6 +224,40 @@ const sendFailure = (
     };
 
     return { ...mailtrapByReason[reason], detail } satisfies Failure;
+  }
+
+  if (connection.provider === "postmark") {
+    const postmarkByReason: typeof byReason = {
+      ...byReason,
+      auth: {
+        ...byReason.auth,
+        fix: "Check the Postmark Server API token and verify it belongs to the server that owns this Message Stream.",
+        title: "Postmark refused the Server API token",
+      },
+      failed: {
+        ...byReason.failed,
+        detailLabel: "What went wrong",
+        fix: "It may still arrive. Check the inbox before you send again.",
+        title: "Postmark didn’t confirm it sent the email",
+      },
+      rejected: {
+        ...byReason.rejected,
+        fix: "Check that the sender signature is verified in Postmark, the Message Stream ID exists, and the recipient isn’t suppressed in Postmark.",
+        title: "Postmark refused the email",
+      },
+      unavailable: {
+        canEdit: false,
+        detailLabel: "What went wrong",
+        fix: "Postmark is temporarily unavailable or rate limiting requests. Try again shortly.",
+        title: "Postmark couldn’t accept the email right now",
+      },
+      unreachable: {
+        ...byReason.unreachable,
+        fix: "Check that this Mailquilt server can reach api.postmarkapp.com.",
+      },
+    };
+
+    return { ...postmarkByReason[reason], detail } satisfies Failure;
   }
 
   const sesByReason: typeof byReason = {
