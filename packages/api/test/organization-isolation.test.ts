@@ -1666,6 +1666,81 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignRemove = yield* outsider.automations
+            .remove({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignPublish = yield* outsider.automations
+            .publish({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignPause = yield* outsider.automations
+            .pause({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignResume = yield* outsider.automations
+            .resume({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignArchive = yield* outsider.automations
+            .archive({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignListRuns = yield* outsider.automations
+            .listRuns({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const foreignStepCounts = yield* outsider.automations
+            .getStepCounts({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+              query: {},
+            })
+            .pipe(Effect.flip);
+
+          const foreignRunSteps = yield* outsider.automations
+            .getRunSteps({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+                runId: target.automationRunId,
+              },
+            })
+            .pipe(Effect.flip);
+
           const foreignListTrigger = yield* outsider.automations
             .create({
               params: ownParams,
@@ -1728,14 +1803,314 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignUpdateList = yield* outsider.automations
+            .update({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              payload: {
+                definition: {
+                  entryStepId: "step_exit",
+                  steps: [{ id: "step_exit", kind: "exit" }],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: target.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign Update List",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignUpdateTag = yield* outsider.automations
+            .update({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              payload: {
+                definition: {
+                  entryStepId: "step_tag",
+                  steps: [
+                    {
+                      id: "step_tag",
+                      kind: "remove_tag",
+                      nextStepId: null,
+                      tagId: target.tagId,
+                    },
+                  ],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: own.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign Update Tag",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const foreignStepConnection = yield* outsider.automations
+            .update({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              payload: {
+                definition: {
+                  entryStepId: "step_send",
+                  steps: [
+                    {
+                      fromEmail: "hello@example.com",
+                      fromName: null,
+                      html: "<p>Hello</p>",
+                      id: "step_send",
+                      kind: "send",
+                      nextStepId: null,
+                      providerConnectionId: target.providerConnectionId,
+                      replyTo: null,
+                      subject: "Cross-org send",
+                      text: null,
+                      trackClicks: false,
+                      trackOpens: false,
+                    },
+                  ],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: own.listId,
+                    reEntry: "once",
+                  },
+                },
+                name: "Foreign Step Connection",
+              },
+            })
+            .pipe(Effect.flip);
+
+          yield* owner.organizations.updatePostalAddress({
+            params: { organizationId: target.organizationId },
+            payload: { postalAddress: "14 Mill Lane, Bristol" },
+          });
+
+          const targetPublished = yield* owner.automations.publish({
+            params: {
+              automationId: target.automationId,
+              organizationId: target.organizationId,
+            },
+          });
+
+          const targetVersionId = targetPublished.publishedVersionId;
+          assert.isNotNull(targetVersionId);
+
+          if (targetVersionId === null) {
+            return;
+          }
+
+          const sql = yield* SqlClient.SqlClient;
+
+          const targetRunId = AutomationRunIdSchema.make(
+            "aur_01h455vb4pex5vsknk084sn02r"
+          );
+
+          yield* sql`
+            insert into automation_runs (
+              id,
+              organization_id,
+              automation_id,
+              version_id,
+              contact_id,
+              status,
+              completed_at,
+              trigger_context
+            )
+            values (
+              ${targetRunId},
+              ${target.organizationId},
+              ${target.automationId},
+              ${targetVersionId},
+              ${target.contactId},
+              'completed',
+              now(),
+              ${JSON.stringify({ kind: "list_joined", listId: target.listId })}::jsonb
+            )
+          `;
+
+          const foreignVersionCounts = yield* outsider.automations
+            .getStepCounts({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              query: { versionId: targetVersionId },
+            })
+            .pipe(Effect.flip);
+
+          const foreignRunOnOwnAutomation = yield* outsider.automations
+            .getRunSteps({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+                runId: targetRunId,
+              },
+            })
+            .pipe(Effect.flip);
+
           assert.strictEqual(foreignRead._tag, "AutomationNotFound");
           assert.strictEqual(foreignUpdate._tag, "AutomationNotFound");
+          assert.strictEqual(foreignRemove._tag, "AutomationNotFound");
+          assert.strictEqual(foreignPublish._tag, "AutomationNotFound");
+          assert.strictEqual(foreignPause._tag, "AutomationNotFound");
+          assert.strictEqual(foreignResume._tag, "AutomationNotFound");
+          assert.strictEqual(foreignArchive._tag, "AutomationNotFound");
+          assert.strictEqual(foreignListRuns._tag, "AutomationNotFound");
+          assert.strictEqual(foreignStepCounts._tag, "AutomationNotFound");
+          assert.strictEqual(foreignRunSteps._tag, "AutomationNotFound");
           assert.strictEqual(foreignListTrigger._tag, "ListNotFound");
           assert.strictEqual(foreignTagStep._tag, "TagNotFound");
           assert.strictEqual(
             foreignConnection._tag,
             "ProviderConnectionNotFound"
           );
+          assert.strictEqual(foreignUpdateList._tag, "ListNotFound");
+          assert.strictEqual(foreignUpdateTag._tag, "TagNotFound");
+          assert.strictEqual(
+            foreignStepConnection._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            foreignVersionCounts._tag,
+            "AutomationVersionNotFound"
+          );
+          assert.strictEqual(
+            foreignRunOnOwnAutomation._tag,
+            "AutomationRunNotFound"
+          );
+        })
+    );
+
+    test.effect(
+      "never reaches another Organization's Incoming Webhooks, references foreign Lists or Tags on update, or accepts mixed-Organization incoming-webhook tokens",
+      () =>
+        Effect.gen(function* incomingWebhookForeignIds() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+          const target = yield* ownedData(owner);
+          const own = yield* ownedData(outsider);
+          const fetch = yield* AppFetch;
+          const ownParams = { organizationId: own.organizationId };
+
+          const foreignWebhookParams = {
+            ...ownParams,
+            webhookId: target.incomingWebhookId,
+          };
+
+          const [
+            foreignGet,
+            foreignUpdate,
+            foreignRemove,
+            foreignRotate,
+            foreignSamples,
+            foreignListOnUpdate,
+            foreignTagOnUpdate,
+          ] = yield* Effect.all([
+            outsider.incomingWebhooks
+              .get({ params: foreignWebhookParams })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .update({
+                params: foreignWebhookParams,
+                payload: { name: "Hijacked Hook" },
+              })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .remove({ params: foreignWebhookParams })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .rotateSecret({
+                params: foreignWebhookParams,
+                payload: { secret: Redacted.make("hijacked_secret") },
+              })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .listSamples({ params: foreignWebhookParams })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .update({
+                params: {
+                  ...ownParams,
+                  webhookId: own.incomingWebhookId,
+                },
+                payload: {
+                  mapping: {
+                    customFields: {},
+                    dynamicTagPath: null,
+                    emailPath: "email",
+                    event: null,
+                    listId: target.listId,
+                    tagIds: [],
+                  },
+                },
+              })
+              .pipe(Effect.flip),
+            outsider.incomingWebhooks
+              .update({
+                params: {
+                  ...ownParams,
+                  webhookId: own.incomingWebhookId,
+                },
+                payload: {
+                  mapping: {
+                    customFields: {},
+                    dynamicTagPath: null,
+                    emailPath: "email",
+                    event: null,
+                    listId: null,
+                    tagIds: [target.tagId],
+                  },
+                },
+              })
+              .pipe(Effect.flip),
+          ]);
+
+          assert.strictEqual(foreignGet._tag, "IncomingWebhookNotFound");
+          assert.strictEqual(foreignUpdate._tag, "IncomingWebhookNotFound");
+          assert.strictEqual(foreignRemove._tag, "IncomingWebhookNotFound");
+          assert.strictEqual(foreignRotate._tag, "IncomingWebhookNotFound");
+          assert.strictEqual(foreignSamples._tag, "IncomingWebhookNotFound");
+          assert.strictEqual(foreignListOnUpdate._tag, "ListNotFound");
+          assert.strictEqual(foreignTagOnUpdate._tag, "TagNotFound");
+
+          const tokenLayer = signedTokensLayer(TEST_ENCRYPTION_KEYS);
+
+          const mixedPayloads = [
+            `${own.organizationId}.${target.incomingWebhookId}`,
+            `${target.organizationId}.${own.incomingWebhookId}`,
+          ];
+
+          for (const payload of mixedPayloads) {
+            const mixedToken = yield* Effect.gen(function* signMixedHook() {
+              const tokens = yield* SignedTokens;
+
+              return yield* tokens.sign("incoming-webhook", payload);
+            }).pipe(Effect.provide(tokenLayer));
+
+            const response = yield* Effect.promise(() =>
+              fetch(
+                `${APP_URL}/api/webhooks/incoming/${encodeURIComponent(mixedToken)}`,
+                {
+                  body: JSON.stringify({ email: "probe@example.com" }),
+                  headers: {
+                    "content-type": "application/json",
+                    "x-mailquilt-secret": "acme_webhook_secret",
+                  },
+                  method: "POST",
+                }
+              )
+            );
+
+            assert.strictEqual(response.status, 404);
+          }
         })
     );
 

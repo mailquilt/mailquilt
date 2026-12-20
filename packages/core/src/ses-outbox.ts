@@ -60,7 +60,7 @@ export class SesOutbox extends Context.Service<
  */
 export const RecordingSesProviderLive = Layer.effectContext(
   Effect.gen(function* recordingSesProvider() {
-    const sent = yield* Ref.make<readonly RecordedSesSend[]>([]);
+    const sent: RecordedSesSend[] = [];
 
     const nextFailure = yield* Ref.make(
       Option.none<SendFailed | SendDeferred>()
@@ -109,20 +109,16 @@ export const RecordingSesProviderLive = Layer.effectContext(
           }
 
           const at = yield* DateTime.now;
+          const count = sent.push({ at, email, settings });
 
-          const all = yield* Ref.updateAndGet(sent, (sends) => [
-            ...sends,
-            { at, email, settings },
-          ]);
-
-          return { messageId: `ses-${all.length}` };
+          return { messageId: `ses-${count}` };
         }),
     }).pipe(
       Context.add(SesOutbox, {
         failNextInspect: (error) =>
           Ref.set(nextInspectFailure, Option.some(error)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
-        sent: Ref.get(sent),
+        sent: Effect.sync(() => [...sent]),
         setInspection: (value) => Ref.set(inspection, value),
         setMaxSendRate: (perSecond) => Ref.set(maxSendRate, perSecond),
       })

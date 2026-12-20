@@ -62,5 +62,5 @@ export class MailquiltApi extends HttpApi.make("mailquilt")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Member, Invitation, API Key, Incoming Webhook, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
+    "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Billing, Member, Invitation, API Key, Incoming Webhook, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
   ) {}

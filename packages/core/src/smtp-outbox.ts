@@ -39,7 +39,7 @@ export class SmtpOutbox extends Context.Service<
  */
 export const RecordingSmtpProviderLive = Layer.effectContext(
   Effect.gen(function* recordingSmtpProvider() {
-    const sent = yield* Ref.make<readonly RecordedSend[]>([]);
+    const sent: RecordedSend[] = [];
 
     const nextFailure = yield* Ref.make(
       Option.none<SendFailed | SendDeferred>()
@@ -59,11 +59,7 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
           }
 
           const at = yield* DateTime.now;
-
-          const all = yield* Ref.updateAndGet(sent, (sends) => [
-            ...sends,
-            { at, email, settings },
-          ]);
+          const count = sent.push({ at, email, settings });
 
           const after = yield* Ref.getAndSet(afterNext, Option.none());
 
@@ -71,7 +67,7 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
             yield* after.value;
           }
 
-          return { messageId: `<${all.length}@smtp.test>` };
+          return { messageId: `<${count}@smtp.test>` };
         }),
       verify: () =>
         Effect.gen(function* verify() {
@@ -90,7 +86,7 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
         failNextVerify: (error) =>
           Ref.set(nextVerifyFailure, Option.some(error)),
-        sent: Ref.get(sent),
+        sent: Effect.sync(() => [...sent]),
       })
     );
   })

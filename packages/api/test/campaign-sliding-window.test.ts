@@ -24,11 +24,11 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { ownOrganization } from "./accounts.ts";
+import { adminClient } from "./accounts.ts";
 import { newList, sentWith } from "./campaign-emails.ts";
 import { makeTestApp, QueueWorker, TestApp } from "./harness.ts";
 import { addReadySendingDomain } from "./ready-sending-domain.ts";
-import { nextSnsMessageId, sesSetup } from "./sns-helpers.ts";
+import { nextSnsMessageId, SES_ACCOUNT } from "./sns-helpers.ts";
 
 const CONNECTION_REFUSED = new SendDeferred({
   everyEmail: true,
@@ -96,23 +96,170 @@ const nextDispatchBatchOf = (campaignId: CampaignId) =>
 
 const setupSmtpOrganization = (name: string) =>
   Effect.gen(function* setupOrg() {
-    const owner = yield* ownOrganization;
-    const { client, params } = owner;
+    const client = yield* adminClient;
+
+    const organization = yield* client.organizations.create({
+      payload: { name },
+    });
+
+    const params = { organizationId: organization.id };
+    const owner = { client, params };
 
     yield* client.organizations.updatePostalAddress({
       params,
       payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
     });
-    yield* addReadySendingDomain(owner);
 
-    const connection = yield* client.providerConnections.create({
-      params,
-      payload: SMTP_CONNECTION,
-    });
-
-    const list = yield* newList(owner, `${name} Subscribers`);
+    const [, connection, list] = yield* Effect.all(
+      [
+        addReadySendingDomain(owner),
+        client.providerConnections.create({
+          params,
+          payload: SMTP_CONNECTION,
+        }),
+        newList(owner, `${name} Subscribers`),
+      ],
+      { concurrency: 3 }
+    );
 
     return { ...owner, connection, list };
+  });
+
+const setupSesOrganization = (name: string) =>
+  Effect.gen(function* setupSesOrg() {
+    const client = yield* adminClient;
+
+    const organization = yield* client.organizations.create({
+      payload: { name },
+    });
+
+    const params = { organizationId: organization.id };
+    const owner = { client, params };
+
+    yield* client.organizations.updatePostalAddress({
+      params,
+      payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+    });
+
+    const [, connection, list] = yield* Effect.all(
+      [
+        addReadySendingDomain(owner),
+        client.providerConnections.create({
+          params,
+          payload: SES_ACCOUNT,
+        }),
+        newList(owner, `${name} Subscribers`),
+      ],
+      { concurrency: 3 }
+    );
+
+    return { ...owner, connectionId: connection.id, list };
+  });
+
+const seedSmtpOrganization = (name: string, prefix: string, count: number) =>
+  Effect.gen(function* seedOrg() {
+    const owner = yield* setupSmtpOrganization(name);
+
+    yield* seedSubscribedContacts(
+      owner.params.organizationId,
+      owner.list.id,
+      prefix,
+      count
+    );
+
+    return owner;
+  });
+
+type SeededSmtpOrganization = Effect.Success<
+  ReturnType<typeof setupSmtpOrganization>
+>;
+
+type SeededSesOrganization = Effect.Success<
+  ReturnType<typeof setupSesOrganization>
+>;
+
+const SlidingWindowFixtures = Context.Service<{
+  readonly cancelOrg: SeededSmtpOrganization;
+  readonly concurrentOrg: SeededSmtpOrganization;
+  readonly largeOrg: SeededSmtpOrganization;
+  readonly pauseResumeOrg: SeededSmtpOrganization;
+  readonly retryOrg: SeededSmtpOrganization;
+  readonly sampleOrg: SeededSesOrganization;
+  readonly smallOrg: SeededSmtpOrganization;
+  readonly twentyBatchOrg: SeededSmtpOrganization;
+}>("test/SlidingWindowFixtures");
+
+const SlidingWindowApp = Layer.effect(
+  SlidingWindowFixtures,
+  Effect.gen(function* buildSlidingWindowFixtures() {
+    const [
+      twentyBatchOrg,
+      concurrentOrg,
+      largeOrg,
+      smallOrg,
+      pauseResumeOrg,
+      cancelOrg,
+      retryOrg,
+      sampleOrg,
+    ] = yield* Effect.all(
+      [
+        seedSmtpOrganization("Twenty Batch Org", "twenty", 2000),
+        seedSmtpOrganization("Concurrent Refill Org", "conc", 1000),
+        seedSmtpOrganization("Large Pro Org", "largeorg", 2000),
+        seedSmtpOrganization("Small Pro Org", "smallorg", 50),
+        seedSmtpOrganization("Pause Resume Org", "pr", 1000),
+        seedSmtpOrganization("Cancel Window Org", "cancel", 800),
+        seedSmtpOrganization("Retry Window Org", "retry", 600),
+        Effect.gen(function* seedSampleOrg() {
+          const owner = yield* setupSesOrganization("Sample Window 600");
+
+          yield* seedSubscribedContacts(
+            owner.params.organizationId,
+            owner.list.id,
+            "sw",
+            600
+          );
+
+          return owner;
+        }),
+      ],
+      { concurrency: 4 }
+    );
+
+    return {
+      cancelOrg,
+      concurrentOrg,
+      largeOrg,
+      pauseResumeOrg,
+      retryOrg,
+      sampleOrg,
+      smallOrg,
+      twentyBatchOrg,
+    };
+  })
+).pipe(Layer.provideMerge(TestApp));
+
+const drainCampaignBatches = (
+  initialWave: readonly SendCampaignBatch[],
+  campaignId?: CampaignId,
+  options?: { readonly liveClock?: boolean }
+) =>
+  Effect.gen(function* drainWaves() {
+    const inbox = yield* QueueInbox;
+    const worker = yield* QueueWorker;
+    let wave = initialWave;
+
+    while (wave.length > 0) {
+      yield* Effect.all(
+        wave.map((msg) =>
+          options?.liveClock === true
+            ? TestClock.withLive(worker.deliver(msg))
+            : worker.deliver(msg)
+        ),
+        { concurrency: CAMPAIGN_DISPATCH_WINDOW_SIZE, discard: true }
+      );
+      wave = batchesFor(yield* inbox.takeAll, campaignId);
+    }
   });
 
 const isSendCampaignBatch = (
@@ -143,23 +290,16 @@ const createSmtpCampaign = (
     },
   });
 
-layer(TestApp, { timeout: "2 minutes" })(
+layer(SlidingWindowApp, { timeout: "2 minutes" })(
   "Sliding-window Campaign dispatch",
   (test) => {
     test.effect(
       "enqueues only 4 initial batches for a 2,000-recipient Campaign (20 batches) and completes all 20 via sliding-window refill",
       () =>
         Effect.gen(function* twentyBatchSlidingWindow() {
-          const owner = yield* setupSmtpOrganization("Twenty Batch Org");
+          const { twentyBatchOrg: owner } = yield* SlidingWindowFixtures;
           const recipientCount = 2000;
           const totalBatches = recipientCount / SEND_BATCH_SIZE;
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "twenty",
-            recipientCount
-          );
 
           const subject = "Sliding Window 2000";
           const campaign = yield* createSmtpCampaign(owner, subject);
@@ -239,14 +379,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "refills sequential distinct batches atomically when two batches settle concurrently",
       () =>
         Effect.gen(function* concurrentRefill() {
-          const owner = yield* setupSmtpOrganization("Concurrent Refill Org");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "conc",
-            1000
-          );
+          const { concurrentOrg: owner } = yield* SlidingWindowFixtures;
 
           const subject = "Concurrent Refill 1000";
           const campaign = yield* createSmtpCampaign(owner, subject);
@@ -284,11 +417,10 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(yield* nextDispatchBatchOf(campaign.id), 6);
 
-          for (const msg of [batch2, batch3, ...refilled]) {
-            yield* worker.deliver(msg);
-          }
-
-          yield* worker.deliverAll;
+          yield* drainCampaignBatches(
+            [batch2, batch3, ...refilled],
+            campaign.id
+          );
 
           const done = yield* owner.client.campaigns.get({
             params: campaignParams,
@@ -306,21 +438,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "prevents a large 2,000-recipient Pro Campaign from starving a concurrent smaller Organization's Campaign",
       () =>
         Effect.gen(function* multiOrgFairness() {
-          const largeOrg = yield* setupSmtpOrganization("Large Pro Org");
-          const smallOrg = yield* setupSmtpOrganization("Small Pro Org");
-
-          yield* seedSubscribedContacts(
-            largeOrg.params.organizationId,
-            largeOrg.list.id,
-            "largeorg",
-            2000
-          );
-          yield* seedSubscribedContacts(
-            smallOrg.params.organizationId,
-            smallOrg.list.id,
-            "smallorg",
-            50
-          );
+          const { largeOrg, smallOrg } = yield* SlidingWindowFixtures;
 
           const largeCampaign = yield* createSmtpCampaign(
             largeOrg,
@@ -395,14 +513,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "halts refill on pause, refills at most 4 unfinished batches on resume including stale claims, and preserves at-most-once delivery",
       () =>
         Effect.gen(function* pauseResumeSlidingWindow() {
-          const owner = yield* setupSmtpOrganization("Pause Resume Org");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "pr",
-            1000
-          );
+          const { pauseResumeOrg: owner } = yield* SlidingWindowFixtures;
 
           const subject = "Pause Resume Window 1000";
           const campaign = yield* createSmtpCampaign(owner, subject);
@@ -492,11 +603,7 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(yield* nextDispatchBatchOf(campaign.id), 5);
 
-          for (const msg of resumedBatches) {
-            yield* worker.deliver(msg);
-          }
-
-          yield* worker.deliverAll;
+          yield* drainCampaignBatches(resumedBatches, campaign.id);
 
           const done = yield* owner.client.campaigns.get({
             params: campaignParams,
@@ -520,14 +627,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "stops dispatch on cancel and leaves remaining recipients unsent without refilling",
       () =>
         Effect.gen(function* cancelHaltsWindow() {
-          const owner = yield* setupSmtpOrganization("Cancel Window Org");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "cancel",
-            800
-          );
+          const { cancelOrg: owner } = yield* SlidingWindowFixtures;
 
           const subject = "Cancel Window 800";
           const campaign = yield* createSmtpCampaign(owner, subject);
@@ -559,9 +659,10 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           yield* owner.client.campaigns.cancel({ params: campaignParams });
 
-          for (const msg of [...rest, ...refilled]) {
-            yield* worker.deliver(msg);
-          }
+          yield* Effect.all(
+            [...rest, ...refilled].map((msg) => worker.deliver(msg)),
+            { concurrency: CAMPAIGN_DISPATCH_WINDOW_SIZE, discard: true }
+          );
 
           const afterCancel = batchesFor(yield* inbox.takeAll, campaign.id);
 
@@ -584,14 +685,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "does not refill while a batch is deferred and refills cleanly on retry exhaustion while preserving at-most-once delivery",
       () =>
         Effect.gen(function* retryExhaustionWindow() {
-          const owner = yield* setupSmtpOrganization("Retry Window Org");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            owner.list.id,
-            "retry",
-            600
-          );
+          const { retryOrg: owner } = yield* SlidingWindowFixtures;
 
           const subject = "Retry Exhaustion Window 600";
           const campaign = yield* createSmtpCampaign(owner, subject);
@@ -652,11 +746,10 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(yield* nextDispatchBatchOf(campaign.id), 5);
 
-          for (const msg of [...otherInitial, ...refilledAfterFinal]) {
-            yield* worker.deliver(msg);
-          }
-
-          yield* worker.deliverAll;
+          yield* drainCampaignBatches(
+            [...otherInitial, ...refilledAfterFinal],
+            campaign.id
+          );
 
           const done = yield* owner.client.campaigns.get({
             params: campaignParams,
@@ -680,17 +773,10 @@ layer(TestApp, { timeout: "2 minutes" })(
       "bounds Sample-first remainder dispatch to 4 initial batches after evaluation and completes via sliding window",
       () =>
         Effect.gen(function* sampleFirstSlidingWindow() {
-          const owner = yield* sesSetup;
+          const { sampleOrg: owner } = yield* SlidingWindowFixtures;
           const worker = yield* QueueWorker;
           const inbox = yield* QueueInbox;
-          const list = yield* newList(owner, "Sample Window 600");
-
-          yield* seedSubscribedContacts(
-            owner.params.organizationId,
-            list.id,
-            "sw",
-            600
-          );
+          const { list } = owner;
 
           const subject = `Sample Window ${nextSnsMessageId()}`;
 
@@ -759,11 +845,9 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(yield* nextDispatchBatchOf(draft.id), 5);
 
-          for (const msg of remainderInitial) {
-            yield* TestClock.withLive(worker.deliver(msg));
-          }
-
-          yield* TestClock.withLive(worker.deliverAll);
+          yield* drainCampaignBatches(remainderInitial, draft.id, {
+            liveClock: true,
+          });
 
           const completed = yield* owner.client.campaigns.get({
             params: campaignParams,
@@ -793,6 +877,11 @@ class ScaleOrgRegistry extends Context.Service<
   }
 >()("test/ScaleOrgRegistry") {}
 
+const ScaleLaneFixtures = Context.Service<{
+  readonly proOrg: SeededSmtpOrganization;
+  readonly scaleOrg: SeededSmtpOrganization;
+}>("test/ScaleLaneFixtures");
+
 const ScaleLaneApp = Layer.unwrap(
   Effect.gen(function* buildScaleLaneApp() {
     const scaleOrgIds = yield* Ref.make(new Set<OrganizationId>());
@@ -808,13 +897,30 @@ const ScaleLaneApp = Layer.unwrap(
 
     const app = makeTestApp({ campaignDispatchLane: resolver });
 
-    return Layer.mergeAll(
-      app,
-      Layer.succeed(ScaleOrgRegistry, {
-        markScale: (organizationId) =>
-          Ref.update(scaleOrgIds, (ids) => new Set([...ids, organizationId])),
+    const registryLayer = Layer.succeed(ScaleOrgRegistry, {
+      markScale: (organizationId) =>
+        Ref.update(scaleOrgIds, (ids) => new Set([...ids, organizationId])),
+    });
+
+    const baseLayer = Layer.mergeAll(app, registryLayer);
+
+    return Layer.effect(
+      ScaleLaneFixtures,
+      Effect.gen(function* buildScaleLaneFixtures() {
+        const [scaleOrg, proOrg] = yield* Effect.all(
+          [
+            seedSmtpOrganization("Hosted Scale Org", "scale", 600),
+            seedSmtpOrganization("Hosted Pro Org", "pro", 100),
+          ],
+          { concurrency: 2 }
+        );
+
+        const registry = yield* ScaleOrgRegistry;
+        yield* registry.markScale(scaleOrg.params.organizationId);
+
+        return { proOrg, scaleOrg };
       })
-    );
+    ).pipe(Layer.provideMerge(baseLayer));
   })
 );
 
@@ -825,24 +931,7 @@ layer(ScaleLaneApp, { timeout: "2 minutes" })(
       "tags Scale Organization batches with lane: 'scale' across start, sliding-window refill, and resume while standard Organizations use 'standard'",
       () =>
         Effect.gen(function* scaleLanePropagation() {
-          const scaleOrg = yield* setupSmtpOrganization("Hosted Scale Org");
-          const proOrg = yield* setupSmtpOrganization("Hosted Pro Org");
-
-          const registry = yield* ScaleOrgRegistry;
-          yield* registry.markScale(scaleOrg.params.organizationId);
-
-          yield* seedSubscribedContacts(
-            scaleOrg.params.organizationId,
-            scaleOrg.list.id,
-            "scale",
-            600
-          );
-          yield* seedSubscribedContacts(
-            proOrg.params.organizationId,
-            proOrg.list.id,
-            "pro",
-            100
-          );
+          const { proOrg, scaleOrg } = yield* ScaleLaneFixtures;
 
           const scaleCampaign = yield* createSmtpCampaign(
             scaleOrg,
