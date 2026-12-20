@@ -5,9 +5,13 @@ import type {
   BillingStatus,
   InstanceBillingAccount,
   Organization,
+  OrganizationBillingUsage,
   OrganizationId,
   Plan,
+  PlanVolumeLimitReached,
+  PlanVolumeLimitScope,
   ReadOnlyReminderDay,
+  UsageAlertThreshold,
   UserId,
   BillingAccountNotFound,
   OrganizationLimitReached,
@@ -16,6 +20,7 @@ import {
   BillingAccountReadOnly,
   BillingNotConfigured,
   BillingPlanChangeNotAllowed,
+  HighVolumeVerificationRequired,
   OrganizationBilling,
   organizationLimitFor,
   OrganizationNotFound,
@@ -35,6 +40,8 @@ import { Storage } from "./storage.ts";
 import {
   sendBillingPaymentFailedEmail,
   sendBillingReadOnlyReminderEmail,
+  sendBillingUsageAlertEmail,
+  SystemMailer,
 } from "./system-mailer.ts";
 
 /** Lightweight Plan + status projection for dispatch-lane and guardrail lookups. */
@@ -43,12 +50,28 @@ export interface BillingPlanStatus {
   readonly status: BillingStatus;
 }
 
-/** Internal Billing Account record including provider IDs for billing operations. */
+/** Internal Billing Account record including provider IDs and current period usage. */
 export interface BillingAccountRecord {
   readonly account: BillingAccount;
   readonly ownerEmail: string | null;
   readonly providerCustomerId: string | null;
   readonly providerSubscriptionId: string | null;
+  readonly usage: OrganizationBillingUsage;
+}
+
+/** Send-volume gate mode: `campaign` enforces 100%, `soft_buffer` enforces 110%. */
+export type SendVolumeGateMode = "campaign" | "soft_buffer";
+
+/** Owner alert atomically claimed when a Billing Account or Agency Organization crosses 80% or 100%. */
+export interface BillingUsageAlert {
+  readonly allowance: number;
+  readonly organizationName: string | null;
+  readonly ownerEmails: readonly string[];
+  readonly plan: Plan;
+  readonly scope: PlanVolumeLimitScope;
+  readonly sentCount: number;
+  readonly softBufferLimit: number;
+  readonly threshold: UsageAlertThreshold;
 }
 
 /** Owner notification triggered atomically when a billing webhook transitions state. */
@@ -85,7 +108,7 @@ export interface PurgedBillingOrganization {
   readonly organizationId: OrganizationId;
 }
 
-/** Port: hosted Billing Accounts and atomic webhook replay deduplication (ADR 0028). */
+/** Port: hosted Billing Accounts, send-volume metering, and webhook replay deduplication (ADR 0028). */
 export class BillingAccounts extends Context.Service<
   BillingAccounts,
   {
@@ -110,8 +133,16 @@ export class BillingAccounts extends Context.Service<
       Organization,
       BillingAccountReadOnly | OrganizationLimitReached
     >;
-    /** Returns the Billing Account linked to `CurrentOrganization`, or `None` when unlinked. */
-    readonly forCurrentOrganization: Effect.Effect<
+    /**
+     * Returns the Billing Account and current-period usage summary linked to
+     * `CurrentOrganization`, or `None` when unlinked. For Agency Plans, the
+     * per-Organization breakdown is strictly scoped to Organizations belonging
+     * to the same Billing Account that `actingUserId` owns or belongs to.
+     */
+    readonly forCurrentOrganization: (
+      now: DateTime.Utc,
+      actingUserId: UserId
+    ) => Effect.Effect<
       Option.Option<BillingAccountRecord>,
       never,
       CurrentOrganization
@@ -130,6 +161,39 @@ export class BillingAccounts extends Context.Service<
     readonly planStatusForOrganization: (
       organizationId: OrganizationId
     ) => Effect.Effect<Option.Option<BillingPlanStatus>>;
+    /**
+     * Enforces monthly send-volume allowances for `CurrentOrganization`:
+     * - `campaign`: fails with `PlanVolumeLimitReached` once at 100% of
+     *   per-Organization (Agency) or combined Billing Account allowance.
+     * - `soft_buffer`: grants Transactional Messages, active Automations, and
+     *   confirmations a 10% soft buffer (up to 110%), then fails with
+     *   `PlanVolumeLimitReached`.
+     */
+    readonly checkSendVolume: (
+      mode: SendVolumeGateMode,
+      now: DateTime.Utc
+    ) => Effect.Effect<void, PlanVolumeLimitReached, CurrentOrganization>;
+    /**
+     * Atomically increments `billing_usage_periods.sent_count` for
+     * `CurrentOrganization`'s active period after a Provider accepts an email,
+     * and atomically claims a once-per-period 80% or 100% owner alert when a
+     * threshold is crossed.
+     */
+    readonly recordAcceptedSend: (
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      Option.Option<BillingUsageAlert>,
+      never,
+      CurrentOrganization
+    >;
+    /**
+     * Records `high_volume_verification_requested_at` on `CurrentOrganization`'s
+     * Billing Account (idempotent if already requested) so instance admins see
+     * pending >10M/month verification requests.
+     */
+    readonly requestHighVolumeVerification: (
+      now: DateTime.Utc
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
     /** Persists a Plan, BillingInterval, and add-on update after the provider accepts it. */
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
@@ -140,7 +204,9 @@ export class BillingAccounts extends Context.Service<
       readonly plan: Plan;
     }) => Effect.Effect<
       BillingAccount,
-      BillingAccountNotFound | BillingPlanChangeNotAllowed
+      | BillingAccountNotFound
+      | BillingPlanChangeNotAllowed
+      | HighVolumeVerificationRequired
     >;
     /**
      * Atomically records `(event.provider, event.eventId)` in
@@ -151,12 +217,10 @@ export class BillingAccounts extends Context.Service<
       event: BillingWebhookEvent,
       now: DateTime.Utc
     ) => Effect.Effect<AppliedBillingWebhookResult>;
-    /** Lists every hosted Billing Account, newest first, for instance-admin oversight. */
-    readonly listAll: Effect.Effect<
-      readonly InstanceBillingAccount[],
-      never,
-      InstanceAdmin
-    >;
+    /** Lists every hosted Billing Account with current-period usage, newest first, for instance-admin oversight. */
+    readonly listAll: (
+      now: DateTime.Utc
+    ) => Effect.Effect<readonly InstanceBillingAccount[], never, InstanceAdmin>;
     /** Instance-admin control to enable or disable comped `beta` status and its optional send limit. */
     readonly setBeta: (
       billingAccountId: BillingAccountId,
@@ -231,7 +295,7 @@ const validatePlanAndAddOns = (input: {
     }
 
     if (input.extraVolumeBlocks > 0 && input.highVolumeVerifiedAt === null) {
-      return yield* new BillingPlanChangeNotAllowed({
+      return yield* new HighVolumeVerificationRequired({
         detail:
           "Purchasing volume blocks above 10M emails/month requires one-time high-volume account verification by an instance admin.",
       });
@@ -327,7 +391,99 @@ export const requireBillingAccountWritable = Effect.gen(
   }
 );
 
-/** Returns billing state for `CurrentOrganization` (`billingAccount: null` on self-hosted). */
+const checkHostedSendVolume = (mode: SendVolumeGateMode) =>
+  Effect.gen(function* enforceHostedSendVolume() {
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+
+    if (Option.isNone(deployment) || !deployment.value.hosted) {
+      return;
+    }
+
+    const billingAccounts = yield* Effect.serviceOption(BillingAccounts);
+
+    if (Option.isNone(billingAccounts)) {
+      return yield* Effect.die(
+        new Error(
+          "BillingAccounts service is required when MAILQUILT_HOSTED=true"
+        )
+      );
+    }
+
+    const now = yield* DateTime.now;
+
+    yield* billingAccounts.value.checkSendVolume(mode, now);
+  });
+
+/**
+ * Blocks starting or scheduling a new Campaign once the hosted Billing Account
+ * (or Agency Organization) reaches 100% of its monthly send allowance.
+ * Completely inert (zero DB queries) when `MAILQUILT_HOSTED=false`.
+ */
+export const requireCampaignVolumeAvailable = checkHostedSendVolume("campaign");
+
+/**
+ * Enforces the 110% soft buffer for Transactional Messages, active Automation
+ * Send Steps, and double opt-in confirmations on hosted installs. Completely
+ * inert (zero DB queries) when `MAILQUILT_HOSTED=false`.
+ */
+export const requireSoftBufferVolumeAvailable =
+  checkHostedSendVolume("soft_buffer");
+
+/**
+ * Atomically increments monthly accepted send volume for `CurrentOrganization`
+ * after a Provider accepts an email, and dispatches any newly claimed 80% or
+ * 100% owner alert email via the System Mailer. Completely inert (zero DB
+ * writes, zero queries, zero emails) when `MAILQUILT_HOSTED=false`.
+ */
+export const recordHostedAcceptedSend = Effect.gen(
+  function* recordAcceptedHostedSend() {
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+
+    if (Option.isNone(deployment) || !deployment.value.hosted) {
+      return;
+    }
+
+    const billingAccounts = yield* Effect.serviceOption(BillingAccounts);
+
+    if (Option.isNone(billingAccounts)) {
+      return yield* Effect.die(
+        new Error(
+          "BillingAccounts service is required when MAILQUILT_HOSTED=true"
+        )
+      );
+    }
+
+    const now = yield* DateTime.now;
+    const claimedAlert = yield* billingAccounts.value.recordAcceptedSend(now);
+
+    if (Option.isNone(claimedAlert)) {
+      return;
+    }
+
+    const mailer = yield* Effect.serviceOption(SystemMailer);
+
+    if (Option.isNone(mailer)) {
+      return;
+    }
+
+    const alert = claimedAlert.value;
+
+    for (const to of alert.ownerEmails) {
+      yield* sendBillingUsageAlertEmail({
+        allowance: alert.allowance,
+        organizationName: alert.organizationName,
+        plan: alert.plan,
+        scope: alert.scope,
+        sentCount: alert.sentCount,
+        softBufferLimit: alert.softBufferLimit,
+        threshold: alert.threshold,
+        to,
+      }).pipe(Effect.provideService(SystemMailer, mailer.value));
+    }
+  }
+);
+
+/** Returns billing state and current-period usage summary for `CurrentOrganization` (`null` on self-hosted). */
 export const getOrganizationBilling = Effect.gen(
   function* readOrganizationBilling() {
     const { hosted } = yield* DeploymentMode;
@@ -338,11 +494,14 @@ export const getOrganizationBilling = Effect.gen(
         billingAccount: null,
         billingConfigured: false,
         hosted: false,
+        usage: null,
       });
     }
 
     const billingAccounts = yield* BillingAccounts;
-    const record = yield* billingAccounts.forCurrentOrganization;
+    const user = yield* CurrentUser;
+    const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
 
     return new OrganizationBilling({
       billingAccount: Option.match(record, {
@@ -351,6 +510,10 @@ export const getOrganizationBilling = Effect.gen(
       }),
       billingConfigured: provider.configured,
       hosted: true,
+      usage: Option.match(record, {
+        onNone: () => null,
+        onSome: (found) => found.usage,
+      }),
     });
   }
 );
@@ -374,8 +537,9 @@ export const createBillingCheckout = (input: {
     const user = yield* CurrentUser;
     const publicUrl = yield* PublicUrl;
     const billingAccounts = yield* BillingAccounts;
+    const now = yield* DateTime.now;
 
-    const record = yield* billingAccounts.forCurrentOrganization;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
 
     if (Option.isNone(record)) {
       return yield* new OrganizationNotFound();
@@ -416,7 +580,9 @@ export const createBillingPortal = Effect.gen(function* openBillingPortal() {
   }
 
   const billingAccounts = yield* BillingAccounts;
-  const record = yield* billingAccounts.forCurrentOrganization;
+  const user = yield* CurrentUser;
+  const now = yield* DateTime.now;
+  const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
 
   if (Option.isNone(record)) {
     return yield* new OrganizationNotFound();
@@ -450,7 +616,9 @@ export const updateBillingPlan = (input: {
     }
 
     const billingAccounts = yield* BillingAccounts;
-    const record = yield* billingAccounts.forCurrentOrganization;
+    const user = yield* CurrentUser;
+    const now = yield* DateTime.now;
+    const record = yield* billingAccounts.forCurrentOrganization(now, user.id);
 
     if (Option.isNone(record)) {
       return yield* new OrganizationNotFound();
@@ -485,15 +653,15 @@ export const updateBillingPlan = (input: {
       providerSubscriptionId,
     });
 
-    const now = yield* DateTime.now;
+    const updatedAt = yield* DateTime.now;
 
-    const updated = yield* billingAccounts
+    yield* billingAccounts
       .updateSubscriptionPlan({
         billingAccountId: account.id,
         billingInterval: input.billingInterval,
         extraOrganizations: input.extraOrganizations,
         extraVolumeBlocks: input.extraVolumeBlocks,
-        now,
+        now: updatedAt,
         plan: input.plan,
       })
       .pipe(
@@ -502,12 +670,32 @@ export const updateBillingPlan = (input: {
         )
       );
 
-    return new OrganizationBilling({
-      billingAccount: updated,
-      billingConfigured: true,
-      hosted: true,
-    });
+    return yield* getOrganizationBilling;
   });
+
+/**
+ * Records an owner's request for one-time >10M/month high-volume account
+ * verification so instance admins see pending requests in `/instance`.
+ */
+export const requestHighVolumeVerification = Effect.gen(
+  function* requestHighVolumeReview() {
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return yield* new BillingNotConfigured();
+    }
+
+    const billingAccounts = yield* BillingAccounts;
+    const now = yield* DateTime.now;
+    const recorded = yield* billingAccounts.requestHighVolumeVerification(now);
+
+    if (!recorded) {
+      return yield* new OrganizationNotFound();
+    }
+
+    return yield* getOrganizationBilling;
+  }
+);
 
 /**
  * Verifies, atomically deduplicates, and applies an incoming Merchant of Record
@@ -554,12 +742,13 @@ export const receiveBillingWebhook = (
     return applied.status;
   });
 
-/** Lists every hosted Billing Account, for instance-admin oversight. */
+/** Lists every hosted Billing Account with current-period usage, for instance-admin oversight. */
 export const listAllBillingAccounts = Effect.gen(
   function* listInstanceBillingAccounts() {
     const billingAccounts = yield* BillingAccounts;
+    const now = yield* DateTime.now;
 
-    return yield* billingAccounts.listAll;
+    return yield* billingAccounts.listAll(now);
   }
 );
 

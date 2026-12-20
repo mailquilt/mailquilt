@@ -742,6 +742,27 @@ export const deleteOrganizationRows = (
       }
     }
 
+    yield* deleteInBatches(() =>
+      executeBatchDelete(sql`
+        with doomed as (
+          select billing_account_id, organization_id, period_start
+          from billing_usage_periods
+          where organization_id = ${organizationId}
+          order by billing_account_id asc, period_start asc
+          limit ${ORGANIZATION_DELETE_BATCH_SIZE}
+        ),
+        removed as (
+          delete from billing_usage_periods as bup
+          using doomed as d
+          where bup.billing_account_id = d.billing_account_id
+            and bup.organization_id = d.organization_id
+            and bup.period_start = d.period_start
+          returning 1
+        )
+        select count(*)::int as deleted from removed
+      `)
+    );
+
     yield* db
       .delete(organizations)
       .where(eq(organizations.id, organizationId))

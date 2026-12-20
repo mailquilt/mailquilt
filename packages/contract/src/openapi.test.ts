@@ -115,6 +115,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "billing.createCheckout",
   "billing.createPortal",
   "billing.get",
+  "billing.requestHighVolumeVerification",
   "billing.updatePlan",
   "campaigns.testSend",
   "contacts.export",

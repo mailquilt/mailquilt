@@ -90,6 +90,8 @@ describe("schema and migrations sync", () => {
       "billing_accounts_provider_customer_id_key",
       "billing_accounts_provider_subscription_id_key",
       "billing_accounts_status_idx",
+      "billing_usage_periods_account_period_idx",
+      "billing_usage_periods_organization_id_idx",
       "billing_webhook_events_processed_at_idx",
       "campaign_lists_organization_id_list_id_idx",
       "campaign_recipients_organization_id_contact_id_idx",

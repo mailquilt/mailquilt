@@ -891,6 +891,8 @@ export {
   billingPaymentFailedEmailContent,
   billingReadOnlyReminderEmailContent,
   billingReadOnlyReminderEmailSubject,
+  billingUsageAlertEmailContent,
+  billingUsageAlertEmailSubject,
   campaignAutoPausedEmailContent,
   campaignAutoPausedEmailSubject,
   EMAIL_LOGO_PATH,
@@ -976,9 +978,11 @@ export { isLikelyMachineOpen } from "./machine-open.ts";
 export {
   BillingIntervalSchema,
   BillingStatusSchema,
+  billingUsagePeriodFor,
   CreateBillingCheckoutInput,
   ExtraOrganizations,
   ExtraVolumeBlocks,
+  hasReachedUsageThreshold,
   monthlySendLimitFor,
   organizationLimitFor,
   PAST_DUE_GRACE_DAYS,
@@ -987,6 +991,7 @@ export {
   READ_ONLY_RETENTION_DAYS,
   SetBillingAccountBetaInput,
   SetBillingAccountHighVolumeVerificationInput,
+  softBufferLimitFor,
   TRIAL_DURATION_DAYS,
   UpdateBillingPlanInput,
 } from "./billing.ts";
@@ -999,7 +1004,11 @@ export { BillingPortalSession } from "./billing-portal-session.ts";
 
 export { InstanceBillingAccount } from "./instance-billing-account.ts";
 
+export { AgencyOrganizationUsage } from "./agency-organization-usage.ts";
+
 export { OrganizationBilling } from "./organization-billing.ts";
+
+export { OrganizationBillingUsage } from "./organization-billing-usage.ts";
 
 export type {
   BillingInterval,
@@ -1007,6 +1016,7 @@ export type {
   BillingStatus,
   Plan,
   ReadOnlyReminderDay,
+  UsageAlertThreshold,
 } from "./billing.ts";
 
 export { BillingAccountNotFound } from "./billing-account-not-found.ts";
@@ -1019,4 +1029,10 @@ export { BillingPlanChangeNotAllowed } from "./billing-plan-change-not-allowed.t
 
 export { BillingProviderUnavailable } from "./billing-provider-unavailable.ts";
 
+export { HighVolumeVerificationRequired } from "./high-volume-verification-required.ts";
+
 export { OrganizationLimitReached } from "./organization-limit-reached.ts";
+
+export { PlanVolumeLimitReached } from "./plan-volume-limit-reached.ts";
+
+export type { PlanVolumeLimitScope } from "./plan-volume-limit-reached.ts";

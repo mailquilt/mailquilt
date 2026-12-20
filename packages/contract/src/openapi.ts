@@ -157,6 +157,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "billing.createCheckout",
   "billing.createPortal",
   "billing.get",
+  "billing.requestHighVolumeVerification",
   "billing.updatePlan",
   "campaigns.testSend",
   "contacts.export",
@@ -260,6 +261,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).",
       summary: "Update billing Plan and add-ons",
+    },
+  ],
+  [
+    "billing.requestHighVolumeVerification",
+    {
+      description:
+        "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).",
+      summary: "Request high-volume verification",
     },
   ],
   [

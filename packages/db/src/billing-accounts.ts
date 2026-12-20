@@ -1,30 +1,38 @@
 import { BillingAccounts, currentOrganizationId } from "@repo/core";
 import type {
   AppliedBillingWebhookResult,
+  BillingUsageAlert,
   BillingWebhookEvent,
   DueReadOnlyReminder,
   PurgedBillingOrganization,
 } from "@repo/core";
 import {
+  AgencyOrganizationUsage,
   BillingAccount,
   BillingAccountIdSchema,
   BillingAccountNotFound,
   BillingAccountReadOnly,
   BillingPlanChangeNotAllowed,
   BillingStatusSchema,
+  billingUsagePeriodFor,
+  hasReachedUsageThreshold,
+  HighVolumeVerificationRequired,
   InstanceBillingAccount,
   monthlySendLimitFor,
   newBillingAccountId,
   newMemberId,
   newOrganizationId,
   Organization,
+  OrganizationBillingUsage,
   OrganizationIdSchema,
   organizationLimitFor,
   OrganizationLimitReached,
   PAST_DUE_GRACE_DAYS,
   perOrganizationMonthlySendLimitFor,
   PlanSchema,
+  PlanVolumeLimitReached,
   READ_ONLY_RETENTION_DAYS,
+  softBufferLimitFor,
   TRIAL_DURATION_DAYS,
 } from "@repo/domain";
 import type { Plan, ReadOnlyReminderDay } from "@repo/domain";
@@ -45,6 +53,7 @@ import { deleteOrganizationRows } from "./delete-organization-rows.ts";
 import {
   automations,
   billingAccounts,
+  billingUsagePeriods,
   billingWebhookEvents,
   campaigns,
   members,
@@ -53,6 +62,24 @@ import {
 } from "./schema.ts";
 
 const DAY_MILLIS = 86_400_000;
+
+const toSafeCount = (value: bigint | number | string | null | undefined) => {
+  if (value === null || value === undefined) {
+    return 0;
+  }
+
+  const parsed = Number(value);
+
+  return Number.isSafeInteger(parsed) ? parsed : 0;
+};
+
+const decodeAgencyOrganizationUsage = Schema.decodeUnknownEffect(
+  AgencyOrganizationUsage
+);
+
+const decodeOrganizationBillingUsage = Schema.decodeUnknownEffect(
+  OrganizationBillingUsage
+);
 
 const decodeBillingAccount = Schema.decodeUnknownEffect(BillingAccount);
 
@@ -80,6 +107,7 @@ interface RawBillingAccountRow {
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
   readonly graceEndsAt: Date | null;
+  readonly highVolumeVerificationRequestedAt: Date | null;
   readonly highVolumeVerifiedAt: Date | null;
   readonly id: string;
   readonly ownerUserId: string | null;
@@ -119,6 +147,9 @@ const buildBillingAccountPayload = (
       graceEndsAt: toNullableUtc(row.graceEndsAt),
       hasProviderCustomer: row.providerCustomerId !== null,
       hasProviderSubscription: row.providerSubscriptionId !== null,
+      highVolumeVerificationRequestedAt: toNullableUtc(
+        row.highVolumeVerificationRequestedAt
+      ),
       highVolumeVerifiedAt: toNullableUtc(row.highVolumeVerifiedAt),
       id: row.id,
       monthlySendLimit: monthlySendLimitFor(limitsInput),
@@ -139,16 +170,19 @@ const buildBillingAccountPayload = (
 const decodeInstanceRow = (
   row: RawBillingAccountRow,
   organizationCount: number,
-  ownerEmail: string | null
+  ownerEmail: string | null,
+  sentCount: number
 ) =>
   Effect.gen(function* toInstanceDto() {
     const base = yield* buildBillingAccountPayload(row, organizationCount);
 
     return yield* decodeInstanceBillingAccount({
       ...base,
+      monthlyAllowance: base.monthlySendLimit,
       ownerEmail,
       providerCustomerId: row.providerCustomerId,
       providerSubscriptionId: row.providerSubscriptionId,
+      sentCount,
     });
   });
 
@@ -281,6 +315,528 @@ export const BillingAccountsLive = Layer.effect(
           Effect.map(({ rows }) => rows[0]?.count ?? 0),
           Effect.orDie
         );
+
+    const sumSentCountForAccountPeriod = (
+      billingAccountId: string,
+      periodStart: Date
+    ) =>
+      db
+        .execute<{ readonly total: string | number | null }>(sql`
+          select coalesce(sum(sent_count), 0)::bigint as total
+          from billing_usage_periods
+          where billing_account_id = ${billingAccountId}
+            and period_start = ${periodStart}
+        `)
+        .pipe(
+          Effect.map(({ rows }) => toSafeCount(rows[0]?.total)),
+          Effect.orDie
+        );
+
+    const orgPeriodUsageRow = (
+      billingAccountId: string,
+      organizationId: string,
+      periodStart: Date
+    ) =>
+      db
+        .select({
+          alert80SentAt: billingUsagePeriods.alert80SentAt,
+          alert100SentAt: billingUsagePeriods.alert100SentAt,
+          sentCount: billingUsagePeriods.sentCount,
+        })
+        .from(billingUsagePeriods)
+        .where(
+          and(
+            eq(billingUsagePeriods.billingAccountId, billingAccountId),
+            eq(billingUsagePeriods.organizationId, organizationId),
+            eq(billingUsagePeriods.periodStart, periodStart)
+          )
+        )
+        .pipe(
+          Effect.map(([row]) => row),
+          Effect.orDie
+        );
+
+    const ownerEmailsForOrganizationAndBillingAccount = (
+      organizationId: string,
+      ownerUserId: string | null
+    ) =>
+      Effect.gen(function* collectOrgAndAccountOwnerEmails() {
+        const seen = new Set<string>();
+        const emails: string[] = [];
+
+        if (ownerUserId !== null) {
+          const [primary] = yield* db
+            .select({ email: users.email })
+            .from(users)
+            .where(eq(users.id, ownerUserId))
+            .pipe(Effect.orDie);
+
+          if (primary !== undefined) {
+            const lower = primary.email.toLowerCase();
+
+            if (!seen.has(lower)) {
+              seen.add(lower);
+              emails.push(primary.email);
+            }
+          }
+        }
+
+        const orgOwners = yield* db
+          .select({ email: users.email })
+          .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
+          .where(
+            and(
+              eq(members.organizationId, organizationId),
+              eq(members.role, "owner")
+            )
+          )
+          .orderBy(asc(members.createdAt), asc(members.id))
+          .pipe(Effect.orDie);
+
+        for (const row of orgOwners) {
+          const lower = row.email.toLowerCase();
+
+          if (!seen.has(lower)) {
+            seen.add(lower);
+            emails.push(row.email);
+          }
+        }
+
+        return emails;
+      });
+
+    const clearAlertsBelowNewThresholds = (
+      accountRow: RawBillingAccountRow,
+      now: DateTime.Utc
+    ) =>
+      Effect.gen(function* resetClearedUsageAlerts() {
+        const plan = yield* decodePlan(accountRow.plan).pipe(Effect.orDie);
+
+        const status = yield* decodeStatus(accountRow.status).pipe(
+          Effect.orDie
+        );
+
+        const limits = {
+          betaMonthlyLimit: accountRow.betaMonthlyLimit,
+          extraVolumeBlocks: accountRow.extraVolumeBlocks,
+          plan,
+          status,
+        };
+
+        const period = billingUsagePeriodFor(
+          {
+            createdAt: accountRow.createdAt,
+            status,
+            trialEndsAt: accountRow.trialEndsAt,
+          },
+          now
+        );
+
+        const combinedAllowance = monthlySendLimitFor(limits);
+        const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
+
+        const combinedSent = yield* sumSentCountForAccountPeriod(
+          accountRow.id,
+          period.periodStart
+        );
+
+        if (perOrgAllowance === null) {
+          if (!hasReachedUsageThreshold(combinedSent, combinedAllowance, 100)) {
+            yield* db
+              .execute(sql`
+                update billing_usage_periods
+                set alert_100_sent_at = null
+                where billing_account_id = ${accountRow.id}
+                  and period_start = ${period.periodStart}
+                  and alert_100_sent_at is not null
+              `)
+              .pipe(Effect.orDie);
+          }
+
+          if (!hasReachedUsageThreshold(combinedSent, combinedAllowance, 80)) {
+            yield* db
+              .execute(sql`
+                update billing_usage_periods
+                set alert_80_sent_at = null
+                where billing_account_id = ${accountRow.id}
+                  and period_start = ${period.periodStart}
+                  and alert_80_sent_at is not null
+              `)
+              .pipe(Effect.orDie);
+          }
+
+          return;
+        }
+
+        if (!hasReachedUsageThreshold(combinedSent, combinedAllowance, 100)) {
+          yield* db
+            .execute(sql`
+              update billing_usage_periods
+              set alert_100_sent_at = null
+              where billing_account_id = ${accountRow.id}
+                and period_start = ${period.periodStart}
+                and sent_count < ${perOrgAllowance}
+                and alert_100_sent_at is not null
+            `)
+            .pipe(Effect.orDie);
+        }
+
+        if (!hasReachedUsageThreshold(combinedSent, combinedAllowance, 80)) {
+          yield* db
+            .execute(sql`
+              update billing_usage_periods
+              set alert_80_sent_at = null
+              where billing_account_id = ${accountRow.id}
+                and period_start = ${period.periodStart}
+                and sent_count * 5 < ${perOrgAllowance} * 4
+                and alert_80_sent_at is not null
+            `)
+            .pipe(Effect.orDie);
+        }
+      });
+
+    const loadAgencyBreakdown = (
+      billingAccountId: string,
+      periodStart: Date,
+      perOrgAllowance: number,
+      actingUserId: string,
+      ownerUserId: string | null
+    ) =>
+      Effect.gen(function* readAgencyBreakdown() {
+        const isBillingOwner =
+          ownerUserId !== null && ownerUserId === actingUserId;
+
+        const rows = isBillingOwner
+          ? yield* db
+              .execute<{
+                readonly id: string;
+                readonly name: string;
+                readonly sent_count: string | number | null;
+              }>(sql`
+                select
+                  o.id,
+                  o.name,
+                  coalesce(u.sent_count, 0)::bigint as sent_count
+                from organizations as o
+                left join billing_usage_periods as u
+                  on u.billing_account_id = o.billing_account_id
+                  and u.organization_id = o.id
+                  and u.period_start = ${periodStart}
+                where o.billing_account_id = ${billingAccountId}
+                order by coalesce(u.sent_count, 0) desc, o.name asc, o.id asc
+              `)
+              .pipe(
+                Effect.map((result) => result.rows),
+                Effect.orDie
+              )
+          : yield* db
+              .execute<{
+                readonly id: string;
+                readonly name: string;
+                readonly sent_count: string | number | null;
+              }>(sql`
+                select
+                  o.id,
+                  o.name,
+                  coalesce(u.sent_count, 0)::bigint as sent_count
+                from organizations as o
+                inner join members as m
+                  on m.organization_id = o.id
+                  and m.user_id = ${actingUserId}
+                left join billing_usage_periods as u
+                  on u.billing_account_id = o.billing_account_id
+                  and u.organization_id = o.id
+                  and u.period_start = ${periodStart}
+                where o.billing_account_id = ${billingAccountId}
+                order by coalesce(u.sent_count, 0) desc, o.name asc, o.id asc
+              `)
+              .pipe(
+                Effect.map((result) => result.rows),
+                Effect.orDie
+              );
+
+        return yield* pipe(
+          rows,
+          Effect.forEach((row) =>
+            decodeAgencyOrganizationUsage({
+              allowance: perOrgAllowance,
+              organizationId: row.id,
+              organizationName: row.name,
+              sentCount: toSafeCount(row.sent_count),
+            })
+          ),
+          Effect.orDie
+        );
+      });
+
+    const claimAccountScopeAlert = (input: {
+      readonly accountRow: RawBillingAccountRow;
+      readonly allowance: number;
+      readonly nowDate: Date;
+      readonly periodStart: Date;
+      readonly plan: Plan;
+      readonly sentCount: number;
+      readonly threshold: 80 | 100;
+    }) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* claimAccountAlertTx() {
+            yield* db
+              .select({ id: billingAccounts.id })
+              .from(billingAccounts)
+              .where(eq(billingAccounts.id, input.accountRow.id))
+              .for("no key update")
+              .pipe(Effect.orDie);
+
+            const alreadyClaimed =
+              input.threshold === 100
+                ? yield* db
+                    .execute<{ readonly exists: boolean }>(sql`
+                      select exists(
+                        select 1
+                        from billing_usage_periods
+                        where billing_account_id = ${input.accountRow.id}
+                          and period_start = ${input.periodStart}
+                          and alert_100_sent_at is not null
+                      ) as exists
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows[0]?.exists === true),
+                      Effect.orDie
+                    )
+                : yield* db
+                    .execute<{ readonly exists: boolean }>(sql`
+                      select exists(
+                        select 1
+                        from billing_usage_periods
+                        where billing_account_id = ${input.accountRow.id}
+                          and period_start = ${input.periodStart}
+                          and alert_80_sent_at is not null
+                      ) as exists
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows[0]?.exists === true),
+                      Effect.orDie
+                    );
+
+            yield* input.threshold === 100
+              ? db
+                  .execute(sql`
+                    update billing_usage_periods
+                    set
+                      alert_100_sent_at = coalesce(alert_100_sent_at, ${input.nowDate}),
+                      alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
+                    where billing_account_id = ${input.accountRow.id}
+                      and period_start = ${input.periodStart}
+                      and (alert_100_sent_at is null or alert_80_sent_at is null)
+                  `)
+                  .pipe(Effect.orDie)
+              : db
+                  .execute(sql`
+                    update billing_usage_periods
+                    set alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
+                    where billing_account_id = ${input.accountRow.id}
+                      and period_start = ${input.periodStart}
+                      and alert_80_sent_at is null
+                  `)
+                  .pipe(Effect.orDie);
+
+            if (alreadyClaimed) {
+              return Option.none<BillingUsageAlert>();
+            }
+
+            const ownerEmails = yield* ownerEmailsForBillingAccount(
+              input.accountRow.id,
+              input.accountRow.ownerUserId
+            );
+
+            return Option.some<BillingUsageAlert>({
+              allowance: input.allowance,
+              organizationName: null,
+              ownerEmails,
+              plan: input.plan,
+              scope: "account",
+              sentCount: input.sentCount,
+              softBufferLimit: softBufferLimitFor(input.allowance),
+              threshold: input.threshold,
+            });
+          })
+        )
+        .pipe(Effect.orDie);
+
+    const claimAgencyCombinedAlert = (input: {
+      readonly accountRow: RawBillingAccountRow;
+      readonly combinedAllowance: number;
+      readonly combinedSent: number;
+      readonly nowDate: Date;
+      readonly periodStart: Date;
+      readonly perOrgAllowance: number;
+      readonly plan: Plan;
+      readonly threshold: 80 | 100;
+    }) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* claimAgencyCombinedTx() {
+            yield* db
+              .select({ id: billingAccounts.id })
+              .from(billingAccounts)
+              .where(eq(billingAccounts.id, input.accountRow.id))
+              .for("no key update")
+              .pipe(Effect.orDie);
+
+            const priorCombinedClaimed =
+              input.threshold === 100
+                ? yield* db
+                    .execute<{ readonly exists: boolean }>(sql`
+                      select exists(
+                        select 1
+                        from billing_usage_periods
+                        where billing_account_id = ${input.accountRow.id}
+                          and period_start = ${input.periodStart}
+                          and alert_100_sent_at is not null
+                          and sent_count < ${input.perOrgAllowance}
+                      ) as exists
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows[0]?.exists === true),
+                      Effect.orDie
+                    )
+                : yield* db
+                    .execute<{ readonly exists: boolean }>(sql`
+                      select exists(
+                        select 1
+                        from billing_usage_periods
+                        where billing_account_id = ${input.accountRow.id}
+                          and period_start = ${input.periodStart}
+                          and alert_80_sent_at is not null
+                          and sent_count * 5 < ${input.perOrgAllowance} * 4
+                      ) as exists
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows[0]?.exists === true),
+                      Effect.orDie
+                    );
+
+            const updatedCount =
+              input.threshold === 100
+                ? yield* db
+                    .execute<{ readonly organization_id: string }>(sql`
+                      update billing_usage_periods
+                      set
+                        alert_100_sent_at = coalesce(alert_100_sent_at, ${input.nowDate}),
+                        alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
+                      where billing_account_id = ${input.accountRow.id}
+                        and period_start = ${input.periodStart}
+                        and alert_100_sent_at is null
+                      returning organization_id
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows.length),
+                      Effect.orDie
+                    )
+                : yield* db
+                    .execute<{ readonly organization_id: string }>(sql`
+                      update billing_usage_periods
+                      set alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
+                      where billing_account_id = ${input.accountRow.id}
+                        and period_start = ${input.periodStart}
+                        and alert_80_sent_at is null
+                      returning organization_id
+                    `)
+                    .pipe(
+                      Effect.map(({ rows }) => rows.length),
+                      Effect.orDie
+                    );
+
+            if (priorCombinedClaimed || updatedCount === 0) {
+              return Option.none<BillingUsageAlert>();
+            }
+
+            const ownerEmails = yield* ownerEmailsForBillingAccount(
+              input.accountRow.id,
+              input.accountRow.ownerUserId
+            );
+
+            return Option.some<BillingUsageAlert>({
+              allowance: input.combinedAllowance,
+              organizationName: null,
+              ownerEmails,
+              plan: input.plan,
+              scope: "account",
+              sentCount: input.combinedSent,
+              softBufferLimit: softBufferLimitFor(input.combinedAllowance),
+              threshold: input.threshold,
+            });
+          })
+        )
+        .pipe(Effect.orDie);
+
+    const claimAgencyPerOrgAlert = (input: {
+      readonly accountRow: RawBillingAccountRow;
+      readonly nowDate: Date;
+      readonly organizationId: string;
+      readonly organizationName: string;
+      readonly orgSentCount: number;
+      readonly periodStart: Date;
+      readonly perOrgAllowance: number;
+      readonly plan: Plan;
+      readonly threshold: 80 | 100;
+    }) =>
+      Effect.gen(function* claimOrgAlert() {
+        const claimed =
+          input.threshold === 100
+            ? yield* db
+                .execute<{ readonly organization_id: string }>(sql`
+                  update billing_usage_periods
+                  set
+                    alert_100_sent_at = ${input.nowDate},
+                    alert_80_sent_at = coalesce(alert_80_sent_at, ${input.nowDate})
+                  where billing_account_id = ${input.accountRow.id}
+                    and organization_id = ${input.organizationId}
+                    and period_start = ${input.periodStart}
+                    and alert_100_sent_at is null
+                  returning organization_id
+                `)
+                .pipe(
+                  Effect.map(({ rows }) => rows.length > 0),
+                  Effect.orDie
+                )
+            : yield* db
+                .execute<{ readonly organization_id: string }>(sql`
+                  update billing_usage_periods
+                  set alert_80_sent_at = ${input.nowDate}
+                  where billing_account_id = ${input.accountRow.id}
+                    and organization_id = ${input.organizationId}
+                    and period_start = ${input.periodStart}
+                    and alert_80_sent_at is null
+                  returning organization_id
+                `)
+                .pipe(
+                  Effect.map(({ rows }) => rows.length > 0),
+                  Effect.orDie
+                );
+
+        if (!claimed) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        const ownerEmails = yield* ownerEmailsForOrganizationAndBillingAccount(
+          input.organizationId,
+          input.accountRow.ownerUserId
+        );
+
+        return Option.some<BillingUsageAlert>({
+          allowance: input.perOrgAllowance,
+          organizationName: input.organizationName,
+          ownerEmails,
+          plan: input.plan,
+          scope: "organization",
+          sentCount: input.orgSentCount,
+          softBufferLimit: softBufferLimitFor(input.perOrgAllowance),
+          threshold: input.threshold,
+        });
+      });
 
     const ownerEmailsForBillingAccount = (
       billingAccountId: string,
@@ -505,6 +1061,7 @@ export const BillingAccountsLive = Layer.effect(
     const applyActivationWebhook = (
       target: RawBillingAccountRow,
       event: ActivationWebhookEvent,
+      now: DateTime.Utc,
       nowDate: Date
     ) =>
       Effect.gen(function* applyActivation() {
@@ -521,7 +1078,7 @@ export const BillingAccountsLive = Layer.effect(
         const nextStatus =
           event._tag === "subscription_updated" ? target.status : "active";
 
-        yield* db
+        const [updated] = yield* db
           .update(billingAccounts)
           .set(
             nextStatus === "active"
@@ -551,7 +1108,12 @@ export const BillingAccountsLive = Layer.effect(
                 }
           )
           .where(eq(billingAccounts.id, target.id))
+          .returning()
           .pipe(Effect.orDie);
+
+        if (updated !== undefined) {
+          yield* clearAlertsBelowNewThresholds(updated, now);
+        }
 
         return {
           notification: null,
@@ -761,43 +1323,123 @@ export const BillingAccountsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
-      forCurrentOrganization: Effect.gen(function* readCurrentOrgBilling() {
-        const organizationId = yield* currentOrganizationId;
+      forCurrentOrganization: (now, actingUserId) =>
+        Effect.gen(function* readCurrentOrgBilling() {
+          const organizationId = yield* currentOrganizationId;
 
-        const [joined] = yield* db
-          .select({
-            account: billingAccounts,
-            ownerEmail: users.email,
-          })
-          .from(organizations)
-          .innerJoin(
-            billingAccounts,
-            eq(billingAccounts.id, organizations.billingAccountId)
-          )
-          .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
-          .where(eq(organizations.id, organizationId))
-          .pipe(Effect.orDie);
+          const [joined] = yield* db
+            .select({
+              account: billingAccounts,
+              ownerEmail: users.email,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
 
-        if (joined === undefined) {
-          return Option.none();
-        }
+          if (joined === undefined) {
+            return Option.none();
+          }
 
-        const count = yield* countOrganizations(joined.account.id);
+          const count = yield* countOrganizations(joined.account.id);
 
-        const payload = yield* buildBillingAccountPayload(
-          joined.account,
-          count
-        ).pipe(Effect.orDie);
+          const payload = yield* buildBillingAccountPayload(
+            joined.account,
+            count
+          ).pipe(Effect.orDie);
 
-        const account = yield* decodeBillingAccount(payload).pipe(Effect.orDie);
+          const account = yield* decodeBillingAccount(payload).pipe(
+            Effect.orDie
+          );
 
-        return Option.some({
-          account,
-          ownerEmail: joined.ownerEmail,
-          providerCustomerId: joined.account.providerCustomerId,
-          providerSubscriptionId: joined.account.providerSubscriptionId,
-        });
-      }),
+          const period = billingUsagePeriodFor(
+            {
+              createdAt: joined.account.createdAt,
+              status: account.status,
+              trialEndsAt: joined.account.trialEndsAt,
+            },
+            now
+          );
+
+          const orgUsageRow = yield* orgPeriodUsageRow(
+            joined.account.id,
+            organizationId,
+            period.periodStart
+          );
+
+          const orgSentCount = toSafeCount(orgUsageRow?.sentCount);
+          const combinedAllowance = account.monthlySendLimit;
+          const perOrgAllowance = account.perOrganizationMonthlySendLimit;
+
+          const combinedSentCount = yield* sumSentCountForAccountPeriod(
+            joined.account.id,
+            period.periodStart
+          );
+
+          const usagePayload =
+            perOrgAllowance === null
+              ? {
+                  alert80SentAt: toNullableUtc(
+                    orgUsageRow?.alert80SentAt ?? null
+                  ),
+                  alert100SentAt: toNullableUtc(
+                    orgUsageRow?.alert100SentAt ?? null
+                  ),
+                  combinedAllowance: null,
+                  combinedSentCount: null,
+                  combinedSoftBufferLimit: null,
+                  highVolumeVerificationRequestedAt:
+                    account.highVolumeVerificationRequestedAt,
+                  monthlyAllowance: combinedAllowance,
+                  organizationBreakdown: null,
+                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
+                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
+                  sentCount: combinedSentCount,
+                  softBufferLimit: softBufferLimitFor(combinedAllowance),
+                }
+              : {
+                  alert80SentAt: toNullableUtc(
+                    orgUsageRow?.alert80SentAt ?? null
+                  ),
+                  alert100SentAt: toNullableUtc(
+                    orgUsageRow?.alert100SentAt ?? null
+                  ),
+                  combinedAllowance,
+                  combinedSentCount,
+                  combinedSoftBufferLimit:
+                    softBufferLimitFor(combinedAllowance),
+                  highVolumeVerificationRequestedAt:
+                    account.highVolumeVerificationRequestedAt,
+                  monthlyAllowance: perOrgAllowance,
+                  organizationBreakdown: yield* loadAgencyBreakdown(
+                    joined.account.id,
+                    period.periodStart,
+                    perOrgAllowance,
+                    actingUserId,
+                    joined.account.ownerUserId
+                  ),
+                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
+                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
+                  sentCount: orgSentCount,
+                  softBufferLimit: softBufferLimitFor(perOrgAllowance),
+                };
+
+          const usage = yield* decodeOrganizationBillingUsage(
+            usagePayload
+          ).pipe(Effect.orDie);
+
+          return Option.some({
+            account,
+            ownerEmail: joined.ownerEmail,
+            providerCustomerId: joined.account.providerCustomerId,
+            providerSubscriptionId: joined.account.providerSubscriptionId,
+            usage,
+          });
+        }),
 
       isCurrentOrganizationReadOnly: Effect.gen(function* currentOrgReadOnly() {
         const organizationId = yield* currentOrganizationId;
@@ -856,6 +1498,331 @@ export const BillingAccountsLive = Layer.effect(
           return Option.some({ plan, status });
         }),
 
+      checkSendVolume: (mode, now) =>
+        Effect.gen(function* checkCurrentOrgSendVolume() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [joined] = yield* db
+            .select({ account: billingAccounts })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (joined === undefined) {
+            return;
+          }
+
+          const { account } = joined;
+          const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
+          const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
+
+          const limits = {
+            betaMonthlyLimit: account.betaMonthlyLimit,
+            extraVolumeBlocks: account.extraVolumeBlocks,
+            plan,
+            status,
+          };
+
+          const period = billingUsagePeriodFor(
+            {
+              createdAt: account.createdAt,
+              status,
+              trialEndsAt: account.trialEndsAt,
+            },
+            now
+          );
+
+          const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
+          const combinedAllowance = monthlySendLimitFor(limits);
+
+          if (perOrgAllowance !== null) {
+            const orgUsage = yield* orgPeriodUsageRow(
+              account.id,
+              organizationId,
+              period.periodStart
+            );
+
+            const orgSentCount = toSafeCount(orgUsage?.sentCount);
+
+            const perOrgLimit =
+              mode === "campaign"
+                ? perOrgAllowance
+                : softBufferLimitFor(perOrgAllowance);
+
+            if (orgSentCount >= perOrgLimit) {
+              return yield* new PlanVolumeLimitReached({
+                allowance: perOrgAllowance,
+                limit: perOrgLimit,
+                plan,
+                scope: "organization",
+                sentCount: orgSentCount,
+              });
+            }
+          }
+
+          const combinedSentCount = yield* sumSentCountForAccountPeriod(
+            account.id,
+            period.periodStart
+          );
+
+          const combinedLimit =
+            mode === "campaign"
+              ? combinedAllowance
+              : softBufferLimitFor(combinedAllowance);
+
+          if (combinedSentCount >= combinedLimit) {
+            return yield* new PlanVolumeLimitReached({
+              allowance: combinedAllowance,
+              limit: combinedLimit,
+              plan,
+              scope: "account",
+              sentCount: combinedSentCount,
+            });
+          }
+        }),
+
+      recordAcceptedSend: (now) =>
+        Effect.gen(function* recordCurrentOrgAcceptedSend() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [joined] = yield* db
+            .select({
+              account: billingAccounts,
+              organizationName: organizations.name,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (joined === undefined) {
+            return Option.none<BillingUsageAlert>();
+          }
+
+          const { account, organizationName } = joined;
+          const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
+          const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
+
+          const limits = {
+            betaMonthlyLimit: account.betaMonthlyLimit,
+            extraVolumeBlocks: account.extraVolumeBlocks,
+            plan,
+            status,
+          };
+
+          const period = billingUsagePeriodFor(
+            {
+              createdAt: account.createdAt,
+              status,
+              trialEndsAt: account.trialEndsAt,
+            },
+            now
+          );
+
+          const nowDate = DateTime.toDateUtc(now);
+
+          const { rows } = yield* db
+            .execute<{
+              readonly alert80SentAt: Date | null;
+              readonly alert100SentAt: Date | null;
+              readonly sentCount: string | number;
+            }>(sql`
+              insert into billing_usage_periods (
+                billing_account_id,
+                organization_id,
+                period_start,
+                period_end,
+                sent_count
+              )
+              values (
+                ${account.id},
+                ${organizationId},
+                ${period.periodStart},
+                ${period.periodEnd},
+                1
+              )
+              on conflict (billing_account_id, organization_id, period_start)
+              do update set
+                sent_count = billing_usage_periods.sent_count + 1,
+                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
+              returning
+                sent_count as "sentCount",
+                alert_80_sent_at as "alert80SentAt",
+                alert_100_sent_at as "alert100SentAt"
+            `)
+            .pipe(Effect.orDie);
+
+          const [incremented] = rows;
+
+          if (incremented === undefined) {
+            return Option.none<BillingUsageAlert>();
+          }
+
+          const orgSentCount = toSafeCount(incremented.sentCount);
+          const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
+          const combinedAllowance = monthlySendLimitFor(limits);
+
+          const combinedSentCount = yield* sumSentCountForAccountPeriod(
+            account.id,
+            period.periodStart
+          );
+
+          if (perOrgAllowance === null) {
+            if (
+              incremented.alert100SentAt === null &&
+              hasReachedUsageThreshold(
+                combinedSentCount,
+                combinedAllowance,
+                100
+              )
+            ) {
+              return yield* claimAccountScopeAlert({
+                accountRow: account,
+                allowance: combinedAllowance,
+                nowDate,
+                periodStart: period.periodStart,
+                plan,
+                sentCount: combinedSentCount,
+                threshold: 100,
+              });
+            }
+
+            if (
+              incremented.alert80SentAt === null &&
+              hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
+            ) {
+              return yield* claimAccountScopeAlert({
+                accountRow: account,
+                allowance: combinedAllowance,
+                nowDate,
+                periodStart: period.periodStart,
+                plan,
+                sentCount: combinedSentCount,
+                threshold: 80,
+              });
+            }
+
+            return Option.none<BillingUsageAlert>();
+          }
+
+          if (
+            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 100)
+          ) {
+            const combinedClaim = yield* claimAgencyCombinedAlert({
+              accountRow: account,
+              combinedAllowance,
+              combinedSent: combinedSentCount,
+              nowDate,
+              periodStart: period.periodStart,
+              perOrgAllowance,
+              plan,
+              threshold: 100,
+            });
+
+            if (Option.isSome(combinedClaim)) {
+              return combinedClaim;
+            }
+          }
+
+          if (
+            incremented.alert100SentAt === null &&
+            hasReachedUsageThreshold(orgSentCount, perOrgAllowance, 100)
+          ) {
+            return yield* claimAgencyPerOrgAlert({
+              accountRow: account,
+              nowDate,
+              organizationId,
+              organizationName,
+              orgSentCount,
+              periodStart: period.periodStart,
+              perOrgAllowance,
+              plan,
+              threshold: 100,
+            });
+          }
+
+          if (
+            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
+          ) {
+            const combinedClaim = yield* claimAgencyCombinedAlert({
+              accountRow: account,
+              combinedAllowance,
+              combinedSent: combinedSentCount,
+              nowDate,
+              periodStart: period.periodStart,
+              perOrgAllowance,
+              plan,
+              threshold: 80,
+            });
+
+            if (Option.isSome(combinedClaim)) {
+              return combinedClaim;
+            }
+          }
+
+          if (
+            incremented.alert80SentAt === null &&
+            hasReachedUsageThreshold(orgSentCount, perOrgAllowance, 80)
+          ) {
+            return yield* claimAgencyPerOrgAlert({
+              accountRow: account,
+              nowDate,
+              organizationId,
+              organizationName,
+              orgSentCount,
+              periodStart: period.periodStart,
+              perOrgAllowance,
+              plan,
+              threshold: 80,
+            });
+          }
+
+          return Option.none<BillingUsageAlert>();
+        }),
+
+      requestHighVolumeVerification: (now) =>
+        Effect.gen(function* recordHighVolumeRequest() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [orgRow] = yield* db
+            .select({ billingAccountId: organizations.billingAccountId })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (orgRow === undefined || orgRow.billingAccountId === null) {
+            return false;
+          }
+
+          const nowDate = DateTime.toDateUtc(now);
+
+          const updated = yield* db
+            .execute<{ readonly id: string }>(sql`
+              update billing_accounts
+              set
+                high_volume_verification_requested_at = coalesce(
+                  high_volume_verification_requested_at,
+                  ${nowDate}
+                ),
+                updated_at = ${nowDate}
+              where id = ${orgRow.billingAccountId}
+              returning id
+            `)
+            .pipe(
+              Effect.map(({ rows }) => rows.length > 0),
+              Effect.orDie
+            );
+
+          return updated;
+        }),
+
       updateSubscriptionPlan: (input) =>
         db
           .transaction(() =>
@@ -876,6 +1843,16 @@ export const BillingAccountsLive = Layer.effect(
                 input.extraOrganizations,
                 input.extraVolumeBlocks
               );
+
+              if (
+                addOns.extraVolumeBlocks > 0 &&
+                existing.highVolumeVerifiedAt === null
+              ) {
+                return yield* new HighVolumeVerificationRequired({
+                  detail:
+                    "Purchasing volume blocks above 10M emails/month requires one-time high-volume account verification by an instance admin.",
+                });
+              }
 
               const currentCount = yield* countOrganizations(existing.id);
 
@@ -908,6 +1885,8 @@ export const BillingAccountsLive = Layer.effect(
               if (updated === undefined) {
                 return yield* new BillingAccountNotFound();
               }
+
+              yield* clearAlertsBelowNewThresholds(updated, input.now);
 
               const payload = yield* buildBillingAccountPayload(
                 updated,
@@ -964,7 +1943,12 @@ export const BillingAccountsLive = Layer.effect(
                 event._tag === "subscription_active" ||
                 event._tag === "subscription_updated"
               ) {
-                return yield* applyActivationWebhook(target, event, nowDate);
+                return yield* applyActivationWebhook(
+                  target,
+                  event,
+                  now,
+                  nowDate
+                );
               }
 
               if (event._tag === "subscription_past_due") {
@@ -976,47 +1960,105 @@ export const BillingAccountsLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
-      listAll: Effect.gen(function* listAllBillingAccounts() {
-        const rows = yield* db
-          .select({
-            account: billingAccounts,
-            ownerEmail: users.email,
-          })
-          .from(billingAccounts)
-          .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
-          .orderBy(desc(billingAccounts.createdAt), desc(billingAccounts.id))
-          .pipe(Effect.orDie);
+      listAll: (now) =>
+        Effect.gen(function* listAllBillingAccounts() {
+          const rows = yield* db
+            .select({
+              account: billingAccounts,
+              ownerEmail: users.email,
+            })
+            .from(billingAccounts)
+            .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
+            .orderBy(desc(billingAccounts.createdAt), desc(billingAccounts.id))
+            .pipe(Effect.orDie);
 
-        const countsResult = yield* db
-          .execute<{
-            readonly billing_account_id: string;
-            readonly count: number;
-          }>(sql`
-            select billing_account_id, count(*)::int as count
-            from organizations
-            where billing_account_id is not null
-            group by billing_account_id
-          `)
-          .pipe(Effect.orDie);
+          if (rows.length === 0) {
+            return [];
+          }
 
-        const countsByAccount = new Map<string, number>();
+          const countsResult = yield* db
+            .execute<{
+              readonly billing_account_id: string;
+              readonly count: number;
+            }>(sql`
+              select billing_account_id, count(*)::int as count
+              from organizations
+              where billing_account_id is not null
+              group by billing_account_id
+            `)
+            .pipe(Effect.orDie);
 
-        for (const row of countsResult.rows) {
-          countsByAccount.set(row.billing_account_id, row.count);
-        }
+          const countsByAccount = new Map<string, number>();
 
-        return yield* pipe(
-          rows,
-          Effect.forEach(({ account, ownerEmail }) =>
-            decodeInstanceRow(
-              account,
-              countsByAccount.get(account.id) ?? 0,
-              ownerEmail
-            )
-          ),
-          Effect.orDie
-        );
-      }),
+          for (const row of countsResult.rows) {
+            countsByAccount.set(row.billing_account_id, row.count);
+          }
+
+          const periodPairs: {
+            readonly accountId: string;
+            readonly periodStart: Date;
+          }[] = [];
+
+          for (const { account } of rows) {
+            const status = yield* decodeStatus(account.status).pipe(
+              Effect.orDie
+            );
+
+            const period = billingUsagePeriodFor(
+              {
+                createdAt: account.createdAt,
+                status,
+                trialEndsAt: account.trialEndsAt,
+              },
+              now
+            );
+
+            periodPairs.push({
+              accountId: account.id,
+              periodStart: period.periodStart,
+            });
+          }
+
+          const pairList = sql.join(
+            periodPairs.map(
+              (pair) => sql`(${pair.accountId}, ${pair.periodStart})`
+            ),
+            sql`, `
+          );
+
+          const usageResult = yield* db
+            .execute<{
+              readonly billing_account_id: string;
+              readonly total: string | number | null;
+            }>(sql`
+              select
+                billing_account_id,
+                coalesce(sum(sent_count), 0)::bigint as total
+              from billing_usage_periods
+              where (billing_account_id, period_start) in (${pairList})
+              group by billing_account_id
+            `)
+            .pipe(Effect.orDie);
+
+          const sentByAccount = new Map<string, number>();
+
+          for (const row of usageResult.rows) {
+            sentByAccount.set(row.billing_account_id, toSafeCount(row.total));
+          }
+
+          return yield* pipe(
+            rows,
+            Effect.forEach(({ account, ownerEmail }) =>
+              decodeInstanceRow(
+                account,
+                countsByAccount.get(account.id) ?? 0,
+                ownerEmail,
+                sentByAccount.get(account.id) ?? 0
+              )
+            ),
+            Effect.orDie
+          );
+        }),
 
       setBeta: (billingAccountId, input, now) =>
         db
@@ -1054,7 +2096,27 @@ export const BillingAccountsLive = Layer.effect(
                 );
               }
 
+              yield* clearAlertsBelowNewThresholds(updated, now);
+
               const count = yield* countOrganizations(updated.id);
+
+              const status = yield* decodeStatus(updated.status).pipe(
+                Effect.orDie
+              );
+
+              const period = billingUsagePeriodFor(
+                {
+                  createdAt: updated.createdAt,
+                  status,
+                  trialEndsAt: updated.trialEndsAt,
+                },
+                now
+              );
+
+              const sentCount = yield* sumSentCountForAccountPeriod(
+                updated.id,
+                period.periodStart
+              );
 
               const ownerEmail =
                 updated.ownerUserId === null
@@ -1065,9 +2127,12 @@ export const BillingAccountsLive = Layer.effect(
                       .where(eq(users.id, updated.ownerUserId))
                       .pipe(Effect.orDie))[0]?.email ?? null);
 
-              return yield* decodeInstanceRow(updated, count, ownerEmail).pipe(
-                Effect.orDie
-              );
+              return yield* decodeInstanceRow(
+                updated,
+                count,
+                ownerEmail,
+                sentCount
+              ).pipe(Effect.orDie);
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
@@ -1080,10 +2145,18 @@ export const BillingAccountsLive = Layer.effect(
 
               const [updated] = yield* db
                 .update(billingAccounts)
-                .set({
-                  highVolumeVerifiedAt: verified ? nowDate : null,
-                  updatedAt: nowDate,
-                })
+                .set(
+                  verified
+                    ? {
+                        highVolumeVerifiedAt: nowDate,
+                        updatedAt: nowDate,
+                      }
+                    : {
+                        highVolumeVerificationRequestedAt: null,
+                        highVolumeVerifiedAt: null,
+                        updatedAt: nowDate,
+                      }
+                )
                 .where(eq(billingAccounts.id, billingAccountId))
                 .returning()
                 .pipe(Effect.orDie);
@@ -1094,6 +2167,24 @@ export const BillingAccountsLive = Layer.effect(
 
               const count = yield* countOrganizations(updated.id);
 
+              const status = yield* decodeStatus(updated.status).pipe(
+                Effect.orDie
+              );
+
+              const period = billingUsagePeriodFor(
+                {
+                  createdAt: updated.createdAt,
+                  status,
+                  trialEndsAt: updated.trialEndsAt,
+                },
+                now
+              );
+
+              const sentCount = yield* sumSentCountForAccountPeriod(
+                updated.id,
+                period.periodStart
+              );
+
               const ownerEmail =
                 updated.ownerUserId === null
                   ? null
@@ -1103,9 +2194,12 @@ export const BillingAccountsLive = Layer.effect(
                       .where(eq(users.id, updated.ownerUserId))
                       .pipe(Effect.orDie))[0]?.email ?? null);
 
-              return yield* decodeInstanceRow(updated, count, ownerEmail).pipe(
-                Effect.orDie
-              );
+              return yield* decodeInstanceRow(
+                updated,
+                count,
+                ownerEmail,
+                sentCount
+              ).pipe(Effect.orDie);
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

@@ -177,6 +177,14 @@ const TENANT_ENDPOINT_ROLES = {
       client.billing.createPortal({ params: { organizationId } }),
     role: "owner",
   },
+  "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
+    {
+      call: (client, { organizationId }) =>
+        client.billing.requestHighVolumeVerification({
+          params: { organizationId },
+        }),
+      role: "owner",
+    },
   "PUT /api/organizations/:organizationId/billing/plan": {
     call: (client, { organizationId }) =>
       client.billing.updatePlan({

@@ -638,6 +638,7 @@ export {
   listAllBillingAccounts,
   maintainBillingLifecycle,
   receiveBillingWebhook,
+  requestHighVolumeVerification,
   requireBillingAccountWritable,
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
@@ -646,6 +647,7 @@ export {
 
 export type {
   AppliedBillingWebhookResult,
+  BillingUsageAlert,
   DueReadOnlyReminder,
   PurgedBillingOrganization,
 } from "./billing.ts";

@@ -617,6 +617,10 @@ const API_ENDPOINT_AUTH = {
   "POST /api/organizations/:organizationId/billing/portal": {
     access: "session-only",
   },
+  "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
+    {
+      access: "session-only",
+    },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
   },

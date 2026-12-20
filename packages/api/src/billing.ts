@@ -4,6 +4,7 @@ import {
   createBillingCheckout,
   createBillingPortal,
   getOrganizationBilling,
+  requestHighVolumeVerification,
   updateBillingPlan,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -40,6 +41,12 @@ export const BillingHandlers = HttpApiBuilder.group(
       )
       .handle("updatePlan", ({ params, payload }) =>
         updateBillingPlan(payload).pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("requestHighVolumeVerification", ({ params }) =>
+        requestHighVolumeVerification.pipe(
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

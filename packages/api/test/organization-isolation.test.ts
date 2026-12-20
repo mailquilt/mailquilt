@@ -126,6 +126,11 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { organizationId }: Target
   ) => client.billing.createPortal({ params: { organizationId } }),
+  "POST /api/organizations/:organizationId/billing/high-volume-verification-request":
+    (client: Client, { organizationId }: Target) =>
+      client.billing.requestHighVolumeVerification({
+        params: { organizationId },
+      }),
   "PUT /api/organizations/:organizationId/billing/plan": (
     client: Client,
     { organizationId }: Target

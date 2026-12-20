@@ -48,7 +48,11 @@ import type { Types } from "effect";
 import { advanceAutomationRun } from "./automations.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
-import { isOrganizationBillingReadOnly } from "./billing.ts";
+import {
+  isOrganizationBillingReadOnly,
+  recordHostedAcceptedSend,
+  requireCampaignVolumeAvailable,
+} from "./billing.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -840,6 +844,7 @@ export const scheduleCampaign = (
         return yield* new CampaignNotDraft();
       }
 
+      yield* requireCampaignVolumeAvailable;
       yield* requireCampaignReadyToSend(campaign);
 
       const scheduled = yield* campaigns
@@ -920,6 +925,7 @@ export const sendCampaign = (id: CampaignId) =>
         return yield* new CampaignNotDraft();
       }
 
+      yield* requireCampaignVolumeAvailable;
       yield* requireCampaignReadyToSend(campaign);
 
       const started = yield* campaigns
@@ -1081,6 +1087,15 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
       }
 
       if (yield* isOrganizationBillingReadOnly) {
+        return;
+      }
+
+      const withinVolumeLimit = yield* requireCampaignVolumeAvailable.pipe(
+        Effect.as(true),
+        Effect.catchTag("PlanVolumeLimitReached", () => Effect.succeed(false))
+      );
+
+      if (!withinVolumeLimit) {
         return;
       }
 
@@ -1576,10 +1591,12 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       );
 
     const recordFor = (recipient: QueuedRecipient, sent: SentEmail) =>
-      campaigns.recordOutcome(message.campaignId, {
-        contactId: recipient.contactId,
-        sent,
-      });
+      campaigns
+        .recordOutcome(message.campaignId, {
+          contactId: recipient.contactId,
+          sent,
+        })
+        .pipe(Effect.andThen(recordHostedAcceptedSend));
 
     const failFor = (recipient: QueuedRecipient, failed: SendFailed) =>
       campaigns.recordOutcome(message.campaignId, {

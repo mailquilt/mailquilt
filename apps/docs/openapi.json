@@ -1109,11 +1109,18 @@
             }
           },
           "409": {
-            "description": "BillingPlanChangeNotAllowed",
+            "description": "BillingPlanChangeNotAllowed | HighVolumeVerificationRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HighVolumeVerificationRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -1345,11 +1352,18 @@
             }
           },
           "409": {
-            "description": "BillingPlanChangeNotAllowed",
+            "description": "BillingPlanChangeNotAllowed | HighVolumeVerificationRequired",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BillingPlanChangeNotAllowedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HighVolumeVerificationRequiredEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -1424,6 +1438,88 @@
         },
         "summary": "Update billing Plan and add-ons",
         "description": "Updates an active hosted subscription's Plan, billing interval, extra Organizations, or extra 10M send-volume blocks (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/billing/high-volume-verification-request": {
+      "post": {
+        "tags": ["billing"],
+        "operationId": "billing.requestHighVolumeVerification",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OrganizationBilling",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationBillingEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request high-volume verification",
+        "description": "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/api-keys": {
@@ -14200,11 +14296,14 @@
             }
           },
           "409": {
-            "description": "CampaignNotDraft | NoSubscribedContacts | PostalAddressRequired | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
+            "description": "PlanVolumeLimitReached | CampaignNotDraft | NoSubscribedContacts | PostalAddressRequired | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/CampaignNotDraftEncoded"
                     },
@@ -14344,11 +14443,14 @@
             }
           },
           "409": {
-            "description": "CampaignNotDraft | NoSubscribedContacts | PostalAddressRequired | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
+            "description": "PlanVolumeLimitReached | CampaignNotDraft | NoSubscribedContacts | PostalAddressRequired | SendingDomainRequired | SendingDomainNotReady | TrackingDomainRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/CampaignNotDraftEncoded"
                     },
@@ -16667,11 +16769,14 @@
             }
           },
           "409": {
-            "description": "SendingDomainRequired | SendingDomainNotReady",
+            "description": "PlanVolumeLimitReached | SendingDomainRequired | SendingDomainNotReady",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanVolumeLimitReachedEncoded"
+                    },
                     {
                       "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
                     },
@@ -19368,6 +19473,16 @@
               }
             ]
           },
+          "highVolumeVerificationRequestedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "highVolumeVerifiedAt": {
             "anyOf": [
               {
@@ -19382,17 +19497,15 @@
             "type": "string",
             "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
+          "monthlyAllowance": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "monthlySendLimit": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "organizationCount": {
             "type": "integer",
@@ -19478,6 +19591,11 @@
               }
             ]
           },
+          "sentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "status": {
             "type": "string",
             "enum": ["trialing", "beta", "active", "past_due", "read_only"]
@@ -19504,8 +19622,10 @@
           "extraOrganizations",
           "extraVolumeBlocks",
           "graceEndsAt",
+          "highVolumeVerificationRequestedAt",
           "highVolumeVerifiedAt",
           "id",
+          "monthlyAllowance",
           "monthlySendLimit",
           "organizationCount",
           "organizationLimit",
@@ -19517,6 +19637,7 @@
           "providerCustomerId",
           "providerSubscriptionId",
           "readOnlySince",
+          "sentCount",
           "status",
           "trialEndsAt",
           "updatedAt"
@@ -20837,6 +20958,21 @@
         "required": ["_tag", "name", "detail"],
         "additionalProperties": false
       },
+      "RecipientSuppressedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["RecipientSuppressed"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["hard-bounce", "soft-bounce", "complaint"]
+          }
+        },
+        "required": ["_tag", "reason"],
+        "additionalProperties": false
+      },
       "SendingDomainNotReadyEncoded": {
         "type": "object",
         "properties": {
@@ -20869,19 +21005,45 @@
         "required": ["_tag", "domain"],
         "additionalProperties": false
       },
-      "RecipientSuppressedEncoded": {
+      "PlanVolumeLimitReachedEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["RecipientSuppressed"]
+            "enum": ["PlanVolumeLimitReached"]
           },
-          "reason": {
+          "allowance": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "plan": {
             "type": "string",
-            "enum": ["hard-bounce", "soft-bounce", "complaint"]
+            "enum": ["pro", "scale", "agency"]
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["account", "organization"]
+          },
+          "sentCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
-        "required": ["_tag", "reason"],
+        "required": [
+          "_tag",
+          "allowance",
+          "limit",
+          "plan",
+          "scope",
+          "sentCount"
+        ],
         "additionalProperties": false
       },
       "OrganizationSuspendedEncoded": {
@@ -27116,34 +27278,6 @@
         ],
         "additionalProperties": false
       },
-      "BillingProviderUnavailableEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["BillingProviderUnavailable"]
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "detail"],
-        "additionalProperties": false
-      },
-      "BillingPlanChangeNotAllowedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["BillingPlanChangeNotAllowed"]
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "detail"],
-        "additionalProperties": false
-      },
       "BillingNotConfiguredEncoded": {
         "type": "object",
         "properties": {
@@ -27173,9 +27307,168 @@
           },
           "hosted": {
             "type": "boolean"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganizationBillingUsageEncoded"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "required": ["billingAccount", "billingConfigured", "hosted"],
+        "required": ["billingAccount", "billingConfigured", "hosted", "usage"],
+        "additionalProperties": false
+      },
+      "OrganizationBillingUsageEncoded": {
+        "type": "object",
+        "properties": {
+          "alert80SentAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alert100SentAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "combinedAllowance": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "combinedSentCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "combinedSoftBufferLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "highVolumeVerificationRequestedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthlyAllowance": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "organizationBreakdown": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgencyOrganizationUsageEncoded"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "periodEnd": {
+            "type": "string"
+          },
+          "periodStart": {
+            "type": "string"
+          },
+          "sentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "softBufferLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "alert80SentAt",
+          "alert100SentAt",
+          "combinedAllowance",
+          "combinedSentCount",
+          "combinedSoftBufferLimit",
+          "highVolumeVerificationRequestedAt",
+          "monthlyAllowance",
+          "organizationBreakdown",
+          "periodEnd",
+          "periodStart",
+          "sentCount",
+          "softBufferLimit"
+        ],
+        "additionalProperties": false
+      },
+      "AgencyOrganizationUsageEncoded": {
+        "type": "object",
+        "properties": {
+          "allowance": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "organizationId": {
+            "type": "string",
+            "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "sentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "allowance",
+          "organizationId",
+          "organizationName",
+          "sentCount"
+        ],
         "additionalProperties": false
       },
       "BillingAccountEncoded": {
@@ -27236,6 +27529,16 @@
           "hasProviderSubscription": {
             "type": "boolean"
           },
+          "highVolumeVerificationRequestedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "highVolumeVerifiedAt": {
             "anyOf": [
               {
@@ -27251,16 +27554,9 @@
             "pattern": "^bac_[0-7][0-9a-hjkmnp-tv-z]{25}$"
           },
           "monthlySendLimit": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "organizationCount": {
             "type": "integer",
@@ -27344,6 +27640,7 @@
           "graceEndsAt",
           "hasProviderCustomer",
           "hasProviderSubscription",
+          "highVolumeVerificationRequestedAt",
           "highVolumeVerifiedAt",
           "id",
           "monthlySendLimit",
@@ -27358,6 +27655,48 @@
           "trialEndsAt",
           "updatedAt"
         ],
+        "additionalProperties": false
+      },
+      "BillingProviderUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingProviderUnavailable"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "HighVolumeVerificationRequiredEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["HighVolumeVerificationRequired"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
+      "BillingPlanChangeNotAllowedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["BillingPlanChangeNotAllowed"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
         "additionalProperties": false
       },
       "BillingPortalSessionEncoded": {
