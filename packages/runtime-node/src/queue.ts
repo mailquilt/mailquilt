@@ -15,6 +15,7 @@ import type {
   EventRetention,
   IncomingWebhooks,
   Integrations,
+  MailgunProvider,
   Organizations,
   ProviderConnections,
   ProviderSetupSessions,
@@ -732,6 +733,7 @@ type WorkerPorts =
   | EventRetention
   | IncomingWebhooks
   | Integrations
+  | MailgunProvider
   | Organizations
   | ProviderConnections
   | ProviderSetupSessions

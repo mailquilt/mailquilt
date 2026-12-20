@@ -1,0 +1,74 @@
+---
+title: Connect Mailgun
+description: Connect Mailgun (US or EU) to Mailquilt with verified domain discovery, DKIM import, and automatic HMAC-SHA256 bounce and complaint webhooks.
+---
+
+Mailgun is a native Provider Connection in Mailquilt. Mailquilt connects directly to Mailgun's fixed regional REST API (`api.mailgun.net` for US and `api.eu.mailgun.net` for EU) with zero vendor SDKs, supports 1-click verified domain and DKIM discovery, and automatically registers HMAC-SHA256 bounce and complaint webhooks.
+
+## Prerequisites
+
+- A Mailgun account with a verified sending domain in either the **US** or **EU** region
+- A Mailgun **Account API key** (recommended for domain discovery and 1-click webhook setup) or a narrower **Domain Sending Key** (sends email immediately; webhooks are set up manually)
+- Organization **admin** or **owner** role (and a sign-in within the last 10 minutes to save the connection)
+
+## Connect Mailgun
+
+<Steps>
+  <Step title="Choose Mailgun and select your region">
+    Open **Deliverability → Providers → Connect a provider** and select **Mailgun** from the **Provider** menu.
+
+    Choose the region where your Mailgun domain is hosted:
+
+    - **US** — sends through `api.mailgun.net`
+    - **EU** — sends through `api.eu.mailgun.net`
+
+  </Step>
+
+  <Step title="Paste your Mailgun API key and discover domains">
+    Paste your Mailgun API key from [Mailgun API Security](https://app.mailgun.com/settings/api_security) and click **Check key and discover domains**.
+
+    - **Account API key:** Mailquilt lists your active domains in the selected region, reads their DKIM selectors, and confirms that automatic webhook setup is available. Pick a discovered domain to fill **Sending domain**, **From email**, and automatically register the domain in **Domains**.
+    - **Domain Sending Key:** Mailquilt detects that the key is send-only, lets you enter your **Sending domain** manually, and connects right away without requiring account-wide read permissions.
+
+  </Step>
+
+  <Step title="Connect and configure webhooks">
+    Keep **Configure bounce and complaint webhooks automatically when connecting** checked (enabled by default). When you click **Connect**, Mailquilt:
+
+    1. Reserves the connection's permanent signed webhook URL (`/api/webhooks/mailgun?token=…`).
+    2. Reads your Mailgun account's HTTP webhook signing key and seals it alongside your API key under row-bound AES-256-GCM encryption.
+    3. Appends Mailquilt's URL to Mailgun's `permanent_fail`, `temporary_fail`, and `complained` webhooks without overwriting any existing URLs (respecting Mailgun's 3-URL limit per event).
+
+    If you used a narrow Domain Sending Key or an event already has 3 webhook URLs in Mailgun, Mailquilt still creates the connection in send-only mode so you can finish webhook setup later.
+
+  </Step>
+</Steps>
+
+## Manual webhook setup or repair
+
+Open **Providers → More (`…`) → Bounces and complaints** on any Mailgun connection:
+
+- **Webhook configured:** shows the verified domain and region, lets you click **Re-check or repair webhooks** at any time, and links directly to your domain's Mailgun webhooks screen.
+- **Manual setup (send-only key):** shows the connection's masked signed webhook URL (`POST /api/webhooks/mailgun?token=…`), lets you save your **Mailgun HTTP webhook signing key** manually, or retry automatic setup once an Account API key is saved.
+
+## How bounces and complaints work
+
+Every incoming Mailgun webhook is verified in two layers:
+
+1. **Signed URL token** (`mailgun-notifications` purpose, HKDF-derived from `ENCRYPTION_KEYS`) binding the request to its Organization and Mailgun Provider Connection.
+2. **Mailgun HMAC-SHA256 signature** (`HMAC-SHA256(httpSigningKey, timestamp + token)`) checked with constant-time comparison and a ±15 minute timestamp window, with replay deduplication on `mailgun:<event-id>`.
+
+Verified events map cleanly into Mailquilt's deliverability guardrails:
+
+| Mailgun event | Mailquilt action |
+| --- | --- |
+| `failed` (`severity: "permanent"`) | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `failed` (`severity: "temporary"`) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
+| `complained` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+
+## Credential rotation and security
+
+- Editing a Mailgun connection's **name**, **sender**, or **sending rate** keeps your saved API key and HTTP webhook signing key intact.
+- Rotating your **API key** without changing the **region** or **sending domain** preserves your sealed HTTP webhook signing key and webhook configuration automatically.
+- Changing the **region** or **sending domain** requires entering the API key again (`422 CredentialsRequired`) so a saved key can never be sent to another domain or region.
+- Mailgun is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.

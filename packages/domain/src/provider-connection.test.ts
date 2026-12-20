@@ -2,6 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { Option, Redacted, Schema } from "effect";
 
 import { CloudflareDnsApiToken } from "./cloudflare-dns.ts";
+import {
+  MailgunAccount,
+  MailgunCredentials,
+  MailgunRegionSchema,
+  StoredMailgunCredentials,
+} from "./mailgun-connection.ts";
 import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
@@ -112,6 +118,59 @@ describe(SmtpHost, () => {
       Option.isNone(decodeSmtpHost(host)),
       `expected SmtpHost ${JSON.stringify(host)} to be rejected`
     );
+  });
+});
+
+describe("Mailgun schemas", () => {
+  const decodeMailgunAccount = Schema.decodeUnknownOption(MailgunAccount);
+  const decodeMailgunCreds = Schema.decodeUnknownOption(MailgunCredentials);
+
+  const decodeStoredMailgunCreds = Schema.decodeUnknownOption(
+    StoredMailgunCredentials
+  );
+
+  const decodeRegion = Schema.decodeUnknownOption(MailgunRegionSchema);
+
+  it("accepts US and EU regions, normalizes domain names, and trims API keys", () => {
+    assert.deepStrictEqual(decodeRegion("us"), Option.some("us"));
+    assert.deepStrictEqual(decodeRegion("eu"), Option.some("eu"));
+    assert.isTrue(Option.isNone(decodeRegion("ap")));
+
+    const account = decodeMailgunAccount({
+      domain: "MG.Example.COM",
+      region: "eu",
+      webhookConfigured: true,
+    });
+
+    assert.deepStrictEqual(
+      account,
+      Option.some({
+        domain: "mg.example.com",
+        region: "eu",
+        webhookConfigured: true,
+      })
+    );
+
+    const creds = decodeMailgunCreds({ apiKey: "  key-abc123  " });
+    assert.isTrue(Option.isSome(creds));
+
+    if (Option.isSome(creds)) {
+      assert.strictEqual(Redacted.value(creds.value.apiKey), "key-abc123");
+    }
+
+    const stored = decodeStoredMailgunCreds({
+      apiKey: "test-key-aaaa",
+      httpSigningKey: "test-sign-aaaa",
+    });
+
+    assert.isTrue(Option.isSome(stored));
+
+    if (Option.isSome(stored)) {
+      assert.strictEqual(
+        Redacted.value(stored.value.httpSigningKey ?? Redacted.make("")),
+        "test-sign-aaaa"
+      );
+    }
   });
 });
 

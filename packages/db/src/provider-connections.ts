@@ -12,6 +12,7 @@ import type {
 import type { OrganizationId } from "@repo/domain";
 import {
   CredentialsRequired,
+  MailgunAccount,
   newProviderConnectionId,
   normalizeSenderName,
   ProviderConnectionSchema,
@@ -19,6 +20,7 @@ import {
   SesAccount,
   SmtpCredentials,
   SmtpServer,
+  StoredMailgunCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
@@ -41,8 +43,22 @@ import { providerConnections, sendSlots } from "./schema.ts";
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["ses", "smtp"])
+  Schema.Literals(["ses", "smtp", "mailgun"])
 );
+
+const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
+
+const decodeStoredMailgunAccountJson = Schema.decodeUnknownEffect(
+  StoredMailgunAccountJson
+);
+
+const encodeMailgunAccount = Schema.encodeEffect(MailgunAccount);
+
+const MailgunCredentialsJson = Schema.fromJsonString(StoredMailgunCredentials);
+
+const encodeMailgunCredentials = Schema.encodeEffect(MailgunCredentialsJson);
+
+const decodeMailgunCredentials = Schema.decodeEffect(MailgunCredentialsJson);
 
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
@@ -97,6 +113,10 @@ type NewCredentials =
   | {
       readonly provider: "ses";
       readonly credentials: typeof StoredSesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly credentials: typeof StoredMailgunCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
@@ -106,6 +126,15 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       : Option.some<NewCredentials>({
           credentials: changes.credentials,
           provider: "ses",
+        });
+  }
+
+  if (changes.provider === "mailgun") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "mailgun",
         });
   }
 
@@ -123,6 +152,14 @@ const settingsOf = (target: Target) =>
       return yield* encodeAccount(target.ses);
     }
 
+    if (target.provider === "mailgun") {
+      return yield* encodeMailgunAccount({
+        domain: target.mailgun.domain,
+        region: target.mailgun.region,
+        webhookConfigured: target.mailgun.webhookConfigured ?? false,
+      });
+    }
+
     return yield* encodeServer(target.smtp);
   }).pipe(Effect.orDie);
 
@@ -132,6 +169,10 @@ const credentialsJsonOf = (target: NewCredentials) =>
     Effect.gen(function* credentialsJson() {
       if (target.provider === "ses") {
         return Option.some(yield* encodeSesCredentials(target.credentials));
+      }
+
+      if (target.provider === "mailgun") {
+        return Option.some(yield* encodeMailgunCredentials(target.credentials));
       }
 
       if (Option.isNone(target.credentials)) {
@@ -209,6 +250,13 @@ const toConnection = (row: ConnectionRow) =>
       });
     }
 
+    if (row.provider === "mailgun") {
+      return yield* decodeConnection({
+        ...basics,
+        mailgun: yield* decodeStoredMailgunAccountJson(row.settings),
+      });
+    }
+
     return yield* decodeConnection({
       ...basics,
       signsIn: row.signsIn,
@@ -255,6 +303,100 @@ export const ProviderConnectionsLive = Layer.effect(
           credentials: sealed.value,
           credentialsKeyVersion: sealed.keyVersion,
         } satisfies SealedColumns;
+      });
+
+    const preserveMailgunWebhookOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<
+        ProviderConnectionChanges,
+        { readonly provider: "mailgun" }
+      >,
+      initialSettings: typeof MailgunAccount.Encoded,
+      initialEntered: Option.Option<NewCredentials>
+    ) =>
+      Effect.gen(function* preserveMailgunState() {
+        const [existing] = yield* db
+          .select({
+            credentials: providerConnections.credentials,
+            credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        if (existing === undefined || existing.provider !== "mailgun") {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        const existingAccount = yield* decodeStoredMailgunAccountJson(
+          existing.settings
+        ).pipe(Effect.orDie);
+
+        const sameTarget =
+          existingAccount.region === changes.mailgun.region &&
+          existingAccount.domain === changes.mailgun.domain;
+
+        if (!sameTarget) {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        let entered = initialEntered;
+
+        let webhookConfigured =
+          changes.mailgun.webhookConfigured ??
+          existingAccount.webhookConfigured;
+
+        if (
+          changes.credentials !== "keep" &&
+          changes.credentials.httpSigningKey === undefined &&
+          existing.credentials !== null &&
+          existing.credentialsKeyVersion !== null
+        ) {
+          const openedExisting = yield* cipher
+            .open(
+              {
+                keyVersion: existing.credentialsKeyVersion,
+                value: existing.credentials,
+              },
+              sealedFor(organization, id)
+            )
+            .pipe(
+              Effect.flatMap((json) =>
+                withoutCredentials(
+                  decodeMailgunCredentials(Redacted.value(json))
+                )
+              ),
+              Effect.asSome,
+              Effect.catchTag("CredentialsUnreadable", () => Effect.succeedNone)
+            );
+
+          if (
+            Option.isSome(openedExisting) &&
+            openedExisting.value.httpSigningKey !== undefined
+          ) {
+            entered = Option.some<NewCredentials>({
+              credentials: {
+                apiKey: changes.credentials.apiKey,
+                httpSigningKey: openedExisting.value.httpSigningKey,
+              },
+              provider: "mailgun",
+            });
+          } else if (Option.isNone(openedExisting)) {
+            webhookConfigured = changes.mailgun.webhookConfigured ?? false;
+          }
+        }
+
+        const settings = yield* encodeMailgunAccount({
+          domain: changes.mailgun.domain,
+          region: changes.mailgun.region,
+          webhookConfigured,
+        }).pipe(Effect.orDie);
+
+        return { entered, settings };
       });
 
     return {
@@ -325,7 +467,8 @@ export const ProviderConnectionsLive = Layer.effect(
                 );
 
                 const id =
-                  connection.provider === "ses" &&
+                  (connection.provider === "ses" ||
+                    connection.provider === "mailgun") &&
                   connection.reservedId !== undefined
                     ? connection.reservedId
                     : yield* newProviderConnectionId.pipe(
@@ -583,9 +726,26 @@ export const ProviderConnectionsLive = Layer.effect(
                   "share"
                 );
 
-                const settings = yield* settingsOf(changes);
+                const initialEntered = enteredCredentials(changes);
 
-                const entered = enteredCredentials(changes);
+                const { entered, settings } =
+                  changes.provider === "mailgun"
+                    ? yield* preserveMailgunWebhookOnUpdate(
+                        organization,
+                        id,
+                        changes,
+                        yield* encodeMailgunAccount({
+                          domain: changes.mailgun.domain,
+                          region: changes.mailgun.region,
+                          webhookConfigured:
+                            changes.mailgun.webhookConfigured ?? false,
+                        }).pipe(Effect.orDie),
+                        initialEntered
+                      )
+                    : {
+                        entered: initialEntered,
+                        settings: yield* settingsOf(changes),
+                      };
 
                 const credentials = Option.isSome(entered)
                   ? yield* sealedColumns(organization, id, entered.value)
@@ -600,14 +760,26 @@ export const ProviderConnectionsLive = Layer.effect(
                         ),
                       };
 
-                const sameServer =
-                  changes.provider === "ses"
-                    ? and(
-                        sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
-                        sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode}`,
-                        sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
-                      )
-                    : sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
+                const sameServerPredicate = () => {
+                  if (changes.provider === "ses") {
+                    return and(
+                      sql`${providerConnections.settings}->>'region' = ${changes.ses.region}`,
+                      sql`coalesce(${providerConnections.settings}->>'authMode', 'access-key') = ${changes.ses.authMode}`,
+                      sql`coalesce(${providerConnections.settings}->>'roleArn', '') = ${changes.ses.roleArn ?? ""}`
+                    );
+                  }
+
+                  if (changes.provider === "mailgun") {
+                    return and(
+                      sql`${providerConnections.settings}->>'region' = ${changes.mailgun.region}`,
+                      sql`${providerConnections.settings}->>'domain' = ${changes.mailgun.domain}`
+                    );
+                  }
+
+                  return sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
+                };
+
+                const sameServer = sameServerPredicate();
 
                 // WARNING: an SMTP server with no saved sign-in has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
                 const sameServerOrNothingToKeep =
@@ -662,6 +834,105 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      updateMailgunWebhookConfig: (id, config) =>
+        Effect.gen(function* updateMailgunWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateWebhookInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [row] = yield* db
+                  .select({
+                    ...connectionColumns,
+                    credentials: providerConnections.credentials,
+                    credentialsKeyVersion:
+                      providerConnections.credentialsKeyVersion,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  row.provider !== "mailgun" ||
+                  row.credentials === null ||
+                  row.credentialsKeyVersion === null
+                ) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const existingJson = Redacted.value(
+                  yield* cipher.open(
+                    {
+                      keyVersion: row.credentialsKeyVersion,
+                      value: row.credentials,
+                    },
+                    sealedFor(organization, id)
+                  )
+                );
+
+                const existingCredentials = yield* withoutCredentials(
+                  decodeMailgunCredentials(existingJson)
+                );
+
+                const existingAccount = yield* decodeStoredMailgunAccountJson(
+                  row.settings
+                ).pipe(Effect.orDie);
+
+                const sealed = yield* sealedColumns(organization, id, {
+                  credentials: {
+                    apiKey: existingCredentials.apiKey,
+                    httpSigningKey: config.httpSigningKey,
+                  },
+                  provider: "mailgun",
+                });
+
+                const updatedSettings = yield* encodeMailgunAccount({
+                  ...existingAccount,
+                  webhookConfigured: config.webhookConfigured,
+                }).pipe(Effect.orDie);
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...sealed,
+                    settings: updatedSettings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const decoded = yield* toConnection(updated);
+
+                if (decoded.provider !== "mailgun") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated Mailgun connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       withCredentials: (id) =>
         Effect.gen(function* connectionWithCredentials() {
           const organization = yield* currentOrganizationId;
@@ -711,6 +982,18 @@ export const ProviderConnectionsLive = Layer.effect(
               connection,
               credentials,
               provider: "ses",
+            } satisfies ProviderConnectionWithCredentials;
+          }
+
+          if (connection.provider === "mailgun") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(Effect.fromOption(json), decodeMailgunCredentials)
+            );
+
+            return {
+              connection,
+              credentials,
+              provider: "mailgun",
             } satisfies ProviderConnectionWithCredentials;
           }
 

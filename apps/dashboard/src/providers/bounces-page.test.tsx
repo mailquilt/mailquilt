@@ -49,6 +49,42 @@ const CONNECTIONS = "*/api/organizations/:organizationId/provider-connections";
 
 const ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/ses-notifications-url`;
 
+const MAILGUN_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/mailgun-notifications-url`;
+
+const MAILGUN_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/mailgun-webhooks/setup`;
+
+const MAILGUN_SIGNING_KEY_URL = `${CONNECTIONS}/:providerConnectionId/mailgun-webhooks/signing-key`;
+
+const MAILGUN_CONFIGURED = {
+  createdAt: "2026-12-20T09:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@mg.acme.example", name: "Acme News" },
+  id: "pcn_01h455vb4pex5vsknk084sn02w",
+  mailgun: {
+    domain: "mg.acme.example",
+    region: "eu",
+    webhookConfigured: true,
+  },
+  name: "Mailgun EU",
+  provider: "mailgun",
+};
+
+const MAILGUN_MANUAL = {
+  ...MAILGUN_CONFIGURED,
+  id: "pcn_01h455vb4pex5vsknk084sn02v",
+  mailgun: {
+    domain: "mg.acme.example",
+    region: "us",
+    webhookConfigured: false,
+  },
+  name: "Mailgun SendOnly",
+};
+
+const MAILGUN_ADDRESS =
+  "https://mail.acme.example/api/webhooks/mailgun?token=1.mg.sig";
+
 const renderBounces = (id: string) =>
   renderWithOrganizations(
     <BouncesPage
@@ -170,7 +206,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     renderBounces(POSTMARK.id);
 
     await screen.findByRole("heading", {
-      name: "This page is for Amazon SES connections",
+      name: "This page is for Amazon SES and Mailgun connections",
     });
 
     expect(asked).toBeFalsy();
@@ -240,5 +276,82 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     );
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(asked).toBe(1);
+  });
+
+  it("shows configured Mailgun webhook status and repairs webhooks on demand", async () => {
+    let setupCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([MAILGUN_CONFIGURED])),
+      http.get(MAILGUN_ADDRESS_URL, () =>
+        HttpResponse.json({ url: MAILGUN_ADDRESS })
+      ),
+      http.post(MAILGUN_SETUP_URL, () => {
+        setupCalls += 1;
+
+        return HttpResponse.json({
+          eventsConfigured: ["permanent_fail", "temporary_fail", "complained"],
+          reason: null,
+          webhookConfigured: true,
+        });
+      })
+    );
+
+    renderBounces(MAILGUN_CONFIGURED.id);
+
+    await screen.findByText("Webhook configured on mg.acme.example (EU)");
+    expect(screen.getByText("HMAC-SHA256 verified")).toBeTruthy();
+
+    const repairButton = screen.getByRole("button", {
+      name: "Re-check or repair webhooks",
+    });
+
+    fireEvent.click(repairButton);
+
+    await screen.findByText("Mailgun webhooks configured on mg.acme.example");
+    expect(setupCalls).toBe(1);
+  });
+
+  it("shows manual Mailgun webhook setup, reveals masked URL, and saves signing key", async () => {
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([MAILGUN_MANUAL])),
+      http.get(MAILGUN_ADDRESS_URL, () =>
+        HttpResponse.json({ url: MAILGUN_ADDRESS })
+      ),
+      http.put(MAILGUN_SIGNING_KEY_URL, async ({ request }) => {
+        savedPayload = await request.json();
+
+        return HttpResponse.json({
+          ...MAILGUN_MANUAL,
+          mailgun: { ...MAILGUN_MANUAL.mailgun, webhookConfigured: true },
+        });
+      })
+    );
+
+    renderBounces(MAILGUN_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    expect(screen.getByText("Send-only key")).toBeTruthy();
+    expect(document.body.textContent).not.toContain(MAILGUN_ADDRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the address" }));
+    await expect(screen.findByText(MAILGUN_ADDRESS)).resolves.toBeTruthy();
+
+    fireEvent.change(
+      screen.getByLabelText("Mailgun HTTP webhook signing key", {
+        selector: "input",
+      }),
+      { target: { value: "test-sign-aaaa" } }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save signing key" }));
+
+    await screen.findByText("Saved Mailgun HTTP webhook signing key");
+    expect(savedPayload).toStrictEqual({
+      httpSigningKey: "test-sign-aaaa",
+    });
   });
 });

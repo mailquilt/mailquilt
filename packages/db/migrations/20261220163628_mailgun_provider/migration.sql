@@ -1,0 +1,3 @@
+ALTER TABLE "provider_connections" DROP CONSTRAINT "provider_connections_ses_credentials_check";--> statement-breakpoint
+ALTER TABLE "provider_connections" DROP CONSTRAINT "provider_connections_provider_check", ADD CONSTRAINT "provider_connections_provider_check" CHECK ("provider" in ('smtp', 'ses', 'mailgun'));--> statement-breakpoint
+ALTER TABLE "provider_connections" DROP CONSTRAINT "provider_connections_credentials_check", ADD CONSTRAINT "provider_connections_credentials_check" CHECK (("credentials" is null) = ("credentials_key_version" is null) and ("provider" = 'smtp' or "credentials" is not null));

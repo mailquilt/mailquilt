@@ -1,4 +1,6 @@
 import type {
+  MailgunCredentials,
+  MailgunRegion,
   OrganizationId,
   ProviderConnection,
   ProviderConnectionId,
@@ -10,6 +12,7 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
+import type { Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut, updateQueryData } from "../api.ts";
 
@@ -28,6 +31,11 @@ interface SesRoleAccountPayload {
   configurationSetName?: string | null;
   readonly region: string;
   readonly roleArn: string;
+}
+
+interface MailgunAccountPayload {
+  readonly domain: string;
+  readonly region: MailgunRegion;
 }
 
 interface ConnectionBasics {
@@ -56,6 +64,12 @@ export type ConnectionToSave =
       readonly provider: "ses";
       readonly ses: SesRoleAccountPayload;
       readonly setupSessionId?: ProviderSetupSessionId;
+    })
+  | (ConnectionBasics & {
+      readonly provider: "mailgun";
+      readonly mailgun: MailgunAccountPayload;
+      readonly credentials?: typeof MailgunCredentials.Type;
+      readonly autoConfigureWebhook?: boolean;
     });
 
 /**
@@ -171,6 +185,25 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
     return payload;
   }
 
+  if (connection.provider === "mailgun") {
+    if (connection.credentials === undefined) {
+      return;
+    }
+
+    const base = {
+      credentials: connection.credentials,
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      mailgun: connection.mailgun,
+      name: connection.name,
+      provider: "mailgun" as const,
+    };
+
+    return connection.autoConfigureWebhook === undefined
+      ? base
+      : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
+  }
+
   const { credentials, ...settings } = connection;
 
   return credentials === undefined || credentials === null
@@ -179,6 +212,20 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
 };
 
 const updateConnectionPayload = (connection: ConnectionToSave) => {
+  if (connection.provider === "mailgun") {
+    const base = {
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      mailgun: connection.mailgun,
+      name: connection.name,
+      provider: "mailgun" as const,
+    };
+
+    return connection.credentials === undefined
+      ? base
+      : { ...base, credentials: connection.credentials };
+  }
+
   if (connection.provider !== "ses") {
     return connection;
   }
@@ -314,6 +361,14 @@ export type InspectConnectionInput =
       readonly setupSessionId: ProviderSetupSessionId;
     }
   | {
+      readonly credentials: typeof MailgunCredentials.Type;
+      readonly mailgun: {
+        readonly domain?: string;
+        readonly region: MailgunRegion;
+      };
+      readonly provider: "mailgun";
+    }
+  | {
       readonly credentials?: typeof SmtpCredentials.Type;
       readonly provider: "smtp";
       readonly smtp: typeof SmtpServer.Type;
@@ -423,3 +478,76 @@ export const useSesNotificationsUrl = (
     retry: retryUnlessSignedOut,
     staleTime: Number.POSITIVE_INFINITY,
   });
+
+/** The permanent signed webhook URL for a Mailgun Provider Connection. */
+export const useMailgunNotificationsUrl = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId,
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.providerConnections.mailgunNotificationsUrl({
+            params: { organizationId, providerConnectionId },
+          }),
+        signal
+      ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      providerConnectionId,
+      "mailgun-notifications-url",
+    ],
+    retry: retryUnlessSignedOut,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Automatically configures or repairs Mailgun bounce and complaint webhooks. */
+export const useConfigureMailgunWebhooks = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.configureMailgunWebhooks({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (result) => {
+      if (result.webhookConfigured) {
+        void queryClient.invalidateQueries({
+          queryKey: connectionsKey(organizationId),
+        });
+      }
+    },
+  });
+};
+
+/** Manually saves a Mailgun HTTP webhook signing key for a send-only API key. */
+export const useSaveMailgunSigningKey = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (httpSigningKey: Redacted.Redacted<string>) =>
+      callApi((client) =>
+        client.providerConnections.saveMailgunSigningKey({
+          params: { organizationId, providerConnectionId },
+          payload: { httpSigningKey },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};

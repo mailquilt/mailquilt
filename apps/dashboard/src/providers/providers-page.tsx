@@ -1,4 +1,5 @@
 import { Badge, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { isFeedbackCapableProvider } from "@repo/domain";
 import type {
   Organization,
   ProviderConnection,
@@ -57,6 +58,10 @@ const securityOf = (connection: ProviderConnection, signIn: string) => {
       : "HTTPS, with an access key";
   }
 
+  if (connection.provider === "mailgun") {
+    return "HTTPS, with an API key";
+  }
+
   return `${ENCRYPTION_NAME[connection.smtp.security]}, ${signIn}`;
 };
 
@@ -83,6 +88,7 @@ const ConnectButton = () => (
 );
 
 const PROVIDER_NAME: Record<ProviderConnection["provider"], string> = {
+  mailgun: "Mailgun",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -97,10 +103,17 @@ const rateOf = (connection: ProviderConnection) => {
     : "No limit";
 };
 
-const sendsThrough = (connection: ProviderConnection) =>
-  connection.provider === "ses"
-    ? `Amazon SES, ${connection.ses.region}`
-    : `${connection.smtp.host}:${connection.smtp.port}`;
+const sendsThrough = (connection: ProviderConnection) => {
+  if (connection.provider === "ses") {
+    return `Amazon SES, ${connection.ses.region}`;
+  }
+
+  if (connection.provider === "mailgun") {
+    return `Mailgun ${connection.mailgun.region.toUpperCase()}, ${connection.mailgun.domain}`;
+  }
+
+  return `${connection.smtp.host}:${connection.smtp.port}`;
+};
 
 const makeDefaultProblem = (error: Error) =>
   matchApiError(error, {
@@ -217,7 +230,7 @@ const ConnectionActions = ({
                   Make default for new Campaigns
                 </DropdownMenu.Item>
               ) : null}
-              {connection.provider === "ses" ? (
+              {isFeedbackCapableProvider(connection.provider) ? (
                 <DropdownMenu.Item
                   href={`/providers/${connection.id}/bounces`}
                   icon={EnvelopeBlockIcon}
@@ -493,8 +506,8 @@ export const ProvidersPage = ({
           actions={canManage ? <ConnectButton /> : undefined}
           description={
             canManage
-              ? "Connect your Amazon SES account or the SMTP server you send with."
-              : "Ask an organization admin or owner to connect an Amazon SES or SMTP provider."
+              ? "Connect Amazon SES, Mailgun, or the SMTP server you send with."
+              : "Ask an organization admin or owner to connect Amazon SES, Mailgun, or an SMTP provider."
           }
           title="No provider connected yet"
         />

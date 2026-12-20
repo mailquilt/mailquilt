@@ -55,6 +55,7 @@ import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
 import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
+import { MailgunWebhookRoutes } from "./webhooks/mailgun.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
@@ -292,6 +293,7 @@ export const ApiLive = Layer.mergeAll(
     PreferencesRoutes,
     CreemWebhookRoutes,
     IncomingWebhookIngestionRoutes,
+    MailgunWebhookRoutes,
     SesWebhookRoutes,
     SignupRoutes,
     TlsAllowRoutes,

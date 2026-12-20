@@ -1,5 +1,8 @@
 import { Banner, Button } from "@cloudflare/kumo";
 import type {
+  MailgunAccountInspection,
+  MailgunDiscoveredDomain,
+  MailgunRegion,
   OrganizationId,
   ProviderSetupSessionId,
   SesAccountInspection,
@@ -7,8 +10,8 @@ import type {
   SesSetupSession,
   SmtpSecurity,
 } from "@repo/domain";
-import { SendFailed } from "@repo/domain";
-import { Redacted } from "effect";
+import { DomainName, SendFailed } from "@repo/domain";
+import { Option, Redacted, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -120,7 +123,7 @@ const ExternalLink = ({
   </a>
 );
 
-const DoneLine = ({ children }: { children: React.ReactNode }) => (
+export const DoneLine = ({ children }: { children: React.ReactNode }) => (
   <span
     aria-live="polite"
     className="flex items-start gap-2 text-sm font-medium text-kumo-strong"
@@ -899,6 +902,251 @@ export const SesVerifyAndDiscover = ({
             onPickIdentity(identity, discovered);
           }}
           selectedIdentity={selectedIdentity}
+        />
+      )}
+    </div>
+  );
+};
+
+const MAILGUN_API_KEYS_URL = "https://app.mailgun.com/settings/api_security";
+
+const decodeOptionalDomain = Schema.decodeUnknownOption(DomainName);
+
+const MailgunInspectionSummary = ({
+  inspection,
+  onPickDomain,
+  selectedDomain,
+}: {
+  inspection: typeof MailgunAccountInspection.Type;
+  onPickDomain: (
+    domain: typeof MailgunDiscoveredDomain.Type,
+    discovered?: DiscoveredSendingDomain
+  ) => void;
+  selectedDomain?: string | undefined;
+}) => {
+  if (!inspection.canListDomains && inspection.domains.length === 0) {
+    return (
+      <Banner
+        description="This key can send email, but cannot list account domains or configure webhooks automatically. Enter your sending domain above, then finish webhook setup from Bounces and complaints after connecting."
+        title="Domain sending key detected"
+        variant="default"
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <DoneLine>
+        Mailgun API key verified ({inspection.region.toUpperCase()})
+      </DoneLine>
+
+      {inspection.canConfigureWebhooks ? null : (
+        <Banner
+          description="This key cannot read your account HTTP webhook signing key automatically. Connect now, then finish webhook setup from Bounces and complaints."
+          title="Manual webhook setup needed"
+          variant="default"
+        />
+      )}
+
+      {inspection.domains.length === 0 ? (
+        <p className="text-sm text-kumo-subtle">
+          No domains were found in this Mailgun region yet.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium text-kumo-strong">
+            Discovered Mailgun domains. Choose one to fill Sending domain,
+            Sender, and DKIM.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {inspection.domains.map((item) => {
+              const [firstSelector, ...otherSelectors] = item.dkimSelectors;
+              const isSelected = selectedDomain === item.domain;
+
+              const discovered: DiscoveredSendingDomain | undefined =
+                firstSelector === undefined
+                  ? undefined
+                  : {
+                      dkimSelectors: [firstSelector, ...otherSelectors],
+                      domain: item.domain.toLowerCase(),
+                      returnPath: null,
+                    };
+
+              return (
+                <Button
+                  aria-pressed={isSelected}
+                  className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+                  key={item.domain}
+                  onClick={() => onPickDomain(item, discovered)}
+                  size="sm"
+                  type="button"
+                  variant={isSelected ? "primary" : "secondary"}
+                >
+                  {item.domain}
+                  {item.verified ? "" : ` (${item.state})`}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Live Mailgun API key verification and verified-domain discovery panel
+ * rendered below the Mailgun API key field.
+ */
+export const MailgunVerifyAndDiscover = ({
+  getValues,
+  onInspectionChange,
+  onPickDomain,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: {
+  getValues: () => {
+    readonly apiKey: string;
+    readonly domain: string;
+    readonly region: MailgunRegion;
+  };
+  onInspectionChange?:
+    | ((inspection: typeof MailgunAccountInspection.Type | undefined) => void)
+    | undefined;
+  onPickDomain: (
+    domain: typeof MailgunDiscoveredDomain.Type,
+    discoveredDomain?: DiscoveredSendingDomain
+  ) => void;
+  onResetDiscovery?: (() => void) | undefined;
+  organizationId: OrganizationId;
+  resetKey: string;
+}) => {
+  const inspect = useInspectProviderConnection(organizationId);
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
+  const [localError, setLocalError] = useState<string>();
+  const [selectedDomain, setSelectedDomain] = useState<string>();
+
+  const [inspection, setInspection] =
+    useState<typeof MailgunAccountInspection.Type>();
+
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
+  const lastResetKey = useRef(resetKey);
+
+  useEffect(() => {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
+      setLocalError(undefined);
+      setInspection(undefined);
+      setSelectedDomain(undefined);
+      setInspectedResetKey(undefined);
+      onInspectionChange?.(undefined);
+
+      if (!inspectPending) {
+        resetInspect();
+      }
+
+      onResetDiscovery?.();
+    }
+  }, [
+    inspectPending,
+    onInspectionChange,
+    onResetDiscovery,
+    resetInspect,
+    resetKey,
+  ]);
+
+  const handleInspect = () => {
+    if (inspect.isPending) {
+      return;
+    }
+
+    const values = getValues();
+    const apiKey = values.apiKey.trim();
+
+    if (apiKey === "") {
+      setLocalError("Enter your Mailgun API key first.");
+
+      return;
+    }
+
+    setLocalError(undefined);
+    setInspection(undefined);
+    setSelectedDomain(undefined);
+    onInspectionChange?.(undefined);
+    onResetDiscovery?.();
+
+    const startedResetKey = resetKey;
+    const parsedDomain = decodeOptionalDomain(values.domain.trim());
+
+    setInspectedResetKey(startedResetKey);
+    inspect.mutate(
+      {
+        credentials: { apiKey: Redacted.make(apiKey) },
+        mailgun: Option.isSome(parsedDomain)
+          ? { domain: parsedDomain.value, region: values.region }
+          : { region: values.region },
+        provider: "mailgun",
+      },
+      {
+        onSuccess: (result) => {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "mailgun"
+          ) {
+            setInspection(result);
+            onInspectionChange?.(result);
+          }
+        },
+      }
+    );
+  };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey ? inspect.error : null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          aria-disabled={inspect.isPending || undefined}
+          onClick={handleInspect}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {inspect.isPending
+            ? "Checking Mailgun key…"
+            : "Check key and discover domains"}
+        </Button>
+        <ExternalLink href={MAILGUN_API_KEYS_URL}>
+          Manage Mailgun API keys
+        </ExternalLink>
+      </div>
+
+      {localError === undefined ? null : (
+        <p className="text-sm text-kumo-danger" role="alert">
+          {localError}
+        </p>
+      )}
+
+      {visibleInspectError === null ? null : (
+        <Banner
+          description={inspectErrorText(visibleInspectError)}
+          role="alert"
+          title="Mailgun check failed"
+          variant="error"
+        />
+      )}
+
+      {inspection === undefined ? null : (
+        <MailgunInspectionSummary
+          inspection={inspection}
+          onPickDomain={(item, discovered) => {
+            setSelectedDomain(item.domain);
+            onPickDomain(item, discovered);
+          }}
+          selectedDomain={selectedDomain}
         />
       )}
     </div>

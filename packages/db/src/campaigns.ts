@@ -264,8 +264,9 @@ const matchesCheckedSend = (checked: CheckedCampaignSend) =>
     eq(campaigns.trackClicks, checked.trackClicks)
   );
 
-const isSesProvider = (provider: string) =>
-  provider === "ses" && isFeedbackCapableProvider("ses");
+const isFeedbackCapable = (provider: string) =>
+  (provider === "smtp" || provider === "ses" || provider === "mailgun") &&
+  isFeedbackCapableProvider(provider);
 
 const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
   fromEmail: draft.from.email,
@@ -273,7 +274,9 @@ const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
   html: draft.html,
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
-  sampleFirst: isSesProvider(provider) ? (draft.sampleFirst ?? false) : false,
+  sampleFirst: isFeedbackCapable(provider)
+    ? (draft.sampleFirst ?? false)
+    : false,
   subject: draft.subject,
   trackClicks: draft.trackClicks ?? false,
   trackOpens: draft.trackOpens ?? false,
@@ -1868,9 +1871,13 @@ export const CampaignsLive = Layer.effect(
             );
           }
 
-          let finishedProvider: "smtp" | "ses" | null = null;
+          let finishedProvider: "smtp" | "ses" | "mailgun" | null = null;
 
-          if (finished?.provider === "smtp" || finished?.provider === "ses") {
+          if (
+            finished?.provider === "smtp" ||
+            finished?.provider === "ses" ||
+            finished?.provider === "mailgun"
+          ) {
             finishedProvider = finished.provider;
           }
 
@@ -2125,7 +2132,7 @@ export const CampaignsLive = Layer.effect(
               }
 
               const useSampleFirst =
-                started.sampleFirst && isSesProvider(connection.provider);
+                started.sampleFirst && isFeedbackCapable(connection.provider);
 
               const recipientsQuery = yield* loadCampaignRecipientsSql(
                 db,

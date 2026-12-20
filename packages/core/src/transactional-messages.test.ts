@@ -9,6 +9,7 @@ import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { Dns } from "effect/net";
 
 import { CurrentOrganization } from "./current-organization.ts";
+import { RecordingMailgunProviderLive } from "./mailgun-outbox.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import {
@@ -124,7 +125,8 @@ describe("Transactional Messages review regressions", () => {
           messagesLayer,
           connectionsLayer,
           RecordingSmtpProviderLive,
-          RecordingSesProviderLive
+          RecordingSesProviderLive,
+          RecordingMailgunProviderLive
         );
 
         yield* deliverTransactionalMessage(

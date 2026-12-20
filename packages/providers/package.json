@@ -9,6 +9,7 @@
     "./ses": "./src/ses.ts",
     "./cloudflare-dns": "./src/cloudflare-dns.ts",
     "./creem": "./src/creem.ts",
+    "./mailgun": "./src/mailgun.ts",
     "./millionverifier": "./src/millionverifier.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",

@@ -114,6 +114,16 @@ const renderEdit = (id = POSTMARK.id) =>
     />
   );
 
+const chooseProvider = async (name: RegExp) => {
+  fireEvent.click(await screen.findByRole("combobox", { name: /^Provider$/u }));
+
+  const option = await screen.findByRole("option", { name });
+
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.pointerUp(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+};
+
 const chooseRegion = async (name: RegExp) => {
   fireEvent.click(screen.getByRole("combobox", { name: /Region/u }));
 
@@ -175,7 +185,7 @@ describe("connecting and editing an SMTP server", () => {
     submit();
 
     await screen.findByRole("button", { name: "Connecting…" });
-    fireEvent.click(screen.getByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     Deferred.doneUnsafe(
       reply,
       Effect.succeed(HttpResponse.json(POSTMARK, { status: 201 }))
@@ -195,7 +205,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     type("Name", "SES");
     await chooseRegion(/^Europe \(Ireland\)/u);
     type("Access key ID", " AKIAIOSFODNN7EXAMPLE ");
@@ -621,7 +631,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     type("Name", "SES");
     type("Access key ID", "AKIA\u200BEXAMPLE");
     fireEvent.change(
@@ -719,5 +729,78 @@ describe("connecting and editing an SMTP server", () => {
     } finally {
       Deferred.doneUnsafe(releaseInspect, Effect.succeed(true));
     }
+  });
+
+  it("connects a Mailgun domain in the EU region with automatic webhook setup enabled by default", async () => {
+    const create = answerWith(201);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, create.handler)
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    type("Name", "Mailgun EU");
+    fireEvent.click(screen.getByRole("radio", { name: "EU" }));
+    expect(document.body.textContent).toContain(
+      "Sends through api.eu.mailgun.net."
+    );
+    type("Sending domain", "mg.acme.example");
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: " key-mg-eu-123 " } }
+    );
+    type("From email", "news@mg.acme.example");
+    submit();
+
+    await expect(create.received).resolves.toStrictEqual({
+      autoConfigureWebhook: true,
+      credentials: { apiKey: "key-mg-eu-123" },
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: null },
+      mailgun: { domain: "mg.acme.example", region: "eu" },
+      name: "Mailgun EU",
+      provider: "mailgun",
+    });
+  });
+
+  it("requires re-entering the Mailgun API key when changing the sending domain on edit", async () => {
+    const mailgun = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: true,
+      },
+      name: "Mailgun US",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgun]))
+    );
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(mailgun.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Mailgun US");
+    type("Sending domain", "other.acme.example");
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
+    submit();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "You changed the region or sending domain, so enter the Mailgun API key again."
+    );
   });
 });

@@ -1,0 +1,76 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2b9899d8-1cbb-481c-8eee-5bc0d84f1e52",
+  "prevIds": ["536669c7-36b5-44ad-868e-4e6fad315b75"],
+  "footprints": [
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_ses_credentials_check",
+        "n|ck|public.provider_connections.provider_connections_ses_credentials_check",
+        "e|ck|public.provider_connections.provider_connections_ses_credentials_check",
+        "n|con|public.provider_connections.provider_connections_ses_credentials_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "e|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.credentials"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.provider"
+      ],
+      "sqlHash": "6e4e50a77e434971"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_credentials_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.credentials",
+        "n|col|public.provider_connections.credentials_key_version",
+        "n|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.credentials",
+        "e|col|public.provider_connections.credentials_key_version"
+      ],
+      "sqlHash": "bbacd49ec3c7aca0"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_ses_credentials_check\"]"
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_provider_check\"]",
+      "set": {
+        "value": "\"provider\" in ('smtp', 'ses', 'mailgun')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_credentials_check\"]",
+      "set": {
+        "value": "(\"credentials\" is null) = (\"credentials_key_version\" is null) and (\"provider\" = 'smtp' or \"credentials\" is not null)"
+      }
+    }
+  ]
+}

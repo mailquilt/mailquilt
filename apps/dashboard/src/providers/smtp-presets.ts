@@ -34,7 +34,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.mailgun.org",
     id: "mailgun",
     label: "Mailgun",
-    note: "For EU domains, change the host to smtp.eu.mailgun.org.",
+    note: "Prefer the native Mailgun provider for automatic bounce and complaint webhooks. For EU SMTP, change the host to smtp.eu.mailgun.org.",
     port: "587",
     security: "starttls",
   },

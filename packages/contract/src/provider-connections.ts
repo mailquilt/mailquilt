@@ -3,6 +3,12 @@ import {
   DomainName,
   EmailsPerMinute,
   MailAddress,
+  MailgunConnection,
+  MailgunCredentials,
+  MailgunNotificationsUrl,
+  MailgunRegionSchema,
+  MailgunWebhookSetupResult,
+  MailgunWebhookSigningKeyInput,
   ProviderConnectionSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionName,
@@ -135,6 +141,35 @@ const InspectSesConnection = Schema.Union([
   InspectSesRoleConnection,
 ]);
 
+const MailgunAccountInput = Schema.Struct({
+  domain: DomainName,
+  region: MailgunRegionSchema,
+});
+
+const NewMailgunConnection = Schema.Struct({
+  autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
+  credentials: MailgunCredentials,
+  ...connectionBasics,
+  mailgun: MailgunAccountInput,
+  provider: Schema.Literal("mailgun"),
+});
+
+const MailgunConnectionChanges = Schema.Struct({
+  credentials: Schema.optionalKey(MailgunCredentials),
+  ...connectionBasics,
+  mailgun: MailgunAccountInput,
+  provider: Schema.Literal("mailgun"),
+});
+
+const InspectMailgunConnection = Schema.Struct({
+  credentials: MailgunCredentials,
+  mailgun: Schema.Struct({
+    domain: Schema.optionalKey(DomainName),
+    region: MailgunRegionSchema,
+  }),
+  provider: Schema.Literal("mailgun"),
+});
+
 const InspectSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
   provider: Schema.Literal("smtp"),
@@ -220,7 +255,11 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([NewSmtpConnection, NewSesConnection]),
+        payload: Schema.Union([
+          NewSmtpConnection,
+          NewSesConnection,
+          NewMailgunConnection,
+        ]),
         success: ProviderConnectionSchema.pipe(HttpApiSchema.status(201)),
       }
     )
@@ -241,7 +280,11 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: connectionParams,
-        payload: Schema.Union([SmtpConnectionChanges, SesConnectionChanges]),
+        payload: Schema.Union([
+          SmtpConnectionChanges,
+          SesConnectionChanges,
+          MailgunConnectionChanges,
+        ]),
         success: ProviderConnectionSchema,
       }
     )
@@ -321,6 +364,64 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
     )
   )
   .add(
+    HttpApiEndpoint.get(
+      "mailgunNotificationsUrl",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: MailgunNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "configureMailgunWebhooks",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: MailgunWebhookSetupResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveMailgunSigningKey",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: MailgunWebhookSigningKeyInput,
+        success: MailgunConnection,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.post(
       "createSesSetupSession",
       "/organizations/:organizationId/ses-setup-sessions",
@@ -375,7 +476,11 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([InspectSesConnection, InspectSmtpConnection]),
+        payload: Schema.Union([
+          InspectSesConnection,
+          InspectMailgunConnection,
+          InspectSmtpConnection,
+        ]),
         success: ProviderInspectionResult,
       }
     )

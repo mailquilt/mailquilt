@@ -1050,6 +1050,31 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "member",
     },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.mailgunNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configureMailgunWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveMailgunSigningKey({
+          params: { organizationId, providerConnectionId },
+          payload: { httpSigningKey: Redacted.make("test-sign-aaaa") },
+        }),
+      role: "admin",
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       call: (client, { organizationId, providerConnectionId }) =>

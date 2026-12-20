@@ -35,6 +35,12 @@ export {
 } from "./cloudflare-dns-outbox.ts";
 
 export {
+  RECORDING_MAILGUN_SIGNING_KEY,
+  RecordingMailgunProviderLive,
+  MailgunOutbox,
+} from "./mailgun-outbox.ts";
+
+export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,

@@ -36,6 +36,8 @@ interface AutoAddDomainPayload {
 }
 
 const SENDER_DESCRIPTION = {
+  mailgun:
+    "Who email sent through this connection is from. It must use your Mailgun sending domain.",
   ses: "Who email sent through this connection is from. It must be an address or domain verified in SES.",
   smtp: "Who email sent through this connection is from. Your provider must allow this address.",
 } as const;
@@ -213,6 +215,10 @@ const editDescription = (connection: ProviderConnection | undefined) => {
     return connection.ses.authMode === "iam-role"
       ? "Change this connection’s display name, sender, configuration set, or sending rate."
       : "Changing the Region asks for the access key again.";
+  }
+
+  if (connection?.provider === "mailgun") {
+    return "Changing the region or sending domain asks for the Mailgun API key again.";
   }
 
   return connection?.signsIn === true

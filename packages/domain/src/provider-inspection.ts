@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { MailgunRegionSchema } from "./mailgun-connection.ts";
 import { DkimSelector, DomainName } from "./sending-domain.ts";
 
 /** How many Provider credential inspections a user may run in one window across Organizations. */
@@ -31,6 +32,23 @@ export const SesAccountInspection = Schema.Struct({
   sentLast24Hours: Schema.Number,
 });
 
+/** One Mailgun domain discovered from `GET /v4/domains` and `GET /v4/domains/{domain}`. */
+export const MailgunDiscoveredDomain = Schema.Struct({
+  dkimSelectors: Schema.Array(DkimSelector),
+  domain: DomainName,
+  state: Schema.String,
+  verified: Schema.Boolean,
+});
+
+/** What Mailquilt learned by inspecting a Mailgun API key before saving. */
+export const MailgunAccountInspection = Schema.Struct({
+  canConfigureWebhooks: Schema.Boolean,
+  canListDomains: Schema.Boolean,
+  domains: Schema.Array(MailgunDiscoveredDomain),
+  provider: Schema.Literal("mailgun"),
+  region: MailgunRegionSchema,
+});
+
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -39,6 +57,7 @@ const SmtpInspection = Schema.Struct({
 /** The result of inspecting candidate Provider Connection credentials before saving. */
 export const ProviderInspectionResult = Schema.Union([
   SesAccountInspection,
+  MailgunAccountInspection,
   SmtpInspection,
 ]);
 

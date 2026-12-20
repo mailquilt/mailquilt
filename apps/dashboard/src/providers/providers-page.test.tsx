@@ -857,4 +857,50 @@ describe("providers page", () => {
       .poll(() => notifications.queryByText("Postmark isn’t the default yet"))
       .toBeNull();
   });
+
+  it("shows Mailgun connection details and offers Bounces and complaints in its actions menu", async () => {
+    const mailgun = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "eu",
+        webhookConfigured: true,
+      },
+      name: "Mailgun EU",
+      provider: "mailgun",
+    };
+
+    withConnections([mailgun]);
+    renderPage();
+
+    const mailgunLabel = await screen.findByText("Mailgun EU");
+    const row = mailgunLabel.closest("tr");
+
+    expect(row).not.toBeNull();
+    expect(
+      missingFrom(row ?? document.body, [
+        "Mailgun EU",
+        "Mailgun, connected",
+        "Mailgun EU, mg.acme.example",
+        "HTTPS, with an API key",
+      ])
+    ).toStrictEqual([]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for Mailgun EU" })
+    );
+
+    const bouncesItem = await screen.findByRole("menuitem", {
+      name: "Bounces and complaints",
+    });
+
+    expect(bouncesItem.getAttribute("href")).toBe(
+      `/providers/${mailgun.id}/bounces`
+    );
+  });
 });
