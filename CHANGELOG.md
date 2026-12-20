@@ -4,6 +4,28 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-20
+
+Bun 1.5 runtime, dual JIT/AOT container images, native Bun S3/PostgreSQL adapters, and unified Bun developer toolchain ([ADR 0029](docs/adr/0029-mailquilt-runs-on-bun-1-5-aot.md)).
+
+### Changed
+
+- **Bun 1.5 server runtime & dual Docker images (#551, #552)**
+  - Migrated `apps/server` from Node.js 24 (`NodeHttpServer`, `NodeRuntime`, `tsdown`) to Bun 1.5 (`@effect/platform-bun` `BunHttpServer` with `idleTimeout: 120`s, `BunRuntime`, and `bun build --target=bun`), delivering ~2×–2.5× 1-vCPU throughput on the default JIT image.
+  - Published two interchangeable multi-arch (`linux/amd64`, `linux/arm64`) Cosign-signed and SPDX-SBOM-attested container variants on every release:
+    - **Default (`latest`, `0.5.0`, `0.5`):** standard Bun 1.5 JIT on `oven/bun:1.5.0-alpine` (~243 MB image).
+    - **Opt-in experimental (`latest-aot`, `0.5.0-aot`, `0.5-aot`):** single AOT-compiled native executable (`bun compile`) on bare `alpine:3.21` (~165 MB image, ~37 MB idle / ~70–80 MB peak RAM, ~3× 1-vCPU throughput, ~209 ms warm boot) for tight 256–512 MB containers.
+  - Switched container healthchecks in `Dockerfile`, `compose.yaml`, and `compose.coolify.yaml` to Alpine's built-in `wget -qO /dev/null` while keeping a one-release `node` compatibility path (`oven/bun`'s fallback in JIT and a `/usr/local/bin/node` shim in AOT) so existing `v0.4.0` compose files stay healthy across upgrades.
+  - Documented the JIT vs AOT trade-offs and single-tag switching workflow in `apps/docs/docs/self-hosting/docker.mdx`, `apps/docs/docs/self-hosting/coolify.mdx`, and `README.md`.
+
+- **Native Bun runtime adapters (#553)**
+  - Replaced `aws4fetch` + `HttpClient` in `@repo/runtime-node`'s S3 `Storage` adapter with Bun's native Zig `S3Client` (path-style SigV4 for AWS S3, Cloudflare R2, and MinIO), preserving 30-second timeouts, `NoSuchKey` handling, error classification, and URL/PII redaction.
+  - Wired the long-running runtime `pg-boss` queue pool (`BossLive`) to `fromBunSql(new Bun.SQL(...))` with scoped graceful shutdown, while keeping boot-time `migratePgBoss` on `pg-boss`'s built-in `pg` adapter so `setSessionStatements` continues to clear `statement_timeout = 0` on migration connections.
+
+- **Unified Bun 1.5 workspace toolchain (#549, #550, #551)**
+  - Migrated workspace package management from `pnpm` to `bun install` (`bunfig.toml` with 7-day `minimumReleaseAge`, `workspaces.catalog`, `bun.lock`, and `bun audit` in CI).
+  - Migrated type-checking, linting, and formatting to `bun check --no-script`, `bun lint` (keeping Ultracite, `@interfere/landmines`, and `@shadcn/lint`), and `bun fmt`, and moved workspace Vitest/Vite/Blume scripts to run under `bun --bun` (removing `actions/setup-node` from CI).
+
 ## [0.4.0] - 2026-12-20
 
 Final Phase 2 Core release (Paid Hosted Launch): priority `pg-boss` sending queues and bounded sliding-window fair Campaign dispatch, hosted Billing Accounts with Creem billing and Plan lifecycle, monthly send-volume metering with owner alerts, soft buffers, and `>10M` admin verification, Paid Launch GDPR legal pages, switcher and feature documentation guides, and Phase 2 security and E2E verification.
