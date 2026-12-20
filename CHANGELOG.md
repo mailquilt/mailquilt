@@ -4,6 +4,39 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-20
+
+Final Phase 2 Core release (Paid Hosted Launch): priority `pg-boss` sending queues and bounded sliding-window fair Campaign dispatch, hosted Billing Accounts with Creem billing and Plan lifecycle, monthly send-volume metering with owner alerts, soft buffers, and `>10M` admin verification, Paid Launch GDPR legal pages, switcher and feature documentation guides, and Phase 2 security and E2E verification.
+
+### Added
+
+- **Priority `pg-boss` queues & fair Campaign dispatch (ADR 0027)**
+  - Four priority `pg-boss` sending queues—`send-transactional` (concurrency 4), `send-automation` (concurrency 4), `send-campaign-scale` (concurrency 4), and `send-campaign` (concurrency 2)—plus a drain-only legacy `mailquilt` worker for zero-downtime upgrades from `v0.3.0`.
+  - Bounded 4-batch sliding-window Campaign dispatch (`CAMPAIGN_DISPATCH_WINDOW_SIZE = 4`, tracked via `campaigns.next_dispatch_batch`) refilling one batch at a time as batches finish so one large Campaign cannot starve other Organizations, with `CampaignDispatchLaneResolver` routing `active` and `past_due` hosted Scale Plans onto `send-campaign-scale` while staying inert on self-hosted installs.
+
+- **Hosted Billing Accounts, Creem integration & Plan lifecycle (ADR 0028)**
+  - Hosted Billing Accounts (`bac_…`) behind a vendor-neutral `BillingProvider` port with a Creem Merchant of Record adapter (`POST /api/organizations/:organizationId/billing/checkout`, `POST /api/organizations/:organizationId/billing/portal`, `PUT /api/organizations/:organizationId/billing/plan`) and signed webhook handler (`POST /api/webhooks/creem`, 256 KiB payload cap, constant-time HMAC-SHA256 `creem-signature` verification, atomic `(provider, event_id)` replay deduplication in `billing_webhook_events`, `OutboundGuard`, redirect refusal, and secret redaction).
+  - Full hosted Plan lifecycle for **Pro** ($39/mo, 1M sends/mo), **Scale** ($149/mo, 10M sends/mo, priority lane, optional +10M blocks), and **Agency** ($99/mo, 5 isolated Organizations, optional extra Organizations and +10M combined blocks): cardless 14-day `trialing` (10,000-send cap), instance-admin `beta` overrides, 7-day `past_due` grace period preserving sends and the Scale lane with owner email alerts, and a 30-day `read_only` export window with Day 1, Day 23, and Day 29 owner reminders before automated database and S3/R2 image purge (`maintainBillingLifecycle`).
+  - Completely inert self-hosted bypass (`MAILQUILT_HOSTED=false`): zero billing database queries, license keys, or Organization limits; `GET /api/organizations/:organizationId/billing` reports `hosted: false`, billing mutations return `503 BillingNotConfigured`, and `POST /api/webhooks/creem` returns `404`.
+  - Dashboard Organization Billing tab (`/settings?tab=billing`) with Plan chooser, checkout/portal/plan-change dialogs, and Instance Settings (`/instance`) Billing Accounts management for `beta` and high-volume verification controls.
+
+- **Hosted monthly send-volume metering, alerts, soft buffers & `>10M` verification**
+  - Atomic PostgreSQL send-volume metering (`billing_usage_periods`) counting accepted sends across Campaigns, Automation Send Steps, Transactional Messages, and double opt-in confirmations (excluding Provider/Campaign test sends and System Mailer account emails) over the 14-day trial window or UTC calendar months.
+  - Idempotent 80% and 100% owner email alerts via the System Mailer, in-flight Campaign completion (new and scheduled Campaigns blocked at 100% with `409 PlanVolumeLimitReached`), and a 10% soft buffer (`floor(allowance × 11 / 10)`) for Transactional Messages, active Automation Send Steps, and double opt-in confirmations, enforced independently per Agency Organization (1M/mo) and combined pool.
+  - One-time `>10M/month` admin verification gate (`409 HighVolumeVerificationRequired`) with owner request flow (`POST /api/organizations/:organizationId/billing/high-volume-verification-request`) and instance-admin approval (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`).
+  - Dashboard Monthly Sends section with a dashed-slot usage meter (`.mq-usage-meter`, extending `.mq-meter`) and soft-buffer zone, Agency per-Organization usage breakdown table scoped to the caller's Organizations, and a 4-level global billing banner stack (`read_only`, `past_due`, `usage_100`, dismissible `usage_80`).
+
+- **Paid Launch legal pages, documentation & Phase 2 verification**
+  - Cookieless GDPR legal pages (`/legal/dpa` Data Processing Agreement and `/legal/subprocessors` public Subprocessor list) on hosted public pages (`PUBLIC_PAGES_URL`) and mirrored in `apps/docs`.
+  - Migration guides for Mailchimp, Kit, Substack, Sendy, and listmonk, plus feature guides for Segments & Tags, Events & Incoming Webhooks, Transactional Messages, Core Automations, Tracking Domains & Caddy TLS, and Cloud Billing & Plans.
+  - OpenAPI 3.1 contract and interactive docs expanded to **163 operations** (`GET /api/openapi.json`), accompanied by the documented Phase 2 OWASP ASVS Level 2 security delta in `docs/security.md`, expanded cross-Organization isolation coverage, and an extended Playwright Docker + Mailpit E2E smoke test proving the full Phase 2 switcher import, Segment, Automation, click-tracking, and Transactional Message exit criteria.
+
+### Fixed
+
+- Materialized bounded streaming upload bodies to `Uint8Array` (without `duplex`) in the dashboard HTTP client so Chromium over HTTP/1.1, Safari, and Firefox complete CSV/ZIP and image uploads reliably instead of failing with `ERR_ALPN_NEGOTIATION_FAILED`.
+- Cached immutable list-only target IDs during `CampaignsLive.claim` for active sending Campaigns (preserving live Segment reloads for Segment-targeted Campaigns) to remove two redundant database round-trips per recipient.
+- Blocked unbilled add-ons during Creem checkout creation so extra Organizations and extra 10M volume blocks are added only through active subscription updates after checkout.
+
 ## [0.3.0] - 2026-12-19
 
 Second Phase 2 Core release: per-link click reporting, guided Tracking Domain CNAME verification and Caddy on-demand TLS support, Contact Events API and Segment event predicates, Incoming Webhooks with HMAC presets and visual JSON-path mapping, Transactional Messages API, and Core Automations with a visual flowchart builder and Run reporting.
