@@ -641,9 +641,26 @@ export { SesSetupSessionExpired } from "./ses-setup-session-expired.ts";
 
 export { SesSetupSessionNotFound } from "./ses-setup-session-not-found.ts";
 
+export {
+  MAILGUN_WEBHOOK_SETUP_LIMIT,
+  MailgunAccount,
+  MailgunConnection,
+  MailgunCredentials,
+  MailgunRegionSchema,
+  MailgunWebhookSetupResult,
+  MailgunWebhookSigningKeyInput,
+  StoredMailgunCredentials,
+} from "./mailgun-connection.ts";
+
+export { MailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
+
+export type { MailgunRegion } from "./mailgun-connection.ts";
+
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 
 export {
+  MailgunAccountInspection,
+  MailgunDiscoveredDomain,
   PROVIDER_INSPECT_LIMIT,
   ProviderInspectionResult,
   SES_IDENTITY_CREATE_LIMIT,

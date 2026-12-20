@@ -1,0 +1,66 @@
+import { Schema } from "effect";
+
+import {
+  AccessKeyPart,
+  providerConnectionFields,
+} from "./provider-connection.ts";
+import { DomainName } from "./sending-domain.ts";
+
+/** How many Mailgun webhook setup requests a user may run in one window across Organizations. */
+export const MAILGUN_WEBHOOK_SETUP_LIMIT = { max: 10, minutes: 10 } as const;
+
+/** Fixed Mailgun API region: `us` (`api.mailgun.net`) or `eu` (`api.eu.mailgun.net`). */
+export const MailgunRegionSchema = Schema.Literals(["us", "eu"]);
+
+export type MailgunRegion = typeof MailgunRegionSchema.Type;
+
+/** Which Mailgun domain and region a Mailgun Provider Connection sends through. Holds no credentials. */
+export const MailgunAccount = Schema.Struct({
+  domain: DomainName,
+  region: MailgunRegionSchema,
+  webhookConfigured: Schema.Boolean,
+});
+
+/**
+ * The Mailgun API key entered when creating or updating a Mailgun Provider Connection.
+ * Write-only and held as `Redacted` so it never reaches logs or API responses.
+ */
+export const MailgunCredentials = Schema.Struct({
+  apiKey: AccessKeyPart("Enter the Mailgun API key."),
+});
+
+/**
+ * Credentials sealed in Postgres for a Mailgun Provider Connection: the API key
+ * plus the optional HTTP webhook signing key used to verify Mailgun webhook HMAC-SHA256 signatures.
+ */
+export const StoredMailgunCredentials = Schema.Struct({
+  apiKey: AccessKeyPart("Enter the Mailgun API key."),
+  httpSigningKey: Schema.optionalKey(
+    AccessKeyPart("Enter the Mailgun HTTP webhook signing key.")
+  ),
+});
+
+/** Input for saving a Mailgun HTTP webhook signing key manually for a send-only API key. */
+export const MailgunWebhookSigningKeyInput = Schema.Struct({
+  httpSigningKey: AccessKeyPart("Enter the Mailgun HTTP webhook signing key."),
+});
+
+/** Result of attempting to automatically configure Mailgun bounce and complaint webhooks. */
+export const MailgunWebhookSetupResult = Schema.Struct({
+  eventsConfigured: Schema.Array(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+  webhookConfigured: Schema.Boolean,
+});
+
+/**
+ * One Organization's Mailgun account, as the API shows it: its region, sending
+ * domain, and whether bounce/complaint webhooks are configured, never its API
+ * key or HTTP webhook signing key.
+ */
+export class MailgunConnection extends Schema.Class<MailgunConnection>(
+  "MailgunConnection"
+)({
+  ...providerConnectionFields,
+  provider: Schema.Literal("mailgun"),
+  mailgun: MailgunAccount,
+}) {}

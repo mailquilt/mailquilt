@@ -36,6 +36,7 @@ import type {
   CampaignDispatchLaneResolver,
   Captcha,
   DeploymentMode,
+  MailgunProvider,
   PasswordBreachChecker,
   Queue,
   QueueMessage,
@@ -55,6 +56,7 @@ import type {
   DnsZone,
   CloudflareDnsOutbox,
   InMemoryStorage,
+  MailgunOutbox,
   SesOutbox,
   SmtpOutbox,
   SystemMailerOutbox,
@@ -67,6 +69,7 @@ import {
   QueueInbox,
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
+  RecordingMailgunProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
   recordingTelemetryLayer,
@@ -140,6 +143,8 @@ type Fakes =
   | SmtpOutbox
   | SesProvider
   | SesOutbox
+  | MailgunProvider
+  | MailgunOutbox
   | CloudflareDns
   | CloudflareDnsOutbox
   | SesNotifications
@@ -478,6 +483,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingAddressVerifierLive,
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
+          RecordingMailgunProviderLive,
           RecordingCloudflareDnsLive,
           sesNotificationsFor(snsSigner),
           sesSetupConfigLayer(),

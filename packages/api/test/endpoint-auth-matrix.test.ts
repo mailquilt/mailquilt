@@ -515,6 +515,14 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.providerConnections.list({ params: { organizationId } }),
   },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.mailgunNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       access: "session-only",
@@ -889,6 +897,14 @@ const ENDPOINT_AUTH_MATRIX = {
         },
       }),
   },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configureMailgunWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
     {
       access: "session-only",
@@ -1159,6 +1175,15 @@ const ENDPOINT_AUTH_MATRIX = {
       call: (client, { organizationId, providerConnectionId }) =>
         client.providerConnections.makeCampaignDefault({
           params: { organizationId, providerConnectionId },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveMailgunSigningKey({
+          params: { organizationId, providerConnectionId },
+          payload: { httpSigningKey: Redacted.make("test-sign-aaaa") },
         }),
     },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":

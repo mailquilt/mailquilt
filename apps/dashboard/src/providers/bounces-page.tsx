@@ -1,28 +1,51 @@
-import { Button, ClipboardText, LinkButton } from "@cloudflare/kumo";
+import {
+  Badge,
+  Banner,
+  Button,
+  ClipboardText,
+  LinkButton,
+} from "@cloudflare/kumo";
 import {
   InsufficientRole,
+  MAX_CREDENTIAL_LENGTH,
   ProviderConnectionNotFound,
+  SendFailed,
   SignInRequired,
 } from "@repo/domain";
 import type {
+  MailgunConnection,
+  MailgunWebhookSetupResult,
   Organization,
   ProviderConnectionId,
   SesConnection,
 } from "@repo/domain";
-import { useLayoutEffect, useRef } from "react";
+import { useForm } from "@tanstack/react-form";
+import { Redacted } from "effect";
+import { useLayoutEffect, useRef, useState } from "react";
 
-import { matchApiError } from "../api-errors.ts";
+import {
+  matchApiError,
+  rateLimitedMessage,
+  recentSignInMessage,
+} from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
+import { PasswordField } from "../auth/password-field.tsx";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+import { DoneLine } from "./provider-assistants.tsx";
 import {
+  useConfigureMailgunWebhooks,
+  useMailgunNotificationsUrl,
   useProviderConnections,
+  useSaveMailgunSigningKey,
   useSesNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
@@ -151,10 +174,55 @@ const AddressFailed = ({
   );
 };
 
+const HEADER_SAFE_CREDENTIAL = /^[\u0020-\u007E]+$/u;
+
+const SIGNING_KEY_FIELD =
+  "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
+
+const mailgunWebhooksConsoleUrl = (domain: string) =>
+  `https://app.mailgun.com/mg/sending/${encodeURIComponent(domain)}/webhooks`;
+
+const signingKeyIssue = (value: string) => {
+  const trimmed = value.trim();
+
+  if (trimmed === "") {
+    return { message: "Enter the Mailgun HTTP webhook signing key." };
+  }
+
+  if (trimmed.length > MAX_CREDENTIAL_LENGTH) {
+    return { message: `Use at most ${MAX_CREDENTIAL_LENGTH} characters.` };
+  }
+
+  return HEADER_SAFE_CREDENTIAL.test(trimmed)
+    ? undefined
+    : { message: "Use only printable ASCII characters without line breaks." };
+};
+
+const mailgunWebhookError = (error: Error, action: string) => {
+  if (error instanceof SendFailed) {
+    return error.detail;
+  }
+
+  return matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t reach its server. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can manage Mailgun webhooks.",
+      ProviderConnectionNotFound:
+        "This connection no longer exists. Someone may have deleted it.",
+      RateLimited: (failure) => rateLimitedMessage(failure),
+      RecentSignInRequired: recentSignInMessage(action),
+    },
+  });
+};
+
 const NotificationsAddress = ({
   address,
 }: {
-  address: ReturnType<typeof useSesNotificationsUrl>;
+  address:
+    | ReturnType<typeof useSesNotificationsUrl>
+    | ReturnType<typeof useMailgunNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
@@ -321,6 +389,214 @@ const Steps = ({
   );
 };
 
+const MailgunBounces = ({
+  address,
+  connection,
+  organization,
+}: {
+  address: ReturnType<typeof useMailgunNotificationsUrl>;
+  connection: MailgunConnection;
+  organization: Organization;
+}) => {
+  const configure = useConfigureMailgunWebhooks(organization.id, connection.id);
+  const saveKey = useSaveMailgunSigningKey(organization.id, connection.id);
+  const confirmations = useConfirmationToast();
+
+  const [setupOutcome, setSetupOutcome] =
+    useState<typeof MailgunWebhookSetupResult.Type>();
+
+  const form = useForm({
+    defaultValues: { httpSigningKey: "" },
+    onSubmit: ({ formApi, value }) => {
+      if (saveKey.isPending) {
+        return;
+      }
+
+      setSetupOutcome(undefined);
+      saveKey.mutate(Redacted.make(value.httpSigningKey.trim()), {
+        onSuccess: () => {
+          formApi.reset();
+          confirmations.add({
+            title: "Saved Mailgun HTTP webhook signing key",
+          });
+        },
+      });
+    },
+  });
+
+  const consoleHref = mailgunWebhooksConsoleUrl(connection.mailgun.domain);
+
+  const handleAutoSetup = () => {
+    if (configure.isPending) {
+      return;
+    }
+
+    setSetupOutcome(undefined);
+    configure.mutate(undefined, {
+      onSuccess: (result) => {
+        setSetupOutcome(result);
+
+        if (result.webhookConfigured) {
+          confirmations.add({
+            title: `Mailgun webhooks configured on ${connection.mailgun.domain}`,
+          });
+        }
+      },
+    });
+  };
+
+  if (connection.mailgun.webhookConfigured) {
+    return (
+      <section
+        aria-labelledby="mailgun-webhook-status"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="sr-only" id="mailgun-webhook-status">
+            Mailgun webhook status
+          </h2>
+          <DoneLine>
+            Webhook configured on {connection.mailgun.domain} (
+            {connection.mailgun.region.toUpperCase()})
+          </DoneLine>
+          <Badge variant="outline">HMAC-SHA256 verified</Badge>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          Mailgun sends permanent failure, temporary failure, and spam complaint
+          events to this connection’s signed webhook URL. Mailquilt checks every
+          payload’s HMAC-SHA256 signature and timestamp before recording it.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Checking webhooks…"
+              : "Re-check or repair webhooks"}
+          </Button>
+          <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
+        </div>
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={mailgunWebhookError(
+              configure.error,
+              "Configuring Mailgun webhooks"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic repair couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="mailgun-manual-setup"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="mailgun-manual-setup"
+        >
+          Manual webhook setup
+        </h2>
+        <Badge variant="outline">Send-only key</Badge>
+      </div>
+      <p className={`max-w-[42rem] ${BODY}`}>
+        In Mailgun, add this URL to Permanent failure, Temporary failure, and
+        Spam complaints webhooks for{" "}
+        <span className="font-medium text-kumo-strong">
+          {connection.mailgun.domain}
+        </span>
+        , then paste your account HTTP webhook signing key below.
+      </p>
+      <NotificationsAddress address={address} />
+      <form
+        className="flex flex-col gap-3 pt-1"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          name="httpSigningKey"
+          validators={{ onSubmit: ({ value }) => signingKeyIssue(value) }}
+        >
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              className={SIGNING_KEY_FIELD}
+              field={field}
+              label="Mailgun HTTP webhook signing key"
+              size="base"
+            />
+          )}
+        </form.Field>
+        {saveKey.isError ? (
+          <Banner
+            role="alert"
+            title={mailgunWebhookError(
+              saveKey.error,
+              "Saving the Mailgun webhook signing key"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={mailgunWebhookError(
+              configure.error,
+              "Configuring Mailgun webhooks"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic setup couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+            {saveKey.isPending ? "Saving…" : "Save signing key"}
+          </Button>
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Setting up webhooks…"
+              : "Try automatic setup"}
+          </Button>
+          <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
+        </div>
+      </form>
+    </section>
+  );
+};
+
 const NotHere = ({
   description,
   title,
@@ -362,8 +638,9 @@ export const BouncesPage = ({
 
   const canManage = hasOrgRole(organization.role, "admin");
   const isSes = connection?.provider === "ses";
+  const isMailgun = connection?.provider === "mailgun";
 
-  const address = useSesNotificationsUrl(
+  const sesAddress = useSesNotificationsUrl(
     organization.id,
     providerConnectionId,
     {
@@ -371,9 +648,21 @@ export const BouncesPage = ({
     }
   );
 
+  const needsMailgunUrl =
+    isMailgun && canManage && !connection.mailgun.webhookConfigured;
+
+  const mailgunAddress = useMailgunNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    {
+      enabled: needsMailgunUrl,
+    }
+  );
+
   if (
     loadingFirstTime(connections) ||
-    (isSes && canManage && loadingFirstTime(address))
+    (isSes && canManage && loadingFirstTime(sesAddress)) ||
+    (needsMailgunUrl && loadingFirstTime(mailgunAddress))
   ) {
     return <PageAreaLoading label="Loading the connection" />;
   }
@@ -390,7 +679,20 @@ export const BouncesPage = ({
         ]),
   ];
 
-  const ready = connections.data !== undefined && isSes && canManage;
+  const readySes = connections.data !== undefined && isSes && canManage;
+  const readyMailgun = connections.data !== undefined && isMailgun && canManage;
+
+  const headerDescription = () => {
+    if (readySes) {
+      return "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.";
+    }
+
+    if (readyMailgun) {
+      return "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.";
+    }
+
+    return "How bounce and complaint notifications reach Mailquilt.";
+  };
 
   const body = () => {
     if (connections.data === undefined) {
@@ -414,11 +716,11 @@ export const BouncesPage = ({
       );
     }
 
-    if (connection.provider !== "ses") {
+    if (connection.provider === "smtp") {
       return (
         <NotHere
-          description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES through Amazon SNS.`}
-          title="This page is for Amazon SES connections"
+          description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES and Mailgun.`}
+          title="This page is for Amazon SES and Mailgun connections"
         />
       );
     }
@@ -426,7 +728,7 @@ export const BouncesPage = ({
     if (!canManage) {
       return (
         <NotHere
-          description="Only an organization owner or admin can view the notifications address and set up Amazon SES bounce and complaint notifications."
+          description="Only an organization owner or admin can view the notifications address and manage bounce and complaint notifications."
           title="Admin access required"
         />
       );
@@ -434,7 +736,15 @@ export const BouncesPage = ({
 
     return (
       <>
-        <Steps address={address} connection={connection} />
+        {connection.provider === "ses" ? (
+          <Steps address={sesAddress} connection={connection} />
+        ) : (
+          <MailgunBounces
+            address={mailgunAddress}
+            connection={connection}
+            organization={organization}
+          />
+        )}
         <section
           aria-labelledby="bounces-after"
           className="mt-10 border-t border-kumo-hairline pt-6"
@@ -463,11 +773,7 @@ export const BouncesPage = ({
       <div className="mq-capped">
         <PageHeader
           crumbs={crumbs}
-          description={
-            ready
-              ? "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console."
-              : "How an Amazon SES connection’s bounces and complaints reach Mailquilt."
-          }
+          description={headerDescription()}
           title="Bounces and complaints"
         />
         {body()}

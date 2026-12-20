@@ -24,8 +24,9 @@ describe("campaign deliverability guardrails", () => {
     assert.strictEqual(computeSampleSize(50_000), 1000);
   });
 
-  it("gates feedback capability strictly to Amazon SES", () => {
+  it("gates feedback capability to feedback-capable providers", () => {
     assert.isTrue(isFeedbackCapableProvider("ses"));
+    assert.isTrue(isFeedbackCapableProvider("mailgun"));
     assert.isFalse(isFeedbackCapableProvider("smtp"));
   });
 

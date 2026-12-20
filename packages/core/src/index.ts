@@ -399,6 +399,17 @@ export type {
   ExistingCloudflareDnsRecord,
 } from "./cloudflare-dns.ts";
 
+export { MailgunProvider } from "./mailgun-provider.ts";
+
+export type {
+  MailgunConfiguredWebhooks,
+  MailgunConfigureWebhooksInput,
+  MailgunInspectInput,
+  MailgunSettings,
+  MailgunVerifyWebhookInput,
+  VerifiedMailgunWebhook,
+} from "./mailgun-provider.ts";
+
 export { SesProvider } from "./ses-provider.ts";
 
 export type { SesSettings } from "./ses-provider.ts";
@@ -408,6 +419,7 @@ export { SmtpProvider } from "./smtp-provider.ts";
 export type { SmtpSettings } from "./smtp-provider.ts";
 
 export {
+  configureMailgunWebhooks,
   createProviderConnection,
   createSesDomainIdentity,
   deleteProviderConnection,
@@ -416,6 +428,7 @@ export {
   makeTransactionalDefault,
   listProviderConnections,
   ProviderConnections,
+  saveMailgunWebhookSigningKey,
   sendTestEmail,
   updateProviderConnection,
 } from "./provider-connections.ts";
@@ -500,6 +513,14 @@ export type { InstanceAdmin } from "./instance-admin.ts";
 export type { SavedSystemMailer, SystemMailerChanges } from "./instance.ts";
 
 export {
+  mailgunNotificationsUrl,
+  receiveMailgunNotification,
+  verifyMailgunNotificationsToken,
+} from "./mailgun-notifications.ts";
+
+export { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
+
+export {
   receiveSesNotification,
   SesNotifications,
   sesNotificationsUrl,
@@ -527,6 +548,8 @@ export { DeliveryFeedback } from "./delivery-feedback.ts";
 
 export type {
   AutoPausedCampaign,
+  ProviderFeedback,
+  ProviderFeedbackKind,
   SesFeedback,
   SesFeedbackKind,
 } from "./delivery-feedback.ts";

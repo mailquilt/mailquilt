@@ -198,11 +198,11 @@ const sampleFirstDescription = ({
   readonly tooSmall: boolean;
 }) => {
   if (connection === undefined) {
-    return "Choose an Amazon SES connection to enable sample-first sending.";
+    return "Choose an Amazon SES or Mailgun connection to enable sample-first sending.";
   }
 
   if (!isFeedbackCapableProvider(connection.provider)) {
-    return "Available on Amazon SES connections, which report bounce and complaint feedback.";
+    return "Available on Amazon SES and Mailgun connections, which report bounce and complaint feedback.";
   }
 
   if (tooSmall && recipientCount !== undefined) {

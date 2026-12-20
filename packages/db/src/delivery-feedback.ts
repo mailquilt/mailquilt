@@ -1,5 +1,5 @@
 import { currentOrganizationId, DeliveryFeedback } from "@repo/core";
-import type { AutoPausedCampaign, SesFeedbackKind } from "@repo/core";
+import type { AutoPausedCampaign, ProviderFeedbackKind } from "@repo/core";
 import {
   CampaignIdSchema,
   evaluateDeliveryHealth,
@@ -22,7 +22,7 @@ const EVENT_KIND = {
   complaint: "complained",
   "hard-bounce": "bounced",
   "soft-bounce": "soft-bounced",
-} as const satisfies Record<SesFeedbackKind, string>;
+} as const satisfies Record<ProviderFeedbackKind, string>;
 
 interface FeedbackTimestamps {
   readonly hard_bounced_at: Date | null;
@@ -55,7 +55,10 @@ interface AutomationDeliveryRow extends FeedbackTimestamps {
   readonly provider_message_id: string | null;
 }
 
-const alreadyRecorded = (row: FeedbackTimestamps, kind: SesFeedbackKind) => {
+const alreadyRecorded = (
+  row: FeedbackTimestamps,
+  kind: ProviderFeedbackKind
+) => {
   if (kind === "hard-bounce") {
     return row.hard_bounced_at !== null;
   }
@@ -85,7 +88,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const markRecipient = (
       organization: OrganizationId,
       recipient: RecipientRow,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) => {
       if (kind === "hard-bounce") {
         return db.execute(sql`
@@ -119,7 +122,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const suppressIfNeeded = (
       organization: OrganizationId,
       email: string,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) =>
       Effect.gen(function* suppressAddress() {
         const id = yield* newSuppressionId.pipe(
@@ -182,7 +185,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const markConfirmationDelivery = (
       organization: OrganizationId,
       delivery: ConfirmationDeliveryRow,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) => {
       if (kind === "hard-bounce") {
         return db.execute(sql`
@@ -213,7 +216,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const recordForConfirmation = (
       organization: OrganizationId,
       delivery: ConfirmationDeliveryRow | undefined,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) =>
       Effect.gen(function* recordForConfirmationDelivery() {
         if (delivery === undefined || alreadyRecorded(delivery, kind)) {
@@ -227,7 +230,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const markTransactionalMessage = (
       organization: OrganizationId,
       message: TransactionalMessageRow,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) => {
       if (kind === "hard-bounce") {
         return db.execute(sql`
@@ -261,7 +264,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const recordForTransactional = (
       organization: OrganizationId,
       message: TransactionalMessageRow | undefined,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) =>
       Effect.gen(function* recordForTransactionalMessage() {
         if (message === undefined || alreadyRecorded(message, kind)) {
@@ -275,7 +278,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const markAutomationDelivery = (
       organization: OrganizationId,
       delivery: AutomationDeliveryRow,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) => {
       if (kind === "hard-bounce") {
         return db.execute(sql`
@@ -309,7 +312,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const recordForAutomation = (
       organization: OrganizationId,
       delivery: AutomationDeliveryRow | undefined,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) =>
       Effect.gen(function* recordForAutomationDelivery() {
         if (delivery === undefined || alreadyRecorded(delivery, kind)) {
@@ -376,7 +379,7 @@ export const DeliveryFeedbackLive = Layer.effect(
     const recordFor = (
       organization: OrganizationId,
       recipient: RecipientRow,
-      kind: SesFeedbackKind
+      kind: ProviderFeedbackKind
     ) =>
       Effect.gen(function* recordForRecipient() {
         if (alreadyRecorded(recipient, kind)) {

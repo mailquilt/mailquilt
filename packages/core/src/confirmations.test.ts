@@ -28,6 +28,7 @@ import type {
   PendingConfirmation,
 } from "./confirmations.ts";
 import { CredentialsUnreadable } from "./credentials-unreadable.ts";
+import { MailgunProvider } from "./mailgun-provider.ts";
 import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
@@ -186,6 +187,7 @@ describe(sendConfirmationEmail, () => {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
           update: unused,
+          updateMailgunWebhookConfig: unused,
           withCredentials: (id) => {
             const found = connections.get(id);
 
@@ -224,7 +226,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer
+              sesLayer,
+              Layer.mock(MailgunProvider, {})
             )
           ),
           Effect.forkChild
@@ -272,6 +275,7 @@ describe(sendConfirmationEmail, () => {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
           update: unused,
+          updateMailgunWebhookConfig: unused,
           withCredentials: () =>
             Effect.succeed(smtpConnection(CONN_A, "old@acme.example", 60)),
         });
@@ -300,7 +304,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer
+              sesLayer,
+              Layer.mock(MailgunProvider, {})
             )
           ),
           Effect.forkChild
@@ -346,6 +351,7 @@ describe(sendConfirmationEmail, () => {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
           update: unused,
+          updateMailgunWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
         });
 
@@ -373,7 +379,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer
+              sesLayer,
+              Layer.mock(MailgunProvider, {})
             )
           )
         );
@@ -410,6 +417,7 @@ describe(sendConfirmationEmail, () => {
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
           update: unused,
+          updateMailgunWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
         });
 
@@ -432,7 +440,8 @@ describe(sendConfirmationEmail, () => {
               confirmationsLayer,
               connectionsLayer,
               smtpLayer,
-              sesLayer
+              sesLayer,
+              Layer.mock(MailgunProvider, {})
             )
           )
         );
@@ -511,6 +520,7 @@ const basePorts = (overrides: {
       sign: () => Effect.succeed("1.signed.token"),
     }),
     Layer.mock(SesProvider, {}),
+    Layer.mock(MailgunProvider, {}),
     overrides.smtp ?? Layer.mock(SmtpProvider, {})
   );
 

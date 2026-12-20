@@ -10,17 +10,20 @@ import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { MailgunProvider } from "./mailgun-provider.ts";
 import { Organizations } from "./organizations.ts";
 import {
   createProviderConnection,
   inspectProviderConnection,
   ProviderConnections,
 } from "./provider-connections.ts";
+import { PublicUrl } from "./public-url.ts";
 import { RateLimiter } from "./rate-limiter.ts";
 import { SecurityEvents } from "./security-events.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { sesSetupConfigLayer } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
+import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailer } from "./system-mailer.ts";
 
@@ -127,7 +130,19 @@ const makeCorePorts = (
       remove: () => Effect.die("unused"),
       takeSendSlot: () => Effect.die("unused"),
       update: () => Effect.die("unused"),
+      updateMailgunWebhookConfig: () => Effect.die("unused"),
       withCredentials: () => Effect.die("unused"),
+    }),
+    Layer.succeed(PublicUrl, { origin: "https://mailquilt.test" }),
+    Layer.succeed(SignedTokens, {
+      sign: () => Effect.succeed("1.signed.token"),
+      verify: () => Effect.die("unused"),
+    }),
+    Layer.succeed(MailgunProvider, {
+      configureWebhooks: () => Effect.die("unused"),
+      inspect: () => Effect.die("unused"),
+      send: () => Effect.die("unused"),
+      verifyWebhook: () => Effect.die("unused"),
     }),
     Layer.succeed(SecurityEvents, {
       page: () => Effect.die("unused"),

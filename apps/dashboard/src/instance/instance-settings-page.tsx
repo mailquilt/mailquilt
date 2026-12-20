@@ -226,7 +226,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (
   failure: Error | null,
-  provider: "smtp" | "ses"
+  provider: "smtp" | "ses" | "mailgun"
 ) =>
   serverFailureMessage(
     failure,
@@ -245,6 +245,10 @@ const mailerFailureMessage = (
   );
 
 const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
+  if (result.provider === "mailgun") {
+    throw new Error("Mailgun is not supported as an account-email provider.");
+  }
+
   if (result.provider === "ses") {
     const ses = { region: result.ses.region };
 
@@ -354,7 +358,11 @@ const SystemMailerSection = ({
               },
             });
           }}
-          senderDescription={(provider) => SENDER_DESCRIPTION[provider]}
+          senderDescription={(provider) =>
+            provider === "ses"
+              ? SENDER_DESCRIPTION.ses
+              : SENDER_DESCRIPTION.smtp
+          }
           senderExample={{ email: "accounts@example.com", name: "Acme" }}
           submitLabel={mailer === null ? "Save provider" : "Save changes"}
         />

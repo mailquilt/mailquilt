@@ -1,6 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   asMemberOf,
+  configureMailgunWebhooks,
   createProviderConnection,
   createSesDomainIdentity,
   createSesSetupSession,
@@ -8,14 +9,18 @@ import {
   getSesSetupSession,
   inspectProviderConnection,
   listProviderConnections,
+  mailgunNotificationsUrl,
   makeCampaignDefault,
   makeTransactionalDefault,
+  saveMailgunWebhookSigningKey,
   sendTestEmail,
   sesNotificationsUrl,
   updateProviderConnection,
 } from "@repo/core";
 import type { SesAccount } from "@repo/domain";
 import {
+  MAILGUN_WEBHOOK_SETUP_LIMIT,
+  MailgunNotificationsUrl,
   normalizeSender,
   PROVIDER_INSPECT_LIMIT,
   SES_IDENTITY_CREATE_LIMIT,
@@ -81,6 +86,16 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
+        if (payload.provider === "mailgun") {
+          return createProviderConnection({
+            ...basics,
+            autoConfigureWebhook: payload.autoConfigureWebhook,
+            credentials: payload.credentials,
+            mailgun: payload.mailgun,
+            provider: "mailgun",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
         return createProviderConnection({
           ...basics,
           credentials: Option.fromUndefinedOr(payload.credentials),
@@ -104,6 +119,15 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             provider: "ses",
             ses: normalizeSesAccount(payload.ses),
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
+        if (payload.provider === "mailgun") {
+          return updateProviderConnection(params.providerConnectionId, {
+            ...basics,
+            credentials: payload.credentials ?? "keep",
+            mailgun: payload.mailgun,
+            provider: "mailgun",
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -144,6 +168,33 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           signedIn
         )
       )
+      .handle("mailgunNotificationsUrl", ({ params }) =>
+        mailgunNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new MailgunNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("configureMailgunWebhooks", ({ params }) =>
+        configureMailgunWebhooks(params.providerConnectionId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: MAILGUN_WEBHOOK_SETUP_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveMailgunSigningKey", ({ params, payload }) =>
+        saveMailgunWebhookSigningKey(
+          params.providerConnectionId,
+          payload.httpSigningKey
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
       .handle("createSesSetupSession", ({ params, payload }) =>
         createSesSetupSession(payload).pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -171,6 +222,14 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               credentials: Option.fromUndefinedOr(payload.credentials),
               provider: "smtp",
               smtp: payload.smtp,
+            });
+          }
+
+          if (payload.provider === "mailgun") {
+            return inspectProviderConnection({
+              credentials: payload.credentials,
+              mailgun: payload.mailgun,
+              provider: "mailgun",
             });
           }
 

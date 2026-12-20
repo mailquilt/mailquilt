@@ -66,6 +66,7 @@ import type { AutoPausedCampaign } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { verifySignupAddress } from "./integrations.ts";
+import type { MailgunProvider } from "./mailgun-provider.ts";
 import {
   Organizations,
   requireOrganizationNotSuspended,
@@ -1541,7 +1542,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred,
-          SmtpProvider | SesProvider
+          SmtpProvider | SesProvider | MailgunProvider
         > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),

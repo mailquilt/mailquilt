@@ -1,6 +1,12 @@
 import type {
   CredentialsRequired,
+  DomainName,
   InsufficientRole,
+  MailgunAccount,
+  MailgunConnection,
+  MailgunCredentials,
+  MailgunRegion,
+  MailgunWebhookSetupResult,
   OrganizationNotFound,
   ProviderConnection,
   ProviderConnectionId,
@@ -11,11 +17,14 @@ import type {
   SesCredentials,
   SmtpCredentials,
   SmtpServer,
+  StoredMailgunCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import {
   awsRoleArnAccountId,
   CredentialsRequired as CredentialsRequiredError,
+  MAILGUN_WEBHOOK_SETUP_LIMIT,
+  newProviderConnectionId,
   PROVIDER_INSPECT_LIMIT,
   ProviderConnectionNotFound as ProviderConnectionNotFoundError,
   providerTestEmailContent,
@@ -26,11 +35,15 @@ import {
   TestEmailSent,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option } from "effect";
+import type { Redacted } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import type { CredentialsUnreadable } from "./credentials-unreadable.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { buildMailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
+import { MailgunProvider } from "./mailgun-provider.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { sendThrough } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
@@ -88,6 +101,17 @@ interface NewSesTarget {
   readonly setupSessionId?: ProviderSetupSessionId | undefined;
 }
 
+/** Which Mailgun account a new Mailgun Provider Connection sends through, and its credentials. */
+interface NewMailgunTarget {
+  readonly provider: "mailgun";
+  readonly mailgun: {
+    readonly domain: typeof DomainName.Type;
+    readonly region: MailgunRegion;
+  };
+  readonly credentials: typeof MailgunCredentials.Type;
+  readonly autoConfigureWebhook?: boolean | undefined;
+}
+
 /** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
 export type StoredNewProviderConnection = (
   | NewSmtpTarget
@@ -95,6 +119,12 @@ export type StoredNewProviderConnection = (
       readonly provider: "ses";
       readonly ses: typeof SesAccount.Type;
       readonly credentials: typeof StoredSesCredentials.Type;
+      readonly reservedId?: ProviderConnectionId;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly mailgun: typeof MailgunAccount.Type;
+      readonly credentials: typeof StoredMailgunCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
 ) & {
@@ -105,7 +135,11 @@ export type StoredNewProviderConnection = (
 };
 
 /** What a new Provider Connection is made from. */
-export type NewProviderConnection = (NewSmtpTarget | NewSesTarget) & {
+export type NewProviderConnection = (
+  | NewSmtpTarget
+  | NewSesTarget
+  | NewMailgunTarget
+) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
   /** Its sending rate, if it has one. */
@@ -127,6 +161,15 @@ export type ProviderConnectionChanges = (
       readonly provider: "ses";
       readonly ses: typeof SesAccount.Type;
       readonly credentials: "keep" | typeof StoredSesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly mailgun: {
+        readonly domain: typeof DomainName.Type;
+        readonly region: MailgunRegion;
+        readonly webhookConfigured?: boolean | undefined;
+      };
+      readonly credentials: "keep" | typeof StoredMailgunCredentials.Type;
     }
 ) & {
   readonly name: string;
@@ -184,6 +227,24 @@ export class ProviderConnections extends Context.Service<
       ProviderConnection,
       | ProviderConnectionNotFound
       | CredentialsRequired
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Updates a Mailgun connection's sealed `httpSigningKey` and
+     * `webhookConfigured` flag under lock while preserving its sealed `apiKey`.
+     */
+    readonly updateMailgunWebhookConfig: (
+      id: ProviderConnectionId,
+      config: {
+        readonly httpSigningKey: Redacted.Redacted<string>;
+        readonly webhookConfigured: boolean;
+      }
+    ) => Effect.Effect<
+      MailgunConnection,
+      | ProviderConnectionNotFound
+      | CredentialsUnreadable
       | OrganizationNotFound
       | InsufficientRole,
       CurrentOrganization | CurrentUser
@@ -261,6 +322,11 @@ const SES_IDENTITY_CREATE_RULE = {
   window: Duration.minutes(SES_IDENTITY_CREATE_LIMIT.minutes),
 };
 
+const MAILGUN_WEBHOOK_SETUP_RULE = {
+  max: MAILGUN_WEBHOOK_SETUP_LIMIT.max,
+  window: Duration.minutes(MAILGUN_WEBHOOK_SETUP_LIMIT.minutes),
+};
+
 /** Candidate credentials to inspect before saving a Provider Connection. */
 export type ProviderInspectionInput =
   | {
@@ -268,6 +334,14 @@ export type ProviderInspectionInput =
       readonly ses: typeof SesAccount.Type;
       readonly credentials?: typeof SesCredentials.Type;
       readonly setupSessionId?: ProviderSetupSessionId;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly mailgun: {
+        readonly domain?: typeof DomainName.Type | undefined;
+        readonly region: MailgunRegion;
+      };
+      readonly credentials: typeof MailgunCredentials.Type;
     }
   | {
       readonly provider: "smtp";
@@ -288,7 +362,7 @@ const isAllowedCrossAccountRoleArn = (
   return accountId !== null && accountId !== hostedAwsAccountId.value;
 };
 
-/** Connects an SMTP server or an SES account to the Organization this request acts in. */
+/** Connects an SMTP server, Amazon SES account, or Mailgun domain to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
     yield* checkRecentSignIn;
@@ -296,12 +370,82 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
     const setupSessions = yield* ProviderSetupSessions;
     const setupConfig = yield* SesSetupConfig;
     const now = yield* DateTime.now;
+    const organizationId = yield* currentOrganizationId;
+
+    let preparedMailgun: StoredNewProviderConnection | undefined;
+
+    if (connection.provider === "mailgun") {
+      const reservedId = yield* newProviderConnectionId.pipe(
+        Effect.provide(SecureRandom.layerWebCrypto)
+      );
+
+      let webhookConfigured = false;
+      let httpSigningKey: Redacted.Redacted<string> | undefined;
+
+      if (connection.autoConfigureWebhook !== false) {
+        const mailgun = yield* MailgunProvider;
+
+        const webhookUrl = yield* buildMailgunNotificationsUrl(
+          organizationId,
+          reservedId
+        );
+
+        const configured = yield* mailgun
+          .configureWebhooks({
+            apiKey: connection.credentials.apiKey,
+            domain: connection.mailgun.domain,
+            region: connection.mailgun.region,
+            webhookUrl,
+          })
+          .pipe(
+            Effect.catchTag("SendFailed", () => {
+              const eventsConfigured: readonly string[] = [];
+
+              return Effect.succeed({
+                eventsConfigured,
+                httpSigningKey: null,
+                reason: null,
+                webhookConfigured: false,
+              });
+            })
+          );
+
+        const {
+          httpSigningKey: configuredSigningKey,
+          webhookConfigured: configuredOk,
+        } = configured;
+
+        if (configuredOk && configuredSigningKey !== null) {
+          webhookConfigured = true;
+          httpSigningKey = configuredSigningKey;
+        }
+      }
+
+      preparedMailgun = {
+        credentials:
+          httpSigningKey === undefined
+            ? { apiKey: connection.credentials.apiKey }
+            : { apiKey: connection.credentials.apiKey, httpSigningKey },
+        emailsPerMinute: connection.emailsPerMinute,
+        from: connection.from,
+        mailgun: {
+          domain: connection.mailgun.domain,
+          region: connection.mailgun.region,
+          webhookConfigured,
+        },
+        name: connection.name,
+        provider: "mailgun",
+        reservedId,
+      };
+    }
 
     const { created, detail } = yield* withSecurityEventTransaction(
       Effect.gen(function* createAndRecord() {
         let toSave: StoredNewProviderConnection;
 
-        if (connection.provider === "ses") {
+        if (preparedMailgun !== undefined) {
+          toSave = preparedMailgun;
+        } else if (connection.provider === "ses") {
           const { authMode } = connection.ses;
 
           if (connection.setupSessionId === undefined) {
@@ -389,8 +533,12 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
               };
             }
           }
-        } else {
+        } else if (connection.provider === "smtp") {
           toSave = connection;
+        } else {
+          return yield* Effect.die(
+            new Error("Unprepared Mailgun Provider Connection")
+          );
         }
 
         const saved = yield* connections.create(toSave);
@@ -405,8 +553,6 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       action: "Provider connection added",
       detail,
     });
-
-    const organizationId = yield* currentOrganizationId;
 
     yield* whenTelemetryEnabled(
       Effect.gen(function* recordProviderCreated() {
@@ -586,10 +732,17 @@ export const deleteProviderConnection = (id: ProviderConnectionId) =>
     });
   });
 
-const sendsThrough = (opened: ProviderConnectionWithCredentials) =>
-  opened.provider === "ses"
-    ? `Amazon SES, ${opened.connection.ses.region}`
-    : `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
+const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
+  if (opened.provider === "ses") {
+    return `Amazon SES, ${opened.connection.ses.region}`;
+  }
+
+  if (opened.provider === "mailgun") {
+    return `Mailgun ${opened.connection.mailgun.region.toUpperCase()}, ${opened.connection.mailgun.domain}`;
+  }
+
+  return `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
+};
 
 /**
  * Sends a short multipart (HTML and plain-text) email to `to` through a
@@ -767,6 +920,16 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
         });
       }
 
+      if (input.provider === "mailgun") {
+        const mailgun = yield* MailgunProvider;
+
+        return yield* mailgun.inspect({
+          apiKey: input.credentials.apiKey,
+          domain: input.mailgun.domain,
+          region: input.mailgun.region,
+        });
+      }
+
       const smtp = yield* SmtpProvider;
 
       yield* smtp.verify({
@@ -850,4 +1013,137 @@ export const createSesDomainIdentity = (
       domain,
       mailFromSubdomain
     );
+  });
+
+/**
+ * Configures (or repairs) Mailgun bounce and complaint webhooks for an
+ * existing Mailgun Provider Connection using its stored API key, sealing the
+ * fetched HTTP webhook signing key in Postgres when successful.
+ */
+export const configureMailgunWebhooks = (id: ProviderConnectionId) =>
+  Effect.gen(function* setupMailgunWebhooks() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
+
+    yield* consumeRateLimit(
+      `mailgun-webhook-setup:user:${user.id}`,
+      MAILGUN_WEBHOOK_SETUP_RULE
+    );
+
+    const connections = yield* ProviderConnections;
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
+    if (opened.provider !== "mailgun") {
+      return yield* new ProviderConnectionNotFoundError();
+    }
+
+    const webhookUrl = yield* buildMailgunNotificationsUrl(organizationId, id);
+    const mailgun = yield* MailgunProvider;
+
+    const configured = yield* mailgun.configureWebhooks({
+      apiKey: opened.credentials.apiKey,
+      domain: opened.connection.mailgun.domain,
+      region: opened.connection.mailgun.region,
+      webhookUrl,
+    });
+
+    if (configured.webhookConfigured && configured.httpSigningKey !== null) {
+      const signingKey = configured.httpSigningKey;
+
+      const { detail } = yield* withSecurityEventTransaction(
+        Effect.gen(function* saveConfiguredWebhook() {
+          const saved = yield* connections
+            .updateMailgunWebhookConfig(id, {
+              httpSigningKey: signingKey,
+              webhookConfigured: true,
+            })
+            .pipe(
+              Effect.catchTag("CredentialsUnreadable", () =>
+                Effect.fail(
+                  new SendFailed({
+                    detail:
+                      "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                    reason: "failed",
+                  })
+                )
+              )
+            );
+
+          const summary = `Configured bounce and complaint webhooks for "${saved.name}" (mailgun).`;
+          yield* recordSecurityEvent("provider_connection_updated", summary);
+
+          return { detail: summary };
+        })
+      );
+
+      yield* notifyOrganizationOwners({
+        action: "Provider connection updated",
+        detail,
+      });
+    }
+
+    return {
+      eventsConfigured: [...configured.eventsConfigured],
+      reason: configured.reason,
+      webhookConfigured: configured.webhookConfigured,
+    } satisfies typeof MailgunWebhookSetupResult.Type;
+  });
+
+/**
+ * Manually saves a Mailgun HTTP webhook signing key for an existing Mailgun
+ * Provider Connection (used with narrow send-only Domain Sending Keys) and
+ * marks its bounce and complaint webhook as configured.
+ */
+export const saveMailgunWebhookSigningKey = (
+  id: ProviderConnectionId,
+  httpSigningKey: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* saveSigningKey() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* saveKeyAndRecord() {
+        const saved = yield* connections
+          .updateMailgunWebhookConfig(id, {
+            httpSigningKey,
+            webhookConfigured: true,
+          })
+          .pipe(
+            Effect.catchTag("CredentialsUnreadable", () =>
+              Effect.fail(
+                new SendFailed({
+                  detail:
+                    "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                  reason: "failed",
+                })
+              )
+            )
+          );
+
+        const summary = `Saved Mailgun webhook signing key for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
   });

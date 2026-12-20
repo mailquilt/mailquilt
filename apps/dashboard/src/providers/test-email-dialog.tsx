@@ -50,16 +50,29 @@ interface Failure {
 
 const SERVER_SAID = "What the server said";
 
-const whereItSends = (connection: ProviderConnection) =>
-  connection.provider === "ses"
-    ? {
-        host: `email.${connection.ses.region}.amazonaws.com`,
-        server: `Amazon SES in ${connection.ses.region}`,
-      }
-    : {
-        host: connection.smtp.host,
-        server: `${connection.smtp.host}:${connection.smtp.port}`,
-      };
+const whereItSends = (connection: ProviderConnection) => {
+  if (connection.provider === "ses") {
+    return {
+      host: `email.${connection.ses.region}.amazonaws.com`,
+      server: `Amazon SES in ${connection.ses.region}`,
+    };
+  }
+
+  if (connection.provider === "mailgun") {
+    return {
+      host:
+        connection.mailgun.region === "eu"
+          ? "api.eu.mailgun.net"
+          : "api.mailgun.net",
+      server: `Mailgun ${connection.mailgun.region.toUpperCase()} (${connection.mailgun.domain})`,
+    };
+  }
+
+  return {
+    host: connection.smtp.host,
+    server: `${connection.smtp.host}:${connection.smtp.port}`,
+  };
+};
 
 const sendFailure = (
   connection: ProviderConnection,
@@ -126,6 +139,40 @@ const sendFailure = (
 
   if (connection.provider === "smtp") {
     return { ...byReason[reason], detail } satisfies Failure;
+  }
+
+  if (connection.provider === "mailgun") {
+    const mailgunByReason: typeof byReason = {
+      ...byReason,
+      auth: {
+        ...byReason.auth,
+        fix: "Check the Mailgun API key, region (US or EU), and that the key has permission to send for this domain.",
+        title: "Mailgun refused the API key or domain",
+      },
+      failed: {
+        ...byReason.failed,
+        detailLabel: "What went wrong",
+        fix: "It may still arrive. Check the inbox before you send again.",
+        title: "Mailgun didn’t confirm it sent the email",
+      },
+      rejected: {
+        ...byReason.rejected,
+        fix: "Check that the sending domain is active in Mailgun and matches the sender address.",
+        title: "Mailgun refused the email",
+      },
+      unavailable: {
+        canEdit: false,
+        detailLabel: "What went wrong",
+        fix: "Mailgun is temporarily unavailable or rate limiting requests. Try again shortly.",
+        title: "Mailgun couldn’t accept the email right now",
+      },
+      unreachable: {
+        ...byReason.unreachable,
+        fix: "Check the selected Mailgun region and that this Mailquilt server can reach Mailgun.",
+      },
+    };
+
+    return { ...mailgunByReason[reason], detail } satisfies Failure;
   }
 
   const sesByReason: typeof byReason = {

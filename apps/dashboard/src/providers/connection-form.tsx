@@ -8,7 +8,9 @@ import {
 } from "@cloudflare/kumo";
 import {
   AwsRoleArn,
+  DomainName,
   MailAddress,
+  MailgunRegionSchema,
   MAX_CREDENTIAL_LENGTH,
   MAX_EMAILS_PER_MINUTE,
   MIN_EMAILS_PER_MINUTE,
@@ -19,6 +21,9 @@ import {
   SmtpSecuritySchema,
 } from "@repo/domain";
 import type {
+  MailgunAccount,
+  MailgunAccountInspection,
+  MailgunRegion,
   OrganizationId,
   ProviderSetupSessionId,
   Sender,
@@ -45,6 +50,7 @@ import type {
   SesSetupSessionFailure,
 } from "./provider-assistants.tsx";
 import {
+  MailgunVerifyAndDiscover,
   SesGuidedSetupCard,
   SesVerifyAndDiscover,
   SmtpPresetStrip,
@@ -55,7 +61,7 @@ import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
 const SignInSchema = Schema.Literals(["keep", "new", "none"]);
 
-const ProviderSchema = Schema.Literals(["smtp", "ses"]);
+const ProviderSchema = Schema.Literals(["smtp", "ses", "mailgun"]);
 
 const AccessKeySchema = Schema.Literals(["keep", "new"]);
 
@@ -76,6 +82,11 @@ const ConnectionFormValues = Schema.Struct({
   accessKey: AccessKeySchema,
   accessKeyId: Schema.String,
   secretAccessKey: Schema.String,
+  mailgunRegion: MailgunRegionSchema,
+  mailgunDomain: Schema.String,
+  mailgunApiKeyChoice: AccessKeySchema,
+  mailgunApiKey: Schema.String,
+  autoConfigureWebhook: Schema.Boolean,
   emailsPerMinute: Schema.String,
 });
 
@@ -123,6 +134,9 @@ const SERVER_CHANGED_MESSAGE =
 
 const REGION_CHANGED_MESSAGE =
   "You changed the Region, so enter the access key again. Mailquilt only sends it to the account it was entered for.";
+
+const MAILGUN_CHANGED_MESSAGE =
+  "You changed the region or sending domain, so enter the Mailgun API key again. Mailquilt only sends it to the domain it was entered for.";
 
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
@@ -184,10 +198,22 @@ export interface SavedSesAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A connection the form edits: an SMTP server or an SES account. */
-export type SavedConnection = SavedServer | SavedSesAccount;
+/** A Mailgun account already saved, as the API shows it: its region, domain, and webhook status, never its API key. */
+export interface SavedMailgunAccount {
+  readonly name?: string;
+  readonly from: typeof Sender.Type;
+  readonly mailgun: typeof MailgunAccount.Type;
+  readonly emailsPerMinute?: number | null;
+}
+
+/** A connection the form edits: an SMTP server, an Amazon SES account, or a Mailgun domain. */
+export type SavedConnection =
+  | SavedServer
+  | SavedSesAccount
+  | SavedMailgunAccount;
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
+  mailgun: MAILGUN_CHANGED_MESSAGE,
   ses: REGION_CHANGED_MESSAGE,
   smtp: SERVER_CHANGED_MESSAGE,
 };
@@ -249,11 +275,14 @@ export const connectionFailureMessage = (
 
 const decodeHost = Schema.decodeSync(SmtpHost);
 
+const decodeDomainName = Schema.decodeSync(DomainName);
+
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
 const CHECKS = {
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
   fromName: { onSubmit: Schema.toStandardSchemaV1(SenderNameInput) },
   host: { onSubmit: Schema.toStandardSchemaV1(SmtpHost) },
+  mailgunDomain: { onSubmit: Schema.toStandardSchemaV1(DomainName) },
   name: { onSubmit: Schema.toStandardSchemaV1(ProviderConnectionName) },
 };
 
@@ -266,13 +295,27 @@ const isSes = (
 ): connection is SavedSesAccount =>
   connection !== undefined && "ses" in connection;
 
+const isMailgun = (
+  connection: SavedConnection | undefined
+): connection is SavedMailgunAccount =>
+  connection !== undefined && "mailgun" in connection;
+
 const isServer = (
   connection: SavedConnection | undefined
 ): connection is SavedServer =>
   connection !== undefined && "smtp" in connection;
 
-const providerOf = (connection?: SavedConnection) =>
-  (isSes(connection) ? "ses" : "smtp") satisfies Provider;
+const providerOf = (connection?: SavedConnection) => {
+  if (isSes(connection)) {
+    return "ses" as const;
+  }
+
+  if (isMailgun(connection)) {
+    return "mailgun" as const;
+  }
+
+  return "smtp" as const;
+};
 
 const signInFor = (connection?: SavedServer) => {
   if (connection === undefined) {
@@ -309,18 +352,42 @@ const sesDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
+const mailgunDefaultsFor = (connection?: SavedConnection) => {
+  if (!isMailgun(connection)) {
+    return {
+      autoConfigureWebhook: true,
+      mailgunApiKeyChoice: "new" as const,
+      mailgunDomain: "",
+      mailgunRegion: "us" as const,
+    };
+  }
+
+  return {
+    autoConfigureWebhook: false,
+    mailgunApiKeyChoice: "keep" as const,
+    mailgunDomain: connection.mailgun.domain,
+    mailgunRegion: connection.mailgun.region,
+  };
+};
+
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
+  const mailgunDefaults = mailgunDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
     accessKeyId: "",
+    autoConfigureWebhook: mailgunDefaults.autoConfigureWebhook,
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
     fromName: connection?.from.name ?? "",
     host: server?.smtp.host ?? "",
+    mailgunApiKey: "",
+    mailgunApiKeyChoice: mailgunDefaults.mailgunApiKeyChoice,
+    mailgunDomain: mailgunDefaults.mailgunDomain,
+    mailgunRegion: mailgunDefaults.mailgunRegion,
     name: connection?.name ?? "",
     password: "",
     port: String(server?.smtp.port ?? USUAL_PORT.starttls),
@@ -458,6 +525,31 @@ const resultFrom = (
     return sesResultFrom(basics, value, setupSession, existingRoleMode);
   }
 
+  if (value.provider === "mailgun") {
+    const mailgun = {
+      domain: decodeDomainName(value.mailgunDomain),
+      region: value.mailgunRegion,
+    };
+
+    const base = {
+      ...basics,
+      mailgun,
+      provider: "mailgun" as const,
+    };
+
+    if (value.mailgunApiKeyChoice === "keep") {
+      return base satisfies ConnectionFormResult;
+    }
+
+    return {
+      ...base,
+      autoConfigureWebhook: value.autoConfigureWebhook,
+      credentials: {
+        apiKey: Redacted.make(value.mailgunApiKey.trim()),
+      },
+    } satisfies ConnectionFormResult;
+  }
+
   const server = {
     ...basics,
     provider: "smtp" as const,
@@ -509,11 +601,14 @@ const rateIssue = (rate: string) => {
 };
 
 const NAME_EXAMPLE: Record<Provider, string> = {
+  mailgun: "Mailgun",
   ses: "SES",
   smtp: "Postmark",
 };
 
 const RATE_DESCRIPTION: Record<Provider, string> = {
+  mailgun:
+    "Leave it empty to send as fast as Mailgun accepts them, or set a cap per minute.",
   ses: "Leave it empty to keep to your SES account’s own limit, which Mailquilt reads from SES before each batch.",
   smtp: "Leave it empty to send as fast as your server takes them. Set it if your provider limits you, such as Microsoft 365’s 30 a minute.",
 };
@@ -753,6 +848,27 @@ const OptionalSesVerify = ({
     />
   );
 
+const OptionalMailgunVerify = ({
+  getValues,
+  onInspectionChange,
+  onPickDomain,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof MailgunVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <MailgunVerifyAndDiscover
+      getValues={getValues}
+      onInspectionChange={onInspectionChange}
+      onPickDomain={onPickDomain}
+      onResetDiscovery={onResetDiscovery}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
 const AutoAddDomainOption = ({
   checked,
   discoveredDomain,
@@ -905,18 +1021,137 @@ const SYSTEM_MAILER_PROVIDERS = [
 
 const PROVIDERS = [
   {
-    description:
-      "With an IAM access key. Mailquilt keeps to your account’s sending limit.",
+    capability:
+      "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
     label: "Amazon SES",
     value: "ses",
   },
   {
-    description:
-      "Any provider’s SMTP settings, such as Postmark, Mailgun, Cloudflare Email or your own relay.",
+    capability:
+      "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
+    label: "Mailgun",
+    value: "mailgun",
+  },
+  {
+    capability:
+      "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
     label: "SMTP server",
     value: "smtp",
   },
 ] as const;
+
+const PROVIDER_LABEL: Record<Provider, string> = {
+  mailgun: "Mailgun",
+  ses: "Amazon SES",
+  smtp: "SMTP server",
+};
+
+const PROVIDER_CAPABILITY: Record<Provider, string> = {
+  mailgun:
+    "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
+  ses: "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
+  smtp: "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
+};
+
+const MAILGUN_REGION_OPTIONS: readonly {
+  readonly label: string;
+  readonly value: MailgunRegion;
+}[] = [
+  { label: "US", value: "us" },
+  { label: "EU", value: "eu" },
+];
+
+const ProviderPickerControl = ({
+  field,
+  named,
+  onSelect,
+}: {
+  field: AnyFieldApi;
+  named: boolean;
+  onSelect: (value: string | null | undefined) => void;
+}) => {
+  const currentProvider = Schema.decodeUnknownSync(ProviderSchema)(
+    field.state.value
+  );
+
+  if (named) {
+    return (
+      <div className="flex flex-col gap-2">
+        <Select
+          aria-label="Provider"
+          className={`${FIELD} min-w-0`}
+          name={field.name}
+          onValueChange={onSelect}
+          renderValue={() => PROVIDER_LABEL[currentProvider]}
+          value={currentProvider}
+        >
+          {PROVIDERS.map((option) => (
+            <Select.Option key={option.value} value={option.value}>
+              {option.label}
+            </Select.Option>
+          ))}
+        </Select>
+        <p className="text-sm text-pretty text-kumo-subtle">
+          {PROVIDER_CAPABILITY[currentProvider]}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Radio.Group
+      appearance="card"
+      legend="Provider"
+      onValueChange={onSelect}
+      value={currentProvider}
+    >
+      {SYSTEM_MAILER_PROVIDERS.map((option) => (
+        <Radio.Item
+          description={option.description}
+          key={option.value}
+          label={option.label}
+          value={option.value}
+        />
+      ))}
+    </Radio.Group>
+  );
+};
+
+const MailgunWebhookSection = ({
+  field,
+  inspection,
+}: {
+  field: AnyFieldApi;
+  inspection: typeof MailgunAccountInspection.Type | undefined;
+}) => (
+  <div className="rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    {inspection !== undefined && !inspection.canConfigureWebhooks ? (
+      <div>
+        <p className="text-sm font-medium text-kumo-strong">
+          Manual webhook setup after connecting
+        </p>
+        <p className="mt-1 text-sm text-pretty text-kumo-subtle">
+          This API key cannot configure account webhooks automatically. You can
+          connect and send now, then add your Mailgun webhook URL and HTTP
+          signing key from Bounces and complaints.
+        </p>
+      </div>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        <Checkbox
+          checked={Boolean(field.state.value)}
+          label="Configure bounce and complaint webhooks automatically when connecting"
+          onCheckedChange={(checked) => field.handleChange(Boolean(checked))}
+        />
+        <p className="text-sm text-pretty text-kumo-subtle">
+          Mailquilt adds permanent failure, temporary failure, and complaint
+          webhooks without overwriting existing URLs, and seals your HTTP
+          webhook signing key for HMAC-SHA256 verification.
+        </p>
+      </div>
+    )}
+  </div>
+);
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
@@ -1006,6 +1241,9 @@ export const ConnectionForm = ({
 
   const [activePresetId, setActivePresetId] = useState<string>();
   const [setupSession, setSetupSession] = useState<SesSetupSession>();
+
+  const [mailgunInspection, setMailgunInspection] =
+    useState<typeof MailgunAccountInspection.Type>();
 
   const [sessionFailure, setSessionFailure] =
     useState<SesSetupSessionFailure>();
@@ -1118,6 +1356,11 @@ export const ConnectionForm = ({
   const regionChanged = (values: typeof form.state.values) =>
     isSes(connection) && values.region !== connection.ses.region;
 
+  const mailgunTargetChanged = (values: typeof form.state.values) =>
+    isMailgun(connection) &&
+    (values.mailgunRegion !== connection.mailgun.region ||
+      values.mailgunDomain.trim().toLowerCase() !== connection.mailgun.domain);
+
   const requireNewSignInIfServerChanged = () => {
     if (
       form.getFieldValue("signIn") === "keep" &&
@@ -1137,6 +1380,15 @@ export const ConnectionForm = ({
     }
 
     form.setFieldValue("accessKey", "new");
+  };
+
+  const requireNewMailgunKeyIfTargetChanged = () => {
+    if (
+      form.getFieldValue("mailgunApiKeyChoice") === "keep" &&
+      mailgunTargetChanged(form.state.values)
+    ) {
+      form.setFieldValue("mailgunApiKeyChoice", "new");
+    }
   };
 
   const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
@@ -1614,8 +1866,222 @@ export const ConnectionForm = ({
     </>
   );
 
-  const sectionsFor = (provider: Provider) =>
-    provider === "ses" ? sesSections : smtpSections;
+  const mailgunSections = (
+    <>
+      <Part
+        about="The Mailgun region and sending domain Mailquilt sends through."
+        nested={nested}
+        title="Account"
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewMailgunKeyIfTargetChanged();
+              setMailgunInspection(undefined);
+              clearDiscoveredDomain();
+            },
+          }}
+          name="mailgunRegion"
+        >
+          {(field) => {
+            const region = Schema.decodeUnknownSync(MailgunRegionSchema)(
+              field.state.value
+            );
+
+            return (
+              <div className="flex flex-col gap-1.5">
+                <Radio.Group
+                  appearance="segmented"
+                  legend="Region"
+                  name={field.name}
+                  onValueChange={(value) =>
+                    field.handleChange(
+                      Schema.decodeUnknownSync(MailgunRegionSchema)(value)
+                    )
+                  }
+                  value={region}
+                >
+                  {MAILGUN_REGION_OPTIONS.map((option) => (
+                    <Radio.Item
+                      key={option.value}
+                      label={option.label}
+                      value={option.value}
+                    />
+                  ))}
+                </Radio.Group>
+                <p className="text-sm text-kumo-subtle">
+                  {region === "eu"
+                    ? "Sends through api.eu.mailgun.net."
+                    : "Sends through api.mailgun.net."}
+                </p>
+              </div>
+            );
+          }}
+        </form.Field>
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewMailgunKeyIfTargetChanged();
+            },
+          }}
+          name="mailgunDomain"
+          validators={CHECKS.mailgunDomain}
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className={FIELD}
+              description="Must match a verified sending domain in your Mailgun account."
+              field={field}
+              label="Sending domain"
+              placeholder="mg.example.com"
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+      </Part>
+      <Part
+        about="Stored encrypted. Mailquilt never shows it again, not even to you."
+        nested={nested}
+        title="API key"
+      >
+        {isMailgun(connection) ? (
+          <form.Field
+            name="mailgunApiKeyChoice"
+            validators={{
+              onSubmit: ({ fieldApi, value }) =>
+                value === "keep" &&
+                mailgunTargetChanged(fieldApi.form.state.values)
+                  ? issue(MAILGUN_CHANGED_MESSAGE)
+                  : undefined,
+            }}
+          >
+            {(field) => (
+              <SavedSecretChoice field={field} legend="Saved API key" />
+            )}
+          </form.Field>
+        ) : null}
+        <form.Subscribe selector={(state) => state.values.mailgunApiKeyChoice}>
+          {(choice) =>
+            choice === "new" ? (
+              <>
+                <form.Field
+                  listeners={{
+                    onChange: () => {
+                      setMailgunInspection(undefined);
+                      clearDiscoveredDomain();
+                    },
+                  }}
+                  name="mailgunApiKey"
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      accessKeyIssue(value, "Enter the Mailgun API key."),
+                  }}
+                >
+                  {(field) => (
+                    <PasswordField
+                      autoComplete="new-password"
+                      className={FIELD}
+                      field={field}
+                      label="Mailgun API key"
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe
+                  selector={(state) =>
+                    `${state.values.mailgunRegion}|${state.values.mailgunApiKey}`
+                  }
+                >
+                  {(mailgunKey) => (
+                    <OptionalMailgunVerify
+                      getValues={() => ({
+                        apiKey: form.getFieldValue("mailgunApiKey"),
+                        domain: form.getFieldValue("mailgunDomain"),
+                        region: form.getFieldValue("mailgunRegion"),
+                      })}
+                      onInspectionChange={setMailgunInspection}
+                      onPickDomain={(picked, discovered) => {
+                        form.setFieldValue("mailgunDomain", picked.domain);
+                        form.setFieldValue(
+                          "fromEmail",
+                          senderEmailForIdentity(
+                            form.getFieldValue("fromEmail"),
+                            { identity: picked.domain, type: "DOMAIN" }
+                          )
+                        );
+                        onDiscoveredDomain?.(discovered);
+                      }}
+                      onResetDiscovery={clearDiscoveredDomain}
+                      organizationId={assistantOrgId}
+                      resetKey={mailgunKey}
+                    />
+                  )}
+                </form.Subscribe>
+              </>
+            ) : null
+          }
+        </form.Subscribe>
+      </Part>
+      {chooseProvider ? (
+        <Part
+          about="Keep your sender reputation clean by suppressing addresses that bounce or complain."
+          nested={nested}
+          title="Bounces and complaints"
+        >
+          <form.Field name="autoConfigureWebhook">
+            {(field) => (
+              <MailgunWebhookSection
+                field={field}
+                inspection={mailgunInspection}
+              />
+            )}
+          </form.Field>
+        </Part>
+      ) : null}
+    </>
+  );
+
+  const sectionsFor = (provider: Provider) => {
+    if (provider === "ses") {
+      return sesSections;
+    }
+
+    if (provider === "mailgun") {
+      return mailgunSections;
+    }
+
+    return smtpSections;
+  };
+
+  const handleProviderChange = (
+    field: AnyFieldApi,
+    value: string | null | undefined
+  ) => {
+    if (value === null || value === undefined) {
+      return;
+    }
+
+    const provider = Schema.decodeUnknownSync(ProviderSchema)(value);
+
+    clearUntouchedPresetValues(
+      presetApplied.current,
+      (name) => form.getFieldValue(name),
+      (name, nextValue) => form.setFieldValue(name, nextValue)
+    );
+    presetApplied.current = {};
+    setActivePresetId(undefined);
+    setupSessionIdRef.current = undefined;
+    setSetupSession(undefined);
+    setMailgunInspection(undefined);
+    setSessionFailure(undefined);
+    clearAutoFilledConfigSet();
+    clearDiscoveredDomain();
+    field.handleChange(provider);
+    onProviderChange?.();
+  };
 
   return (
     <form
@@ -1631,39 +2097,11 @@ export const ConnectionForm = ({
         >
           <form.Field name="provider">
             {(field) => (
-              <Radio.Group
-                appearance="card"
-                legend="Provider"
-                onValueChange={(value) => {
-                  const provider =
-                    Schema.decodeUnknownSync(ProviderSchema)(value);
-
-                  clearUntouchedPresetValues(
-                    presetApplied.current,
-                    (name) => form.getFieldValue(name),
-                    (name, nextValue) => form.setFieldValue(name, nextValue)
-                  );
-                  presetApplied.current = {};
-                  setActivePresetId(undefined);
-                  setupSessionIdRef.current = undefined;
-                  setSetupSession(undefined);
-                  setSessionFailure(undefined);
-                  clearAutoFilledConfigSet();
-                  clearDiscoveredDomain();
-                  field.handleChange(provider);
-                  onProviderChange?.();
-                }}
-                value={field.state.value}
-              >
-                {(named ? PROVIDERS : SYSTEM_MAILER_PROVIDERS).map((option) => (
-                  <Radio.Item
-                    description={option.description}
-                    key={option.value}
-                    label={option.label}
-                    value={option.value}
-                  />
-                ))}
-              </Radio.Group>
+              <ProviderPickerControl
+                field={field}
+                named={named}
+                onSelect={(value) => handleProviderChange(field, value)}
+              />
             )}
           </form.Field>
         </Part>

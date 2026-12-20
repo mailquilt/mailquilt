@@ -114,8 +114,18 @@ const makeSesSetupSession = ({
   snsConfirmedAt,
 });
 
+const chooseProvider = async (name: RegExp) => {
+  fireEvent.click(await screen.findByRole("combobox", { name: /^Provider$/u }));
+
+  const option = await screen.findByRole("option", { name });
+
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.pointerUp(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+};
+
 const startSesSetupInIreland = async () => {
-  fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+  await chooseProvider(/^Amazon SES$/u);
   await chooseRegion(/Ireland/u);
   fireEvent.click(
     screen.getByRole("button", { name: "Start 1-click AWS setup" })
@@ -240,7 +250,7 @@ describe("provider and domain onboarding assistants", () => {
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     await chooseRegion(/Ireland/u);
 
     fireEvent.click(
@@ -312,7 +322,7 @@ describe("provider and domain onboarding assistants", () => {
       <ConnectPage organization={organization} />
     );
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "SES" },
     });
@@ -388,7 +398,7 @@ describe("provider and domain onboarding assistants", () => {
       <ConnectPage organization={organization} />
     );
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "SES" },
     });
@@ -487,7 +497,7 @@ describe("provider and domain onboarding assistants", () => {
       <ConnectPage organization={organization} />
     );
 
-    fireEvent.click(await screen.findByRole("radio", { name: /Amazon SES/u }));
+    await chooseProvider(/^Amazon SES$/u);
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "SES" },
     });
@@ -1281,5 +1291,138 @@ describe("provider and domain onboarding assistants", () => {
     });
 
     expect(document.activeElement).toBe(startAfterPollExpiry);
+  });
+
+  it("discovers Mailgun domains with DKIM selectors and auto-adds the picked domain on connect", async () => {
+    let createdDomainPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: true,
+          canListDomains: true,
+          domains: [
+            {
+              dkimSelectors: ["k1", "pic"],
+              domain: "mg.acme.example",
+              state: "active",
+              verified: true,
+            },
+          ],
+          provider: "mailgun",
+          region: "us",
+        })
+      ),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(
+          {
+            createdAt: "2026-12-20T09:00:00.000Z",
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@mg.acme.example", name: null },
+            id: "pcn_01h455vb4pex5vsknk084sn02w",
+            mailgun: {
+              domain: "mg.acme.example",
+              region: "us",
+              webhookConfigured: true,
+            },
+            name: "Mailgun",
+            provider: "mailgun",
+          },
+          { status: 201 }
+        )
+      ),
+      http.post(DOMAINS, async ({ request }) => {
+        createdDomainPayload = await request.json();
+
+        return HttpResponse.json(
+          {
+            check: null,
+            createdAt: "2026-12-20T09:00:00.000Z",
+            dkimSelectors: ["k1", "pic"],
+            domain: "mg.acme.example",
+            id: "sdm_01h455vb4pex5vsknk084sn02w",
+            returnPath: null,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Mailgun" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "test-key-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    const domainButton = await screen.findByRole("button", {
+      name: "mg.acme.example",
+    });
+
+    fireEvent.click(domainButton);
+
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Sending domain").value
+    ).toBe("mg.acme.example");
+    expect(screen.getByLabelText<HTMLInputElement>("From email").value).toBe(
+      "news@mg.acme.example"
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: /Also add mg\.acme\.example to Domains with its 2 discovered DKIM selectors/u,
+      })
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(createdDomainPayload).toStrictEqual({
+        dkimSelectors: ["k1", "pic"],
+        domain: "mg.acme.example",
+      });
+    });
+  });
+
+  it("shows a calm Domain sending key detected notice when Mailgun inspection cannot list domains or configure webhooks", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: false,
+          canListDomains: false,
+          domains: [],
+          provider: "mailgun",
+          region: "eu",
+        })
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "test-key-bbbb" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText("Domain sending key detected");
+    expect(
+      screen.getByText("Manual webhook setup after connecting")
+    ).toBeTruthy();
   });
 });

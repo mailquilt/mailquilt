@@ -1023,15 +1023,11 @@ export const providerConnections = pgTable(
     ),
     check(
       "provider_connections_provider_check",
-      sql`${table.provider} in ('smtp', 'ses')`
-    ),
-    check(
-      "provider_connections_ses_credentials_check",
-      sql`${table.provider} <> 'ses' or ${table.credentials} is not null`
+      sql`${table.provider} in ('smtp', 'ses', 'mailgun')`
     ),
     check(
       "provider_connections_credentials_check",
-      sql`(${table.credentials} is null) = (${table.credentialsKeyVersion} is null)`
+      sql`(${table.credentials} is null) = (${table.credentialsKeyVersion} is null) and (${table.provider} = 'smtp' or ${table.credentials} is not null)`
     ),
     uniqueIndex("provider_connections_default_for_campaigns_key")
       .on(table.organizationId)

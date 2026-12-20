@@ -918,6 +918,22 @@ const TENANT_ENDPOINTS = {
         params: { automationId, organizationId },
         query: {},
       }),
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.mailgunNotificationsUrl({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.configureMailgunWebhooks({
+        params: { organizationId, providerConnectionId },
+      }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.saveMailgunSigningKey({
+        params: { organizationId, providerConnectionId },
+        payload: { httpSigningKey: Redacted.make("key-intruder-signing") },
+      }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
