@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   InsufficientRoleError,
   LastOwnerRequiredError,
   MemberNotFoundError,
@@ -37,6 +38,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,
@@ -57,6 +59,7 @@ export class MembersApi extends HttpApiGroup.make("members")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           RecentSignInRequiredError,
           MemberNotFoundError,
           LastOwnerRequiredError,

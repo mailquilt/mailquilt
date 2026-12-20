@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   InsufficientScopeError,
   InvalidSegmentDefinitionError,
   ListNotFoundError,
@@ -50,6 +51,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         InvalidSegmentDefinitionError,
         ListNotFoundError,
@@ -107,6 +109,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           SegmentNotFoundError,
           InvalidSegmentDefinitionError,
@@ -128,6 +131,7 @@ export class SegmentsApi extends HttpApiGroup.make("segments")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           SegmentNotFoundError,
           SegmentInUseError,

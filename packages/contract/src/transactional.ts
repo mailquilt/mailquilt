@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   DnsLookupFailedError,
   InsufficientScopeError,
   InvalidTemplateContentError,
@@ -51,6 +52,7 @@ export class TransactionalApi extends HttpApiGroup.make("transactional")
           SignInRequiredError,
           OrganizationNotFoundError,
           OrganizationSuspendedError,
+          BillingAccountReadOnlyError,
           InsufficientScopeError,
           ProviderConnectionNotFoundError,
           TemplateNotFoundError,

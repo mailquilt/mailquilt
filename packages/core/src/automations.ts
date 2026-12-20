@@ -32,6 +32,7 @@ import type {
   SendStepClaimResult,
 } from "./automations-port.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
+import { isOrganizationBillingReadOnly } from "./billing.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Organizations } from "./organizations.ts";
@@ -939,7 +940,10 @@ export const advanceAutomationRun = (
   Effect.gen(function* advanceRun() {
     const organizations = yield* Organizations;
 
-    if (yield* organizations.isSuspended) {
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
       return;
     }
 

@@ -23,6 +23,7 @@ import {
 } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { CLIENT_IP_HEADER, makeAuth } from "./auth/better-auth.ts";
 import { AuthConfig } from "./auth/config.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
@@ -73,7 +74,7 @@ export const InvitationsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )
@@ -87,13 +88,13 @@ export const InvitationsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )
       .handle("revoke", ({ params }) =>
         revokeInvitation(params.invitationId).pipe(
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

@@ -1,0 +1,1241 @@
+import { createHmac } from "node:crypto";
+
+import { assert, layer } from "@effect/vitest";
+import { mailquiltOpenApiDocument } from "@repo/contract";
+import {
+  CampaignDispatchLaneResolver,
+  maintainBillingLifecycle,
+  OutboundGuard,
+  SendCampaignBatch,
+} from "@repo/core";
+import {
+  InMemoryStorage,
+  QueueInbox,
+  SmtpOutbox,
+  SystemMailerOutbox,
+} from "@repo/core/testing";
+import {
+  BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
+  billingReadOnlyReminderEmailSubject,
+  ContactEmail,
+  DomainName,
+  imageStorageKey,
+  READ_ONLY_RETENTION_DAYS,
+  TRIAL_DURATION_DAYS,
+} from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
+import { creemBillingProviderLayer } from "@repo/providers/creem";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Redacted,
+  Stream,
+} from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { NetAddress } from "effect/net";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+
+import {
+  adminClient,
+  clientWithCookie,
+  inviteAndJoin,
+  PASSWORD,
+  send,
+  sessionCookie,
+  signedInAccount,
+  signedInClient,
+  signIn,
+  signUp,
+  uniqueEmail,
+  uniqueIp,
+  verificationLinkFor,
+} from "./accounts.ts";
+import {
+  APP_URL,
+  AppFetch,
+  AppFetchWithClock,
+  makeTestApp,
+  QueueWorker,
+  TestApp,
+} from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+const CREEM_WEBHOOK_SECRET = "whsec_hosted_billing_test_secret";
+
+const CREEM_CONFIG = {
+  addOns: {
+    extraOrganizationAnnual: "prod_extra_org_yr",
+    extraOrganizationMonthly: "prod_extra_org_mo",
+    extraVolumeAnnual: "prod_extra_vol_yr",
+    extraVolumeMonthly: "prod_extra_vol_mo",
+  },
+  apiKey: Redacted.make("creem_test_api_key_hosted"),
+  products: {
+    agencyAnnual: "prod_agency_yr",
+    agencyMonthly: "prod_agency_mo",
+    proAnnual: "prod_pro_yr",
+    proMonthly: "prod_pro_mo",
+    scaleAnnual: "prod_scale_yr",
+    scaleMonthly: "prod_scale_mo",
+  },
+  webhookSecret: Redacted.make(CREEM_WEBHOOK_SECRET),
+};
+
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+const signCreemBody = (rawBody: string, secret = CREEM_WEBHOOK_SECRET) =>
+  createHmac("sha256", secret).update(rawBody, "utf-8").digest("hex");
+
+const makeFakeCreemProvider = () => {
+  const http = HttpClient.make((request) => {
+    if (request.url.endsWith("/v1/checkouts")) {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            checkout_url: "https://checkout.creem.io/ch_hosted_test",
+            id: "ch_hosted_test",
+          })
+        )
+      );
+    }
+
+    if (request.url.endsWith("/v1/customers/billing")) {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            customer_portal_link: "https://creem.io/portal/cust_hosted_test",
+          })
+        )
+      );
+    }
+
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        Response.json({ id: "sub_updated", status: "active" })
+      )
+    );
+  });
+
+  const guard = OutboundGuard.of({
+    check: (_host, port) =>
+      Effect.succeed(
+        NetAddress.inetAddressFromIpStringUnsafe("203.0.113.10", port)
+      ),
+  });
+
+  return creemBillingProviderLayer(CREEM_CONFIG).pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+    Layer.provide(Layer.succeed(OutboundGuard, guard))
+  );
+};
+
+interface CreemTestWebhookPayload {
+  readonly eventType: string;
+  readonly id: string;
+  readonly object: {
+    readonly customer?: string | { readonly id: string };
+    readonly id?: string;
+    readonly metadata?: {
+      readonly billingAccountId?: string | undefined;
+    };
+    readonly product?: { readonly id: string };
+    readonly subscription?: { readonly id: string };
+  };
+}
+
+const postCreemWebhook = (
+  payload: CreemTestWebhookPayload,
+  options: {
+    readonly signature?: string | null;
+    readonly useClock?: boolean;
+  } = {}
+) =>
+  Effect.gen(function* sendCreemWebhook() {
+    const rawBody = JSON.stringify(payload);
+    const headers = new Headers({ "content-type": "application/json" });
+
+    if (options.signature === undefined) {
+      headers.set("creem-signature", signCreemBody(rawBody));
+    } else if (options.signature !== null) {
+      headers.set("creem-signature", options.signature);
+    }
+
+    if (options.useClock) {
+      const fetchWithClock = yield* AppFetchWithClock;
+
+      return yield* fetchWithClock(`${APP_URL}/api/webhooks/creem`, {
+        body: rawBody,
+        headers,
+        method: "POST",
+      });
+    }
+
+    const fetchApp = yield* AppFetch;
+
+    return yield* Effect.promise(() =>
+      fetchApp(`${APP_URL}/api/webhooks/creem`, {
+        body: rawBody,
+        headers,
+        method: "POST",
+      })
+    );
+  });
+
+const setUpSendingOrganization = (
+  client: Effect.Success<typeof signedInClient>,
+  name: string,
+  domainName: string
+) =>
+  Effect.gen(function* setupOrg() {
+    const org = yield* client.organizations.create({ payload: { name } });
+    const params = { organizationId: org.id };
+
+    yield* client.organizations.updatePostalAddress({
+      params,
+      payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+    });
+
+    const domain = DomainName.make(domainName);
+    yield* addReadySendingDomain({ client, params }, domain);
+
+    const connection = yield* client.providerConnections.create({
+      params,
+      payload: {
+        from: { email: `news@${domain}`, name },
+        name: "SMTP",
+        provider: "smtp",
+        smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      },
+    });
+
+    const list = yield* client.lists.create({
+      params,
+      payload: { doubleOptIn: false, name: "Subscribers" },
+    });
+
+    const contact = yield* client.contacts.create({
+      params,
+      payload: {
+        email: ContactEmail.make(uniqueEmail()),
+        listIds: [list.id],
+      },
+    });
+
+    const campaign = yield* client.campaigns.create({
+      params,
+      payload: {
+        excludedListIds: [],
+        from: { email: `news@${domain}`, name },
+        html: "<p>Hello billing test</p>",
+        listIds: [list.id],
+        providerConnectionId: connection.id,
+        subject: "Billing test campaign",
+      },
+    });
+
+    return { campaign, connection, contact, domain, list, org, params };
+  });
+
+layer(TestApp, { timeout: "2 minutes" })(
+  "self-hosted billing bypass (MAILQUILT_HOSTED=false)",
+  (test) => {
+    test.effect(
+      "completely bypasses Billing Accounts, org limits, webhooks, and maintenance when MAILQUILT_HOSTED=false",
+      () =>
+        Effect.gen(function* testSelfHostedBypass() {
+          const client = yield* signedInClient;
+          const sql = yield* SqlClient.SqlClient;
+
+          const org1 = yield* client.organizations.create({
+            payload: { name: "Self-Hosted 1" },
+          });
+
+          const org2 = yield* client.organizations.create({
+            payload: { name: "Self-Hosted 2" },
+          });
+
+          const billing = yield* client.billing.get({
+            params: { organizationId: org1.id },
+          });
+
+          assert.isFalse(billing.hosted);
+          assert.isNull(billing.billingAccount);
+          assert.isFalse(billing.billingConfigured);
+
+          const checkoutError = yield* client.billing
+            .createCheckout({
+              params: { organizationId: org1.id },
+              payload: { billingInterval: "monthly", plan: "pro" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(checkoutError._tag, "BillingNotConfigured");
+
+          const webhookResponse = yield* postCreemWebhook({
+            eventType: "checkout.completed",
+            id: "evt_self_hosted_1",
+            object: {},
+          });
+
+          assert.strictEqual(webhookResponse.status, 404);
+
+          const billingRows = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count from billing_accounts
+          `;
+
+          assert.strictEqual(billingRows[0]?.count, 0);
+
+          const orgRows = yield* sql<{
+            readonly billing_account_id: string | null;
+          }>`
+            select billing_account_id
+            from organizations
+            where id in (${org1.id}, ${org2.id})
+          `;
+
+          assert.strictEqual(orgRows.length, 2);
+          assert.isTrue(
+            orgRows.every((row) => row.billing_account_id === null)
+          );
+
+          const maintenance = yield* maintainBillingLifecycle;
+          assert.strictEqual(maintenance.expiredTransitioned, 0);
+          assert.strictEqual(maintenance.remindersSent, 0);
+          assert.strictEqual(maintenance.purgedOrganizations, 0);
+
+          const laneResolver = yield* CampaignDispatchLaneResolver;
+          assert.strictEqual(yield* laneResolver.laneFor(org1.id), "standard");
+        })
+    );
+  }
+);
+
+layer(
+  makeTestApp({
+    billingProvider: makeFakeCreemProvider(),
+    hosted: true,
+    publicPagesUrl: "https://pages.mailquilt.test",
+  }),
+  { timeout: "2 minutes" }
+)("hosted Billing Accounts, Creem webhooks, and lifecycle", (test) => {
+  test.effect(
+    "creates a 14-day trialing Billing Account on hosted signup, enforces webhook HMAC + atomic replay deduplication, and walks past_due (7d) -> read_only (30d, day 1/23/29 emails, write blocking + exports open) -> permanent DB & S3 deletion",
+    () =>
+      Effect.gen(function* testFullLifecycle() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ownerEmail = uniqueEmail();
+        const signedUp = yield* signUp(ownerEmail);
+        assert.strictEqual(signedUp.status, 200);
+
+        const link = yield* verificationLinkFor(ownerEmail);
+
+        if (link === undefined) {
+          return yield* Effect.die(new Error("Missing verification email"));
+        }
+
+        yield* send("GET", link.slice(APP_URL.length));
+
+        const signInResponse = yield* signIn(ownerEmail, PASSWORD, uniqueIp());
+
+        assert.strictEqual(signInResponse.status, 200);
+
+        const admin = yield* adminClient;
+        const allBeforeOrg = yield* admin.instance.listBillingAccounts();
+
+        const createdAtSignup = allBeforeOrg.find(
+          (account) => account.ownerEmail?.toLowerCase() === ownerEmail
+        );
+
+        if (createdAtSignup === undefined) {
+          return yield* Effect.die(
+            new Error("Expected hosted signup to create a Billing Account")
+          );
+        }
+
+        const billingAccountId = createdAtSignup.id;
+
+        assert.strictEqual(createdAtSignup.status, "trialing");
+        assert.strictEqual(createdAtSignup.plan, "pro");
+        assert.strictEqual(createdAtSignup.organizationCount, 0);
+        assert.strictEqual(createdAtSignup.organizationLimit, 1);
+        assert.strictEqual(createdAtSignup.monthlySendLimit, 10_000);
+        assert.isNotNull(createdAtSignup.trialEndsAt);
+
+        const owner = yield* clientWithCookie(sessionCookie(signInResponse));
+
+        const setup = yield* setUpSendingOrganization(
+          owner,
+          "Hosted Alpha",
+          "hosted-alpha.example"
+        );
+
+        const { campaign, contact, list, org, params } = setup;
+
+        const uploadedImage = yield* owner.images.upload({
+          params,
+          payload: Stream.make(PNG_BYTES),
+          query: { filename: "logo.png" },
+        });
+
+        const storage = yield* InMemoryStorage;
+        const storedKey = imageStorageKey(org.id, uploadedImage.id);
+        assert.isTrue((yield* storage.keys).includes(storedKey));
+
+        yield* owner.lists.updateSignupForm({
+          params: { listId: list.id, organizationId: org.id },
+          payload: {
+            buttonLabel: "Subscribe",
+            description: "Join us",
+            enabled: true,
+            heading: "Newsletter",
+            slug: "hosted-alpha-news",
+            successMessage: "Subscribed!",
+          },
+        });
+
+        const billingInitial = yield* owner.billing.get({ params });
+        assert.isTrue(billingInitial.hosted);
+        assert.isTrue(billingInitial.billingConfigured);
+        assert.strictEqual(billingInitial.billingAccount?.id, billingAccountId);
+        assert.strictEqual(billingInitial.billingAccount?.organizationCount, 1);
+
+        const secondOrgError = yield* owner.organizations
+          .create({ payload: { name: "Blocked Second Org" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(secondOrgError._tag, "OrganizationLimitReached");
+
+        const highVolBlocked = yield* owner.billing
+          .createCheckout({
+            params,
+            payload: {
+              billingInterval: "monthly",
+              extraVolumeBlocks: 1,
+              plan: "scale",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(highVolBlocked._tag, "BillingPlanChangeNotAllowed");
+
+        const checkout = yield* owner.billing.createCheckout({
+          params,
+          payload: { billingInterval: "monthly", plan: "pro" },
+        });
+
+        assert.strictEqual(
+          checkout.checkoutUrl,
+          "https://checkout.creem.io/ch_hosted_test"
+        );
+
+        const portalBeforeCheckout = yield* owner.billing
+          .createPortal({ params })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          portalBeforeCheckout._tag,
+          "BillingPlanChangeNotAllowed"
+        );
+
+        const badSigRes = yield* postCreemWebhook(
+          {
+            eventType: "checkout.completed",
+            id: "evt_bad_sig",
+            object: {},
+          },
+          { signature: "0".repeat(64) }
+        );
+
+        assert.strictEqual(badSigRes.status, 401);
+        assert.strictEqual(badSigRes.headers.get("cache-control"), "no-store");
+
+        const activateEvent = {
+          eventType: "checkout.completed",
+          id: "evt_activate_1",
+          object: {
+            customer: { id: "cust_hosted_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_pro_mo" },
+            subscription: { id: "sub_hosted_1" },
+          },
+        };
+
+        const activatedRes = yield* postCreemWebhook(activateEvent, {
+          useClock: true,
+        });
+
+        assert.strictEqual(activatedRes.status, 200);
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => activatedRes.json()),
+          { status: "processed" }
+        );
+
+        const duplicateRes = yield* postCreemWebhook(activateEvent, {
+          useClock: true,
+        });
+
+        assert.strictEqual(duplicateRes.status, 200);
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => duplicateRes.json()),
+          { status: "duplicate" }
+        );
+
+        const afterActivate = yield* owner.billing.get({ params });
+        assert.strictEqual(afterActivate.billingAccount?.status, "active");
+        assert.isTrue(afterActivate.billingAccount?.hasProviderCustomer);
+        assert.isTrue(afterActivate.billingAccount?.hasProviderSubscription);
+
+        const portal = yield* owner.billing.createPortal({ params });
+        assert.strictEqual(
+          portal.portalUrl,
+          "https://creem.io/portal/cust_hosted_test"
+        );
+
+        const betaEnabled = yield* admin.instance.setBillingAccountBeta({
+          params: { billingAccountId },
+          payload: { betaMonthlyLimit: 250_000, enabled: true },
+        });
+
+        assert.strictEqual(betaEnabled.status, "beta");
+        assert.strictEqual(betaEnabled.betaMonthlyLimit, 250_000);
+        assert.strictEqual(betaEnabled.monthlySendLimit, 250_000);
+
+        const betaDisabled = yield* admin.instance.setBillingAccountBeta({
+          params: { billingAccountId },
+          payload: { betaMonthlyLimit: null, enabled: false },
+        });
+
+        assert.strictEqual(betaDisabled.status, "active");
+        assert.isNull(betaDisabled.betaMonthlyLimit);
+
+        const highVolOn =
+          yield* admin.instance.setBillingAccountHighVolumeVerification({
+            params: { billingAccountId },
+            payload: { verified: true },
+          });
+
+        assert.isNotNull(highVolOn.highVolumeVerifiedAt);
+
+        const nonAdminErr = yield* owner.instance
+          .listBillingAccounts()
+          .pipe(Effect.flip);
+
+        assert.strictEqual(nonAdminErr._tag, "InstanceAdminRequired");
+
+        const outbox = yield* SystemMailerOutbox;
+
+        const pastDueRes = yield* postCreemWebhook(
+          {
+            eventType: "subscription.payment_failed",
+            id: "evt_past_due_1",
+            object: {
+              customer: "cust_hosted_1",
+              id: "sub_hosted_1",
+            },
+          },
+          { useClock: true }
+        );
+
+        assert.strictEqual(pastDueRes.status, 200);
+
+        const duringGrace = yield* owner.billing.get({ params });
+        assert.strictEqual(duringGrace.billingAccount?.status, "past_due");
+        assert.isNotNull(duringGrace.billingAccount?.graceEndsAt);
+
+        const paymentFailedEmails = (yield* outbox.sent).filter(
+          (mail) =>
+            mail.to === ownerEmail &&
+            mail.subject === BILLING_PAYMENT_FAILED_EMAIL_SUBJECT
+        );
+
+        assert.strictEqual(paymentFailedEmails.length, 1);
+
+        const sentCampaign = yield* owner.campaigns.send({
+          params: { campaignId: campaign.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(sentCampaign.status, "sending");
+
+        const worker = yield* QueueWorker;
+        yield* TestClock.withLive(worker.deliverAll);
+
+        const smtpOutbox = yield* SmtpOutbox;
+        assert.isAbove((yield* smtpOutbox.sent).length, 0);
+
+        yield* TestClock.adjust(Duration.days(7));
+
+        const day1Run = yield* maintainBillingLifecycle;
+        assert.strictEqual(day1Run.expiredTransitioned, 1);
+        assert.strictEqual(day1Run.remindersSent, 1);
+        assert.strictEqual(day1Run.purgedOrganizations, 0);
+
+        const inReadOnly = yield* owner.billing.get({ params });
+        assert.strictEqual(inReadOnly.billingAccount?.status, "read_only");
+        assert.isNotNull(inReadOnly.billingAccount?.readOnlySince);
+        assert.isNotNull(inReadOnly.billingAccount?.deleteAfter);
+
+        const day1Emails = (yield* outbox.sent).filter(
+          (mail) =>
+            mail.to === ownerEmail &&
+            mail.subject === billingReadOnlyReminderEmailSubject(1)
+        );
+
+        assert.strictEqual(day1Emails.length, 1);
+
+        const repeatDay1 = yield* maintainBillingLifecycle;
+        assert.strictEqual(repeatDay1.remindersSent, 0);
+
+        const blockedContact = yield* owner.contacts
+          .create({
+            params,
+            payload: { email: ContactEmail.make(uniqueEmail()) },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedContact._tag, "BillingAccountReadOnly");
+
+        const blockedList = yield* owner.lists
+          .create({ params, payload: { name: "Blocked List" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedList._tag, "BillingAccountReadOnly");
+
+        const blockedImport = yield* owner.contactImports
+          .upload({
+            params,
+            payload: Stream.make(
+              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+            ),
+            query: { filename: "blocked.csv" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedImport._tag, "BillingAccountReadOnly");
+
+        const blockedTransactional = yield* owner.transactional
+          .send({
+            headers: {},
+            params,
+            payload: {
+              html: "<p>Nope</p>",
+              subject: "Blocked",
+              to: ContactEmail.make(uniqueEmail()),
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedTransactional._tag, "BillingAccountReadOnly");
+
+        const blockedCampaignCreate = yield* owner.campaigns
+          .create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: `news@${setup.domain}`, name: "Alpha" },
+              html: "<p>Nope</p>",
+              listIds: [list.id],
+              providerConnectionId: setup.connection.id,
+              subject: "Blocked",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          blockedCampaignCreate._tag,
+          "BillingAccountReadOnly"
+        );
+
+        const blockedNewOrg = yield* owner.organizations
+          .create({ payload: { name: "Blocked New Org" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blockedNewOrg._tag, "BillingAccountReadOnly");
+
+        const fetchApp = yield* AppFetch;
+
+        const signupPageRes = yield* Effect.promise(() =>
+          fetchApp("https://pages.mailquilt.test/subscribe/hosted-alpha-news")
+        );
+
+        assert.strictEqual(signupPageRes.status, 404);
+
+        const smtpCountBefore = (yield* smtpOutbox.sent).length;
+
+        yield* TestClock.withLive(
+          worker.deliver(
+            new SendCampaignBatch({
+              batch: 0,
+              campaignId: campaign.id,
+              organizationId: org.id,
+            })
+          )
+        );
+
+        assert.strictEqual((yield* smtpOutbox.sent).length, smtpCountBefore);
+
+        const report = yield* owner.campaigns.report({
+          params: { campaignId: campaign.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(report.sent, 1);
+
+        const csvExport = yield* owner.contacts.export({
+          params,
+          query: {},
+        });
+
+        assert.include(
+          csvExport.headers["content-disposition"],
+          "contacts.csv"
+        );
+
+        const gdprExport = yield* owner.contacts.exportContact({
+          params: { contactId: contact.id, organizationId: org.id },
+        });
+
+        assert.strictEqual(gdprExport.body.contact.id, contact.id);
+
+        const reactivationCheckout = yield* owner.billing.createCheckout({
+          params,
+          payload: { billingInterval: "monthly", plan: "pro" },
+        });
+
+        assert.isNotEmpty(reactivationCheckout.checkoutUrl);
+
+        yield* TestClock.adjust(Duration.days(23));
+        const day23Run = yield* maintainBillingLifecycle;
+        assert.strictEqual(day23Run.remindersSent, 1);
+        assert.strictEqual(day23Run.purgedOrganizations, 0);
+
+        const day23Emails = (yield* outbox.sent).filter(
+          (mail) =>
+            mail.to === ownerEmail &&
+            mail.subject === billingReadOnlyReminderEmailSubject(23)
+        );
+
+        assert.strictEqual(day23Emails.length, 1);
+
+        yield* TestClock.adjust(Duration.days(6));
+        const day29Run = yield* maintainBillingLifecycle;
+        assert.strictEqual(day29Run.remindersSent, 1);
+        assert.strictEqual(day29Run.purgedOrganizations, 0);
+
+        const day29Emails = (yield* outbox.sent).filter(
+          (mail) =>
+            mail.to === ownerEmail &&
+            mail.subject === billingReadOnlyReminderEmailSubject(29)
+        );
+
+        assert.strictEqual(day29Emails.length, 1);
+
+        yield* TestClock.adjust(Duration.days(2));
+        const deleteRun = yield* maintainBillingLifecycle;
+        assert.strictEqual(deleteRun.purgedOrganizations, 1);
+
+        const orgAfterPurge = yield* owner.organizations
+          .get({ params })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(orgAfterPurge._tag, "OrganizationNotFound");
+        assert.isFalse((yield* storage.keys).includes(storedKey));
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  test.effect(
+    "expires a cardless 14-day trial into read_only after 14 days and restores full access when reactivated via webhook",
+    () =>
+      Effect.gen(function* testTrialExpiryAndReactivation() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const account = yield* signedInAccount;
+        const owner = yield* clientWithCookie(account.cookie);
+
+        const org = yield* owner.organizations.create({
+          payload: { name: "Trial Expiry Org" },
+        });
+
+        const params = { organizationId: org.id };
+
+        const beforeExpiry = yield* owner.billing.get({ params });
+        assert.strictEqual(beforeExpiry.billingAccount?.status, "trialing");
+
+        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS - 1));
+        yield* maintainBillingLifecycle;
+
+        const stillTrial = yield* owner.billing.get({ params });
+        assert.strictEqual(stillTrial.billingAccount?.status, "trialing");
+
+        yield* TestClock.adjust(Duration.days(2));
+        yield* maintainBillingLifecycle;
+
+        const expired = yield* owner.billing.get({ params });
+        assert.strictEqual(expired.billingAccount?.status, "read_only");
+
+        const blocked = yield* owner.lists
+          .create({ params, payload: { name: "Blocked After Trial" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(blocked._tag, "BillingAccountReadOnly");
+
+        const reactivateRes = yield* postCreemWebhook(
+          {
+            eventType: "subscription.active",
+            id: "evt_reactivate_trial_1",
+            object: {
+              customer: { id: "cust_trial_reactivated" },
+              id: "sub_trial_reactivated",
+              metadata: {
+                billingAccountId: expired.billingAccount?.id,
+              },
+              product: { id: "prod_scale_mo" },
+            },
+          },
+          { useClock: true }
+        );
+
+        assert.strictEqual(reactivateRes.status, 200);
+
+        const reactivated = yield* owner.billing.get({ params });
+        assert.strictEqual(reactivated.billingAccount?.status, "active");
+        assert.strictEqual(reactivated.billingAccount?.plan, "scale");
+        assert.isNull(reactivated.billingAccount?.readOnlySince);
+        assert.isNull(reactivated.billingAccount?.deleteAfter);
+
+        const createdList = yield* owner.lists.create({
+          params,
+          payload: { name: "Allowed After Reactivation" },
+        });
+
+        assert.strictEqual(createdList.name, "Allowed After Reactivation");
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  test.effect(
+    "enforces Agency 5-Org bundle + extra Org limits while keeping sibling Organizations strictly isolated (ADR 0007)",
+    () =>
+      Effect.gen(function* testAgencyMultiOrgAndIsolation() {
+        const owner = yield* signedInClient;
+
+        const org1 = yield* owner.organizations.create({
+          payload: { name: "Agency Client 1" },
+        });
+
+        const params1 = { organizationId: org1.id };
+        const initialBilling = yield* owner.billing.get({ params: params1 });
+        const billingAccountId = initialBilling.billingAccount?.id;
+        assert.isDefined(billingAccountId);
+
+        const agencyRes = yield* postCreemWebhook(
+          {
+            eventType: "checkout.completed",
+            id: "evt_agency_activate",
+            object: {
+              customer: { id: "cust_agency_1" },
+              metadata: { billingAccountId },
+              product: { id: "prod_agency_mo" },
+              subscription: { id: "sub_agency_1" },
+            },
+          },
+          { useClock: true }
+        );
+
+        assert.strictEqual(agencyRes.status, 200);
+
+        const createdOrgs: OrganizationId[] = [org1.id];
+
+        for (let index = 2; index <= 5; index += 1) {
+          const next = yield* owner.organizations.create({
+            payload: { name: `Agency Client ${index}` },
+          });
+
+          createdOrgs.push(next.id);
+        }
+
+        assert.strictEqual(createdOrgs.length, 5);
+
+        const sixthErr = yield* owner.organizations
+          .create({ payload: { name: "Agency Client 6" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(sixthErr._tag, "OrganizationLimitReached");
+
+        if (sixthErr._tag === "OrganizationLimitReached") {
+          assert.strictEqual(sixthErr.limit, 5);
+          assert.strictEqual(sixthErr.plan, "agency");
+        }
+
+        const downgradeErr = yield* owner.billing
+          .updatePlan({
+            params: params1,
+            payload: {
+              billingInterval: "monthly",
+              extraOrganizations: 0,
+              extraVolumeBlocks: 0,
+              plan: "pro",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(downgradeErr._tag, "BillingPlanChangeNotAllowed");
+
+        const expanded = yield* owner.billing.updatePlan({
+          params: params1,
+          payload: {
+            billingInterval: "monthly",
+            extraOrganizations: 2,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        });
+
+        assert.strictEqual(expanded.billingAccount?.organizationLimit, 7);
+        assert.strictEqual(expanded.billingAccount?.extraOrganizations, 2);
+
+        const org6 = yield* owner.organizations.create({
+          payload: { name: "Agency Client 6" },
+        });
+
+        const org7 = yield* owner.organizations.create({
+          payload: { name: "Agency Client 7" },
+        });
+
+        assert.isDefined(org6.id);
+        assert.isDefined(org7.id);
+
+        const eighthErr = yield* owner.organizations
+          .create({ payload: { name: "Agency Client 8" } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(eighthErr._tag, "OrganizationLimitReached");
+
+        const [, org2Id] = createdOrgs;
+
+        if (org2Id === undefined) {
+          return yield* Effect.die(new Error("Expected sibling org 2"));
+        }
+
+        const org1List = yield* owner.lists.create({
+          params: params1,
+          payload: { name: "Client 1 Secret List" },
+        });
+
+        const org1Contact = yield* owner.contacts.create({
+          params: params1,
+          payload: {
+            email: ContactEmail.make("client1-secret@example.com"),
+            listIds: [org1List.id],
+          },
+        });
+
+        const org2Contacts = yield* owner.contacts.list({
+          params: { organizationId: org2Id },
+          query: {},
+        });
+
+        assert.strictEqual(org2Contacts.contacts.length, 0);
+
+        const org2GetOrg1Contact = yield* owner.contacts
+          .get({
+            params: { contactId: org1Contact.id, organizationId: org2Id },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(org2GetOrg1Contact._tag, "ContactNotFound");
+
+        const org1OnlyMember = yield* inviteAndJoin(owner, org1.id, "member");
+
+        const memberCanReadOrg1Billing =
+          yield* org1OnlyMember.client.billing.get({ params: params1 });
+
+        assert.strictEqual(
+          memberCanReadOrg1Billing.billingAccount?.id,
+          billingAccountId
+        );
+
+        const memberCannotManageOrg1Checkout =
+          yield* org1OnlyMember.client.billing
+            .createCheckout({
+              params: params1,
+              payload: { billingInterval: "monthly", plan: "agency" },
+            })
+            .pipe(Effect.flip);
+
+        assert.strictEqual(
+          memberCannotManageOrg1Checkout._tag,
+          "InsufficientRole"
+        );
+
+        const memberBlockedFromOrg2 = yield* org1OnlyMember.client.contacts
+          .list({ params: { organizationId: org2Id }, query: {} })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(memberBlockedFromOrg2._tag, "OrganizationNotFound");
+
+        const memberBlockedFromOrg2Billing =
+          yield* org1OnlyMember.client.billing
+            .get({ params: { organizationId: org2Id } })
+            .pipe(Effect.flip);
+
+        assert.strictEqual(
+          memberBlockedFromOrg2Billing._tag,
+          "OrganizationNotFound"
+        );
+
+        const cancelRes = yield* postCreemWebhook(
+          {
+            eventType: "subscription.canceled",
+            id: "evt_agency_cancel",
+            object: {
+              customer: "cust_agency_1",
+              id: "sub_agency_1",
+            },
+          },
+          { useClock: true }
+        );
+
+        assert.strictEqual(cancelRes.status, 200);
+
+        const org1WriteBlocked = yield* owner.lists
+          .create({ params: params1, payload: { name: "Blocked 1" } })
+          .pipe(Effect.flip);
+
+        const org2WriteBlocked = yield* owner.lists
+          .create({
+            params: { organizationId: org2Id },
+            payload: { name: "Blocked 2" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(org1WriteBlocked._tag, "BillingAccountReadOnly");
+        assert.strictEqual(org2WriteBlocked._tag, "BillingAccountReadOnly");
+
+        const org1Export = yield* owner.contacts.exportContact({
+          params: { contactId: org1Contact.id, organizationId: org1.id },
+        });
+
+        assert.strictEqual(org1Export.body.contact.id, org1Contact.id);
+
+        const billingAfterCancel = yield* owner.billing.get({
+          params: params1,
+        });
+
+        const since = billingAfterCancel.billingAccount?.readOnlySince;
+        const deleteAfter = billingAfterCancel.billingAccount?.deleteAfter;
+
+        assert.isNotNull(since);
+        assert.isNotNull(deleteAfter);
+
+        if (
+          since !== null &&
+          since !== undefined &&
+          deleteAfter !== null &&
+          deleteAfter !== undefined
+        ) {
+          const diffDays =
+            (DateTime.toEpochMillis(deleteAfter) -
+              DateTime.toEpochMillis(since)) /
+            86_400_000;
+
+          assert.strictEqual(diffDays, READ_ONLY_RETENTION_DAYS);
+        }
+      })
+  );
+
+  test.effect(
+    "routes hosted Scale Plan Campaigns to the scale dispatch lane and Pro/Agency/trialing/beta/read_only to standard",
+    () =>
+      Effect.gen(function* testHostedDispatchLanes() {
+        const owner = yield* signedInClient;
+        const admin = yield* adminClient;
+        const laneResolver = yield* CampaignDispatchLaneResolver;
+        const inbox = yield* QueueInbox;
+
+        const setup = yield* setUpSendingOrganization(
+          owner,
+          "Lane Routing Org",
+          "lane-routing.example"
+        );
+
+        const { campaign, domain, list, org, params } = setup;
+
+        const billing = yield* owner.billing.get({ params });
+        const billingAccountId = billing.billingAccount?.id;
+        assert.isDefined(billingAccountId);
+
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "standard");
+
+        const scaleRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_lane_scale_active",
+          object: {
+            customer: { id: "cust_lane_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_scale_mo" },
+            subscription: { id: "sub_lane_1" },
+          },
+        });
+
+        assert.strictEqual(scaleRes.status, 200);
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "scale");
+
+        yield* owner.campaigns.send({
+          params: { campaignId: campaign.id, organizationId: org.id },
+        });
+
+        const scaleBatches = (yield* inbox.takeAll).filter(
+          (entry): entry is SendCampaignBatch =>
+            entry._tag === "SendCampaignBatch" &&
+            entry.campaignId === campaign.id
+        );
+
+        assert.isAbove(scaleBatches.length, 0);
+        assert.isTrue(scaleBatches.every((entry) => entry.lane === "scale"));
+
+        const pastDueRes = yield* postCreemWebhook({
+          eventType: "subscription.payment_failed",
+          id: "evt_lane_scale_past_due",
+          object: { customer: "cust_lane_1", id: "sub_lane_1" },
+        });
+
+        assert.strictEqual(pastDueRes.status, 200);
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "scale");
+
+        if (billingAccountId !== undefined) {
+          yield* admin.instance.setBillingAccountBeta({
+            params: { billingAccountId },
+            payload: { betaMonthlyLimit: null, enabled: true },
+          });
+
+          assert.strictEqual(yield* laneResolver.laneFor(org.id), "standard");
+
+          yield* admin.instance.setBillingAccountBeta({
+            params: { billingAccountId },
+            payload: { betaMonthlyLimit: null, enabled: false },
+          });
+        }
+
+        const proRes = yield* postCreemWebhook({
+          eventType: "subscription.update",
+          id: "evt_lane_pro_active",
+          object: {
+            customer: "cust_lane_1",
+            id: "sub_lane_1",
+            product: { id: "prod_pro_mo" },
+          },
+        });
+
+        assert.strictEqual(proRes.status, 200);
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "standard");
+
+        const proCampaign = yield* owner.campaigns.create({
+          params,
+          payload: {
+            excludedListIds: [],
+            from: { email: `news@${domain}`, name: "Lane Routing Org" },
+            html: "<p>Standard lane</p>",
+            listIds: [list.id],
+            providerConnectionId: setup.connection.id,
+            subject: "Pro lane campaign",
+          },
+        });
+
+        yield* owner.campaigns.send({
+          params: { campaignId: proCampaign.id, organizationId: org.id },
+        });
+
+        const proBatches = (yield* inbox.takeAll).filter(
+          (entry): entry is SendCampaignBatch =>
+            entry._tag === "SendCampaignBatch" &&
+            entry.campaignId === proCampaign.id
+        );
+
+        assert.isAbove(proBatches.length, 0);
+        assert.isTrue(proBatches.every((entry) => entry.lane === "standard"));
+
+        const agencyRes = yield* postCreemWebhook({
+          eventType: "subscription.update",
+          id: "evt_lane_agency_active",
+          object: {
+            customer: "cust_lane_1",
+            id: "sub_lane_1",
+            product: { id: "prod_agency_mo" },
+          },
+        });
+
+        assert.strictEqual(agencyRes.status, 200);
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "standard");
+
+        const cancelRes = yield* postCreemWebhook({
+          eventType: "subscription.canceled",
+          id: "evt_lane_canceled",
+          object: { customer: "cust_lane_1", id: "sub_lane_1" },
+        });
+
+        assert.strictEqual(cancelRes.status, 200);
+        assert.strictEqual(yield* laneResolver.laneFor(org.id), "standard");
+      })
+  );
+
+  test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management and read-only previews", () => {
+    const EXEMPT_MUTATING_ENDPOINTS = new Set([
+      "POST /api/organizations/{organizationId}/billing/checkout",
+      "POST /api/organizations/{organizationId}/billing/portal",
+      "PUT /api/organizations/{organizationId}/billing/plan",
+      "POST /api/organizations/{organizationId}/campaigns/{campaignId}/preview",
+      "POST /api/organizations/{organizationId}/segments/preview",
+    ]);
+
+    const MUTATING_METHODS = ["post", "put", "patch", "delete"] as const;
+    const spec = mailquiltOpenApiDocument();
+    const checked: string[] = [];
+    const missing: string[] = [];
+
+    for (const [path, pathItem] of Object.entries(spec.paths)) {
+      const isOrgScoped =
+        path === "/api/organizations" ||
+        path === "/api/organizations/{organizationId}" ||
+        path.startsWith("/api/organizations/{organizationId}/");
+
+      if (!isOrgScoped) {
+        continue;
+      }
+
+      for (const method of MUTATING_METHODS) {
+        const operation = pathItem[method];
+
+        if (!operation) {
+          continue;
+        }
+
+        const key = `${method.toUpperCase()} ${path}`;
+
+        if (EXEMPT_MUTATING_ENDPOINTS.has(key)) {
+          continue;
+        }
+
+        checked.push(key);
+
+        const forbidden = JSON.stringify(operation.responses["403"] ?? "");
+
+        if (!forbidden.includes("BillingAccountReadOnly")) {
+          missing.push(key);
+        }
+      }
+    }
+
+    assert.isAbove(checked.length, 40);
+    assert.deepStrictEqual(missing, []);
+  });
+});

@@ -11,7 +11,10 @@ import { Effect, Option, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
 const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
@@ -32,7 +35,7 @@ export const ImagesHandlers = HttpApiBuilder.group(
       )
       .handle("upload", ({ params, payload, query }) =>
         uploadImage(query.filename ?? null, Stream.orDie(payload)).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -40,7 +43,7 @@ export const ImagesHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteImage(params.imageId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })

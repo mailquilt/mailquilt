@@ -3,6 +3,7 @@ import { setTimeout as sleepMs } from "node:timers/promises";
 import type {
   AddressVerifier,
   Automations,
+  BillingAccounts,
   CampaignDispatchLane,
   Campaigns,
   CloudflareEmailProvider,
@@ -26,6 +27,7 @@ import type {
   SignedTokens,
   SmtpProvider,
   SendingDomains,
+  Storage,
   SystemMailer,
   TransactionalMessages,
 } from "@repo/core";
@@ -36,6 +38,7 @@ import {
   createContactEventPartitions,
   createDeliveryEventPartitions,
   handleQueueMessage,
+  maintainBillingLifecycle,
   maintainContactEventPartitions,
   maintainDeliveryEventPartitions,
   pruneAbandonedContactImports,
@@ -704,6 +707,7 @@ export const PgBossLive = PgBossQueueLive.pipe(Layer.provideMerge(BossLive));
 type WorkerPorts =
   | AddressVerifier
   | Automations
+  | BillingAccounts
   | Campaigns
   | CloudflareEmailProvider
   | Confirmations
@@ -728,6 +732,7 @@ type WorkerPorts =
   | SesProvider
   | SignedTokens
   | SmtpProvider
+  | Storage
   | SystemMailer
   | TransactionalMessages;
 
@@ -905,6 +910,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredIncomingWebhookSamples
     );
 
+    const billingLifecycleFailure = yield* runMaintenanceTask(
+      "maintainBillingLifecycle",
+      jobId,
+      maintainBillingLifecycle
+    );
+
     // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
     yield* sendTelemetryHeartbeat;
 
@@ -938,6 +949,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(webhookSamplesFailure)) {
       return yield* Effect.failCause(webhookSamplesFailure.value);
+    }
+
+    if (Option.isSome(billingLifecycleFailure)) {
+      return yield* Effect.failCause(billingLifecycleFailure.value);
     }
   });
 

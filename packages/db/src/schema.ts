@@ -206,12 +206,141 @@ export const instance = pgTable(
   ]
 );
 
+/**
+ * Hosted billing owner (`bac_…`, ADR 0028). Holds the Merchant of Record
+ * (Creem) customer/subscription identifiers, Plan tier, lifecycle status,
+ * add-on quantities, and lifecycle timestamps. Unused on self-hosted installs
+ * (`MAILQUILT_HOSTED=false`).
+ */
+export const billingAccounts = pgTable(
+  "billing_accounts",
+  {
+    id: text("id").primaryKey(),
+    ownerUserId: text("owner_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    provider: text("provider").notNull().default("creem"),
+    providerCustomerId: text("provider_customer_id"),
+    providerSubscriptionId: text("provider_subscription_id"),
+    plan: text("plan").notNull().default("pro"),
+    billingInterval: text("billing_interval").notNull().default("monthly"),
+    status: text("status").notNull().default("trialing"),
+    extraOrganizations: integer("extra_organizations").notNull().default(0),
+    extraVolumeBlocks: integer("extra_volume_blocks").notNull().default(0),
+    betaMonthlyLimit: integer("beta_monthly_limit"),
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    graceEndsAt: timestamp("grace_ends_at", { withTimezone: true }),
+    readOnlySince: timestamp("read_only_since", { withTimezone: true }),
+    deleteAfter: timestamp("delete_after", { withTimezone: true }),
+    readOnlyLastReminderDay: integer("read_only_last_reminder_day"),
+    highVolumeVerifiedAt: timestamp("high_volume_verified_at", {
+      withTimezone: true,
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("billing_accounts_owner_user_id_idx").on(table.ownerUserId),
+    index("billing_accounts_status_idx").on(table.status),
+    uniqueIndex("billing_accounts_provider_customer_id_key")
+      .on(table.provider, table.providerCustomerId)
+      .where(sql`${table.providerCustomerId} is not null`),
+    uniqueIndex("billing_accounts_provider_subscription_id_key")
+      .on(table.provider, table.providerSubscriptionId)
+      .where(sql`${table.providerSubscriptionId} is not null`),
+    check(
+      "billing_accounts_provider_check",
+      sql`${table.provider} in ('creem')`
+    ),
+    check(
+      "billing_accounts_plan_check",
+      sql`${table.plan} in ('pro', 'scale', 'agency')`
+    ),
+    check(
+      "billing_accounts_billing_interval_check",
+      sql`${table.billingInterval} in ('monthly', 'annual')`
+    ),
+    check(
+      "billing_accounts_status_check",
+      sql`${table.status} in ('trialing', 'beta', 'active', 'past_due', 'read_only')`
+    ),
+    check(
+      "billing_accounts_extra_organizations_check",
+      sql`${table.extraOrganizations} >= 0 and (${table.plan} = 'agency' or ${table.extraOrganizations} = 0)`
+    ),
+    check(
+      "billing_accounts_extra_volume_blocks_check",
+      sql`${table.extraVolumeBlocks} >= 0 and (${table.plan} in ('scale', 'agency') or ${table.extraVolumeBlocks} = 0)`
+    ),
+    check(
+      "billing_accounts_beta_monthly_limit_check",
+      sql`${table.betaMonthlyLimit} is null or (${table.status} = 'beta' and ${table.betaMonthlyLimit} > 0)`
+    ),
+    check(
+      "billing_accounts_provider_ids_check",
+      sql`${table.providerSubscriptionId} is null or ${table.providerCustomerId} is not null`
+    ),
+    check(
+      "billing_accounts_trial_ends_at_check",
+      sql`${table.status} <> 'trialing' or ${table.trialEndsAt} is not null`
+    ),
+    check(
+      "billing_accounts_grace_ends_at_check",
+      sql`(${table.status} = 'past_due') = (${table.graceEndsAt} is not null)`
+    ),
+    check(
+      "billing_accounts_read_only_pair_check",
+      sql`(${table.readOnlySince} is null) = (${table.deleteAfter} is null) and (${table.readOnlySince} is null or ${table.deleteAfter} > ${table.readOnlySince})`
+    ),
+    check(
+      "billing_accounts_read_only_status_check",
+      sql`(${table.status} = 'read_only') = (${table.readOnlySince} is not null)`
+    ),
+    check(
+      "billing_accounts_read_only_reminder_day_check",
+      sql`${table.readOnlyLastReminderDay} is null or (${table.readOnlySince} is not null and ${table.readOnlyLastReminderDay} in (1, 23, 29))`
+    ),
+  ]
+);
+
+/**
+ * Processed Merchant of Record webhook event IDs, recorded in the same
+ * transaction as the Billing Account state transition for atomic replay
+ * deduplication (ADR 0028).
+ */
+export const billingWebhookEvents = pgTable(
+  "billing_webhook_events",
+  {
+    provider: text("provider").notNull(),
+    eventId: text("event_id").notNull(),
+    processedAt: timestamp("processed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.provider, table.eventId],
+      name: "billing_webhook_events_pkey",
+    }),
+    index("billing_webhook_events_processed_at_idx").on(table.processedAt),
+    check(
+      "billing_webhook_events_provider_check",
+      sql`${table.provider} in ('creem')`
+    ),
+  ]
+);
+
 /** The tenant. Every Organization's data is scoped by its ID (`org_…`). */
 export const organizations = pgTable(
   "organizations",
   {
     id: text("id").primaryKey(),
     name: text("name").notNull(),
+    /** Hosted Billing Account owning this Organization (`bac_…`), or `null` on self-hosted installs (ADR 0028). */
+    billingAccountId: text("billing_account_id").references(
+      () => billingAccounts.id,
+      { onDelete: "set null" }
+    ),
     /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
     postalAddress: text("postal_address"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
@@ -236,6 +365,7 @@ export const organizations = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
+    index("organizations_billing_account_id_idx").on(table.billingAccountId),
     check(
       "organizations_address_check_settings_check",
       sql`jsonb_typeof(${table.addressCheckSettings}) = 'object' and (${table.addressCheckSettings}->>'mx') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableSignup') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableImport') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'role') in ('block', 'flag', 'off')`

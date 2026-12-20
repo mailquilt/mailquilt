@@ -13,6 +13,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { ApiKeysHandlers } from "./api-keys.ts";
 import { AuthRoutes } from "./auth/routes.ts";
 import { AutomationsHandlers } from "./automations.ts";
+import { BillingHandlers } from "./billing.ts";
 import { CampaignsHandlers } from "./campaigns.ts";
 import { ConfirmRoutes } from "./confirm/routes.ts";
 import { ContactFieldsHandlers } from "./contact-fields.ts";
@@ -52,6 +53,7 @@ import { TrackingRoutes } from "./tracking/routes.ts";
 import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
 import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
+import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
@@ -253,6 +255,7 @@ export const ApiLive = Layer.mergeAll(
         Layer.mergeAll(
           ApiKeysHandlers,
           AutomationsHandlers,
+          BillingHandlers,
           CampaignsHandlers,
           ContactFieldsHandlers,
           ContactImportsHandlers,
@@ -287,6 +290,7 @@ export const ApiLive = Layer.mergeAll(
     LegalRoutes,
     OpenApiRoutes,
     PreferencesRoutes,
+    CreemWebhookRoutes,
     IncomingWebhookIngestionRoutes,
     SesWebhookRoutes,
     SignupRoutes,

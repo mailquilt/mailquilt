@@ -6,8 +6,11 @@ import {
   DeploymentMode,
   getInstanceSettings,
   instanceStatus,
+  listAllBillingAccounts,
   listAllOrganizations,
   PasswordBreachChecker,
+  setBillingAccountBeta,
+  setBillingAccountHighVolumeVerification,
   setUpInstance,
   suspendOrganization,
   TrackingDomainConfig,
@@ -144,5 +147,22 @@ export const InstanceHandlers = HttpApiBuilder.group(
           asInstanceAdmin,
           signedIn
         )
+      )
+      .handle("listBillingAccounts", () =>
+        listAllBillingAccounts.pipe(asInstanceAdmin, signedIn)
+      )
+      .handle("setBillingAccountBeta", ({ params, payload }) =>
+        setBillingAccountBeta(params.billingAccountId, payload).pipe(
+          asInstanceAdmin,
+          signedIn
+        )
+      )
+      .handle(
+        "setBillingAccountHighVolumeVerification",
+        ({ params, payload }) =>
+          setBillingAccountHighVolumeVerification(
+            params.billingAccountId,
+            payload.verified
+          ).pipe(asInstanceAdmin, signedIn)
       )
 );

@@ -9,7 +9,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Templates, for its members or scoped API keys (ADR 0007). */
 export const TemplatesHandlers = HttpApiBuilder.group(
@@ -27,7 +30,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createTemplate(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -43,7 +46,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateTemplate(params.templateId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -51,7 +54,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteTemplate(params.templateId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -59,7 +62,7 @@ export const TemplatesHandlers = HttpApiBuilder.group(
       )
       .handle("createCampaign", ({ params, payload }) =>
         createCampaignFromTemplate(params.templateId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })

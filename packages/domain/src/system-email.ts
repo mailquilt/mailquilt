@@ -1,3 +1,5 @@
+import type { ReadOnlyReminderDay } from "./billing.ts";
+import { PAST_DUE_GRACE_DAYS, READ_ONLY_RETENTION_DAYS } from "./billing.ts";
 import type { AutoPauseReason } from "./campaign-guardrails.ts";
 import { escapeHtml } from "./html-scan.ts";
 import { INVITATION_LIFETIME_DAYS } from "./invitation.ts";
@@ -42,6 +44,25 @@ export const securityAlertEmailSubject = (
 /** The subject of an automatic Campaign pause alert sent to an Organization's owners. */
 export const campaignAutoPausedEmailSubject = (organizationName: string) =>
   `Campaign paused automatically in ${organizationName}`;
+
+/** The subject of a payment-failure grace alert sent to a Billing Account's owners. */
+export const BILLING_PAYMENT_FAILED_EMAIL_SUBJECT =
+  "Action required: your Mailquilt payment failed";
+
+/** The subject of a read-only export/deletion reminder email sent at days 1, 23, and 29. */
+export const billingReadOnlyReminderEmailSubject = (
+  day: ReadOnlyReminderDay
+) => {
+  if (day === 29) {
+    return "Final notice: your Mailquilt data will be permanently deleted in 1 day";
+  }
+
+  if (day === 23) {
+    return "Reminder: 7 days left to export your Mailquilt data before deletion";
+  }
+
+  return "Your Mailquilt billing account is now read-only";
+};
 
 /** Public path where the official dark-background Mailquilt logo PNG is served for app emails. */
 export const EMAIL_LOGO_PATH = "/mailquilt-logo-dark.png";
@@ -668,6 +689,167 @@ export const campaignAutoPausedEmailContent = (input: {
       headingMuted: input.organizationName,
       note: "No further emails will be sent for this campaign unless a member reviews the report and resumes sending.",
       preheader: input.detail,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/**
+ * Renders the HTML and plain-text parts of the payment-failure grace alert
+ * sent when a hosted Billing Account enters `past_due` (7-day grace window).
+ */
+export const billingPaymentFailedEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly billingUrl?: string | null | undefined;
+  readonly graceEndsIso: string;
+}) => {
+  const subject = BILLING_PAYMENT_FAILED_EMAIL_SUBJECT;
+  const trimmedUrl = input.billingUrl?.trim() ?? "";
+
+  const safeBillingHref = trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Status", value: "Past due (grace period)" },
+    {
+      label: "Grace window",
+      value: `${PAST_DUE_GRACE_DAYS} days (until ${input.graceEndsIso})`,
+    },
+    {
+      label: "Sending",
+      value: "Preserved during the 7-day grace window",
+    },
+  ];
+
+  const textLines = [
+    "Your Mailquilt payment failed",
+    "",
+    `Your hosted Mailquilt billing account is now past due. Sending remains active for ${PAST_DUE_GRACE_DAYS} days (until ${input.graceEndsIso}) so your campaigns and transactional emails are not interrupted.`,
+    "",
+    "Update your payment method before the grace window ends to avoid read-only mode.",
+  ];
+
+  if (safeBillingHref !== null) {
+    textLines.push("", "Manage billing:", "", safeBillingHref);
+  }
+
+  const actionHtml =
+    safeBillingHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Update payment method",
+          kind: "action",
+          url: safeBillingHref,
+        });
+
+  const bodyHtml = `${escapeHtml(
+    `We could not process your latest Mailquilt Cloud payment. Your sending stays active for ${PAST_DUE_GRACE_DAYS} days while you update your payment method.`
+  )}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading: "Payment failed",
+      note: `If unpaid after ${PAST_DUE_GRACE_DAYS} days, your organizations will move to read-only mode for ${READ_ONLY_RETENTION_DAYS} days before permanent deletion.`,
+      preheader: `Update your payment method before ${input.graceEndsIso} to keep sending without interruption.`,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const readOnlyReminderCopy = (
+  day: ReadOnlyReminderDay,
+  deleteAfterIso: string
+) => {
+  if (day === 29) {
+    return {
+      body: `Final notice: your Mailquilt billing account is in read-only mode and all organizations and uploaded images will be permanently deleted on ${deleteAfterIso} (in 1 day). Export your contacts and reports now or reactivate your plan.`,
+      heading: "1 day until permanent deletion",
+      remaining: "1 day remaining",
+    };
+  }
+
+  if (day === 23) {
+    return {
+      body: `Reminder: your Mailquilt billing account has 7 days left in read-only mode. All organizations and uploaded images will be permanently deleted on ${deleteAfterIso}. Reports and CSV/GDPR exports remain open until then.`,
+      heading: "7 days until permanent deletion",
+      remaining: "7 days remaining",
+    };
+  }
+
+  return {
+    body: `Your Mailquilt billing account is now in read-only mode for ${READ_ONLY_RETENTION_DAYS} days. Sending, imports, and edits are paused while campaign reports and CSV/GDPR exports remain open until ${deleteAfterIso}.`,
+    heading: "Billing account is read-only",
+    remaining: `${READ_ONLY_RETENTION_DAYS} days remaining`,
+  };
+};
+
+/**
+ * Renders the HTML and plain-text parts of the Day 1, Day 23, and Day 29
+ * read-only export/deletion reminder emails sent to a Billing Account's owners.
+ */
+export const billingReadOnlyReminderEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly billingUrl?: string | null | undefined;
+  readonly day: ReadOnlyReminderDay;
+  readonly deleteAfterIso: string;
+}) => {
+  const subject = billingReadOnlyReminderEmailSubject(input.day);
+  const copy = readOnlyReminderCopy(input.day, input.deleteAfterIso);
+  const trimmedUrl = input.billingUrl?.trim() ?? "";
+
+  const safeBillingHref = trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Window", value: copy.remaining },
+    { label: "Delete after", value: input.deleteAfterIso },
+    {
+      label: "Access",
+      value:
+        "Reports and CSV/GDPR exports stay open; sending and writes paused",
+    },
+  ];
+
+  const textLines = [
+    copy.heading,
+    "",
+    copy.body,
+    "",
+    `Scheduled deletion: ${input.deleteAfterIso}`,
+  ];
+
+  if (safeBillingHref !== null) {
+    textLines.push("", "Reactivate or export your data:", "", safeBillingHref);
+  }
+
+  const actionHtml =
+    safeBillingHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Open billing settings",
+          kind: "action",
+          url: safeBillingHref,
+        });
+
+  const bodyHtml = `${escapeHtml(copy.body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading: copy.heading,
+      note: "Resubscribing before the deletion date immediately restores full access to your organizations.",
+      preheader: copy.body,
       section: {
         kind: "none",
       },

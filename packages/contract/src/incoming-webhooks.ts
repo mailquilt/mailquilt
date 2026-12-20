@@ -10,6 +10,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   IncomingWebhookMappingRequiredError,
   IncomingWebhookNotFoundError,
   InsufficientRoleError,
@@ -74,6 +75,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IncomingWebhookMappingRequiredError,
           ListNotFoundError,
           TagNotFoundError,
@@ -94,6 +96,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
           IncomingWebhookMappingRequiredError,
           ListNotFoundError,
@@ -115,6 +118,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
         ],
@@ -133,6 +137,7 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IncomingWebhookNotFoundError,
           RateLimitedError,
         ],

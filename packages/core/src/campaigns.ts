@@ -48,6 +48,7 @@ import type { Types } from "effect";
 import { advanceAutomationRun } from "./automations.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
+import { isOrganizationBillingReadOnly } from "./billing.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
@@ -1079,6 +1080,10 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
         return;
       }
 
+      if (yield* isOrganizationBillingReadOnly) {
+        return;
+      }
+
       const ready = yield* requireCampaignReadyToSend(campaign.value).pipe(
         Effect.as(true),
         Effect.catchTags({
@@ -1228,7 +1233,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   Effect.gen(function* sendBatch() {
     const organizations = yield* Organizations;
 
-    if (yield* organizations.isSuspended) {
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
       return;
     }
 
@@ -1655,7 +1663,10 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
   Effect.gen(function* evaluateSample() {
     const organizations = yield* Organizations;
 
-    if (yield* organizations.isSuspended) {
+    if (
+      (yield* organizations.isSuspended) ||
+      (yield* isOrganizationBillingReadOnly)
+    ) {
       return;
     }
 

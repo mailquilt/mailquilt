@@ -3,6 +3,7 @@ import { MailquiltApi } from "@repo/contract";
 import {
   API_KEY_SCOPES,
   AutomationRunIdSchema,
+  BillingAccountIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
 import type {
@@ -260,6 +261,10 @@ const ENDPOINT_AUTH_MATRIX = {
   "GET /api/instance": {
     access: "public",
     call: (client) => client.instance.status(),
+  },
+  "GET /api/instance/billing-accounts": {
+    access: "session-only",
+    call: (client) => client.instance.listBillingAccounts(),
   },
   "GET /api/instance/organizations": {
     access: "session-only",
@@ -1425,6 +1430,62 @@ const ENDPOINT_AUTH_MATRIX = {
         payload: { trackingDomain: "track.acme.example" },
       }),
   },
+  "GET /api/organizations/:organizationId/billing": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.billing.get({ params: { organizationId } }),
+  },
+  "POST /api/organizations/:organizationId/billing/checkout": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.billing.createCheckout({
+        params: { organizationId },
+        payload: { billingInterval: "monthly", plan: "pro" },
+      }),
+  },
+  "POST /api/organizations/:organizationId/billing/portal": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.billing.createPortal({ params: { organizationId } }),
+  },
+  "PUT /api/organizations/:organizationId/billing/plan": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.billing.updatePlan({
+        params: { organizationId },
+        payload: {
+          billingInterval: "monthly",
+          extraOrganizations: 0,
+          extraVolumeBlocks: 0,
+          plan: "pro",
+        },
+      }),
+  },
+  "PUT /api/instance/billing-accounts/:billingAccountId/beta": {
+    access: "session-only",
+    call: (client) =>
+      client.instance.setBillingAccountBeta({
+        params: {
+          billingAccountId: BillingAccountIdSchema.make(
+            "bac_00000000000000000000000000"
+          ),
+        },
+        payload: { betaMonthlyLimit: 50_000, enabled: true },
+      }),
+  },
+  "PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification":
+    {
+      access: "session-only",
+      call: (client) =>
+        client.instance.setBillingAccountHighVolumeVerification({
+          params: {
+            billingAccountId: BillingAccountIdSchema.make(
+              "bac_00000000000000000000000000"
+            ),
+          },
+          payload: { verified: true },
+        }),
+    },
 } as const satisfies Readonly<Record<string, EndpointAuthCase>>;
 
 const allEndpointsInContract = () => {

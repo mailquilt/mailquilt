@@ -7,6 +7,7 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /** An Organization's members and their roles (ADR 0007). */
@@ -20,13 +21,13 @@ export const MembersHandlers = HttpApiBuilder.group(
       )
       .handle("updateRole", ({ params, payload }) =>
         updateMemberRole(params.memberId, payload.role).pipe(
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )
       .handle("remove", ({ params }) =>
         removeMember(params.memberId).pipe(
-          asMemberOf(params.organizationId, "owner"),
+          asWritableMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

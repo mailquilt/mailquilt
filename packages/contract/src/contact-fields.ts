@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   ContactFieldAlreadyExistsError,
   ContactFieldLimitReachedError,
   ContactFieldNotFoundError,
@@ -55,6 +56,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ContactFieldAlreadyExistsError,
           ContactFieldLimitReachedError,
@@ -95,6 +97,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ContactFieldNotFoundError,
         ],
@@ -115,6 +118,7 @@ export class ContactFieldsApi extends HttpApiGroup.make("contactFields")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ContactFieldNotFoundError,
         ],

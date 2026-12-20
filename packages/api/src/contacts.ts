@@ -20,6 +20,7 @@ import { HttpApiBuilder, HttpApiSchema } from "effect/http-api";
 
 import {
   authorizeOrganization,
+  authorizeOrganizationWrite,
   requireListScopes,
   requireTagScopes,
 } from "./auth/authorize.ts";
@@ -68,7 +69,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
           payload.listIds ?? [],
           payload.fields ?? {}
         ).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             extraScopes: requireListScopes("write", payload),
             role: "member",
             scope: "contacts:write",
@@ -113,7 +114,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
           email: payload.email,
           fields: payload.fields,
         }).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -121,7 +122,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("unsubscribe", ({ params }) =>
         unsubscribeContactFromList(params.contactId, params.listId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -129,7 +130,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         removeContact(params.contactId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "contacts:write",
           })
@@ -137,7 +138,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("addTag", ({ params }) =>
         attachTagToContact(params.contactId, params.tagId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: CONTACT_TAG_WRITE_SCOPE,
           })
@@ -145,7 +146,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("removeTag", ({ params }) =>
         detachTagFromContact(params.contactId, params.tagId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: CONTACT_TAG_WRITE_SCOPE,
           })
@@ -153,7 +154,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("attachTags", ({ params, payload }) =>
         attachTagsBulk(payload.contactIds, payload.tagIds).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: CONTACT_TAG_WRITE_SCOPE,
           })
@@ -161,7 +162,7 @@ export const ContactsHandlers = HttpApiBuilder.group(
       )
       .handle("detachTags", ({ params, payload }) =>
         detachTagsBulk(payload.contactIds, payload.tagIds).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: CONTACT_TAG_WRITE_SCOPE,
           })

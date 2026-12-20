@@ -8,6 +8,7 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -28,19 +29,19 @@ export const IntegrationsHandlers = HttpApiBuilder.group(
       )
       .handle("connectAddressVerification", ({ params, payload }) =>
         connectAddressVerificationIntegration(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("updateAddressVerification", ({ params, payload }) =>
         updateAddressVerificationIntegration(payload).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("disconnectAddressVerification", ({ params }) =>
         disconnectAddressVerificationIntegration.pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

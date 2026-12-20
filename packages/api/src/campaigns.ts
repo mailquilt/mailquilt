@@ -1,6 +1,5 @@
 import { MailquiltApi } from "@repo/contract";
 import {
-  asMemberOf,
   cancelCampaign,
   cancelCampaignSchedule,
   countRecipients,
@@ -22,7 +21,11 @@ import { TEST_EMAIL_LIMIT } from "@repo/domain";
 import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  asWritableMemberOf,
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
@@ -42,7 +45,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createCampaign(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -82,7 +85,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateCampaign(params.campaignId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -90,7 +93,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("duplicate", ({ params }) =>
         duplicateCampaign(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -98,7 +101,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("send", ({ params }) =>
         sendCampaign(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -106,7 +109,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("schedule", ({ params, payload }) =>
         scheduleCampaign(params.campaignId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -114,7 +117,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("cancelSchedule", ({ params }) =>
         cancelCampaignSchedule(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -122,7 +125,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("pause", ({ params }) =>
         pauseCampaign(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -130,7 +133,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("resume", ({ params }) =>
         resumeCampaign(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -138,7 +141,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("cancel", ({ params }) =>
         cancelCampaign(params.campaignId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",
           })
@@ -164,7 +167,7 @@ export const CampaignsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "member"),
+          asWritableMemberOf(params.organizationId, "member"),
           signedIn
         )
       )

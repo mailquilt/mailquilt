@@ -12,6 +12,11 @@ import {
   AutomationNotPublishable,
   AutomationRunNotFound,
   AutomationVersionNotFound,
+  BillingAccountNotFound,
+  BillingAccountReadOnly,
+  BillingNotConfigured,
+  BillingPlanChangeNotAllowed,
+  BillingProviderUnavailable,
   CampaignNotDraft,
   CampaignNotFound,
   CampaignNotSending,
@@ -50,6 +55,7 @@ import {
   MemberAlreadyExists,
   MemberNotFound,
   NoSubscribedContacts,
+  OrganizationLimitReached,
   OrganizationNotFound,
   OrganizationSuspended,
   PasswordCompromised,
@@ -464,5 +470,34 @@ export const AutomationNotPausedError = AutomationNotPaused.pipe(
 
 /** An archived Automation cannot be edited, published, paused, or resumed. */
 export const AutomationArchivedError = AutomationArchived.pipe(
+  HttpApiSchema.status(409)
+);
+
+/** No hosted Billing Account with this ID exists. */
+export const BillingAccountNotFoundError = BillingAccountNotFound.pipe(
+  HttpApiSchema.status(404)
+);
+
+/** The hosted Billing Account is in read-only mode; sends, imports, and mutating writes are blocked while reports and exports stay open. */
+export const BillingAccountReadOnlyError = BillingAccountReadOnly.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** Hosted billing is not enabled or its Merchant of Record credentials are not configured on this install. */
+export const BillingNotConfiguredError = BillingNotConfigured.pipe(
+  HttpApiSchema.status(503)
+);
+
+/** The requested Plan, add-on quantity, or portal action isn't allowed for this Billing Account right now. */
+export const BillingPlanChangeNotAllowedError =
+  BillingPlanChangeNotAllowed.pipe(HttpApiSchema.status(409));
+
+/** The external billing provider could not be reached or returned an unexpected error. */
+export const BillingProviderUnavailableError = BillingProviderUnavailable.pipe(
+  HttpApiSchema.status(502)
+);
+
+/** The hosted Billing Account has reached its maximum number of Organizations for its Plan and add-ons. */
+export const OrganizationLimitReachedError = OrganizationLimitReached.pipe(
   HttpApiSchema.status(409)
 );

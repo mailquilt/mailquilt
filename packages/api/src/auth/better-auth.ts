@@ -1,5 +1,6 @@
 import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import type {
+  BillingAccounts,
   Instance,
   Invitations,
   Organizations,
@@ -10,6 +11,7 @@ import type {
 import {
   Captcha,
   DeploymentMode,
+  ensureHostedTrialBillingAccountForUser,
   hasPendingInvitationForEmail,
   notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
@@ -354,6 +356,7 @@ export const makeAuth: Effect.Effect<
   MailquiltAuth,
   never,
   | AuthConfig
+  | BillingAccounts
   | Captcha
   | DeploymentMode
   | Instance
@@ -375,6 +378,7 @@ export const makeAuth: Effect.Effect<
   const telemetry = yield* Effect.serviceOption(Telemetry);
 
   const context = yield* Effect.context<
+    | BillingAccounts
     | Captcha
     | DeploymentMode
     | Instance
@@ -1152,6 +1156,18 @@ export const makeAuth: Effect.Effect<
         user: {
           create: {
             after: async (user, ctx) => {
+              const viaInvitation = await runPromise(
+                hasPendingInvitationForEmail(user.email)
+              ).catch(() => false);
+
+              if (hosted && !viaInvitation) {
+                await runPromise(
+                  ensureHostedTrialBillingAccountForUser(
+                    UserIdSchema.make(user.id)
+                  )
+                );
+              }
+
               if (Option.isNone(telemetry) || !telemetry.value.enabled) {
                 return;
               }
@@ -1168,10 +1184,6 @@ export const makeAuth: Effect.Effect<
               } else if (path === "/callback/github") {
                 authMethod = "github";
               }
-
-              const viaInvitation = await runPromise(
-                hasPendingInvitationForEmail(user.email)
-              ).catch(() => false);
 
               captureAuthTelemetry({
                 event: "account_signed_up",

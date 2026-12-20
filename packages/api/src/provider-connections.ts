@@ -26,6 +26,7 @@ import {
 import { Effect, Option } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { asWritableMemberOf } from "./auth/authorize.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
@@ -76,7 +77,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             cloudflare: payload.cloudflare,
             credentials: payload.credentials,
             provider: "cloudflare",
-          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         if (payload.provider === "ses") {
@@ -86,7 +87,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             provider: "ses",
             ses: normalizeSesAccount(payload.ses),
             setupSessionId: payload.setupSessionId,
-          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         return createProviderConnection({
@@ -94,7 +95,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           credentials: Option.fromUndefinedOr(payload.credentials),
           provider: "smtp",
           smtp: payload.smtp,
-        }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+        }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("update", ({ params, payload }) => {
         const basics = {
@@ -112,7 +113,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             cloudflare: payload.cloudflare,
             credentials: payload.credentials ?? "keep",
             provider: "cloudflare",
-          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         if (payload.provider === "ses") {
@@ -121,7 +122,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             provider: "ses",
             ses: normalizeSesAccount(payload.ses),
-          }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
         const credentials =
@@ -134,23 +135,23 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           credentials,
           provider: "smtp",
           smtp: payload.smtp,
-        }).pipe(asMemberOf(params.organizationId, "admin"), signedIn);
+        }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
       })
       .handle("delete", ({ params }) =>
         deleteProviderConnection(params.providerConnectionId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("makeCampaignDefault", ({ params }) =>
         makeCampaignDefault(params.providerConnectionId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
       .handle("makeTransactionalDefault", ({ params }) =>
         makeTransactionalDefault(params.providerConnectionId).pipe(
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -171,7 +172,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -221,7 +222,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         );
       })
@@ -239,7 +240,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )
@@ -253,7 +254,7 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
-          asMemberOf(params.organizationId, "admin"),
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

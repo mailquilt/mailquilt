@@ -2,6 +2,7 @@ import { HttpApi, OpenApi } from "effect/http-api";
 
 import { ApiKeysApi } from "./api-keys.ts";
 import { AutomationsApi } from "./automations.ts";
+import { BillingApi } from "./billing.ts";
 import { CampaignsApi } from "./campaigns.ts";
 import { ContactFieldsApi } from "./contact-fields.ts";
 import { ContactImportsApi } from "./contact-imports.ts";
@@ -32,6 +33,7 @@ import { TransactionalApi } from "./transactional.ts";
  */
 export class MailquiltApi extends HttpApi.make("mailquilt")
   .add(OrganizationsApi)
+  .add(BillingApi)
   .add(ApiKeysApi)
   .add(MembersApi)
   .add(InvitationsApi)

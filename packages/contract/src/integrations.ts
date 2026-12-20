@@ -8,6 +8,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   AddressVerificationUnavailableError,
+  BillingAccountReadOnlyError,
   InsufficientRoleError,
   IntegrationNotFoundError,
   InvalidIntegrationApiKeyError,
@@ -48,6 +49,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           InvalidIntegrationApiKeyError,
           AddressVerificationUnavailableError,
           RateLimitedError,
@@ -67,6 +69,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IntegrationNotFoundError,
           InvalidIntegrationApiKeyError,
           AddressVerificationUnavailableError,
@@ -87,6 +90,7 @@ export class IntegrationsApi extends HttpApiGroup.make("integrations")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           IntegrationNotFoundError,
           RateLimitedError,
         ],

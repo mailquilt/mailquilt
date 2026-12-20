@@ -2,7 +2,10 @@ import { MailquiltApi } from "@repo/contract";
 import { listContactEvents, recordContactEvent } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Contact Events, for its members or scoped API keys (ADR 0007). */
 export const EventsHandlers = HttpApiBuilder.group(
@@ -23,7 +26,7 @@ export const EventsHandlers = HttpApiBuilder.group(
           source: "api",
           target,
         }).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "events:write",
           })

@@ -11,7 +11,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's Lists, for its members or scoped API keys (ADR 0007). */
 export const ListsHandlers = HttpApiBuilder.group(
@@ -29,7 +32,7 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createList(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",
           })
@@ -45,7 +48,7 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateList(params.listId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",
           })
@@ -53,7 +56,7 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         deleteList(params.listId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",
           })
@@ -61,7 +64,7 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",
           })
@@ -77,7 +80,7 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("updateSignupForm", ({ params, payload }) =>
         updateSignupForm(params.listId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",
           })

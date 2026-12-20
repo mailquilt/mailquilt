@@ -1,5 +1,7 @@
 export { AddressVerifierLive } from "./address-verifier.ts";
 
+export { BillingProviderFromEnv } from "./billing.ts";
+
 export { CloudflareDnsLive } from "./cloudflare-dns.ts";
 
 export { CloudflareEmailProviderLive } from "./cloudflare-email.ts";

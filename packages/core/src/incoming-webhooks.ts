@@ -38,6 +38,7 @@ import {
 } from "effect";
 import type { Redacted } from "effect";
 
+import { isOrganizationIdBillingReadOnly } from "./billing.ts";
 import {
   CurrentOrganization,
   currentOrganizationId,
@@ -541,6 +542,10 @@ export const receiveIncomingWebhook = (
     const webhooks = yield* IncomingWebhooks;
     const queue = yield* Queue;
     const now = yield* DateTime.now;
+
+    if (yield* isOrganizationIdBillingReadOnly(target.organizationId)) {
+      return yield* new IncomingWebhookDisabled();
+    }
 
     const loaded = yield* webhooks
       .loadForIngestion(target.webhookId)

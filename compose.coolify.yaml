@@ -77,6 +77,15 @@
 #                           optional AWS credentials for hosted cross-account
 #                           IAM Role (sts:AssumeRole) SES setup (set all three
 #                           or none)
+#   CREEM_API_KEY, CREEM_WEBHOOK_SECRET, CREEM_PRODUCT_PRO_MONTHLY,
+#   CREEM_PRODUCT_PRO_ANNUAL, CREEM_PRODUCT_SCALE_MONTHLY,
+#   CREEM_PRODUCT_SCALE_ANNUAL, CREEM_PRODUCT_AGENCY_MONTHLY,
+#   CREEM_PRODUCT_AGENCY_ANNUAL (and optional paired add-ons
+#   CREEM_PRODUCT_EXTRA_ORG_MONTHLY/ANNUAL,
+#   CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY/ANNUAL):
+#                           optional Creem Merchant of Record credentials and
+#                           product IDs for MAILQUILT_HOSTED=true billing (set
+#                           all required CREEM_* variables or none)
 
 services:
   mailquilt:
@@ -134,6 +143,18 @@ services:
       - HOSTED_AWS_ACCOUNT_ID=${HOSTED_AWS_ACCOUNT_ID:-}
       - HOSTED_AWS_ACCESS_KEY_ID=${HOSTED_AWS_ACCESS_KEY_ID:-}
       - HOSTED_AWS_SECRET_ACCESS_KEY=${HOSTED_AWS_SECRET_ACCESS_KEY:-}
+      - CREEM_API_KEY=${CREEM_API_KEY:-}
+      - CREEM_WEBHOOK_SECRET=${CREEM_WEBHOOK_SECRET:-}
+      - CREEM_PRODUCT_PRO_MONTHLY=${CREEM_PRODUCT_PRO_MONTHLY:-}
+      - CREEM_PRODUCT_PRO_ANNUAL=${CREEM_PRODUCT_PRO_ANNUAL:-}
+      - CREEM_PRODUCT_SCALE_MONTHLY=${CREEM_PRODUCT_SCALE_MONTHLY:-}
+      - CREEM_PRODUCT_SCALE_ANNUAL=${CREEM_PRODUCT_SCALE_ANNUAL:-}
+      - CREEM_PRODUCT_AGENCY_MONTHLY=${CREEM_PRODUCT_AGENCY_MONTHLY:-}
+      - CREEM_PRODUCT_AGENCY_ANNUAL=${CREEM_PRODUCT_AGENCY_ANNUAL:-}
+      - CREEM_PRODUCT_EXTRA_ORG_MONTHLY=${CREEM_PRODUCT_EXTRA_ORG_MONTHLY:-}
+      - CREEM_PRODUCT_EXTRA_ORG_ANNUAL=${CREEM_PRODUCT_EXTRA_ORG_ANNUAL:-}
+      - CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY=${CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY:-}
+      - CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL=${CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL:-}
     # On stop, the app gives a batch it's sending up to 30 seconds, then hands
     # it back to the queue to retry. Docker's default 10 seconds would kill it
     # first, and the batch would wait for its heartbeat to lapse instead.

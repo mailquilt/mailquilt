@@ -11,6 +11,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   DnsLookupFailedError,
   InsufficientRoleError,
   OrganizationNotFoundError,
@@ -59,6 +60,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           SendingDomainAlreadyExistsError,
           RateLimitedError,
         ],
@@ -93,6 +95,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           SendingDomainNameTooLongError,
           SendingDomainNotFoundError,
           RateLimitedError,
@@ -112,6 +115,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
           DnsLookupFailedError,
           RateLimitedError,
@@ -130,6 +134,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
           SendFailedError,
           RateLimitedError,
@@ -157,6 +162,7 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           SendingDomainNotFoundError,
           RateLimitedError,
         ],

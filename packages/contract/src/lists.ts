@@ -13,6 +13,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   ContactNotFoundError,
   InsufficientScopeError,
   ListInUseError,
@@ -54,6 +55,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         ProviderConnectionNotFoundError,
       ],
@@ -88,6 +90,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ListNotFoundError,
           ProviderConnectionNotFoundError,
@@ -111,6 +114,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ListNotFoundError,
           ListInUseError,
@@ -129,6 +133,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ListNotFoundError,
           ContactNotFoundError,
@@ -169,6 +174,7 @@ export class ListsApi extends HttpApiGroup.make("lists")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientScopeError,
+          BillingAccountReadOnlyError,
           RateLimitedError,
           ListNotFoundError,
           SignupFormSlugRequiredError,

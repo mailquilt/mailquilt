@@ -10,6 +10,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
   ApiKeyNotFoundError,
+  BillingAccountReadOnlyError,
   InsufficientRoleError,
   OrganizationNotFoundError,
   RateLimitedError,
@@ -48,6 +49,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientRoleError,
+        BillingAccountReadOnlyError,
         RecentSignInRequiredError,
         RateLimitedError,
       ],
@@ -68,6 +70,7 @@ export class ApiKeysApi extends HttpApiGroup.make("apiKeys")
           SignInRequiredError,
           OrganizationNotFoundError,
           InsufficientRoleError,
+          BillingAccountReadOnlyError,
           ApiKeyNotFoundError,
           RateLimitedError,
         ],

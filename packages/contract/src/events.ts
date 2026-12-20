@@ -12,6 +12,7 @@ import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 
 import {
+  BillingAccountReadOnlyError,
   ContactNotFoundError,
   InsufficientScopeError,
   OrganizationNotFoundError,
@@ -49,6 +50,7 @@ export class EventsApi extends HttpApiGroup.make("events")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientScopeError,
+        BillingAccountReadOnlyError,
         RateLimitedError,
         ContactNotFoundError,
       ],

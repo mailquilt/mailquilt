@@ -10,7 +10,10 @@ import {
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { authorizeOrganization } from "./auth/authorize.ts";
+import {
+  authorizeOrganization,
+  authorizeOrganizationWrite,
+} from "./auth/authorize.ts";
 
 /** An Organization's saved Segments, for its members or scoped API keys (ADR 0007). */
 export const SegmentsHandlers = HttpApiBuilder.group(
@@ -28,7 +31,7 @@ export const SegmentsHandlers = HttpApiBuilder.group(
       )
       .handle("create", ({ params, payload }) =>
         createSegment(payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "segments:write",
           })
@@ -53,7 +56,7 @@ export const SegmentsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateSegment(params.segmentId, payload).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "segments:write",
           })
@@ -61,7 +64,7 @@ export const SegmentsHandlers = HttpApiBuilder.group(
       )
       .handle("remove", ({ params }) =>
         removeSegment(params.segmentId).pipe(
-          authorizeOrganization(params.organizationId, {
+          authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "segments:write",
           })
