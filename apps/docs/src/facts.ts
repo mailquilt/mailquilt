@@ -512,7 +512,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
           "Importers from Mailchimp, Kit, Substack, Sendy & listmonk",
           "Built-in syntax, MX, typo & throwaway checks",
           "Sample-first sends & auto-pause on bounce spikes",
-          "Optional BYO ZeroBounce verification adapter",
+          "Optional BYO ZeroBounce, MillionVerifier & Bouncer verification",
         ],
       },
       {

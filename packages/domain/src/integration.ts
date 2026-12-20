@@ -12,7 +12,11 @@ export const INTEGRATION_VERIFY_LIMIT = { max: 20, minutes: 10 } as const;
 const IntegrationKindSchema = Schema.Literals(["address-verification"]);
 
 /** Supported third-party address verification vendors. */
-export const AddressVerificationVendorSchema = Schema.Literals(["zerobounce"]);
+export const AddressVerificationVendorSchema = Schema.Literals([
+  "zerobounce",
+  "millionverifier",
+  "bouncer",
+]);
 
 export type AddressVerificationVendor =
   typeof AddressVerificationVendorSchema.Type;

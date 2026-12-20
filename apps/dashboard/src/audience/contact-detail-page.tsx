@@ -331,9 +331,10 @@ const addressFlagDetails = (flag: AddressFlag, email: string) => {
 
   if (flag === "vendor-invalid") {
     return {
-      description: "ZeroBounce reported that this mailbox cannot receive mail.",
+      description:
+        "The address verifier reported that this mailbox cannot receive mail.",
       isVendor: true,
-      title: "Invalid address (ZeroBounce)",
+      title: "Invalid address (address verifier)",
       tone: "danger" as const,
     };
   }
@@ -343,7 +344,7 @@ const addressFlagDetails = (flag: AddressFlag, email: string) => {
       description:
         "The receiving domain accepts all addresses, so mailbox validity cannot be confirmed before sending.",
       isVendor: true,
-      title: "Catch-all domain (ZeroBounce)",
+      title: "Catch-all domain (address verifier)",
       tone: "warn" as const,
     };
   }
@@ -351,9 +352,9 @@ const addressFlagDetails = (flag: AddressFlag, email: string) => {
   if (flag === "vendor-unknown") {
     return {
       description:
-        "ZeroBounce couldn’t confirm whether this mailbox accepts mail.",
+        "The address verifier couldn’t confirm whether this mailbox accepts mail.",
       isVendor: true,
-      title: "Unverifiable address (ZeroBounce)",
+      title: "Unverifiable address (address verifier)",
       tone: "warn" as const,
     };
   }
@@ -1075,7 +1076,7 @@ const ContactDetailContent = ({
               {formatDay(contact.createdAt)}.
               {contact.addressVerifiedAt === null
                 ? ""
-                : ` Verified ${formatDay(contact.addressVerifiedAt)} via ZeroBounce.`}
+                : ` Verified ${formatDay(contact.addressVerifiedAt)} via address verifier.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:flex-none">

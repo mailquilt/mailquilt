@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1425f3c0-cfc5-4844-b618-c7bbd31281ba",
+  "prevIds": ["e34d0d24-ee92-44c5-9d2d-33439f6b5b11"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "integrations"],
+      "writes": ["s|ck|public.integrations.integrations_vendor_check"],
+      "reads": [
+        "n|tbl|public.integrations",
+        "n|sch|public",
+        "n|col|public.integrations.vendor",
+        "e|col|public.integrations.vendor"
+      ],
+      "sqlHash": "287b1ebd63cad466"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"integrations\",\"integrations_vendor_check\"]",
+      "set": {
+        "value": "\"vendor\" in ('zerobounce', 'millionverifier', 'bouncer')"
+      }
+    }
+  ]
+}

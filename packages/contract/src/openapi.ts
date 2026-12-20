@@ -648,7 +648,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "integrations.connectAddressVerification",
     {
       description:
-        "Validates and connects a customer-owned third-party address verification Integration (such as ZeroBounce), sealing the write-only API key under ADR 0009. Requires admin or owner role.",
+        "Validates and connects a customer-owned third-party address verification Integration (ZeroBounce, MillionVerifier, or Bouncer), sealing the write-only API key under ADR 0009. Requires admin or owner role.",
       summary: "Connect address verification integration",
     },
   ],
@@ -1615,7 +1615,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "integrations",
-    "Optional customer-owned third-party integrations (such as ZeroBounce address verification) with sealed write-only credentials.",
+    "Optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification) with sealed write-only credentials.",
   ],
   [
     "incomingWebhooks",

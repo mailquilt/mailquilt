@@ -14,6 +14,7 @@ import {
   suggestPlatformFieldKey,
 } from "@repo/domain";
 import type {
+  AddressVerificationVendor,
   ContactField,
   ContactImport,
   ContactImportId,
@@ -41,6 +42,7 @@ import {
 } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { addressVerificationVendorInfo } from "../organizations/address-verification-vendors.ts";
 import {
   contactImportSkippedRowsKey,
   useContactFields,
@@ -941,6 +943,61 @@ const buildMappingDraft = (
   return { mapping, ok: true as const };
 };
 
+const VerificationEstimateCard = ({
+  estimate,
+  onSkipChange,
+  skipAddressVerification,
+}: {
+  readonly estimate: {
+    readonly alreadyMailedCount: number;
+    readonly billableCount: number;
+    readonly cachedCount: number;
+    readonly onlyUnmailed: boolean;
+    readonly totalUniqueCount: number;
+    readonly vendor: AddressVerificationVendor | null;
+  };
+  readonly onSkipChange: (skip: boolean) => void;
+  readonly skipAddressVerification: boolean;
+}) => {
+  const vendor = addressVerificationVendorInfo(estimate.vendor ?? "zerobounce");
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="text-sm font-semibold text-kumo-strong">
+          {vendor.name} verification estimate
+        </span>
+        <span className="text-sm font-normal text-kumo-subtle">
+          BYO integration connected
+        </span>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
+          <div className="min-w-48 flex-1">
+            <p className="text-sm font-semibold text-kumo-strong tabular-nums">
+              {skipAddressVerification
+                ? `0 addresses will be sent to ${vendor.name} (skipped for this import)`
+                : `${formatCount(estimate.billableCount)} of ${formatCount(estimate.totalUniqueCount)} unique addresses will be sent to ${vendor.name}`}
+            </p>
+            <p className="mt-0.5 text-sm text-kumo-subtle tabular-nums">
+              {estimate.onlyUnmailed
+                ? `${formatCount(estimate.cachedCount)} skipped (verified within 90 days), ${formatCount(estimate.alreadyMailedCount)} skipped (already received a campaign).`
+                : `${formatCount(estimate.cachedCount)} skipped (verified within 90 days).`}
+            </p>
+          </div>
+          <div className="shrink-0">
+            <Checkbox
+              checked={skipAddressVerification}
+              label={`Skip ${vendor.name} for this import`}
+              onCheckedChange={(checked) => onSkipChange(checked === true)}
+            />
+          </div>
+        </div>
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
 const StepMapping = ({
   customFields,
   headingRef,
@@ -1314,42 +1371,14 @@ const StepMapping = ({
       </LayerCard>
 
       {verificationEstimate.data?.enabled ? (
-        <LayerCard>
-          <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-            <span className="text-sm font-semibold text-kumo-strong">
-              ZeroBounce verification estimate
-            </span>
-            <span className="text-sm font-normal text-kumo-subtle">
-              BYO integration connected
-            </span>
-          </LayerCard.Secondary>
-          <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
-              <div className="min-w-48 flex-1">
-                <p className="text-sm font-semibold text-kumo-strong tabular-nums">
-                  {skipAddressVerification
-                    ? "0 addresses will be sent to ZeroBounce (skipped for this import)"
-                    : `${formatCount(verificationEstimate.data.billableCount)} of ${formatCount(verificationEstimate.data.totalUniqueCount)} unique addresses will be sent to ZeroBounce`}
-                </p>
-                <p className="mt-0.5 text-sm text-kumo-subtle tabular-nums">
-                  {verificationEstimate.data.onlyUnmailed
-                    ? `${formatCount(verificationEstimate.data.cachedCount)} skipped (verified within 90 days), ${formatCount(verificationEstimate.data.alreadyMailedCount)} skipped (already received a campaign).`
-                    : `${formatCount(verificationEstimate.data.cachedCount)} skipped (verified within 90 days).`}
-                </p>
-              </div>
-              <div className="shrink-0">
-                <Checkbox
-                  checked={skipAddressVerification}
-                  label="Skip ZeroBounce for this import"
-                  onCheckedChange={(checked) => {
-                    setSkipAddressVerification(checked === true);
-                    clearStartError();
-                  }}
-                />
-              </div>
-            </div>
-          </LayerCard.Primary>
-        </LayerCard>
+        <VerificationEstimateCard
+          estimate={verificationEstimate.data}
+          onSkipChange={(skip) => {
+            setSkipAddressVerification(skip);
+            clearStartError();
+          }}
+          skipAddressVerification={skipAddressVerification}
+        />
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">

@@ -2038,9 +2038,9 @@ export const templates = pgTable(
 
 /**
  * Customer-owned third-party Integrations (`int_…`), starting with BYO
- * address verification (ZeroBounce). Credentials are sealed with AES-256-GCM
- * under `credentials_key_version`, bound to `integrations:<org>:<id>` (ADR 0009),
- * and are write-only in the API.
+ * address verification (ZeroBounce, MillionVerifier, Bouncer). Credentials are
+ * sealed with AES-256-GCM under `credentials_key_version`, bound to
+ * `integrations:<org>:<id>` (ADR 0009), and are write-only in the API.
  */
 export const integrations = pgTable(
   "integrations",
@@ -2067,7 +2067,10 @@ export const integrations = pgTable(
       "integrations_kind_check",
       sql`${table.kind} in ('address-verification')`
     ),
-    check("integrations_vendor_check", sql`${table.vendor} in ('zerobounce')`),
+    check(
+      "integrations_vendor_check",
+      sql`${table.vendor} in ('zerobounce', 'millionverifier', 'bouncer')`
+    ),
     check(
       "integrations_settings_check",
       sql`jsonb_typeof(${table.settings}) = 'object' and jsonb_typeof(${table.settings}->'runOnImports') = 'boolean' and jsonb_typeof(${table.settings}->'runOnSignups') = 'boolean' and jsonb_typeof(${table.settings}->'onlyUnmailed') = 'boolean' and (${table.settings}->>'actionOnInvalid') in ('block', 'flag') and (${table.settings}->>'actionOnCatchAll') in ('flag', 'allow')`

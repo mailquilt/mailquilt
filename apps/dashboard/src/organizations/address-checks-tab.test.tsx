@@ -1,4 +1,7 @@
-import type { AddressCheckSettings } from "@repo/domain";
+import type {
+  AddressCheckSettings,
+  AddressVerificationVendor,
+} from "@repo/domain";
 import { AddressCheckSettingsSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
@@ -18,9 +21,9 @@ const MEMBER_ORG = Schema.decodeUnknownSync(Organization)({
 
 const ADDRESS_CHECKS_URL = `*/api/organizations/${ADMIN_ORG.id}/settings/address-checks`;
 
-const ZEROBOUNCE_URL = `*/api/organizations/${ADMIN_ORG.id}/integrations/address-verification`;
+const ADDRESS_VERIFICATION_URL = `*/api/organizations/${ADMIN_ORG.id}/integrations/address-verification`;
 
-const CONNECTED_ZEROBOUNCE = {
+const connectedIntegration = (vendor: AddressVerificationVendor) => ({
   createdAt: "2026-12-19T08:00:00.000Z",
   enabled: true,
   id: "int_01h455vb4pex5vsknk084sn02q",
@@ -33,8 +36,12 @@ const CONNECTED_ZEROBOUNCE = {
     runOnSignups: true,
   },
   updatedAt: "2026-12-19T08:00:00.000Z",
-  vendor: "zerobounce",
-};
+  vendor,
+});
+
+const CONNECTED_ZEROBOUNCE = connectedIntegration("zerobounce");
+const CONNECTED_MILLIONVERIFIER = connectedIntegration("millionverifier");
+const CONNECTED_BOUNCER = connectedIntegration("bouncer");
 
 const DEFAULT_SETTINGS = {
   disposableImport: "flag",
@@ -50,7 +57,7 @@ describe("Organization settings: Address checks tab", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
       http.put(ADDRESS_CHECKS_URL, async ({ request }) => {
         const body = Schema.decodeUnknownSync(AddressCheckSettingsSchema)(
           await request.json()
@@ -134,7 +141,7 @@ describe("Organization settings: Address checks tab", () => {
         HttpResponse.json([{ ...ACME, role: "member" }])
       ),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null))
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null))
     );
 
     renderWithOrganizations(
@@ -145,6 +152,9 @@ describe("Organization settings: Address checks tab", () => {
     );
 
     await screen.findByText("Built-in address checks");
+    await screen.findByText(
+      "Only an organization admin or owner can connect an address verification provider."
+    );
 
     expect({
       blockChips: screen.getAllByText("Block").length,
@@ -178,7 +188,7 @@ describe("Organization settings: Address checks tab", () => {
 
         return HttpResponse.json(DEFAULT_SETTINGS);
       }),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
       http.put(ADDRESS_CHECKS_URL, () => HttpResponse.error())
     );
 
@@ -212,8 +222,8 @@ describe("Organization settings: Address checks tab", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(null)),
-      http.put(ZEROBOUNCE_URL, async ({ request }) => {
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
+      http.put(ADDRESS_VERIFICATION_URL, async ({ request }) => {
         connectAttempts += 1;
         submittedPayload = await request.json();
 
@@ -268,15 +278,17 @@ describe("Organization settings: Address checks tab", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(CONNECTED_ZEROBOUNCE)),
-      http.patch(ZEROBOUNCE_URL, async ({ request }) => {
+      http.get(ADDRESS_VERIFICATION_URL, () =>
+        HttpResponse.json(CONNECTED_ZEROBOUNCE)
+      ),
+      http.patch(ADDRESS_VERIFICATION_URL, async ({ request }) => {
         const body = await request.json();
 
         patches.push(body);
 
         return HttpResponse.json(CONNECTED_ZEROBOUNCE);
       }),
-      http.delete(ZEROBOUNCE_URL, () => {
+      http.delete(ADDRESS_VERIFICATION_URL, () => {
         disconnected = true;
 
         return new HttpResponse(null, { status: 204 });
@@ -352,7 +364,9 @@ describe("Organization settings: Address checks tab", () => {
         HttpResponse.json([{ ...ACME, role: "member" }])
       ),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
-      http.get(ZEROBOUNCE_URL, () => HttpResponse.json(CONNECTED_ZEROBOUNCE))
+      http.get(ADDRESS_VERIFICATION_URL, () =>
+        HttpResponse.json(CONNECTED_ZEROBOUNCE)
+      )
     );
 
     renderWithOrganizations(
@@ -372,5 +386,213 @@ describe("Organization settings: Address checks tab", () => {
     expect(screen.queryByRole("button", { name: "Rotate API key" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
+  });
+
+  it("lets an admin switch providers, clears stale errors, and connects Bouncer with vendor-specific dialogs", async () => {
+    let attempts = 0;
+    let submittedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
+      http.put(ADDRESS_VERIFICATION_URL, async ({ request }) => {
+        attempts += 1;
+        submittedPayload = await request.json();
+
+        if (attempts === 1) {
+          return HttpResponse.json(
+            {
+              _tag: "InvalidIntegrationApiKey",
+              detail: "Bouncer rejected that API key.",
+            },
+            { status: 422 }
+          );
+        }
+
+        return HttpResponse.json(CONNECTED_BOUNCER);
+      })
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    await screen.findByText("Direct customer-owned subprocessor");
+
+    const providerGroup = screen.getByRole("radiogroup", {
+      name: "Verification provider",
+    });
+
+    fireEvent.click(within(providerGroup).getByText("Bouncer"));
+
+    const bouncerInput = screen.getByLabelText("Bouncer API key");
+
+    expect(
+      screen.getByText(
+        "Sent via x-api-key header only. Encrypted at rest and write-only."
+      )
+    ).toBeTruthy();
+
+    fireEvent.change(bouncerInput, { target: { value: "bad-bouncer-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Bouncer" }));
+
+    await screen.findByText("Bouncer rejected that API key");
+    await screen.findByText(
+      "Check the key in your Bouncer dashboard and try again. Nothing was saved."
+    );
+
+    fireEvent.click(within(providerGroup).getByText("MillionVerifier"));
+    expect({
+      errorCleared: screen.queryByText("Bouncer rejected that API key"),
+      keyValue: screen
+        .getByLabelText("MillionVerifier API key")
+        .getAttribute("value"),
+    }).toStrictEqual({
+      errorCleared: null,
+      keyValue: "",
+    });
+
+    fireEvent.click(within(providerGroup).getByText("Bouncer"));
+    fireEvent.change(screen.getByLabelText("Bouncer API key"), {
+      target: { value: "valid-bouncer-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Bouncer" }));
+
+    await screen.findByText("Connected Bouncer integration");
+    await screen.findByText("Subprocessor disclosure");
+
+    expect({
+      badge: screen.getByText("Bouncer").textContent,
+      disclosure: screen.getByText(
+        "Email addresses go directly to Bouncer (api.usebouncer.com) under your own account. Your stored API key is sealed and write-only."
+      ).textContent,
+      heading: screen.getByText("Third-party address verification").textContent,
+      payload: submittedPayload,
+      switchExists: Boolean(
+        screen.getByRole("switch", { name: "Enable Bouncer" })
+      ),
+    }).toMatchObject({
+      badge: "Bouncer",
+      disclosure:
+        "Email addresses go directly to Bouncer (api.usebouncer.com) under your own account. Your stored API key is sealed and write-only.",
+      heading: "Third-party address verification",
+      payload: {
+        apiKey: "valid-bouncer-key",
+        vendor: "bouncer",
+      },
+      switchExists: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate API key" }));
+    await screen.findByRole("dialog", { name: "Rotate Bouncer API key" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    await screen.findByRole("alertdialog", { name: "Disconnect Bouncer?" });
+  });
+
+  it("connects MillionVerifier with the expected PUT payload and displays its disclosure host", async () => {
+    let submittedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
+      http.put(ADDRESS_VERIFICATION_URL, async ({ request }) => {
+        submittedPayload = await request.json();
+
+        return HttpResponse.json(CONNECTED_MILLIONVERIFIER);
+      })
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    await screen.findByText("Direct customer-owned subprocessor");
+
+    const providerGroup = screen.getByRole("radiogroup", {
+      name: "Verification provider",
+    });
+
+    fireEvent.click(within(providerGroup).getByText("MillionVerifier"));
+    fireEvent.change(screen.getByLabelText("MillionVerifier API key"), {
+      target: { value: "mv-test-key" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect MillionVerifier" })
+    );
+
+    await screen.findByText("Connected MillionVerifier integration");
+    await screen.findByText("Subprocessor disclosure");
+
+    expect(submittedPayload).toMatchObject({
+      apiKey: "mv-test-key",
+      vendor: "millionverifier",
+    });
+    expect(screen.getByText("MillionVerifier")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Email addresses go directly to MillionVerifier (api.millionverifier.com) under your own account. Your stored API key is sealed and write-only."
+      )
+    ).toBeTruthy();
+  });
+
+  it("disables vendor switching while connecting and rejects invalid ASCII keys client-side", async () => {
+    const pendingConnect = Promise.withResolvers<Response>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
+      http.get(ADDRESS_VERIFICATION_URL, () => HttpResponse.json(null)),
+      http.put(ADDRESS_VERIFICATION_URL, () => pendingConnect.promise)
+    );
+
+    renderWithOrganizations(
+      <OrganizationSettingsPage
+        activeTab="address-checks"
+        organization={ADMIN_ORG}
+      />
+    );
+
+    await screen.findByText("Direct customer-owned subprocessor");
+
+    const providerGroup = screen.getByRole("radiogroup", {
+      name: "Verification provider",
+    });
+
+    fireEvent.click(within(providerGroup).getByText("Bouncer"));
+
+    fireEvent.change(screen.getByLabelText("Bouncer API key"), {
+      target: { value: "bad-key-✓" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Bouncer" }));
+
+    await screen.findByText(
+      "API keys can contain only printable ASCII characters without line breaks."
+    );
+
+    fireEvent.change(screen.getByLabelText("Bouncer API key"), {
+      target: { value: "valid-bouncer-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect Bouncer" }));
+
+    await screen.findByRole("button", { name: "Connecting…" });
+
+    expect(providerGroup.dataset.disabled).toBeDefined();
+
+    fireEvent.click(within(providerGroup).getByText("MillionVerifier"));
+    expect(screen.getByLabelText("Bouncer API key")).toBeTruthy();
+
+    pendingConnect.resolve(HttpResponse.json(CONNECTED_BOUNCER));
+
+    await screen.findByText("Connected Bouncer integration");
   });
 });

@@ -1145,4 +1145,60 @@ describe("Contact import page", () => {
       });
     });
   });
+
+  it("names MillionVerifier in the Step 2 estimate when MillionVerifier is connected", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_CSV_JOB, { status: 201 })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () =>
+          HttpResponse.json({
+            alreadyMailedCount: 120,
+            billableCount: 840,
+            cachedCount: 40,
+            enabled: true,
+            onlyUnmailed: true,
+            totalUniqueCount: 1000,
+            vendor: "millionverifier",
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const csvFile = new File(
+      ["email_address,plan\npriya@example.com,pro\n"],
+      "subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByText("MillionVerifier verification estimate");
+
+    expect(
+      screen.getByText(
+        "840 of 1,000 unique addresses will be sent to MillionVerifier"
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Skip MillionVerifier for this import"));
+
+    expect(
+      screen.getByText(
+        "0 addresses will be sent to MillionVerifier (skipped for this import)"
+      )
+    ).toBeTruthy();
+  });
 });

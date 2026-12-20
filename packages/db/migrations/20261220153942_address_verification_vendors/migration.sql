@@ -1,0 +1,1 @@
+ALTER TABLE "integrations" DROP CONSTRAINT "integrations_vendor_check", ADD CONSTRAINT "integrations_vendor_check" CHECK ("vendor" in ('zerobounce', 'millionverifier', 'bouncer'));

@@ -20,9 +20,10 @@ import { organizationParams } from "./params.ts";
 
 /**
  * Customer-owned third-party Integrations for an Organization, starting with
- * BYO address verification (ZeroBounce). All endpoints are session-only:
- * members may read status and policies; admins and owners manage credentials
- * and settings. API keys are strictly write-only and never returned.
+ * BYO address verification (ZeroBounce, MillionVerifier, Bouncer). All
+ * endpoints are session-only: members may read status and policies; admins and
+ * owners manage credentials and settings. API keys are strictly write-only and
+ * never returned.
  */
 export class IntegrationsApi extends HttpApiGroup.make("integrations")
   .add(
