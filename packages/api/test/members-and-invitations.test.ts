@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import { SignedTokens, signedTokensLayer } from "@repo/core";
@@ -1133,6 +1135,37 @@ const TENANT_ENDPOINT_ROLES = {
         client.providerConnections.savePostmarkWebhookSecret({
           params: { organizationId, providerConnectionId },
           payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sendGridNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/setup":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configureSendGridWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSendGridPublicKey({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            webhookPublicKey: Redacted.make(
+              generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+                .publicKey.export({ format: "der", type: "spki" })
+                .toString("base64")
+            ),
+          },
         }),
       role: "admin",
     },

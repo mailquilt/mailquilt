@@ -14,6 +14,7 @@ import { RecordingMailtrapProviderLive } from "./mailtrap-outbox.ts";
 import { RecordingPostmarkProviderLive } from "./postmark-outbox.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
+import { RecordingSendGridProviderLive } from "./sendgrid-outbox.ts";
 import {
   requireReadySendingDomainCached,
   SendingDomains,
@@ -130,7 +131,8 @@ describe("Transactional Messages review regressions", () => {
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
           RecordingMailtrapProviderLive,
-          RecordingPostmarkProviderLive
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
         );
 
         yield* deliverTransactionalMessage(

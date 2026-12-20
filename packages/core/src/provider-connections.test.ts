@@ -22,6 +22,7 @@ import {
 import { PublicUrl } from "./public-url.ts";
 import { RateLimiter } from "./rate-limiter.ts";
 import { SecurityEvents } from "./security-events.ts";
+import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { sesSetupConfigLayer } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
@@ -135,6 +136,7 @@ const makeCorePorts = (
       updateMailgunWebhookConfig: () => Effect.die("unused"),
       updateMailtrapWebhookConfig: () => Effect.die("unused"),
       updatePostmarkWebhookConfig: () => Effect.die("unused"),
+      updateSendGridWebhookConfig: () => Effect.die("unused"),
       withCredentials: () => Effect.die("unused"),
     }),
     Layer.succeed(PublicUrl, { origin: "https://mailquilt.test" }),
@@ -157,6 +159,12 @@ const makeCorePorts = (
     Layer.succeed(PostmarkProvider, {
       configureWebhooks: () => Effect.die("unused"),
       createBroadcastStream: () => Effect.die("unused"),
+      inspect: () => Effect.die("unused"),
+      send: () => Effect.die("unused"),
+      verifyWebhook: () => Effect.die("unused"),
+    }),
+    Layer.succeed(SendGridProvider, {
+      configureWebhooks: () => Effect.die("unused"),
       inspect: () => Effect.die("unused"),
       send: () => Effect.die("unused"),
       verifyWebhook: () => Effect.die("unused"),

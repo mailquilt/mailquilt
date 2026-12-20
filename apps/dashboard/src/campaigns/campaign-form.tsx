@@ -198,11 +198,11 @@ const sampleFirstDescription = ({
   readonly tooSmall: boolean;
 }) => {
   if (connection === undefined) {
-    return "Choose an Amazon SES, Mailgun, Mailtrap, or Postmark connection to enable sample-first sending.";
+    return "Choose an Amazon SES, Mailgun, Mailtrap, Postmark, or SendGrid connection to enable sample-first sending.";
   }
 
   if (!isFeedbackCapableProvider(connection.provider)) {
-    return "Available on Amazon SES, Mailgun, Mailtrap, and Postmark connections, which report bounce and complaint feedback.";
+    return "Available on Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid connections, which report bounce and complaint feedback.";
   }
 
   if (tooSmall && recipientCount !== undefined) {

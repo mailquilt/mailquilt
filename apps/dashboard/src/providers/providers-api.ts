@@ -10,6 +10,7 @@ import type {
   ProviderConnectionId,
   ProviderSetupSessionId,
   Sender,
+  SendGridCredentials,
   SesCredentials,
   SmtpCredentials,
   SmtpServer,
@@ -96,6 +97,11 @@ export type ConnectionToSave =
       readonly postmark: PostmarkAccountPayload;
       readonly credentials?: typeof PostmarkCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
+    })
+  | (ConnectionBasics & {
+      readonly provider: "sendgrid";
+      readonly credentials?: typeof SendGridCredentials.Type;
+      readonly autoConfigureWebhook?: boolean;
     });
 
 /**
@@ -160,55 +166,58 @@ interface SesAccessKeyConnectionPayload {
   setupSessionId?: ProviderSetupSessionId;
 }
 
-// WARNING: SES always needs its access key, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
-const newConnectionPayload = (connection: ConnectionToSave) => {
-  if (connection.provider === "ses") {
-    if (connection.ses.authMode === "iam-role") {
-      if (connection.setupSessionId === undefined) {
-        return;
-      }
-
-      const ses: SesRoleAccountPayload = {
-        authMode: "iam-role",
-        region: connection.ses.region,
-        roleArn: connection.ses.roleArn,
-      };
-
-      if (connection.ses.configurationSetName !== undefined) {
-        ses.configurationSetName = connection.ses.configurationSetName;
-      }
-
-      return {
-        emailsPerMinute: connection.emailsPerMinute,
-        from: connection.from,
-        name: connection.name,
-        provider: "ses" as const,
-        ses,
-        setupSessionId: connection.setupSessionId,
-      };
-    }
-
-    if (
-      !("credentials" in connection) ||
-      connection.credentials === undefined
-    ) {
+const newSesConnectionPayload = (
+  connection: Extract<ConnectionToSave, { readonly provider: "ses" }>
+) => {
+  if (connection.ses.authMode === "iam-role") {
+    if (connection.setupSessionId === undefined) {
       return;
     }
 
-    const payload: SesAccessKeyConnectionPayload = {
-      credentials: connection.credentials,
+    const ses: SesRoleAccountPayload = {
+      authMode: "iam-role",
+      region: connection.ses.region,
+      roleArn: connection.ses.roleArn,
+    };
+
+    if (connection.ses.configurationSetName !== undefined) {
+      ses.configurationSetName = connection.ses.configurationSetName;
+    }
+
+    return {
       emailsPerMinute: connection.emailsPerMinute,
       from: connection.from,
       name: connection.name,
-      provider: "ses",
-      ses: connection.ses,
+      provider: "ses" as const,
+      ses,
+      setupSessionId: connection.setupSessionId,
     };
+  }
 
-    if (connection.setupSessionId !== undefined) {
-      payload.setupSessionId = connection.setupSessionId;
-    }
+  if (!("credentials" in connection) || connection.credentials === undefined) {
+    return;
+  }
 
-    return payload;
+  const payload: SesAccessKeyConnectionPayload = {
+    credentials: connection.credentials,
+    emailsPerMinute: connection.emailsPerMinute,
+    from: connection.from,
+    name: connection.name,
+    provider: "ses",
+    ses: connection.ses,
+  };
+
+  if (connection.setupSessionId !== undefined) {
+    payload.setupSessionId = connection.setupSessionId;
+  }
+
+  return payload;
+};
+
+// WARNING: SES always needs its access key, and a new SMTP server without a sign-in leaves `credentials` out rather than sending `null`, which create refuses.
+const newConnectionPayload = (connection: ConnectionToSave) => {
+  if (connection.provider === "ses") {
+    return newSesConnectionPayload(connection);
   }
 
   if (connection.provider === "mailgun") {
@@ -261,6 +270,24 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       name: connection.name,
       postmark: connection.postmark,
       provider: "postmark" as const,
+    };
+
+    return connection.autoConfigureWebhook === undefined
+      ? base
+      : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
+  }
+
+  if (connection.provider === "sendgrid") {
+    if (connection.credentials === undefined) {
+      return;
+    }
+
+    const base = {
+      credentials: connection.credentials,
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      provider: "sendgrid" as const,
     };
 
     return connection.autoConfigureWebhook === undefined
@@ -311,6 +338,19 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
       name: connection.name,
       postmark: connection.postmark,
       provider: "postmark" as const,
+    };
+
+    return connection.credentials === undefined
+      ? base
+      : { ...base, credentials: connection.credentials };
+  }
+
+  if (connection.provider === "sendgrid") {
+    const base = {
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      provider: "sendgrid" as const,
     };
 
     return connection.credentials === undefined
@@ -470,6 +510,10 @@ export type InspectConnectionInput =
   | {
       readonly credentials: typeof PostmarkCredentials.Type;
       readonly provider: "postmark";
+    }
+  | {
+      readonly credentials: typeof SendGridCredentials.Type;
+      readonly provider: "sendgrid";
     }
   | {
       readonly credentials?: typeof SmtpCredentials.Type;
@@ -808,6 +852,79 @@ export const useSavePostmarkWebhookSecret = (
         client.providerConnections.savePostmarkWebhookSecret({
           params: { organizationId, providerConnectionId },
           payload: { webhookSecret },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** The permanent signed Event Webhook URL for a SendGrid Provider Connection. */
+export const useSendGridNotificationsUrl = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId,
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.providerConnections.sendGridNotificationsUrl({
+            params: { organizationId, providerConnectionId },
+          }),
+        signal
+      ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      providerConnectionId,
+      "sendgrid-notifications-url",
+    ],
+    retry: retryUnlessSignedOut,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Automatically configures or repairs a signed SendGrid Event Webhook. */
+export const useConfigureSendGridWebhooks = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.configureSendGridWebhooks({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (result) => {
+      if (result.webhookConfigured) {
+        void queryClient.invalidateQueries({
+          queryKey: connectionsKey(organizationId),
+        });
+      }
+    },
+  });
+};
+
+/** Manually saves a SendGrid Event Webhook ECDSA verification key. */
+export const useSaveSendGridPublicKey = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (webhookPublicKey: Redacted.Redacted<string>) =>
+      callApi((client) =>
+        client.providerConnections.saveSendGridPublicKey({
+          params: { organizationId, providerConnectionId },
+          payload: { webhookPublicKey },
         })
       ),
     onSuccess: (saved) =>

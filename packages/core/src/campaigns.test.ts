@@ -53,6 +53,7 @@ import { consumeRateLimit, RateLimiter } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
 import { txtRecord } from "./scripted-dns.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
+import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SendingDomains } from "./sending-domains.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
@@ -469,6 +470,7 @@ describe("campaign sending and resume reliability", () => {
                   updateMailgunWebhookConfig: unused,
                   updateMailtrapWebhookConfig: unused,
                   updatePostmarkWebhookConfig: unused,
+                  updateSendGridWebhookConfig: unused,
                   withCredentials: () => {
                     credentialLoads += 1;
 
@@ -497,6 +499,12 @@ describe("campaign sending and resume reliability", () => {
                 Layer.succeed(PostmarkProvider, {
                   configureWebhooks: unused,
                   createBroadcastStream: unused,
+                  inspect: unused,
+                  send: unused,
+                  verifyWebhook: unused,
+                }),
+                Layer.succeed(SendGridProvider, {
+                  configureWebhooks: unused,
                   inspect: unused,
                   send: unused,
                   verifyWebhook: unused,
@@ -577,6 +585,7 @@ describe("campaign sending and resume reliability", () => {
                 updateMailgunWebhookConfig: unused,
                 updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   deleted
                     ? Effect.fail(new ProviderConnectionNotFound())
@@ -617,6 +626,12 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(PostmarkProvider, {
                 configureWebhooks: unused,
                 createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
                 verifyWebhook: unused,
@@ -700,6 +715,7 @@ describe("campaign sending and resume reliability", () => {
                 updateMailgunWebhookConfig: unused,
                 updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   Effect.succeed(smtpOpened(currentPassword)),
               }),
@@ -738,6 +754,12 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(PostmarkProvider, {
                 configureWebhooks: unused,
                 createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
                 verifyWebhook: unused,
@@ -917,6 +939,7 @@ describe("campaign sending and resume reliability", () => {
                 updateMailgunWebhookConfig: unused,
                 updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
                 withCredentials: unused,
               }),
               Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
@@ -941,6 +964,12 @@ describe("campaign sending and resume reliability", () => {
               Layer.succeed(PostmarkProvider, {
                 configureWebhooks: unused,
                 createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
                 verifyWebhook: unused,

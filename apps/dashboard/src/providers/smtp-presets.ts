@@ -63,7 +63,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.sendgrid.net",
     id: "sendgrid",
     label: "SendGrid",
-    note: "Username is always apikey; password is your SendGrid API key.",
+    note: "Prefer the native SendGrid provider for scope discovery and automatic ECDSA-signed bounce and complaint webhooks. For SMTP, username is always apikey and password is your SendGrid API key.",
     port: "587",
     security: "starttls",
   },

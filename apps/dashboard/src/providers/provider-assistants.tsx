@@ -10,6 +10,8 @@ import type {
   PostmarkAccountInspection,
   PostmarkDiscoveredStream,
   ProviderSetupSessionId,
+  SendGridAccountInspection,
+  SendGridDiscoveredDomain,
   SesAccountInspection,
   SesDiscoveredIdentity,
   SesSetupSession,
@@ -1723,6 +1725,298 @@ export const PostmarkVerifyAndDiscover = ({
           }}
           selectedStreamId={selectedStreamId}
           streamButtonRefs={streamButtonRefs}
+        />
+      )}
+    </div>
+  );
+};
+
+const SENDGRID_API_KEYS_URL = "https://app.sendgrid.com/settings/api_keys";
+
+const sendGridScopeSummary = (
+  inspection: typeof SendGridAccountInspection.Type
+) => {
+  const capabilities: string[] = [];
+
+  if (inspection.canSend) {
+    capabilities.push("Mail Send");
+  }
+
+  if (inspection.canListDomains) {
+    capabilities.push("Authenticated Domains");
+  }
+
+  if (inspection.canConfigureWebhooks) {
+    capabilities.push("Event Webhooks");
+  }
+
+  return capabilities.length === 0
+    ? "SendGrid API key verified"
+    : `SendGrid API key verified — ${capabilities.join(", ")}`;
+};
+
+const SendGridDiscoveredDomainsList = ({
+  domains,
+  onPickDomain,
+  selectedDomain,
+}: {
+  domains: readonly (typeof SendGridDiscoveredDomain.Type)[];
+  onPickDomain: (
+    domain: typeof SendGridDiscoveredDomain.Type,
+    discovered?: DiscoveredSendingDomain
+  ) => void;
+  selectedDomain?: string | undefined;
+}) => {
+  if (domains.length === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No authenticated domains were found in this SendGrid account yet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm font-medium text-kumo-strong">
+        Authenticated SendGrid domains. Choose one to fill Sender and DKIM.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {domains.map((item) => {
+          const [firstSelector, ...otherSelectors] = item.dkimSelectors;
+          const isSelected = selectedDomain === item.domain;
+
+          const discovered: DiscoveredSendingDomain | undefined =
+            firstSelector === undefined
+              ? undefined
+              : {
+                  dkimSelectors: [firstSelector, ...otherSelectors],
+                  domain: item.domain.toLowerCase(),
+                  returnPath: null,
+                };
+
+          return (
+            <Button
+              aria-pressed={isSelected}
+              className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+              key={item.domain}
+              onClick={() => onPickDomain(item, discovered)}
+              size="sm"
+              type="button"
+              variant={isSelected ? "primary" : "secondary"}
+            >
+              {item.domain}
+              {item.verified ? "" : " (pending)"}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+const SendGridInspectionSummary = ({
+  inspection,
+  onPickDomain,
+  selectedDomain,
+}: {
+  inspection: typeof SendGridAccountInspection.Type;
+  onPickDomain: (
+    domain: typeof SendGridDiscoveredDomain.Type,
+    discovered?: DiscoveredSendingDomain
+  ) => void;
+  selectedDomain?: string | undefined;
+}) => {
+  if (!inspection.canSend) {
+    return (
+      <Banner
+        description="This SendGrid API key doesn’t include the Mail Send permission (mail.send). Grant Mail Send in SendGrid and generate a new API key."
+        role="alert"
+        title="API key cannot send email"
+        variant="error"
+      />
+    );
+  }
+
+  if (!inspection.canListDomains && !inspection.canConfigureWebhooks) {
+    return (
+      <Banner
+        description="This key can send email, but doesn’t include domain discovery or Event Webhook permissions. Connect now, then finish webhook setup from Bounces and complaints."
+        title="Send-only API key detected"
+        variant="default"
+      />
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <DoneLine>{sendGridScopeSummary(inspection)}</DoneLine>
+
+      {inspection.canConfigureWebhooks ? null : (
+        <Banner
+          description="This key cannot configure Event Webhooks automatically. Connect now, then add your signed webhook URL and ECDSA verification key from Bounces and complaints."
+          title="Send-only API key detected"
+          variant="default"
+        />
+      )}
+
+      {inspection.canListDomains ? (
+        <SendGridDiscoveredDomainsList
+          domains={inspection.domains}
+          onPickDomain={onPickDomain}
+          selectedDomain={selectedDomain}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Live SendGrid API key scope inspection and authenticated-domain discovery
+ * panel rendered below the SendGrid API key field.
+ */
+export const SendGridVerifyAndDiscover = ({
+  getValues,
+  onInspectionChange,
+  onPickDomain,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: {
+  getValues: () => {
+    readonly apiKey: string;
+  };
+  onInspectionChange?:
+    | ((inspection: typeof SendGridAccountInspection.Type | undefined) => void)
+    | undefined;
+  onPickDomain: (
+    domain: typeof SendGridDiscoveredDomain.Type,
+    discoveredDomain?: DiscoveredSendingDomain
+  ) => void;
+  onResetDiscovery?: (() => void) | undefined;
+  organizationId: OrganizationId;
+  resetKey: string;
+}) => {
+  const inspect = useInspectProviderConnection(organizationId);
+  const { isPending: inspectPending, reset: resetInspect } = inspect;
+  const [localError, setLocalError] = useState<string>();
+  const [selectedDomain, setSelectedDomain] = useState<string>();
+
+  const [inspection, setInspection] =
+    useState<typeof SendGridAccountInspection.Type>();
+
+  const [inspectedResetKey, setInspectedResetKey] = useState<string>();
+  const lastResetKey = useRef(resetKey);
+
+  useEffect(() => {
+    if (lastResetKey.current !== resetKey) {
+      lastResetKey.current = resetKey;
+      setLocalError(undefined);
+      setInspection(undefined);
+      setSelectedDomain(undefined);
+      setInspectedResetKey(undefined);
+      onInspectionChange?.(undefined);
+
+      if (!inspectPending) {
+        resetInspect();
+      }
+
+      onResetDiscovery?.();
+    }
+  }, [
+    inspectPending,
+    onInspectionChange,
+    onResetDiscovery,
+    resetInspect,
+    resetKey,
+  ]);
+
+  const handleInspect = () => {
+    if (inspect.isPending) {
+      return;
+    }
+
+    const values = getValues();
+    const apiKey = values.apiKey.trim();
+
+    if (apiKey === "") {
+      setLocalError("Enter your SendGrid API key first.");
+
+      return;
+    }
+
+    setLocalError(undefined);
+    setInspection(undefined);
+    setSelectedDomain(undefined);
+    onInspectionChange?.(undefined);
+    onResetDiscovery?.();
+
+    const startedResetKey = resetKey;
+
+    setInspectedResetKey(startedResetKey);
+    inspect.mutate(
+      {
+        credentials: { apiKey: Redacted.make(apiKey) },
+        provider: "sendgrid",
+      },
+      {
+        onSuccess: (result) => {
+          if (
+            lastResetKey.current === startedResetKey &&
+            result.provider === "sendgrid"
+          ) {
+            setInspection(result);
+            onInspectionChange?.(result);
+          }
+        },
+      }
+    );
+  };
+
+  const visibleInspectError =
+    inspectedResetKey === resetKey ? inspect.error : null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          aria-disabled={inspect.isPending || undefined}
+          onClick={handleInspect}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {inspect.isPending
+            ? "Checking SendGrid key…"
+            : "Check key and discover domains"}
+        </Button>
+        <ExternalLink href={SENDGRID_API_KEYS_URL}>
+          Create API key in SendGrid
+        </ExternalLink>
+      </div>
+
+      {localError === undefined ? null : (
+        <p className="text-sm text-kumo-danger" role="alert">
+          {localError}
+        </p>
+      )}
+
+      {visibleInspectError === null ? null : (
+        <Banner
+          description={inspectErrorText(visibleInspectError)}
+          role="alert"
+          title="SendGrid check failed"
+          variant="error"
+        />
+      )}
+
+      {inspection === undefined ? null : (
+        <SendGridInspectionSummary
+          inspection={inspection}
+          onPickDomain={(item, discovered) => {
+            setSelectedDomain(item.domain);
+            onPickDomain(item, discovered);
+          }}
+          selectedDomain={selectedDomain}
         />
       )}
     </div>

@@ -206,6 +206,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.configureMailgunWebhooks",
   "providerConnections.configureMailtrapWebhooks",
   "providerConnections.configurePostmarkWebhooks",
+  "providerConnections.configureSendGridWebhooks",
   "providerConnections.create",
   "providerConnections.createPostmarkBroadcastStream",
   "providerConnections.createSesDomainIdentity",
@@ -222,6 +223,8 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.saveMailtrapSigningSecret",
   "providerConnections.savePostmarkWebhookSecret",
+  "providerConnections.saveSendGridPublicKey",
+  "providerConnections.sendGridNotificationsUrl",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.update",
@@ -1086,7 +1089,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.create",
     {
       description:
-        "Creates an Amazon SES, Mailgun, Mailtrap, Postmark, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Creates an Amazon SES, Mailgun, Mailtrap, Postmark, SendGrid, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Create a Provider Connection",
     },
   ],
@@ -1094,7 +1097,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.update",
     {
       description:
-        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, Mailgun region/domain, Mailtrap stream, or Postmark Message Stream requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, Mailgun region/domain, Mailtrap stream, Postmark Message Stream, or switching providers requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Update a Provider Connection",
     },
   ],
@@ -1211,6 +1214,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "providerConnections.sendGridNotificationsUrl",
+    {
+      description:
+        "Returns the signed SendGrid Event Webhook URL for a SendGrid Provider Connection's bounce and complaint notifications. Requires admin or owner role.",
+      summary: "Get SendGrid notifications URL",
+    },
+  ],
+  [
+    "providerConnections.configureSendGridWebhooks",
+    {
+      description:
+        "Automatically registers or repairs a dedicated ECDSA-signed SendGrid Event Webhook for a SendGrid Provider Connection and seals its ECDSA verification key. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Configure SendGrid Event Webhook",
+    },
+  ],
+  [
+    "providerConnections.saveSendGridPublicKey",
+    {
+      description:
+        "Saves a SendGrid Event Webhook ECDSA verification key manually for a SendGrid Provider Connection (used with narrow send-only API keys or single-webhook SendGrid plans). Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Save SendGrid webhook verification key",
+    },
+  ],
+  [
     "providerConnections.createSesSetupSession",
     {
       description:
@@ -1230,7 +1257,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.inspect",
     {
       description:
-        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun/Mailtrap domains and DKIM selectors, or listing Postmark server Message Streams. Requires admin or owner role.",
+        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun/Mailtrap domains and DKIM selectors, listing Postmark server Message Streams, or inspecting SendGrid API key scopes and authenticated domains. Requires admin or owner role.",
       summary: "Inspect Provider credentials",
     },
   ],
@@ -1673,7 +1700,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "providerConnections",
-    "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Mailtrap, Postmark, and SMTP.",
+    "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Mailtrap, Postmark, SendGrid, and SMTP.",
   ],
   [
     "securityEvents",
@@ -1689,7 +1716,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "transactional",
-    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Mailtrap / Postmark bounce and complaint feedback.",
+    "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Mailtrap / Postmark / SendGrid bounce and complaint feedback.",
   ],
   [
     "templates",

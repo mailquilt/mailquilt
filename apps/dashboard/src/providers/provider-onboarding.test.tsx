@@ -1642,4 +1642,156 @@ describe("provider and domain onboarding assistants", () => {
     ).toBe("broadcast");
     expect(document.activeElement).toBe(broadcastChip);
   });
+
+  it("discovers authenticated SendGrid domains and auto-adds the selected domain on connect", async () => {
+    let createdDomainPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: true,
+          canListDomains: true,
+          canSend: true,
+          domains: [
+            {
+              dkimSelectors: ["s1", "s2"],
+              domain: "sg.acme.example",
+              verified: true,
+            },
+          ],
+          provider: "sendgrid",
+        })
+      ),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(
+          {
+            createdAt: "2026-12-20T09:00:00.000Z",
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@sg.acme.example", name: null },
+            id: "pcn_01h455vb4pex5vsknk084sn02y",
+            name: "SendGrid",
+            provider: "sendgrid",
+            sendgrid: {
+              webhookConfigured: true,
+              webhookId: "wh_sg_1",
+            },
+          },
+          { status: 201 }
+        )
+      ),
+      http.post(DOMAINS, async ({ request }) => {
+        createdDomainPayload = await request.json();
+
+        return HttpResponse.json(
+          {
+            check: null,
+            createdAt: "2026-12-20T09:00:00.000Z",
+            dkimSelectors: ["s1", "s2"],
+            domain: "sg.acme.example",
+            id: "sdm_01h455vb4pex5vsknk084sn02y",
+            returnPath: null,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^SendGrid$/u);
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "SendGrid" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("SendGrid API key", { selector: "input" }),
+      { target: { value: "test-sg-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    const domainButton = await screen.findByRole("button", {
+      name: "sg.acme.example",
+    });
+
+    fireEvent.click(domainButton);
+
+    expect(screen.getByLabelText<HTMLInputElement>("From email").value).toBe(
+      "news@sg.acme.example"
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: /Also add sg\.acme\.example to Domains with its 2 discovered DKIM selectors/u,
+      })
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(createdDomainPayload).toStrictEqual({
+        dkimSelectors: ["s1", "s2"],
+        domain: "sg.acme.example",
+      });
+    });
+  });
+
+  it("shows Send-only API key detected when SendGrid key lacks webhook and domain scopes, and warns when mail.send is missing", async () => {
+    let callCount = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () => {
+        callCount += 1;
+
+        if (callCount === 1) {
+          return HttpResponse.json({
+            canConfigureWebhooks: false,
+            canListDomains: false,
+            canSend: true,
+            domains: [],
+            provider: "sendgrid",
+          });
+        }
+
+        return HttpResponse.json({
+          canConfigureWebhooks: false,
+          canListDomains: false,
+          canSend: false,
+          domains: [],
+          provider: "sendgrid",
+        });
+      })
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^SendGrid$/u);
+    fireEvent.change(
+      screen.getByLabelText("SendGrid API key", { selector: "input" }),
+      { target: { value: "test-sg-bbbb" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText("Send-only API key detected");
+    expect(
+      screen.getByText("Manual webhook setup after connecting")
+    ).toBeTruthy();
+
+    fireEvent.change(
+      screen.getByLabelText("SendGrid API key", { selector: "input" }),
+      { target: { value: "test-sg-cccc" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await screen.findByText("API key cannot send email");
+  });
 });

@@ -1,0 +1,72 @@
+---
+title: Connect SendGrid
+description: Connect SendGrid (Email API v3) to Mailquilt with 1-click scope and authenticated domain discovery, DKIM import, and dedicated ECDSA-signed Event Webhooks.
+---
+
+SendGrid is a native Provider Connection in Mailquilt. Mailquilt connects directly to SendGrid's fixed Email API v3 endpoint (`api.sendgrid.com`) with zero vendor SDKs, inspects API key scopes and authenticated domains before saving, and automatically configures a dedicated ECDSA P-256 signed Event Webhook without overwriting your existing webhooks.
+
+## Prerequisites
+
+- A SendGrid account with an authenticated sending domain (or verified single sender)
+- A SendGrid API key with:
+  - **Mail Send** (`mail.send`) — required to send email
+  - **Whitelabel → Domain Authentication (Read)** (`whitelabel.read`) — optional, enables automatic domain and DKIM discovery
+  - **Mail Settings → Event Webhook (Read/Create/Update)** (`user.webhooks.event.settings.read`, `user.webhooks.event.settings.create`, `user.webhooks.event.settings.update`) — optional, enables 1-click signed Event Webhook setup
+- Organization **admin** or **owner** role (and a sign-in within the last 10 minutes to save the connection)
+
+## Connect SendGrid
+
+<Steps>
+  <Step title="Choose SendGrid">
+    Open **Deliverability → Providers → Connect a provider** and select **SendGrid** from the **Provider** menu.
+  </Step>
+
+  <Step title="Paste your SendGrid API key and discover domains">
+    Paste your SendGrid API key from [SendGrid API Keys](https://app.sendgrid.com/settings/api_keys) and click **Check key and discover domains**.
+
+    - **Full or scoped API key:** Mailquilt reads `/v3/scopes` to confirm granted permissions, lists your authenticated domains with their DKIM selectors (`dkim1` / `dkim2`), and verifies whether automatic Event Webhook setup is available. Pick a discovered domain to fill **From email** and automatically register the domain in **Domains**.
+    - **Send-only API key (`mail.send` only):** Mailquilt detects that the key is send-only and lets you connect immediately while finishing Event Webhook setup manually later.
+    - **Missing `mail.send` scope:** Mailquilt warns you before saving so you can grant Mail Send in SendGrid first.
+
+  </Step>
+
+  <Step title="Connect and set up the signed Event Webhook">
+    Keep **Set up a signed Event Webhook automatically when connecting** checked (enabled by default). When you click **Connect**, Mailquilt:
+
+    1. Reserves the connection's permanent signed Event Webhook URL (`/api/webhooks/sendgrid?token=…`).
+    2. Creates a dedicated **Mailquilt** Event Webhook (`bounce`, `dropped`, `spam_report`) without overwriting any other webhooks in your SendGrid account.
+    3. Enables **Signed Event Webhook Requests** (ECDSA P-256), reads the generated verification public key, and seals it alongside your API key under row-bound AES-256-GCM encryption.
+
+    If you used a send-only API key or your SendGrid plan is on a single-webhook tier that returns a webhook limit error, Mailquilt still creates the connection in send-only mode so you can configure the Event Webhook manually.
+
+  </Step>
+</Steps>
+
+## Manual webhook setup or repair
+
+Open **Providers → More (`…`) → Bounces and complaints** on any SendGrid connection:
+
+- **ECDSA verified:** confirms that signed bounce and complaint webhooks are active, lets you click **Re-check or repair webhook** at any time, and links directly to SendGrid's Mail Settings.
+- **Manual setup:** shows the connection's masked signed webhook URL (`POST /api/webhooks/sendgrid?token=…`), accepts either SendGrid's raw base64 public key or a PEM-wrapped `-----BEGIN PUBLIC KEY-----` block, and offers **Try automatic setup** once a webhook-capable API key is saved.
+
+## How bounces and complaints work
+
+Every incoming SendGrid Event Webhook batch is verified in two layers:
+
+1. **Signed URL token** (`sendgrid-notifications` purpose, HKDF-derived from `ENCRYPTION_KEYS`) binding the request to its Organization and SendGrid Provider Connection.
+2. **SendGrid ECDSA P-256 signature** (`X-Twilio-Email-Event-Webhook-Signature` and `X-Twilio-Email-Event-Webhook-Timestamp`) verified with native `node:crypto` over the exact raw request bytes (`timestamp + rawBody`) within a ±15 minute window, with per-event replay deduplication on `sendgrid:<sg_event_id>`.
+
+SendGrid's `sg_message_id` is normalized to its base prefix (before `.`) to match the `X-Message-Id` header captured on send:
+
+| SendGrid event | Mailquilt action |
+| --- | --- |
+| `bounce` (permanent / `5xx`) or `dropped` | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `bounce` (`type: "blocked"` or `4xx`) or `deferred` | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
+| `spamreport` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `delivered`, `processed`, `open`, `click`, etc. | Ignored cleanly (`200 OK`) |
+
+## Credential rotation and security
+
+- Editing a SendGrid connection's **name**, **sender**, or **sending rate** keeps your saved API key and ECDSA verification key intact.
+- Rotating your **SendGrid API key** on an existing SendGrid connection preserves your dedicated webhook ID, webhook status, and sealed ECDSA verification key automatically.
+- SendGrid is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.

@@ -690,6 +690,20 @@ export { PostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
 
 export type { PostmarkStreamType } from "./postmark-connection.ts";
 
+export {
+  normalizeSendGridWebhookPublicKey,
+  SENDGRID_WEBHOOK_SETUP_LIMIT,
+  SendGridAccount,
+  SendGridConnection,
+  SendGridCredentials,
+  SendGridWebhookPublicKey,
+  SendGridWebhookPublicKeyInput,
+  SendGridWebhookSetupResult,
+  StoredSendGridCredentials,
+} from "./sendgrid-connection.ts";
+
+export { SendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
+
 export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 
 export {
@@ -701,6 +715,8 @@ export {
   PostmarkDiscoveredStream,
   PROVIDER_INSPECT_LIMIT,
   ProviderInspectionResult,
+  SendGridAccountInspection,
+  SendGridDiscoveredDomain,
   SES_IDENTITY_CREATE_LIMIT,
   SesAccountInspection,
   SesCreatedIdentity,

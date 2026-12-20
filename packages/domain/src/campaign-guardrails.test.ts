@@ -29,6 +29,7 @@ describe("campaign deliverability guardrails", () => {
     assert.isTrue(isFeedbackCapableProvider("mailgun"));
     assert.isTrue(isFeedbackCapableProvider("mailtrap"));
     assert.isTrue(isFeedbackCapableProvider("postmark"));
+    assert.isTrue(isFeedbackCapableProvider("sendgrid"));
     assert.isFalse(isFeedbackCapableProvider("smtp"));
   });
 

@@ -4,6 +4,7 @@ import {
   configureMailgunWebhooks,
   configureMailtrapWebhooks,
   configurePostmarkWebhooks,
+  configureSendGridWebhooks,
   createPostmarkBroadcastStream,
   createProviderConnection,
   createSesDomainIdentity,
@@ -20,6 +21,8 @@ import {
   saveMailgunWebhookSigningKey,
   saveMailtrapWebhookSigningSecret,
   savePostmarkWebhookSecret,
+  saveSendGridWebhookPublicKey,
+  sendGridNotificationsUrl,
   sendTestEmail,
   sesNotificationsUrl,
   updateProviderConnection,
@@ -35,6 +38,8 @@ import {
   POSTMARK_WEBHOOK_SETUP_LIMIT,
   PostmarkNotificationsUrl,
   PROVIDER_INSPECT_LIMIT,
+  SENDGRID_WEBHOOK_SETUP_LIMIT,
+  SendGridNotificationsUrl,
   SES_IDENTITY_CREATE_LIMIT,
   SES_SETUP_SESSION_LIMIT,
   SesNotificationsUrl,
@@ -128,6 +133,15 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
+        if (payload.provider === "sendgrid") {
+          return createProviderConnection({
+            ...basics,
+            autoConfigureWebhook: payload.autoConfigureWebhook,
+            credentials: payload.credentials,
+            provider: "sendgrid",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
         return createProviderConnection({
           ...basics,
           credentials: Option.fromUndefinedOr(payload.credentials),
@@ -178,6 +192,14 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             postmark: payload.postmark,
             provider: "postmark",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
+        if (payload.provider === "sendgrid") {
+          return updateProviderConnection(params.providerConnectionId, {
+            ...basics,
+            credentials: payload.credentials ?? "keep",
+            provider: "sendgrid",
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -317,6 +339,33 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           payload.webhookSecret
         ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
       )
+      .handle("sendGridNotificationsUrl", ({ params }) =>
+        sendGridNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new SendGridNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("configureSendGridWebhooks", ({ params }) =>
+        configureSendGridWebhooks(params.providerConnectionId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SENDGRID_WEBHOOK_SETUP_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveSendGridPublicKey", ({ params, payload }) =>
+        saveSendGridWebhookPublicKey(
+          params.providerConnectionId,
+          payload.webhookPublicKey
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
       .handle("createSesSetupSession", ({ params, payload }) =>
         createSesSetupSession(payload).pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -367,6 +416,13 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             return inspectProviderConnection({
               credentials: payload.credentials,
               provider: "postmark",
+            });
+          }
+
+          if (payload.provider === "sendgrid") {
+            return inspectProviderConnection({
+              credentials: payload.credentials,
+              provider: "sendgrid",
             });
           }
 

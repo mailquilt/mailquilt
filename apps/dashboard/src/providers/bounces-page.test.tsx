@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
 import { fireEvent, screen } from "@testing-library/react";
 import { Schema } from "effect";
@@ -66,6 +68,12 @@ const POSTMARK_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/postmark-noti
 const POSTMARK_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/setup`;
 
 const POSTMARK_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/secret`;
+
+const SENDGRID_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/sendgrid-notifications-url`;
+
+const SENDGRID_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/sendgrid-webhooks/setup`;
+
+const SENDGRID_PUBLIC_KEY_URL = `${CONNECTIONS}/:providerConnectionId/sendgrid-webhooks/public-key`;
 
 const POSTMARK_CONFIGURED = {
   createdAt: "2026-12-20T09:00:00.000Z",
@@ -156,6 +164,34 @@ const MAILTRAP_MANUAL = {
 
 const MAILTRAP_ADDRESS =
   "https://mail.acme.example/api/webhooks/mailtrap?token=1.mt.sig";
+
+const SENDGRID_CONFIGURED = {
+  createdAt: "2026-12-20T09:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@sg.acme.example", name: "Acme News" },
+  id: "pcn_01h455vb4pex5vsknk084sn02x",
+  name: "SendGrid Primary",
+  provider: "sendgrid",
+  sendgrid: {
+    webhookConfigured: true,
+    webhookId: "wh_sg_1",
+  },
+};
+
+const SENDGRID_MANUAL = {
+  ...SENDGRID_CONFIGURED,
+  id: "pcn_01h455vb4pex5vsknk084sn02s",
+  name: "SendGrid Manual",
+  sendgrid: {
+    webhookConfigured: false,
+    webhookId: null,
+  },
+};
+
+const SENDGRID_ADDRESS =
+  "https://mail.acme.example/api/webhooks/sendgrid?token=1.sg.sig";
 
 const renderBounces = (id: string) =>
   renderWithOrganizations(
@@ -278,7 +314,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     renderBounces(POSTMARK.id);
 
     await screen.findByRole("heading", {
-      name: "This page is for Amazon SES, Mailgun, Mailtrap, and Postmark connections",
+      name: "This page is for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid connections",
     });
 
     expect(asked).toBeFalsy();
@@ -581,6 +617,102 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     await screen.findByText("Saved Postmark webhook secret");
     expect(savedPayload).toStrictEqual({
       webhookSecret: "test-sec-aaaa",
+    });
+  });
+
+  it("shows configured SendGrid ECDSA webhook status without fetching URL and repairs webhook on demand", async () => {
+    let urlFetched = false;
+    let setupCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SENDGRID_CONFIGURED])),
+      http.get(SENDGRID_ADDRESS_URL, () => {
+        urlFetched = true;
+
+        return HttpResponse.json({ url: SENDGRID_ADDRESS });
+      }),
+      http.post(SENDGRID_SETUP_URL, () => {
+        setupCalls += 1;
+
+        return HttpResponse.json({
+          reason: null,
+          webhookConfigured: true,
+          webhookId: "wh_sg_1",
+        });
+      })
+    );
+
+    renderBounces(SENDGRID_CONFIGURED.id);
+
+    await screen.findByText("Signed Event Webhook configured");
+    expect(screen.getByText("ECDSA verified")).toBeTruthy();
+    expect(urlFetched).toBeFalsy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Re-check or repair webhook" })
+    );
+
+    await screen.findByText("SendGrid Event Webhook configured");
+    expect(setupCalls).toBe(1);
+  });
+
+  it("shows manual SendGrid Event Webhook setup, reveals masked URL, and saves normalized ECDSA verification key", async () => {
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SENDGRID_MANUAL])),
+      http.get(SENDGRID_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SENDGRID_ADDRESS })
+      ),
+      http.put(SENDGRID_PUBLIC_KEY_URL, async ({ request }) => {
+        savedPayload = await request.json();
+
+        return HttpResponse.json({
+          ...SENDGRID_MANUAL,
+          sendgrid: { ...SENDGRID_MANUAL.sendgrid, webhookConfigured: true },
+        });
+      })
+    );
+
+    renderBounces(SENDGRID_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    expect(document.body.textContent).not.toContain(SENDGRID_ADDRESS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the address" }));
+    await expect(screen.findByText(SENDGRID_ADDRESS)).resolves.toBeTruthy();
+
+    const { publicKey } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+    });
+
+    const spkiBase64 = publicKey
+      .export({ format: "der", type: "spki" })
+      .toString("base64");
+
+    const spkiPem = publicKey
+      .export({ format: "pem", type: "spki" })
+      .toString();
+
+    fireEvent.change(
+      screen.getByLabelText("SendGrid ECDSA verification key", {
+        selector: "input",
+      }),
+      {
+        target: {
+          value: spkiPem,
+        },
+      }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save verification key" })
+    );
+
+    await screen.findByText("Saved SendGrid ECDSA verification key");
+    expect(savedPayload).toStrictEqual({
+      webhookPublicKey: spkiBase64,
     });
   });
 });

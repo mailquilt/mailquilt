@@ -35,6 +35,8 @@ import type {
   PostmarkStreamType,
   ProviderSetupSessionId,
   Sender,
+  SendGridAccount,
+  SendGridAccountInspection,
   SesAccount,
   SesAuthMode,
   SesSetupSession,
@@ -61,6 +63,7 @@ import {
   MailgunVerifyAndDiscover,
   MailtrapVerifyAndDiscover,
   PostmarkVerifyAndDiscover,
+  SendGridVerifyAndDiscover,
   SesGuidedSetupCard,
   SesVerifyAndDiscover,
   SmtpPresetStrip,
@@ -77,6 +80,7 @@ const ProviderSchema = Schema.Literals([
   "mailgun",
   "mailtrap",
   "postmark",
+  "sendgrid",
 ]);
 
 const AccessKeySchema = Schema.Literals(["keep", "new"]);
@@ -110,6 +114,8 @@ const ConnectionFormValues = Schema.Struct({
   postmarkStreamType: PostmarkStreamTypeSchema,
   postmarkTokenChoice: AccessKeySchema,
   postmarkServerToken: Schema.String,
+  sendGridApiKeyChoice: AccessKeySchema,
+  sendGridApiKey: Schema.String,
   autoConfigureWebhook: Schema.Boolean,
   emailsPerMinute: Schema.String,
 });
@@ -167,6 +173,9 @@ const MAILTRAP_CHANGED_MESSAGE =
 
 const POSTMARK_CHANGED_MESSAGE =
   "You changed the Message Stream ID, so enter the Postmark Server API token again. Mailquilt only sends it to the stream it was entered for.";
+
+const SENDGRID_CHANGED_MESSAGE =
+  "Enter the SendGrid API key again to save this connection.";
 
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
@@ -252,18 +261,28 @@ export interface SavedPostmarkAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, a Mailtrap stream, or a Postmark Message Stream. */
+/** A SendGrid account already saved, as the API shows it: its webhook status, never its API key. */
+export interface SavedSendGridAccount {
+  readonly name?: string;
+  readonly from: typeof Sender.Type;
+  readonly sendgrid: typeof SendGridAccount.Type;
+  readonly emailsPerMinute?: number | null;
+}
+
+/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, a Mailtrap stream, a Postmark Message Stream, or a SendGrid account. */
 export type SavedConnection =
   | SavedServer
   | SavedSesAccount
   | SavedMailgunAccount
   | SavedMailtrapAccount
-  | SavedPostmarkAccount;
+  | SavedPostmarkAccount
+  | SavedSendGridAccount;
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
   mailgun: MAILGUN_CHANGED_MESSAGE,
   mailtrap: MAILTRAP_CHANGED_MESSAGE,
   postmark: POSTMARK_CHANGED_MESSAGE,
+  sendgrid: SENDGRID_CHANGED_MESSAGE,
   ses: REGION_CHANGED_MESSAGE,
   smtp: SERVER_CHANGED_MESSAGE,
 };
@@ -365,6 +384,11 @@ const isPostmark = (
 ): connection is SavedPostmarkAccount =>
   connection !== undefined && "postmark" in connection;
 
+const isSendGrid = (
+  connection: SavedConnection | undefined
+): connection is SavedSendGridAccount =>
+  connection !== undefined && "sendgrid" in connection;
+
 const isServer = (
   connection: SavedConnection | undefined
 ): connection is SavedServer =>
@@ -385,6 +409,10 @@ const providerOf = (connection?: SavedConnection) => {
 
   if (isPostmark(connection)) {
     return "postmark" as const;
+  }
+
+  if (isSendGrid(connection)) {
+    return "sendgrid" as const;
   }
 
   return "smtp" as const;
@@ -475,12 +503,25 @@ const postmarkDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
+const sendGridDefaultsFor = (connection?: SavedConnection) => {
+  if (!isSendGrid(connection)) {
+    return {
+      sendGridApiKeyChoice: "new" as const,
+    };
+  }
+
+  return {
+    sendGridApiKeyChoice: "keep" as const,
+  };
+};
+
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
   const mailgunDefaults = mailgunDefaultsFor(connection);
   const mailtrapDefaults = mailtrapDefaultsFor(connection);
   const postmarkDefaults = postmarkDefaultsFor(connection);
+  const sendGridDefaults = sendGridDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
@@ -488,7 +529,8 @@ const defaultsFor = (connection?: SavedConnection) => {
     autoConfigureWebhook:
       !isMailgun(connection) &&
       !isMailtrap(connection) &&
-      !isPostmark(connection),
+      !isPostmark(connection) &&
+      !isSendGrid(connection),
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
@@ -514,6 +556,8 @@ const defaultsFor = (connection?: SavedConnection) => {
     roleArn: sesDefaults.roleArn,
     secretAccessKey: "",
     security: server?.smtp.security ?? "starttls",
+    sendGridApiKey: "",
+    sendGridApiKeyChoice: sendGridDefaults.sendGridApiKeyChoice,
     signIn: signInFor(server),
     username: "",
   };
@@ -720,6 +764,25 @@ const resultFrom = (
     } satisfies ConnectionFormResult;
   }
 
+  if (value.provider === "sendgrid") {
+    const base = {
+      ...basics,
+      provider: "sendgrid" as const,
+    };
+
+    if (value.sendGridApiKeyChoice === "keep") {
+      return base satisfies ConnectionFormResult;
+    }
+
+    return {
+      ...base,
+      autoConfigureWebhook: value.autoConfigureWebhook,
+      credentials: {
+        apiKey: Redacted.make(value.sendGridApiKey.trim()),
+      },
+    } satisfies ConnectionFormResult;
+  }
+
   const server = {
     ...basics,
     provider: "smtp" as const,
@@ -774,6 +837,7 @@ const NAME_EXAMPLE: Record<Provider, string> = {
   mailgun: "Mailgun",
   mailtrap: "Mailtrap",
   postmark: "Postmark",
+  sendgrid: "SendGrid",
   ses: "SES",
   smtp: "Postmark",
 };
@@ -785,6 +849,8 @@ const RATE_DESCRIPTION: Record<Provider, string> = {
     "Leave it empty to send as fast as Mailtrap accepts them, or set a cap per minute.",
   postmark:
     "Leave it empty to send as fast as Postmark accepts them, or set a cap per minute.",
+  sendgrid:
+    "Leave it empty to send as fast as SendGrid accepts them, or set a cap per minute.",
   ses: "Leave it empty to keep to your SES account’s own limit, which Mailquilt reads from SES before each batch.",
   smtp: "Leave it empty to send as fast as your server takes them. Set it if your provider limits you, such as Microsoft 365’s 30 a minute.",
 };
@@ -1083,6 +1149,27 @@ const OptionalPostmarkVerify = ({
     />
   );
 
+const OptionalSendGridVerify = ({
+  getValues,
+  onInspectionChange,
+  onPickDomain,
+  onResetDiscovery,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof SendGridVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <SendGridVerifyAndDiscover
+      getValues={getValues}
+      onInspectionChange={onInspectionChange}
+      onPickDomain={onPickDomain}
+      onResetDiscovery={onResetDiscovery}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
 const AutoAddDomainOption = ({
   checked,
   discoveredDomain,
@@ -1260,6 +1347,12 @@ const PROVIDERS = [
   },
   {
     capability:
+      "Direct Email API v3 with scope and authenticated domain discovery, plus dedicated ECDSA-signed bounce and complaint webhooks.",
+    label: "SendGrid",
+    value: "sendgrid",
+  },
+  {
+    capability:
       "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
     label: "SMTP server",
     value: "smtp",
@@ -1270,6 +1363,7 @@ const PROVIDER_LABEL: Record<Provider, string> = {
   mailgun: "Mailgun",
   mailtrap: "Mailtrap",
   postmark: "Postmark",
+  sendgrid: "SendGrid",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -1281,6 +1375,8 @@ const PROVIDER_CAPABILITY: Record<Provider, string> = {
     "Supports Bulk and Transactional streams, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
   postmark:
     "Supports Broadcast and Transactional Message Streams, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.",
+  sendgrid:
+    "Direct Email API v3 with scope and authenticated domain discovery, plus dedicated ECDSA-signed bounce and complaint webhooks.",
   ses: "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
   smtp: "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
 };
@@ -1510,6 +1606,42 @@ const PostmarkWebhookCheckbox = ({ field }: { field: AnyFieldApi }) => (
   </div>
 );
 
+const SendGridWebhookSection = ({
+  field,
+  inspection,
+}: {
+  field: AnyFieldApi;
+  inspection: typeof SendGridAccountInspection.Type | undefined;
+}) => (
+  <div className="rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    {inspection !== undefined && !inspection.canConfigureWebhooks ? (
+      <div>
+        <p className="text-sm font-medium text-kumo-strong">
+          Manual webhook setup after connecting
+        </p>
+        <p className="mt-1 text-sm text-pretty text-kumo-subtle">
+          This API key cannot configure Event Webhooks automatically. You can
+          connect and send now, then add your signed webhook URL and ECDSA
+          verification key from Bounces and complaints.
+        </p>
+      </div>
+    ) : (
+      <div className="flex flex-col gap-1.5">
+        <Checkbox
+          checked={Boolean(field.state.value)}
+          label="Set up a signed Event Webhook automatically when connecting"
+          onCheckedChange={(checked) => field.handleChange(Boolean(checked))}
+        />
+        <p className="text-sm text-pretty text-kumo-subtle">
+          Mailquilt creates a dedicated Event Webhook without overwriting
+          existing webhooks, enables ECDSA signing, and seals your verification
+          key.
+        </p>
+      </div>
+    )}
+  </div>
+);
+
 const hasRegionChanged = (
   connection: SavedConnection | undefined,
   region: string
@@ -1616,6 +1748,9 @@ export const ConnectionForm = ({
 
   const [mailtrapInspection, setMailtrapInspection] =
     useState<typeof MailtrapAccountInspection.Type>();
+
+  const [sendGridInspection, setSendGridInspection] =
+    useState<typeof SendGridAccountInspection.Type>();
 
   const [sessionFailure, setSessionFailure] =
     useState<SesSetupSessionFailure>();
@@ -2736,10 +2871,95 @@ export const ConnectionForm = ({
     </>
   );
 
+  const sendGridSections = (
+    <>
+      <Part
+        about="Stored encrypted. Mailquilt never shows it again, not even to you."
+        nested={nested}
+        title="API key"
+      >
+        <OptionalBlock when={isSendGrid(connection)}>
+          <form.Field name="sendGridApiKeyChoice">
+            {(field) => (
+              <SavedSecretChoice field={field} legend="Saved API key" />
+            )}
+          </form.Field>
+        </OptionalBlock>
+        <form.Subscribe selector={(state) => state.values.sendGridApiKeyChoice}>
+          {(choice) =>
+            choice === "new" ? (
+              <>
+                <form.Field
+                  listeners={{
+                    onChange: () => {
+                      setSendGridInspection(undefined);
+                      clearDiscoveredDomain();
+                    },
+                  }}
+                  name="sendGridApiKey"
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      accessKeyIssue(value, "Enter the SendGrid API key."),
+                  }}
+                >
+                  {(field) => (
+                    <PasswordField
+                      autoComplete="new-password"
+                      className={FIELD}
+                      field={field}
+                      label="SendGrid API key"
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe
+                  selector={(state) => state.values.sendGridApiKey}
+                >
+                  {(sendGridKey) => (
+                    <OptionalSendGridVerify
+                      getValues={() => ({
+                        apiKey: form.getFieldValue("sendGridApiKey"),
+                      })}
+                      onInspectionChange={setSendGridInspection}
+                      onPickDomain={(picked, discovered) => {
+                        form.setFieldValue(
+                          "fromEmail",
+                          senderEmailForIdentity(
+                            form.getFieldValue("fromEmail"),
+                            { identity: picked.domain, type: "DOMAIN" }
+                          )
+                        );
+                        onDiscoveredDomain?.(discovered);
+                      }}
+                      onResetDiscovery={clearDiscoveredDomain}
+                      organizationId={assistantOrgId}
+                      resetKey={sendGridKey}
+                    />
+                  )}
+                </form.Subscribe>
+              </>
+            ) : null
+          }
+        </form.Subscribe>
+      </Part>
+      <WebhookSetupPart nested={nested} show={chooseProvider}>
+        <form.Field name="autoConfigureWebhook">
+          {(field) => (
+            <SendGridWebhookSection
+              field={field}
+              inspection={sendGridInspection}
+            />
+          )}
+        </form.Field>
+      </WebhookSetupPart>
+    </>
+  );
+
   const sectionsByProvider: Record<Provider, React.ReactNode> = {
     mailgun: mailgunSections,
     mailtrap: mailtrapSections,
     postmark: postmarkSections,
+    sendgrid: sendGridSections,
     ses: sesSections,
     smtp: smtpSections,
   };
@@ -2765,6 +2985,7 @@ export const ConnectionForm = ({
     setSetupSession(undefined);
     setMailgunInspection(undefined);
     setMailtrapInspection(undefined);
+    setSendGridInspection(undefined);
     setSessionFailure(undefined);
     clearAutoFilledConfigSet();
     clearDiscoveredDomain();

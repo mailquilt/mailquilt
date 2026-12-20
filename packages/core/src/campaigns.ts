@@ -85,6 +85,7 @@ import { consumeRateLimit } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import type { SendDeferred } from "./send-deferred.ts";
+import type { SendGridProvider } from "./sendgrid-provider.ts";
 import { requireReadySendingDomain } from "./sending-domains.ts";
 import type { SesProvider } from "./ses-provider.ts";
 import type { SmtpProvider } from "./smtp-provider.ts";
@@ -1549,6 +1550,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           | MailgunProvider
           | MailtrapProvider
           | PostmarkProvider
+          | SendGridProvider
         > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),

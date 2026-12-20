@@ -1,11 +1,11 @@
 ---
 title: Provider Connections
-description: How Mailquilt sends Campaigns through your own Amazon SES, Mailgun, Mailtrap, Postmark, or SMTP Provider Connections with encrypted credentials and per-connection throttling.
+description: How Mailquilt sends Campaigns through your own Amazon SES, Mailgun, Mailtrap, Postmark, SendGrid, or SMTP Provider Connections with encrypted credentials and per-connection throttling.
 sidebar:
   label: Overview
 ---
 
-Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account, Mailgun domain, Mailtrap stream, Postmark Message Stream, or SMTP server—and pays the Provider directly at its wholesale rate.
+Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account, Mailgun domain, Mailtrap stream, Postmark Message Stream, SendGrid account, or SMTP server—and pays the Provider directly at its wholesale rate.
 
 ## Supported Providers
 
@@ -25,6 +25,10 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
   <Card title="Postmark" href="/providers/postmark" icon="inbox">
     Broadcast and Transactional Message Streams, 1-click Broadcast stream
     creation, and automatic bounce and spam complaint webhooks.
+  </Card>
+  <Card title="SendGrid" href="/providers/sendgrid" icon="send">
+    Email API v3, API key scope and authenticated domain discovery, and
+    dedicated ECDSA-signed Event Webhooks.
   </Card>
   <Card title="SMTP" href="/providers/smtp" icon="mail">
     One-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare
