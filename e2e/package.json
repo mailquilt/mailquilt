@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "check-types": "tsc --noEmit",
+    "install-chromium": "playwright install --with-deps chromium",
     "smoke": "playwright test"
   },
   "devDependencies": {

@@ -15,7 +15,7 @@ describe("OpenAPI documentation sync", () => {
 
     expect(
       actual,
-      "apps/docs/openapi.json is out of date; run `pnpm --filter docs sync-openapi`."
+      "apps/docs/openapi.json is out of date; run `bun run --filter docs sync-openapi`."
     ).toStrictEqual(expected);
   });
 

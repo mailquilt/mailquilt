@@ -11,8 +11,8 @@ To run it locally, with Docker running:
 ```sh
 docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml down -v
 docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml up -d --build --wait
-pnpm --filter e2e exec playwright install chromium
-pnpm --filter e2e smoke
+bun run --filter e2e install-chromium
+bun run --filter e2e smoke
 docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml down -v
 ```
 

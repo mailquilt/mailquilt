@@ -3,16 +3,13 @@
 # runtime image needs neither workspace TypeScript sources nor node_modules.
 # The build stage runs on $BUILDPLATFORM so multi-arch builds avoid QEMU emulation.
 
-FROM --platform=$BUILDPLATFORM node:24.22.3-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS build
 WORKDIR /app
-RUN corepack enable
 COPY . .
-# Only the dashboard, the server, and the packages they use; docs and e2e
-# aren't needed in the runtime image.
-RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store,sharing=locked \
-  pnpm install --frozen-lockfile --filter "dashboard..." --filter "server..."
-RUN pnpm --filter dashboard build
-RUN pnpm --filter server build
+RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
+  bun install --frozen-lockfile
+RUN bun --bun --filter dashboard build
+RUN bun --bun --filter server build
 # Strip sourcemaps before copying into the runtime image; local builds keep them.
 RUN find /app/apps/server/dist /app/apps/dashboard/dist/client -type f -name '*.map' -exec rm -f {} +
 
