@@ -7,7 +7,10 @@ import { HttpApiClient } from "effect/http-api";
 type FetchInitWithDuplex = RequestInit & { readonly duplex?: string };
 
 // WARNING: Chromium rejects ReadableStream fetch bodies over HTTP/1.1 with ERR_ALPN_NEGOTIATION_FAILED, and Safari/Firefox do not support them; materialize bounded upload streams to Uint8Array before handing them to fetch.
-const browserFetch: typeof globalThis.fetch = async (input, init) => {
+const browserFetchImpl = async (
+  input: RequestInfo | URL,
+  init?: RequestInit
+) => {
   if (init?.body instanceof ReadableStream) {
     const buffer = await new Response(init.body).arrayBuffer();
     const { body: _body, duplex: _duplex, ...rest }: FetchInitWithDuplex = init;
@@ -20,6 +23,11 @@ const browserFetch: typeof globalThis.fetch = async (input, init) => {
 
   return globalThis.fetch(input, init);
 };
+
+const browserFetch: typeof globalThis.fetch = Object.assign(
+  browserFetchImpl,
+  globalThis.fetch
+);
 
 const BrowserFetchLayer = Layer.provide(
   FetchHttpClient.layer,
