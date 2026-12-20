@@ -1,11 +1,33 @@
 import { MailquiltApi } from "@repo/contract";
 import type { QueryClient, Updater } from "@tanstack/react-query";
-import { Effect, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 
+type FetchInitWithDuplex = RequestInit & { readonly duplex?: string };
+
+// WARNING: Chromium rejects ReadableStream fetch bodies over HTTP/1.1 with ERR_ALPN_NEGOTIATION_FAILED, and Safari/Firefox do not support them; materialize bounded upload streams to Uint8Array before handing them to fetch.
+const browserFetch: typeof globalThis.fetch = async (input, init) => {
+  if (init?.body instanceof ReadableStream) {
+    const buffer = await new Response(init.body).arrayBuffer();
+    const { body: _body, duplex: _duplex, ...rest }: FetchInitWithDuplex = init;
+
+    return globalThis.fetch(input, {
+      ...rest,
+      body: new Uint8Array(buffer),
+    });
+  }
+
+  return globalThis.fetch(input, init);
+};
+
+const BrowserFetchLayer = Layer.provide(
+  FetchHttpClient.layer,
+  Layer.succeed(FetchHttpClient.Fetch, browserFetch)
+);
+
 const makeApiClient = HttpApiClient.make(MailquiltApi).pipe(
-  Effect.provide(FetchHttpClient.layer)
+  Effect.provide(BrowserFetchLayer)
 );
 
 type ApiClient = Effect.Success<typeof makeApiClient>;
