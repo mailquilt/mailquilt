@@ -63,6 +63,7 @@ import {
 import { MIN_EMAILS_PER_MINUTE } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
+import { SQL } from "bun";
 import {
   Cause,
   Config,
@@ -78,7 +79,7 @@ import {
 } from "effect";
 import type { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
-import { PgBoss } from "pg-boss";
+import { fromBunSql, PgBoss } from "pg-boss";
 import type { BamEvent, BamStatusSummary } from "pg-boss";
 
 export const TRANSACTIONAL_QUEUE = "send-transactional";
@@ -308,6 +309,8 @@ const MIGRATION_POOL_MAX = 2;
 
 const BAM_DRAIN_POLL_INTERVAL_MS = 100;
 
+const SQL_CLOSE_TIMEOUT_SECONDS = 5;
+
 /**
  * Runtime `PgBoss` constructor options for `BossLive`.
  *
@@ -318,10 +321,9 @@ const BAM_DRAIN_POLL_INTERVAL_MS = 100;
  * warnings while preventing unbounded `REINDEX INDEX CONCURRENTLY` under the
  * role's 30s `statement_timeout`).
  */
-export const createRuntimeBossOptions = (connectionString: string) =>
+export const createRuntimeBossOptions = (db: ReturnType<typeof fromBunSql>) =>
   ({
-    application_name: "mailquilt-queue",
-    connectionString,
+    db,
     migrate: false,
     reindex: false,
   }) as const;
@@ -539,10 +541,22 @@ const BossLive = Layer.effect(
   Effect.gen(function* startBoss() {
     const url = yield* Config.Redacted("DATABASE_URL");
 
+    const sql = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new SQL({
+            connection: { application_name: "mailquilt-queue" },
+            url: Redacted.value(url),
+          })
+      ),
+      (client) =>
+        Effect.promise(() =>
+          client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
+        ).pipe(Effect.ignore)
+    );
+
     return yield* acquireBoss(() => {
-      const instance = new PgBoss(
-        createRuntimeBossOptions(Redacted.value(url))
-      );
+      const instance = new PgBoss(createRuntimeBossOptions(fromBunSql(sql)));
 
       return {
         createQueue: instance.createQueue.bind(instance),

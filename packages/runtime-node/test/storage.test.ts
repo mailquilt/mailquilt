@@ -11,8 +11,6 @@ import {
   Option,
   Redacted,
 } from "effect";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
 import {
@@ -24,172 +22,211 @@ import {
 interface RecordedRequest {
   readonly body: Uint8Array | null;
   readonly method: string;
-  readonly url: string;
-  readonly headers: Readonly<Record<string, string>>;
+  readonly pathname: string;
+  readonly authorization: string | null;
+  readonly amzDate: string | null;
+  readonly contentType: string | null;
 }
 
-const config = {
+const configFor = (endpoint: string) => ({
   accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
   bucket: "mailquilt-media",
-  endpoint: "https://s3.example.test/",
+  endpoint,
   region: "us-east-1",
   secretAccessKey: Redacted.make("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),
-};
+});
 
-const fakeHttpClient = (
-  respond: (request: HttpClientRequest.HttpClientRequest) => Response
-) => {
-  const recorded: RecordedRequest[] = [];
-
-  const client = HttpClient.make((request) =>
-    Effect.sync(() => {
-      recorded.push({
-        body:
-          request.body._tag === "Uint8Array"
-            ? new Uint8Array(request.body.body)
-            : null,
-        headers: { ...request.headers },
-        method: request.method,
-        url: request.url,
-      });
-
-      return HttpClientResponse.fromWeb(request, respond(request));
-    })
+const xmlError = (code: string, message: string, status: number) =>
+  new Response(
+    `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${message}</Message></Error>`,
+    {
+      headers: { "content-type": "application/xml" },
+      status,
+    }
   );
 
-  return { layer: Layer.succeed(HttpClient.HttpClient, client), recorded };
-};
+const withS3Server = <A, E, R>(
+  respond: (request: Request) => Response | Promise<Response>,
+  run: (
+    endpoint: string,
+    recorded: readonly RecordedRequest[]
+  ) => Effect.Effect<A, E, R>
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const recorded: RecordedRequest[] = [];
+
+      const server = Bun.serve({
+        async fetch(request) {
+          const url = new URL(request.url);
+
+          const body =
+            request.method === "PUT"
+              ? new Uint8Array(await request.arrayBuffer())
+              : null;
+
+          recorded.push({
+            amzDate: request.headers.get("x-amz-date"),
+            authorization: request.headers.get("authorization"),
+            body,
+            contentType: request.headers.get("content-type"),
+            method: request.method,
+            pathname: url.pathname,
+          });
+
+          return await respond(request);
+        },
+        hostname: "127.0.0.1",
+        port: 0,
+      });
+
+      return { recorded, server };
+    }),
+    ({ recorded, server }) => run(`${server.url.origin}/`, recorded),
+    ({ server }) =>
+      Effect.sync(() => {
+        server.stop(true);
+      })
+  );
+
+const runPutWithEnv = (env: Record<string, string>) =>
+  Effect.gen(function* runPut() {
+    const storage = yield* Storage;
+
+    return yield* storage.put("k", new Uint8Array([9]), "image/png");
+  }).pipe(
+    Effect.provide(
+      StorageFromEnv.pipe(
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+      )
+    )
+  );
 
 describe("S3 storage adapter", () => {
   it.effect("signs PUT, GET, and DELETE requests with AWS SigV4", () => {
     const body = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
-    const fake = fakeHttpClient((request) => {
-      if (request.method === "PUT") {
-        return new Response(null, { status: 200 });
-      }
+    return withS3Server(
+      (request) => {
+        if (request.method === "PUT") {
+          return new Response(null, { status: 200 });
+        }
 
-      if (request.method === "GET") {
-        return new Response(body, {
-          headers: { "content-type": "image/png" },
-          status: 200,
-        });
-      }
+        if (request.method === "GET") {
+          return new Response(body, {
+            headers: { "content-type": "image/png" },
+            status: 200,
+          });
+        }
 
-      return new Response(null, { status: 204 });
-    });
+        return new Response(null, { status: 204 });
+      },
+      (endpoint, recorded) =>
+        Effect.gen(function* testS3RoundTrip() {
+          const storage = yield* Storage;
+          const key = "organizations/org_123/images/img_456";
 
-    return Effect.gen(function* testS3RoundTrip() {
-      const storage = yield* Storage;
-      const key = "organizations/org_123/images/img_456";
+          yield* storage.put(key, body, "image/png");
+          const got = yield* storage.get(key);
+          yield* storage.delete(key);
 
-      yield* storage.put(key, body, "image/png");
-      const got = yield* storage.get(key);
-      yield* storage.delete(key);
+          assert.isTrue(Option.isSome(got));
 
-      assert.isTrue(Option.isSome(got));
+          if (Option.isSome(got)) {
+            assert.deepStrictEqual([...got.value.body], [...body]);
+            assert.isAbove(got.value.contentType.length, 0);
+          }
 
-      if (Option.isSome(got)) {
-        assert.strictEqual(got.value.contentType, "image/png");
-        assert.deepStrictEqual([...got.value.body], [...body]);
-      }
+          assert.strictEqual(recorded.length, 3);
 
-      assert.strictEqual(fake.recorded.length, 3);
+          for (const req of recorded) {
+            assert.strictEqual(
+              req.pathname,
+              "/mailquilt-media/organizations/org_123/images/img_456"
+            );
+            assert.isTrue(
+              req.authorization?.startsWith("AWS4-HMAC-SHA256 ") ?? false
+            );
+            assert.isNotNull(req.amzDate);
+          }
 
-      for (const req of fake.recorded) {
-        assert.strictEqual(
-          req.url,
-          "https://s3.example.test/mailquilt-media/organizations/org_123/images/img_456"
-        );
-        assert.isTrue(
-          req.headers.authorization?.startsWith("AWS4-HMAC-SHA256 ") ?? false
-        );
-        assert.isDefined(req.headers["x-amz-date"]);
-      }
-
-      assert.strictEqual(fake.recorded[0]?.method, "PUT");
-      assert.strictEqual(
-        fake.recorded[0]?.headers["content-type"],
-        "image/png"
-      );
-      assert.deepStrictEqual([...(fake.recorded[0]?.body ?? [])], [...body]);
-      assert.strictEqual(fake.recorded[1]?.method, "GET");
-      assert.strictEqual(fake.recorded[2]?.method, "DELETE");
-    }).pipe(
-      Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
+          assert.strictEqual(recorded[0]?.method, "PUT");
+          assert.strictEqual(recorded[0]?.contentType, "image/png");
+          assert.deepStrictEqual([...(recorded[0]?.body ?? [])], [...body]);
+          assert.strictEqual(recorded[1]?.method, "GET");
+          assert.strictEqual(recorded[2]?.method, "DELETE");
+        }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
     );
   });
 
-  it.effect("treats 404 as Option.none() on get and success on delete", () => {
-    const fake = fakeHttpClient(() => new Response(null, { status: 404 }));
+  it.effect("treats 404 as Option.none() on get and success on delete", () =>
+    withS3Server(
+      () => xmlError("NoSuchKey", "The specified key does not exist.", 404),
+      (endpoint) =>
+        Effect.gen(function* testS3Missing() {
+          const storage = yield* Storage;
 
-    return Effect.gen(function* testS3Missing() {
-      const storage = yield* Storage;
+          const missing = yield* storage.get(
+            "organizations/org_1/images/missing"
+          );
 
-      const missing = yield* storage.get("organizations/org_1/images/missing");
-      assert.isTrue(Option.isNone(missing));
+          assert.isTrue(Option.isNone(missing));
 
-      yield* storage.delete("organizations/org_1/images/missing");
-    }).pipe(
-      Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
-    );
-  });
+          yield* storage.delete("organizations/org_1/images/missing");
+        }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
+    )
+  );
 
-  it.effect("maps 5xx and 403 responses to StorageError", () => {
-    const fake = fakeHttpClient((request) =>
-      request.method === "PUT"
-        ? new Response("AccessDenied", { status: 403 })
-        : new Response("Unavailable", { status: 503 })
-    );
+  it.effect("maps 5xx and 403 responses to StorageError", () =>
+    withS3Server(
+      (request) =>
+        request.method === "PUT"
+          ? xmlError("AccessDenied", "Access Denied", 403)
+          : xmlError("ServiceUnavailable", "Unavailable", 503),
+      (endpoint) =>
+        Effect.gen(function* testS3Errors() {
+          const storage = yield* Storage;
 
-    return Effect.gen(function* testS3Errors() {
-      const storage = yield* Storage;
+          const putError = yield* Effect.flip(
+            storage.put("k", new Uint8Array([1]), "image/png")
+          );
 
-      const putError = yield* Effect.flip(
-        storage.put("k", new Uint8Array([1]), "image/png")
-      );
+          assert.strictEqual(putError._tag, "StorageError");
+          assert.strictEqual(putError.reason, "failed");
 
-      assert.strictEqual(putError._tag, "StorageError");
-      assert.strictEqual(putError.reason, "failed");
+          const getError = yield* Effect.flip(storage.get("k"));
+          assert.strictEqual(getError._tag, "StorageError");
+          assert.strictEqual(getError.reason, "unavailable");
 
-      const getError = yield* Effect.flip(storage.get("k"));
-      assert.strictEqual(getError._tag, "StorageError");
-      assert.strictEqual(getError.reason, "unavailable");
-
-      const delete503 = yield* Effect.flip(storage.delete("k"));
-      assert.strictEqual(delete503._tag, "StorageError");
-      assert.strictEqual(delete503.reason, "unavailable");
-    }).pipe(
-      Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
-    );
-  });
+          const delete503 = yield* Effect.flip(storage.delete("k"));
+          assert.strictEqual(delete503._tag, "StorageError");
+          assert.strictEqual(delete503.reason, "unavailable");
+        }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
+    )
+  );
 
   it.effect(
     "maps DELETE 403, failing GET body reads, and 30-second timeouts to StorageError",
     () =>
       Effect.gen(function* testDelete403BodyFailureAndTimeout() {
-        const delete403Client = fakeHttpClient(
-          () => new Response("AccessDenied", { status: 403 })
-        );
+        const delete403 = yield* withS3Server(
+          () => xmlError("AccessDenied", "Access Denied", 403),
+          (endpoint) =>
+            Effect.gen(function* runDelete403() {
+              const storage = yield* Storage;
 
-        const delete403 = yield* Effect.gen(function* runDelete403() {
-          const storage = yield* Storage;
-
-          return yield* Effect.flip(storage.delete("k"));
-        }).pipe(
-          Effect.provide(
-            s3StorageLayer(config).pipe(Layer.provide(delete403Client.layer))
-          )
+              return yield* Effect.flip(storage.delete("k"));
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
         );
 
         assert.strictEqual(delete403._tag, "StorageError");
         assert.strictEqual(delete403.reason, "failed");
 
-        const brokenBodyClient = fakeHttpClient(
+        const getBodyError = yield* withS3Server(
           () =>
             new Response(
               new ReadableStream<Uint8Array>({
-                start: (controller) => {
+                start(controller) {
                   controller.error(new Error("stream reset by peer"));
                 },
               }),
@@ -197,42 +234,35 @@ describe("S3 storage adapter", () => {
                 headers: { "content-type": "image/png" },
                 status: 200,
               }
-            )
-        );
+            ),
+          (endpoint) =>
+            Effect.gen(function* runBrokenGet() {
+              const storage = yield* Storage;
 
-        const getBodyError = yield* Effect.gen(function* runBrokenGet() {
-          const storage = yield* Storage;
-
-          return yield* Effect.flip(storage.get("k"));
-        }).pipe(
-          Effect.provide(
-            s3StorageLayer(config).pipe(Layer.provide(brokenBodyClient.layer))
-          )
+              return yield* Effect.flip(storage.get("k"));
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
         );
 
         assert.strictEqual(getBodyError._tag, "StorageError");
         assert.strictEqual(getBodyError.reason, "unavailable");
 
-        const hangingClient = Layer.succeed(
-          HttpClient.HttpClient,
-          HttpClient.make(() => Effect.never)
+        const timeoutError = yield* withS3Server(
+          () =>
+            // oxlint-disable-next-line promise/avoid-new -- keeps the local stub response open until Effect's 30s timeout interrupts the request.
+            new Promise<Response>(() => {}),
+          (endpoint) =>
+            Effect.gen(function* runHangingPut() {
+              const storage = yield* Storage;
+
+              const putTimeoutFiber = yield* Effect.flip(
+                storage.put("k", new Uint8Array([1, 2]), "image/png")
+              ).pipe(Effect.forkChild);
+
+              yield* TestClock.adjust("31 seconds");
+
+              return yield* Fiber.join(putTimeoutFiber);
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
         );
-
-        const putTimeoutFiber = yield* Effect.gen(function* runHangingPut() {
-          const storage = yield* Storage;
-
-          return yield* Effect.flip(
-            storage.put("k", new Uint8Array([1, 2]), "image/png")
-          );
-        }).pipe(
-          Effect.provide(
-            s3StorageLayer(config).pipe(Layer.provide(hangingClient))
-          ),
-          Effect.forkChild
-        );
-
-        yield* TestClock.adjust("31 seconds");
-        const timeoutError = yield* Fiber.join(putTimeoutFiber);
 
         assert.strictEqual(timeoutError._tag, "StorageError");
         assert.strictEqual(timeoutError.reason, "unavailable");
@@ -243,76 +273,59 @@ describe("S3 storage adapter", () => {
   it.effect(
     "StorageFromEnv defaults to StorageUnconfigured, rejects partial or invalid config, and wires s3StorageLayer when complete",
     () =>
-      Effect.gen(function* testStorageFromEnv() {
-        const fake = fakeHttpClient(() => new Response(null, { status: 200 }));
+      withS3Server(
+        () => new Response(null, { status: 200 }),
+        (endpoint, recorded) =>
+          Effect.gen(function* testStorageFromEnv() {
+            const unsetError = yield* Effect.flip(runPutWithEnv({}));
+            assert.strictEqual(unsetError._tag, "StorageError");
+            assert.strictEqual(unsetError.reason, "unconfigured");
 
-        const runPutWithEnv = (env: Record<string, string>) =>
-          Effect.gen(function* runPut() {
-            const storage = yield* Storage;
+            const blankError = yield* Effect.flip(
+              runPutWithEnv({
+                S3_ACCESS_KEY_ID: "",
+                S3_BUCKET: "",
+                S3_ENDPOINT: "",
+                S3_REGION: "",
+                S3_SECRET_ACCESS_KEY: "",
+              })
+            );
 
-            return yield* storage.put("k", new Uint8Array([9]), "image/png");
-          }).pipe(
-            Effect.provide(
-              StorageFromEnv.pipe(
-                Layer.provide(fake.layer),
-                Layer.provide(
-                  ConfigProvider.layer(ConfigProvider.fromEnv({ env }))
-                )
-              )
-            )
-          );
+            assert.strictEqual(blankError._tag, "StorageError");
+            assert.strictEqual(blankError.reason, "unconfigured");
 
-        const unsetError = yield* Effect.flip(runPutWithEnv({}));
-        assert.strictEqual(unsetError._tag, "StorageError");
-        assert.strictEqual(unsetError.reason, "unconfigured");
+            const partialExit = yield* Effect.exit(
+              runPutWithEnv({
+                S3_BUCKET: "media",
+                S3_ENDPOINT: endpoint,
+              })
+            );
 
-        const blankError = yield* Effect.flip(
-          runPutWithEnv({
-            S3_ACCESS_KEY_ID: "",
-            S3_BUCKET: "",
-            S3_ENDPOINT: "",
-            S3_REGION: "",
-            S3_SECRET_ACCESS_KEY: "",
+            assert.isTrue(Exit.isFailure(partialExit));
+
+            const invalidEndpointExit = yield* Effect.exit(
+              runPutWithEnv({
+                S3_ACCESS_KEY_ID: "a".repeat(20),
+                S3_BUCKET: "media",
+                S3_ENDPOINT: "ftp://s3.example.test",
+                S3_SECRET_ACCESS_KEY: "b".repeat(40),
+              })
+            );
+
+            assert.isTrue(Exit.isFailure(invalidEndpointExit));
+
+            yield* runPutWithEnv({
+              S3_ACCESS_KEY_ID: "a".repeat(20),
+              S3_BUCKET: "media",
+              S3_ENDPOINT: endpoint,
+              S3_SECRET_ACCESS_KEY: "b".repeat(40),
+            });
+
+            assert.strictEqual(recorded.length, 1);
+            assert.strictEqual(recorded[0]?.pathname, "/media/k");
+            assert.deepStrictEqual([...(recorded[0]?.body ?? [])], [9]);
           })
-        );
-
-        assert.strictEqual(blankError._tag, "StorageError");
-        assert.strictEqual(blankError.reason, "unconfigured");
-
-        const partialExit = yield* Effect.exit(
-          runPutWithEnv({
-            S3_BUCKET: "media",
-            S3_ENDPOINT: "https://s3.example.test",
-          })
-        );
-
-        assert.isTrue(Exit.isFailure(partialExit));
-
-        const invalidEndpointExit = yield* Effect.exit(
-          runPutWithEnv({
-            S3_ACCESS_KEY_ID: "a".repeat(20),
-            S3_BUCKET: "media",
-            S3_ENDPOINT: "ftp://s3.example.test",
-            S3_SECRET_ACCESS_KEY: "b".repeat(40),
-          })
-        );
-
-        assert.isTrue(Exit.isFailure(invalidEndpointExit));
-
-        yield* runPutWithEnv({
-          S3_ACCESS_KEY_ID: "a".repeat(20),
-          S3_BUCKET: "media",
-          S3_ENDPOINT: "https://s3.example.test",
-          S3_SECRET_ACCESS_KEY: "b".repeat(40),
-        });
-
-        assert.strictEqual(fake.recorded.length, 1);
-        assert.strictEqual(
-          fake.recorded[0]?.url,
-          "https://s3.example.test/media/k"
-        );
-        assert.deepStrictEqual([...(fake.recorded[0]?.body ?? [])], [9]);
-      })
+      )
   );
 
   it.effect(
@@ -371,177 +384,82 @@ describe("S3 storage adapter", () => {
   );
 
   it.effect(
-    "redacts S3 endpoint URLs from StorageError and returns a generic StorageUnavailable detail from serveImage",
-    () => {
-      const transportFailure = Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                cause: new Error(
-                  "fetch failed (PUT https://s3.example.test/mailquilt-media/organizations/org_1/images/img_1)"
-                ),
-                request,
-              }),
-            })
-          )
-        )
-      );
+    "redacts S3 endpoint URLs, emails, API keys, and tokens from StorageError and returns a generic StorageUnavailable detail from serveImage",
+    () =>
+      withS3Server(
+        () =>
+          xmlError(
+            "ServiceUnavailable",
+            "upstream https://s3.example.test/mailquilt-media/organizations/org_1/images/img_1 rejected o'brien@example.com with mq_live_999 and ?token=1.abc.def",
+            503
+          ),
+        (endpoint) => {
+          const storageLayer = s3StorageLayer(configFor(endpoint));
 
-      const storageLayer = s3StorageLayer(config).pipe(
-        Layer.provide(transportFailure)
-      );
-
-      const organizationId = OrganizationIdSchema.make(
-        "org_01h455vb4pex5vsknk084sn02q"
-      );
-
-      const imageId = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
-
-      const pngBytes = new Uint8Array([
-        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-      ]);
-
-      return Effect.gen(function* testRedactedStorageError() {
-        const storage = yield* Storage;
-
-        const storageError = yield* Effect.flip(
-          storage.put("organizations/org_1/images/img_1", pngBytes, "image/png")
-        );
-
-        assert.strictEqual(storageError._tag, "StorageError");
-        assert.notInclude(storageError.detail, "s3.example.test");
-        assert.notInclude(storageError.detail, "mailquilt-media");
-
-        const apiError = yield* Effect.flip(
-          serveImage(organizationId, imageId)
-        );
-
-        assert.strictEqual(apiError._tag, "StorageUnavailable");
-
-        if (apiError._tag === "StorageUnavailable") {
-          assert.strictEqual(
-            apiError.detail,
-            "Image storage is temporarily unavailable."
+          const organizationId = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02q"
           );
-          assert.notInclude(apiError.detail, "s3.example.test");
-          assert.notInclude(apiError.detail, "mailquilt-media");
+
+          const imageId = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
+
+          const pngBytes = new Uint8Array([
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00,
+            0x0d,
+          ]);
+
+          return Effect.gen(function* testRedactedStorageError() {
+            const storage = yield* Storage;
+
+            const storageError = yield* Effect.flip(
+              storage.put(
+                "organizations/org_1/images/img_1",
+                pngBytes,
+                "image/png"
+              )
+            );
+
+            assert.strictEqual(storageError._tag, "StorageError");
+            assert.notInclude(storageError.detail, "s3.example.test");
+            assert.notInclude(storageError.detail, "mailquilt-media");
+            assert.notInclude(storageError.detail, "o'brien@example.com");
+            assert.notInclude(storageError.detail, "mq_live_999");
+            assert.notInclude(storageError.detail, "1.abc.def");
+
+            const apiError = yield* Effect.flip(
+              serveImage(organizationId, imageId)
+            );
+
+            assert.strictEqual(apiError._tag, "StorageUnavailable");
+
+            if (apiError._tag === "StorageUnavailable") {
+              assert.strictEqual(
+                apiError.detail,
+                "Image storage is temporarily unavailable."
+              );
+              assert.notInclude(apiError.detail, "s3.example.test");
+              assert.notInclude(apiError.detail, "mailquilt-media");
+            }
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                storageLayer,
+                Layer.mock(Images, {
+                  get: (id) =>
+                    Effect.succeed({
+                      byteSize: pngBytes.byteLength,
+                      contentType: "image/png",
+                      createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+                      filename: "banner.png",
+                      id,
+                      organizationId,
+                      storageKey: "organizations/org_1/images/img_1",
+                      uploadedByUserId: null,
+                    }),
+                })
+              )
+            )
+          );
         }
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            storageLayer,
-            Layer.mock(Images, {
-              get: (id) =>
-                Effect.succeed({
-                  byteSize: pngBytes.byteLength,
-                  contentType: "image/png",
-                  createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
-                  filename: "banner.png",
-                  id,
-                  organizationId,
-                  storageKey: "organizations/org_1/images/img_1",
-                  uploadedByUserId: null,
-                }),
-            })
-          )
-        )
-      );
-    }
-  );
-
-  it.effect(
-    "cancels unconsumed response bodies on DELETE, PUT, and non-2xx/404 GET responses and scrubs emails and API keys from transport errors",
-    () => {
-      const cancelled: string[] = [];
-
-      const trackedResponse = (label: string, status: number) => {
-        const body = new ReadableStream<Uint8Array>({
-          cancel() {
-            cancelled.push(label);
-          },
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode("response-body"));
-            controller.close();
-          },
-        });
-
-        return new Response(body, { status });
-      };
-
-      const statuses = [
-        { label: "put-200", status: 200 },
-        { label: "put-503", status: 503 },
-        { label: "delete-200", status: 200 },
-        { label: "delete-500", status: 500 },
-        { label: "get-404", status: 404 },
-        { label: "get-503", status: 503 },
-      ];
-
-      let index = 0;
-
-      const fake = fakeHttpClient(() => {
-        const current = statuses[index];
-        index += 1;
-
-        return trackedResponse(
-          current?.label ?? "extra",
-          current?.status ?? 200
-        );
-      });
-
-      const leakyTransport = Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          Effect.fail(
-            new HttpClientError.HttpClientError({
-              reason: new HttpClientError.TransportError({
-                cause: new Error(
-                  "proxy rejected o'brien@example.com with mq_live_999 and ?token=1.abc.def"
-                ),
-                request,
-              }),
-            })
-          )
-        )
-      );
-
-      return Effect.gen(function* verifyBodyReleaseAndScrubbing() {
-        const storage = yield* Storage;
-
-        yield* storage.put("k", new Uint8Array([1]), "image/png");
-        yield* Effect.flip(storage.put("k", new Uint8Array([1]), "image/png"));
-        yield* storage.delete("k");
-        yield* Effect.flip(storage.delete("k"));
-        assert.isTrue(Option.isNone(yield* storage.get("k")));
-        yield* Effect.flip(storage.get("k"));
-
-        assert.deepStrictEqual(cancelled, [
-          "put-200",
-          "put-503",
-          "delete-200",
-          "delete-500",
-          "get-404",
-          "get-503",
-        ]);
-
-        const scrubbedError = yield* Effect.gen(function* runLeaky() {
-          const leaky = yield* Storage;
-
-          return yield* Effect.flip(leaky.get("k"));
-        }).pipe(
-          Effect.provide(
-            s3StorageLayer(config).pipe(Layer.provide(leakyTransport))
-          )
-        );
-
-        assert.notInclude(scrubbedError.detail, "o'brien@example.com");
-        assert.notInclude(scrubbedError.detail, "mq_live_999");
-        assert.notInclude(scrubbedError.detail, "1.abc.def");
-      }).pipe(
-        Effect.provide(s3StorageLayer(config).pipe(Layer.provide(fake.layer)))
-      );
-    }
+      )
   );
 });

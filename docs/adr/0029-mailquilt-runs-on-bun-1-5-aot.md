@@ -33,6 +33,7 @@ Empirical testing also identified specific Bun 1.5 limits that shape what we ado
 ## Consequences
 
 - `apps/server` runs on `@effect/platform-bun` (`BunHttpServer.layer` with explicit `idleTimeout: 120` seconds and `gracefulShutdownTimeout: HTTP_SHUTDOWN_TIMEOUT`, plus `BunRuntime.runMain`) and bundles with `bun build --target=bun` (replacing `tsdown`).
+- `Storage` (`packages/runtime-node/src/storage.ts`) runs on Bun's native `S3Client` (Zig SigV4 + HTTP client, dropping `aws4fetch` from `@repo/runtime-node`), and runtime `pg-boss` (`BossLive` in `packages/runtime-node/src/queue.ts`) runs on `fromBunSql(new Bun.SQL(...))` while boot-time `migratePgBoss` keeps `pg-boss`'s built-in `pg` adapter so `setSessionStatements` clears `statement_timeout = 0` on migration connections.
 - `Dockerfile` defines one shared `$BUILDPLATFORM` `build` stage and two runtime targets: `runtime-jit` (default, last stage, `oven/bun:1.5.0-alpine`, non-root `bun` uid 1000) and `runtime-aot` (opt-in, bare `alpine:3.21` with `libstdc++`, `libgcc`, non-root `mailquilt` uid 1000, and a one-release `/usr/local/bin/node` healthcheck shim tracked for removal in #548).
 - `.github/workflows/release.yml` builds, Cosign-signs, and SBOM-attests both multi-arch variants on every release tag (`X.Y.Z` / `latest` for JIT, `X.Y.Z-aot` / `latest-aot` for AOT), and CI smoke-tests `runtime-jit` end-to-end while verifying `runtime-aot` builds cleanly.
 - `compose.yaml`, `compose.coolify.yaml`, and `Dockerfile` use Alpine's built-in `wget -qO /dev/null` for `/health` checks.

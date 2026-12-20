@@ -542,10 +542,12 @@ describe("one campaign's page", () => {
       focusManager.setFocused(true);
     });
 
+    await expect
+      .poll(() => screen.queryByText("No one to send to yet"))
+      .toBeNull();
     await expect(
       screen.findByRole("button", { name: "Send now" })
     ).resolves.toBeDefined();
-    expect(screen.queryByText("No one to send to yet")).toBeNull();
   });
 
   it("asks for a postal address, with a link to add it, before a draft can be sent", async () => {

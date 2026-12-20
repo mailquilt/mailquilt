@@ -94,7 +94,7 @@ const makeAuthRequestHandler = <R>(
 
     const response = yield* Effect.promise(() =>
       auth.handler(
-        new Request(url, {
+        new Request(url.href, {
           body,
           headers: forwardedHeaders(
             request,
