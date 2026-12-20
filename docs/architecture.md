@@ -1,6 +1,6 @@
 # Architecture
 
-How Mailquilt is built to run on Docker (Bun 1.5 AOT) with Postgres and any S3-compatible object store ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
+How Mailquilt is built to run on Docker (Bun 1.5 — JIT default, opt-in AOT) with Postgres and any S3-compatible object store ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)). Capitalized terms are defined in [GLOSSARY.md](../GLOSSARY.md). Decisions with lasting trade-offs are in [docs/adr](adr/).
 
 This is the design P1 builds toward. Where a part isn't built yet, it says **planned** and names the issue that builds it.
 
@@ -8,7 +8,7 @@ This is the design P1 builds toward. Where a part isn't built yet, it says **pla
 
 | Component | Docker (Coolify or any container host) |
 | --- | --- |
-| Entry app | `apps/server` (one AOT-compiled Bun 1.5 executable on Alpine 3.21, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) |
+| Entry app | `apps/server` (one Bun 1.5 process — JIT default on Alpine, or opt-in `-aot` single binary, [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md)) |
 | Database | Postgres (in `compose.yaml`, or managed Postgres) |
 | Storage | Any S3-compatible store (AWS S3, Cloudflare R2, MinIO) via `S3_*` settings |
 | Queue | `pg-boss` on Postgres ([ADR 0014](adr/0014-queued-work-acts-in-the-organization-its-message-names.md)) |

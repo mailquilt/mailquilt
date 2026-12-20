@@ -3,7 +3,9 @@
 # run when the app starts. For Coolify, use compose.coolify.yaml instead.
 #
 #   MAILQUILT_VERSION  image tag to run (latest by default; pin a release tag
-#                      such as 0.4.0 in production)
+#                      such as 0.4.0 in production, or append -aot such as
+#                      latest-aot / 0.5.0-aot for the experimental single-binary
+#                      Bun AOT image on low-RAM containers)
 #   AUTH_SECRET        at least 32 random characters: openssl rand -base64 32
 #   ENCRYPTION_KEYS    1:<32 random bytes, base64>: echo "1:$(openssl rand -base64 32)"
 #   POSTGRES_PASSWORD  letters and digits only, as it goes into a connection URL: openssl rand -hex 32

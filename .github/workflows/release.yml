@@ -35,7 +35,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata
+      - name: Extract Docker metadata (default — Bun JIT)
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
@@ -47,11 +47,25 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
 
-      - name: Build and push multi-arch Docker image
+      - name: Extract Docker metadata (experimental — Bun AOT)
+        id: meta-aot
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: |
+            latest=auto
+            suffix=-aot
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+
+      - name: Build and push multi-arch Docker image (default — Bun JIT)
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          target: runtime-jit
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
@@ -63,28 +77,61 @@ jobs:
           sbom: true
           provenance: mode=max
 
+      - name: Build and push multi-arch Docker image (experimental — Bun AOT)
+        id: build-aot
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime-aot
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            MAILQUILT_VERSION=${{ github.ref_name }}
+          tags: ${{ steps.meta-aot.outputs.tags }}
+          labels: ${{ steps.meta-aot.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          sbom: true
+          provenance: mode=max
+
       - name: Resolve platform image digests
         id: digests
         env:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
+          AOT_INDEX_DIGEST: ${{ steps.build-aot.outputs.digest }}
         run: |
           set -euo pipefail
           image=$(printf '%s' "ghcr.io/${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
-          raw=$(docker buildx imagetools inspect --raw "${image}@${INDEX_DIGEST}")
-          amd64_digest=$(printf '%s' "$raw" | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64" and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' | head -n 1)
-          arm64_digest=$(printf '%s' "$raw" | jq -r '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64" and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' | head -n 1)
-          if [ -z "$amd64_digest" ] || [ -z "$arm64_digest" ]; then
-            echo "Failed to resolve linux/amd64 and linux/arm64 digests from ${image}@${INDEX_DIGEST}" >&2
+
+          resolve_arch_digest() {
+            local index_digest="$1"
+            local arch="$2"
+            docker buildx imagetools inspect --raw "${image}@${index_digest}" | jq -r \
+              --arg arch "$arch" \
+              '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' \
+              | head -n 1
+          }
+
+          amd64_digest=$(resolve_arch_digest "$INDEX_DIGEST" amd64)
+          arm64_digest=$(resolve_arch_digest "$INDEX_DIGEST" arm64)
+          aot_amd64_digest=$(resolve_arch_digest "$AOT_INDEX_DIGEST" amd64)
+          aot_arm64_digest=$(resolve_arch_digest "$AOT_INDEX_DIGEST" arm64)
+
+          if [ -z "$amd64_digest" ] || [ -z "$arm64_digest" ] || [ -z "$aot_amd64_digest" ] || [ -z "$aot_arm64_digest" ]; then
+            echo "Failed to resolve linux/amd64 and linux/arm64 digests for JIT and AOT images" >&2
             exit 1
           fi
+
           mkdir -p dist-release
           {
             echo "image=${image}"
             echo "amd64_digest=${amd64_digest}"
             echo "arm64_digest=${arm64_digest}"
+            echo "aot_amd64_digest=${aot_amd64_digest}"
+            echo "aot_arm64_digest=${aot_arm64_digest}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Generate SPDX SBOM (linux/amd64)
+      - name: Generate SPDX SBOM (JIT linux/amd64)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.amd64_digest }}
@@ -94,12 +141,32 @@ jobs:
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           upload-artifact: false
 
-      - name: Generate SPDX SBOM (linux/arm64)
+      - name: Generate SPDX SBOM (JIT linux/arm64)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.arm64_digest }}
           format: spdx-json
           output-file: dist-release/sbom-linux-arm64.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          upload-artifact: false
+
+      - name: Generate SPDX SBOM (AOT linux/amd64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.aot_amd64_digest }}
+          format: spdx-json
+          output-file: dist-release/sbom-aot-linux-amd64.spdx.json
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          upload-artifact: false
+
+      - name: Generate SPDX SBOM (AOT linux/arm64)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.digests.outputs.image }}@${{ steps.digests.outputs.aot_arm64_digest }}
+          format: spdx-json
+          output-file: dist-release/sbom-aot-linux-arm64.spdx.json
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           upload-artifact: false
@@ -114,30 +181,46 @@ jobs:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
           AMD64_DIGEST: ${{ steps.digests.outputs.amd64_digest }}
           ARM64_DIGEST: ${{ steps.digests.outputs.arm64_digest }}
+          AOT_INDEX_DIGEST: ${{ steps.build-aot.outputs.digest }}
+          AOT_AMD64_DIGEST: ${{ steps.digests.outputs.aot_amd64_digest }}
+          AOT_ARM64_DIGEST: ${{ steps.digests.outputs.aot_arm64_digest }}
         run: |
           set -euo pipefail
           amd64_sbom="dist-release/mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json"
           arm64_sbom="dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json"
+          aot_amd64_sbom="dist-release/mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json"
+          aot_arm64_sbom="dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json"
           mv dist-release/sbom-linux-amd64.spdx.json "$amd64_sbom"
           mv dist-release/sbom-linux-arm64.spdx.json "$arm64_sbom"
+          mv dist-release/sbom-aot-linux-amd64.spdx.json "$aot_amd64_sbom"
+          mv dist-release/sbom-aot-linux-arm64.spdx.json "$aot_arm64_sbom"
 
-          # Sign the multi-arch index and each platform manifest with keyless OIDC.
+          # Sign the multi-arch indexes and each platform manifest with keyless OIDC.
           cosign sign --yes "${IMAGE}@${INDEX_DIGEST}"
           cosign sign --yes "${IMAGE}@${AMD64_DIGEST}"
           cosign sign --yes "${IMAGE}@${ARM64_DIGEST}"
+          cosign sign --yes "${IMAGE}@${AOT_INDEX_DIGEST}"
+          cosign sign --yes "${IMAGE}@${AOT_AMD64_DIGEST}"
+          cosign sign --yes "${IMAGE}@${AOT_ARM64_DIGEST}"
 
           # Attach signed SPDX SBOM attestations to each platform manifest.
           cosign attest --yes --type spdxjson --predicate "$amd64_sbom" "${IMAGE}@${AMD64_DIGEST}"
           cosign attest --yes --type spdxjson --predicate "$arm64_sbom" "${IMAGE}@${ARM64_DIGEST}"
+          cosign attest --yes --type spdxjson --predicate "$aot_amd64_sbom" "${IMAGE}@${AOT_AMD64_DIGEST}"
+          cosign attest --yes --type spdxjson --predicate "$aot_arm64_sbom" "${IMAGE}@${AOT_ARM64_DIGEST}"
 
           # Checksums and Sigstore signature bundles for standalone release assets.
           (cd dist-release && sha256sum \
             "mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json" \
             "mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json" \
+            "mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json" \
+            "mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json" \
             > SHA256SUMS)
 
           cosign sign-blob --yes --bundle "${amd64_sbom}.sigstore.json" "$amd64_sbom"
           cosign sign-blob --yes --bundle "${arm64_sbom}.sigstore.json" "$arm64_sbom"
+          cosign sign-blob --yes --bundle "${aot_amd64_sbom}.sigstore.json" "$aot_amd64_sbom"
+          cosign sign-blob --yes --bundle "${aot_arm64_sbom}.sigstore.json" "$aot_arm64_sbom"
           cosign sign-blob --yes --bundle "dist-release/SHA256SUMS.sigstore.json" "dist-release/SHA256SUMS"
 
       - name: Publish GitHub Release
@@ -148,6 +231,9 @@ jobs:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
           AMD64_DIGEST: ${{ steps.digests.outputs.amd64_digest }}
           ARM64_DIGEST: ${{ steps.digests.outputs.arm64_digest }}
+          AOT_INDEX_DIGEST: ${{ steps.build-aot.outputs.digest }}
+          AOT_AMD64_DIGEST: ${{ steps.digests.outputs.aot_amd64_digest }}
+          AOT_ARM64_DIGEST: ${{ steps.digests.outputs.aot_arm64_digest }}
         run: |
           set -euo pipefail
           assets=(
@@ -155,6 +241,10 @@ jobs:
             "dist-release/mailquilt-${RELEASE_TAG}-linux-amd64.spdx.json.sigstore.json"
             "dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json"
             "dist-release/mailquilt-${RELEASE_TAG}-linux-arm64.spdx.json.sigstore.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-amd64.spdx.json.sigstore.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json"
+            "dist-release/mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json.sigstore.json"
             "dist-release/SHA256SUMS"
             "dist-release/SHA256SUMS.sigstore.json"
           )
@@ -164,7 +254,7 @@ jobs:
           trap 'rm -f "$notes_file" "$merged_notes_file"' EXIT
           cat > "$notes_file" <<EOF
           <!-- mailquilt-release-artifacts:start -->
-          ### Container image
+          ### Container image (default — Bun JIT)
 
           \`\`\`
           ${IMAGE}@${INDEX_DIGEST}
@@ -172,6 +262,15 @@ jobs:
 
           - \`linux/amd64\`: \`${IMAGE}@${AMD64_DIGEST}\`
           - \`linux/arm64\`: \`${IMAGE}@${ARM64_DIGEST}\`
+
+          ### Container image (experimental — Bun AOT, \`-aot\` tags)
+
+          \`\`\`
+          ${IMAGE}@${AOT_INDEX_DIGEST}
+          \`\`\`
+
+          - \`linux/amd64\`: \`${IMAGE}@${AOT_AMD64_DIGEST}\`
+          - \`linux/arm64\`: \`${IMAGE}@${AOT_ARM64_DIGEST}\`
 
           ### Verify image signature
 

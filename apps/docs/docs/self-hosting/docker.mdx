@@ -3,7 +3,7 @@ title: Self-Host with Docker Compose
 description: Run Mailquilt and PostgreSQL on any Linux server or local machine with Docker Compose, HTTPS, release signature verification, and automatic boot migrations.
 ---
 
-Mailquilt runs as a single Node.js 24 container backed by PostgreSQL (and optional S3-compatible object storage for image uploads). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
+Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL (and optional S3-compatible object storage for image uploads). It serves the dashboard, the JSON API, public recipient pages, and background `pg-boss` sending workers from one process—no Redis or separate worker container required.
 
 ## Prerequisites
 
@@ -128,6 +128,22 @@ Mailquilt runs as a single Node.js 24 container backed by PostgreSQL (and option
 
   </Step>
 </Steps>
+
+## Choosing a runtime variant (JIT vs AOT)
+
+Every release publishes two interchangeable multi-arch (`linux/amd64`, `linux/arm64`) images to `ghcr.io/mailquilt/mailquilt`, built from the same source and signed identically:
+
+| Variant | Tags | Runtime & base image | Typical RAM (idle → heavy load) | Image size | Best for |
+| --- | --- | --- | --- | --- | --- |
+| **Bun JIT (default)** | `latest`, `0.5.0`, `0.5` | Standard Bun 1.5 JIT on `oven/bun:1.5.0-alpine` | ~100 MB → ~270–300 MB | ~248 MB | Most self-hosted installs (`≥ 1 GB` RAM), standard JS stack traces, most conservative default |
+| **Bun AOT (experimental)** | `latest-aot`, `0.5.0-aot`, `0.5-aot` | Ahead-of-time compiled native binary (`bun compile`) on bare `alpine:3.21` | ~37 MB → ~70–80 MB | ~165 MB | Tight `256–512 MB` containers, maximum density on a 1 vCPU VPS (~3× single-core HTTP throughput, ~209 ms boot) |
+
+<Callout type="info" title="Switching variants takes one tag change">
+  Both variants share the exact same PostgreSQL schema, environment variables,
+  and `compose.yaml` file. To switch between them at any time, change
+  `MAILQUILT_VERSION` in `.env` (for example `0.5.0` ↔ `0.5.0-aot`) and run
+  `docker compose pull app && docker compose up -d app`.
+</Callout>
 
 ## Configure the System Mailer
 

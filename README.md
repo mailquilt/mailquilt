@@ -29,7 +29,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.4.0 in production (defaults to latest)
+# Pin a release tag such as 0.5.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.5.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=
