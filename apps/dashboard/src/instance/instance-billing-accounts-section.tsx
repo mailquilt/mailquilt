@@ -45,7 +45,7 @@ import {
   useSetBillingAccountHighVolumeVerification,
 } from "./instance-api.ts";
 
-type StatusFilter = "all" | BillingStatus;
+type StatusFilter = "all" | "verification_requested" | BillingStatus;
 
 const PAGE_SIZE = 10;
 const DIGITS_AND_COMMAS = /^[\d,\s]+$/u;
@@ -58,16 +58,22 @@ const STATUS_FILTER_ITEMS: Record<StatusFilter, string> = {
   past_due: "Past due",
   read_only: "Read-only",
   trialing: "Trial",
+  verification_requested: "Verification requested",
 };
 
 const STATUS_FILTER_OPTIONS: readonly StatusFilter[] = [
   "all",
+  "verification_requested",
   "trialing",
   "beta",
   "active",
   "past_due",
   "read_only",
 ];
+
+const hasPendingHighVolumeVerification = (account: InstanceBillingAccount) =>
+  account.highVolumeVerificationRequestedAt !== null &&
+  account.highVolumeVerifiedAt === null;
 
 const isStatusFilter = (value: unknown): value is StatusFilter =>
   typeof value === "string" && Object.hasOwn(STATUS_FILTER_ITEMS, value);
@@ -134,7 +140,7 @@ const accountMetadataSummary = (account: InstanceBillingAccount) => {
 
   parts.push(
     `${formatCount(account.organizationCount)} ${account.organizationCount === 1 ? "org" : "orgs"}`,
-    `Up to ${formatCount(account.monthlySendLimit)}/mo`
+    `${formatCount(account.sentCount)} / ${formatCount(account.monthlyAllowance)} sent`
   );
 
   if (account.status === "past_due" && account.graceEndsAt !== null) {
@@ -428,7 +434,11 @@ export const InstanceBillingAccountsSection = () => {
   const normalizedQuery = search.trim().toLowerCase();
 
   const filtered = accounts.filter((account) => {
-    if (statusFilter !== "all" && account.status !== statusFilter) {
+    if (statusFilter === "verification_requested") {
+      if (!hasPendingHighVolumeVerification(account)) {
+        return false;
+      }
+    } else if (statusFilter !== "all" && account.status !== statusFilter) {
       return false;
     }
 
@@ -445,7 +455,11 @@ export const InstanceBillingAccountsSection = () => {
       .toLowerCase()
       .includes(normalizedQuery);
 
-    return emailMatch || idMatch || statusMatch;
+    const verificationMatch =
+      hasPendingHighVolumeVerification(account) &&
+      "verification requested".includes(normalizedQuery);
+
+    return emailMatch || idMatch || statusMatch || verificationMatch;
   });
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -542,7 +556,7 @@ export const InstanceBillingAccountsSection = () => {
               value={search}
             />
           </div>
-          <div className="w-full shrink-0 sm:w-40">
+          <div className="w-full shrink-0 sm:w-48">
             <LabeledSelect
               aria-label="Filter by status"
               className="w-full"
@@ -621,8 +635,13 @@ export const InstanceBillingAccountsSection = () => {
                             {label}
                           </span>
                           <ExceptionBadge status={account.status} />
+                          {hasPendingHighVolumeVerification(account) ? (
+                            <Badge variant="warning">
+                              Verification requested
+                            </Badge>
+                          ) : null}
                         </div>
-                        <span className="text-xs break-words text-kumo-subtle">
+                        <span className="text-xs break-words text-kumo-subtle tabular-nums">
                           <span className="mq-inline-mono">{account.id}</span> ·{" "}
                           {accountMetadataSummary(account)}
                         </span>

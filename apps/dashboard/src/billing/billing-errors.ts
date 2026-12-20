@@ -1,6 +1,8 @@
+import { PlanVolumeLimitReached } from "@repo/domain";
 import { Predicate } from "effect";
 
 import { matchApiError } from "../api-errors.ts";
+import { formatCount } from "../audience/format.ts";
 
 const detailOf = (error: Error) => {
   if (
@@ -14,7 +16,19 @@ const detailOf = (error: Error) => {
   return null;
 };
 
-/** Maps billing checkout, portal, and plan-update errors to plain-English copy. */
+/** Maps a `PlanVolumeLimitReached` error to clear, non-punitive plain-English copy. */
+export const planVolumeLimitMessage = (error: PlanVolumeLimitReached) => {
+  const sent = formatCount(error.sentCount);
+  const allowance = formatCount(error.allowance);
+
+  if (error.scope === "organization") {
+    return `This organization has reached its monthly send cap (${sent} of ${allowance} emails sent). New campaigns are paused until the next billing period; transactional emails and active automations keep your 10% soft buffer.`;
+  }
+
+  return `Your monthly send cap has been reached (${sent} of ${allowance} emails sent). New campaigns are paused with no overage charges; upgrade your plan or add capacity in Billing to send immediately.`;
+};
+
+/** Maps billing checkout, portal, verification, and plan-update errors to plain-English copy. */
 export const billingActionErrorMessage = (error: Error, fallback: string) =>
   matchApiError(error, {
     fallback,
@@ -30,6 +44,10 @@ export const billingActionErrorMessage = (error: Error, fallback: string) =>
         "Adding capacity past 10M emails/month requires one-time high-volume account verification by the Mailquilt team.",
       InsufficientRole:
         "Only an organization owner can manage the plan or billing.",
+      PlanVolumeLimitReached: (err) =>
+        err instanceof PlanVolumeLimitReached
+          ? planVolumeLimitMessage(err)
+          : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
     },
   });
 

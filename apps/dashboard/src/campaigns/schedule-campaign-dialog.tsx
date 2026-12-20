@@ -4,15 +4,18 @@ import {
   DatePicker,
   Input,
   inputVariants,
+  LinkButton,
   Popover,
 } from "@cloudflare/kumo";
-import { ScheduleInPast } from "@repo/domain";
+import { PlanVolumeLimitReached, ScheduleInPast } from "@repo/domain";
 import type { Campaign, Organization } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Option, Order } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { CalendarIcon, InfoIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
@@ -554,6 +557,7 @@ export const ScheduleCampaignDialog = ({
   const timeInput = useRef<HTMLInputElement>(null);
   const formId = useId();
   const scheduling = useScheduleCampaign(organization.id, campaign.id);
+  const queryClient = useQueryClient();
 
   const schedulable =
     campaign.status === "draft" || campaign.status === "scheduled";
@@ -587,8 +591,12 @@ export const ScheduleCampaignDialog = ({
 
   const failure = scheduling.error;
 
+  const volumeLimitError =
+    failure instanceof PlanVolumeLimitReached ? failure : null;
+
   const problem =
     failure === null ||
+    volumeLimitError !== null ||
     refusalOf(failure) !== undefined ||
     failure instanceof ScheduleInPast
       ? undefined
@@ -631,6 +639,14 @@ export const ScheduleCampaignDialog = ({
             return;
           }
 
+          if (error instanceof PlanVolumeLimitReached) {
+            void queryClient.invalidateQueries({
+              queryKey: ["organizations", organization.id, "billing"],
+            });
+
+            return;
+          }
+
           const refusal = refusalOf(error);
 
           if (refusal !== undefined) {
@@ -663,6 +679,22 @@ export const ScheduleCampaignDialog = ({
           submit();
         }}
       >
+        {volumeLimitError === null ? null : (
+          <Banner role="alert" variant="error">
+            <div className="flex flex-col items-start gap-2.5">
+              <p className="text-sm leading-snug text-pretty">
+                {planVolumeLimitMessage(volumeLimitError)}
+              </p>
+              <LinkButton
+                href="/settings?tab=billing"
+                size="sm"
+                variant="secondary"
+              >
+                Go to Billing
+              </LinkButton>
+            </div>
+          </Banner>
+        )}
         {problem === undefined ? null : (
           <Banner role="alert" title={problem} variant="error" />
         )}

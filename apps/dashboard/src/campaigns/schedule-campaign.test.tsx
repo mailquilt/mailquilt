@@ -706,6 +706,41 @@ describe("scheduling a campaign", () => {
     expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
   });
 
+  it("explains PlanVolumeLimitReached inside ScheduleCampaignDialog with a link to Billing", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(SCHEDULE, () =>
+        HttpResponse.json(
+          {
+            _tag: "PlanVolumeLimitReached",
+            allowance: 1_000_000,
+            limit: 1_000_000,
+            plan: "agency",
+            scope: "organization",
+            sentCount: 1_000_000,
+          },
+          { status: 409 }
+        )
+      )
+    );
+    renderPage();
+
+    const dialog = await openSchedule();
+    await pickDay(dialog, /November 30/u);
+    typeTime(dialog, "9:00");
+    submit(dialog);
+
+    const alert = await within(dialog).findByRole("alert");
+
+    expect(alert.textContent).toContain("1,000,000 of 1,000,000 emails sent");
+    expect(
+      within(alert)
+        .getByRole("link", { name: "Go to Billing" })
+        .getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
+
   it("surfaces TrackingDomainRequired when scheduling requires a tracking domain", async () => {
     server.use(
       ...ready(),
