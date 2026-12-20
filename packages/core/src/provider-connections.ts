@@ -24,6 +24,10 @@ import type {
   ProviderConnectionNotFound,
   ProviderSetupSessionId,
   Sender,
+  SendGridAccount,
+  SendGridConnection,
+  SendGridCredentials,
+  SendGridWebhookSetupResult,
   SesAccount,
   SesCredentials,
   SmtpCredentials,
@@ -31,6 +35,7 @@ import type {
   StoredMailgunCredentials,
   StoredMailtrapCredentials,
   StoredPostmarkCredentials,
+  StoredSendGridCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import {
@@ -44,6 +49,7 @@ import {
   PROVIDER_INSPECT_LIMIT,
   ProviderConnectionNotFound as ProviderConnectionNotFoundError,
   providerTestEmailContent,
+  SENDGRID_WEBHOOK_SETUP_LIMIT,
   SendFailed,
   SES_IDENTITY_CREATE_LIMIT,
   SesSetupSessionExpired,
@@ -75,6 +81,8 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import { buildSendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
+import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SesSetupConfig } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
@@ -154,6 +162,13 @@ interface NewPostmarkTarget {
   readonly autoConfigureWebhook?: boolean | undefined;
 }
 
+/** Which SendGrid account a new SendGrid Provider Connection sends through, and its credentials. */
+interface NewSendGridTarget {
+  readonly provider: "sendgrid";
+  readonly credentials: typeof SendGridCredentials.Type;
+  readonly autoConfigureWebhook?: boolean | undefined;
+}
+
 /** What a new Provider Connection is stored from inside `ProviderConnections.create`. */
 export type StoredNewProviderConnection = (
   | NewSmtpTarget
@@ -181,6 +196,12 @@ export type StoredNewProviderConnection = (
       readonly credentials: typeof StoredPostmarkCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
+  | {
+      readonly provider: "sendgrid";
+      readonly sendgrid: typeof SendGridAccount.Type;
+      readonly credentials: typeof StoredSendGridCredentials.Type;
+      readonly reservedId?: ProviderConnectionId;
+    }
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -195,6 +216,7 @@ export type NewProviderConnection = (
   | NewMailgunTarget
   | NewMailtrapTarget
   | NewPostmarkTarget
+  | NewSendGridTarget
 ) & {
   readonly name: string;
   readonly from: typeof Sender.Type;
@@ -244,6 +266,14 @@ export type ProviderConnectionChanges = (
         readonly webhookConfigured?: boolean | undefined;
       };
       readonly credentials: "keep" | typeof StoredPostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly sendgrid?: {
+        readonly webhookConfigured?: boolean | undefined;
+        readonly webhookId?: string | null | undefined;
+      };
+      readonly credentials: "keep" | typeof StoredSendGridCredentials.Type;
     }
 ) & {
   readonly name: string;
@@ -360,6 +390,25 @@ export class ProviderConnections extends Context.Service<
       | InsufficientRole,
       CurrentOrganization | CurrentUser
     >;
+    /**
+     * Updates a SendGrid connection's sealed `webhookPublicKey`, `webhookId`,
+     * and `webhookConfigured` flag under lock while preserving its sealed `apiKey`.
+     */
+    readonly updateSendGridWebhookConfig: (
+      id: ProviderConnectionId,
+      config: {
+        readonly webhookConfigured: boolean;
+        readonly webhookId?: string | null | undefined;
+        readonly webhookPublicKey: Redacted.Redacted<string>;
+      }
+    ) => Effect.Effect<
+      SendGridConnection,
+      | ProviderConnectionNotFound
+      | CredentialsUnreadable
+      | OrganizationNotFound
+      | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     readonly remove: (id: ProviderConnectionId) => Effect.Effect<
       {
         readonly name: string;
@@ -462,6 +511,11 @@ const generatePostmarkWebhookSecret = Effect.gen(function* generateSecret() {
   return Redacted.make(Hex.encode(bytes));
 }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
 
+const SENDGRID_WEBHOOK_SETUP_RULE = {
+  max: SENDGRID_WEBHOOK_SETUP_LIMIT.max,
+  window: Duration.minutes(SENDGRID_WEBHOOK_SETUP_LIMIT.minutes),
+};
+
 /** Candidate credentials to inspect before saving a Provider Connection. */
 export type ProviderInspectionInput =
   | {
@@ -490,6 +544,10 @@ export type ProviderInspectionInput =
       readonly credentials: typeof PostmarkCredentials.Type;
     }
   | {
+      readonly provider: "sendgrid";
+      readonly credentials: typeof SendGridCredentials.Type;
+    }
+  | {
       readonly provider: "smtp";
       readonly smtp: typeof SmtpServer.Type;
       readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
@@ -508,7 +566,78 @@ const isAllowedCrossAccountRoleArn = (
   return accountId !== null && accountId !== hostedAwsAccountId.value;
 };
 
-/** Connects an SMTP server, Amazon SES account, or Mailgun domain to the Organization this request acts in. */
+const prepareSendGridConnection = (
+  organizationId: CurrentOrganization["Service"]["id"],
+  connection: Extract<NewProviderConnection, { readonly provider: "sendgrid" }>
+) =>
+  Effect.gen(function* prepareSendGrid() {
+    const reservedId = yield* newProviderConnectionId.pipe(
+      Effect.provide(SecureRandom.layerWebCrypto)
+    );
+
+    let webhookConfigured = false;
+    let webhookId: string | null = null;
+    let webhookPublicKey: Redacted.Redacted<string> | undefined;
+
+    if (connection.autoConfigureWebhook !== false) {
+      const sendgrid = yield* SendGridProvider;
+
+      const webhookUrl = yield* buildSendGridNotificationsUrl(
+        organizationId,
+        reservedId
+      );
+
+      const configured = yield* sendgrid
+        .configureWebhooks({
+          apiKey: connection.credentials.apiKey,
+          existingWebhookId: null,
+          webhookUrl,
+        })
+        .pipe(
+          Effect.catchTag("SendFailed", () =>
+            Effect.succeed({
+              reason: null,
+              webhookConfigured: false,
+              webhookId: null,
+              webhookPublicKey: null,
+            })
+          )
+        );
+
+      const {
+        webhookConfigured: configuredOk,
+        webhookId: configuredWebhookId,
+        webhookPublicKey: configuredPublicKey,
+      } = configured;
+
+      if (configuredWebhookId !== null) {
+        webhookId = configuredWebhookId;
+      }
+
+      if (configuredOk && configuredPublicKey !== null) {
+        webhookConfigured = true;
+        webhookPublicKey = configuredPublicKey;
+      }
+    }
+
+    return {
+      credentials:
+        webhookPublicKey === undefined
+          ? { apiKey: connection.credentials.apiKey }
+          : { apiKey: connection.credentials.apiKey, webhookPublicKey },
+      emailsPerMinute: connection.emailsPerMinute,
+      from: connection.from,
+      name: connection.name,
+      provider: "sendgrid",
+      reservedId,
+      sendgrid: {
+        webhookConfigured,
+        webhookId,
+      },
+    } satisfies StoredNewProviderConnection;
+  });
+
+/** Connects an SMTP server, Amazon SES account, or native API provider to the Organization this request acts in. */
 export const createProviderConnection = (connection: NewProviderConnection) =>
   Effect.gen(function* createOrganizationProviderConnection() {
     yield* checkRecentSignIn;
@@ -697,6 +826,13 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
         provider: "postmark",
         reservedId,
       };
+    }
+
+    if (connection.provider === "sendgrid") {
+      preparedWebhookProvider = yield* prepareSendGridConnection(
+        organizationId,
+        connection
+      );
     }
 
     const { created, detail } = yield* withSecurityEventTransaction(
@@ -1060,6 +1196,10 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
     return `Postmark, ${opened.connection.postmark.messageStream} (${opened.connection.postmark.streamType})`;
   }
 
+  if (opened.provider === "sendgrid") {
+    return "SendGrid (api.sendgrid.com)";
+  }
+
   return `${opened.connection.smtp.host}:${opened.connection.smtp.port}`;
 };
 
@@ -1263,6 +1403,14 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
 
         return yield* postmark.inspect({
           serverToken: input.credentials.serverToken,
+        });
+      }
+
+      if (input.provider === "sendgrid") {
+        const sendgrid = yield* SendGridProvider;
+
+        return yield* sendgrid.inspect({
+          apiKey: input.credentials.apiKey,
         });
       }
 
@@ -1808,6 +1956,139 @@ export const savePostmarkWebhookSecret = (
           );
 
         const summary = `Saved Postmark webhook secret for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+/**
+ * Configures (or repairs) a dedicated ECDSA-signed SendGrid Event Webhook for
+ * an existing SendGrid Provider Connection using its stored API key, sealing
+ * the fetched ECDSA public key in Postgres when successful.
+ */
+export const configureSendGridWebhooks = (id: ProviderConnectionId) =>
+  Effect.gen(function* setupSendGridWebhooks() {
+    yield* checkRecentSignIn;
+    const user = yield* CurrentUser;
+    const organizationId = yield* currentOrganizationId;
+
+    yield* consumeRateLimit(
+      `sendgrid-webhook-setup:user:${user.id}`,
+      SENDGRID_WEBHOOK_SETUP_RULE
+    );
+
+    const connections = yield* ProviderConnections;
+
+    const opened = yield* connections.withCredentials(id).pipe(
+      Effect.catchTag("CredentialsUnreadable", () =>
+        Effect.fail(
+          new SendFailed({
+            detail:
+              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+            reason: "failed",
+          })
+        )
+      )
+    );
+
+    if (opened.provider !== "sendgrid") {
+      return yield* new ProviderConnectionNotFoundError();
+    }
+
+    const webhookUrl = yield* buildSendGridNotificationsUrl(organizationId, id);
+    const sendgrid = yield* SendGridProvider;
+
+    const configured = yield* sendgrid.configureWebhooks({
+      apiKey: opened.credentials.apiKey,
+      existingWebhookId: opened.connection.sendgrid.webhookId,
+      webhookUrl,
+    });
+
+    if (configured.webhookConfigured && configured.webhookPublicKey !== null) {
+      const publicKey = configured.webhookPublicKey;
+
+      const { detail } = yield* withSecurityEventTransaction(
+        Effect.gen(function* saveConfiguredWebhook() {
+          const saved = yield* connections
+            .updateSendGridWebhookConfig(id, {
+              webhookConfigured: true,
+              webhookId: configured.webhookId,
+              webhookPublicKey: publicKey,
+            })
+            .pipe(
+              Effect.catchTag("CredentialsUnreadable", () =>
+                Effect.fail(
+                  new SendFailed({
+                    detail:
+                      "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                    reason: "failed",
+                  })
+                )
+              )
+            );
+
+          const summary = `Configured bounce and complaint webhooks for "${saved.name}" (sendgrid).`;
+          yield* recordSecurityEvent("provider_connection_updated", summary);
+
+          return { detail: summary };
+        })
+      );
+
+      yield* notifyOrganizationOwners({
+        action: "Provider connection updated",
+        detail,
+      });
+    }
+
+    return {
+      reason: configured.reason,
+      webhookConfigured: configured.webhookConfigured,
+      webhookId: configured.webhookId,
+    } satisfies typeof SendGridWebhookSetupResult.Type;
+  });
+
+/**
+ * Manually saves a SendGrid Event Webhook ECDSA verification key for an
+ * existing SendGrid Provider Connection (used with narrow send-only API keys
+ * or single-webhook SendGrid tiers) and marks its Event Webhook as configured.
+ */
+export const saveSendGridWebhookPublicKey = (
+  id: ProviderConnectionId,
+  webhookPublicKey: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* savePublicKey() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* saveKeyAndRecord() {
+        const saved = yield* connections
+          .updateSendGridWebhookConfig(id, {
+            webhookConfigured: true,
+            webhookPublicKey,
+          })
+          .pipe(
+            Effect.catchTag("CredentialsUnreadable", () =>
+              Effect.fail(
+                new SendFailed({
+                  detail:
+                    "The provider connection's credentials couldn't be read. Re-enter them and try again.",
+                  reason: "failed",
+                })
+              )
+            )
+          );
+
+        const summary = `Saved SendGrid Event Webhook verification key for "${saved.name}".`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 
         return { detail: summary, updated: saved };

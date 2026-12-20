@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import {
@@ -539,6 +541,14 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.sendGridNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       access: "session-only",
@@ -948,6 +958,14 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/setup":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configureSendGridWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
     {
       access: "session-only",
@@ -1245,6 +1263,21 @@ const ENDPOINT_AUTH_MATRIX = {
         client.providerConnections.savePostmarkWebhookSecret({
           params: { organizationId, providerConnectionId },
           payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSendGridPublicKey({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            webhookPublicKey: Redacted.make(
+              generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+                .publicKey.export({ format: "der", type: "spki" })
+                .toString("base64")
+            ),
+          },
         }),
     },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":

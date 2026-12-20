@@ -52,6 +52,12 @@ export {
 } from "./postmark-outbox.ts";
 
 export {
+  RECORDING_SENDGRID_WEBHOOK_ID,
+  RecordingSendGridProviderLive,
+  SendGridOutbox,
+} from "./sendgrid-outbox.ts";
+
+export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,

@@ -88,6 +88,22 @@ export const PostmarkAccountInspection = Schema.Struct({
   streams: Schema.Array(PostmarkDiscoveredStream),
 });
 
+/** One SendGrid authenticated domain discovered from `GET /v3/whitelabel/domains`. */
+export const SendGridDiscoveredDomain = Schema.Struct({
+  dkimSelectors: Schema.Array(DkimSelector),
+  domain: DomainName,
+  verified: Schema.Boolean,
+});
+
+/** What Mailquilt learned by inspecting a SendGrid API key's scopes and domains before saving. */
+export const SendGridAccountInspection = Schema.Struct({
+  canConfigureWebhooks: Schema.Boolean,
+  canListDomains: Schema.Boolean,
+  canSend: Schema.Boolean,
+  domains: Schema.Array(SendGridDiscoveredDomain),
+  provider: Schema.Literal("sendgrid"),
+});
+
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -99,6 +115,7 @@ export const ProviderInspectionResult = Schema.Union([
   MailgunAccountInspection,
   MailtrapAccountInspection,
   PostmarkAccountInspection,
+  SendGridAccountInspection,
   SmtpInspection,
 ]);
 

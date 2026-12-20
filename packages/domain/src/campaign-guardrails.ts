@@ -66,12 +66,13 @@ const ONE_HUNDRED = 100;
  * complaints.
  */
 export const isFeedbackCapableProvider = (
-  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark"
+  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark" | "sendgrid"
 ) =>
   provider === "ses" ||
   provider === "mailgun" ||
   provider === "mailtrap" ||
-  provider === "postmark";
+  provider === "postmark" ||
+  provider === "sendgrid";
 
 /**
  * Computes the Sample-first slice size for an audience of `recipientsTotal`

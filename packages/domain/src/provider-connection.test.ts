@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Option, Redacted, Schema } from "effect";
+import { Base64 } from "effect/encoding";
 
 import { CloudflareDnsApiToken } from "./cloudflare-dns.ts";
 import {
@@ -22,6 +23,13 @@ import {
   StoredPostmarkCredentials,
 } from "./postmark-connection.ts";
 import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
+import {
+  normalizeSendGridWebhookPublicKey,
+  SendGridAccount,
+  SendGridCredentials,
+  SendGridWebhookPublicKey,
+  StoredSendGridCredentials,
+} from "./sendgrid-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
 
@@ -350,5 +358,123 @@ describe("SesAccount response schema", () => {
     assert.isTrue(Option.isNone(decodeSesAccount(withoutAuthMode)));
     assert.isTrue(Option.isNone(decodeSesAccount(withoutConfigSet)));
     assert.isTrue(Option.isNone(decodeSesAccount(withoutRoleArn)));
+  });
+});
+
+describe("SendGrid schemas", () => {
+  it("normalizes raw base64 and PEM-wrapped SendGrid ECDSA verification keys and validates SendGrid accounts", () => {
+    const decodeSendGridAccount = Schema.decodeUnknownOption(SendGridAccount);
+    const decodeSendGridCreds = Schema.decodeUnknownOption(SendGridCredentials);
+
+    const decodeStoredSendGridCreds = Schema.decodeUnknownOption(
+      StoredSendGridCredentials
+    );
+
+    const decodePublicKey = Schema.decodeUnknownOption(
+      SendGridWebhookPublicKey
+    );
+
+    const account = decodeSendGridAccount({
+      webhookConfigured: true,
+      webhookId: "wh_sg_123",
+    });
+
+    assert.deepStrictEqual(
+      account,
+      Option.some({ webhookConfigured: true, webhookId: "wh_sg_123" })
+    );
+
+    const creds = decodeSendGridCreds({ apiKey: "  test-sg-aaaa  " });
+    assert.isTrue(Option.isSome(creds));
+
+    if (Option.isSome(creds)) {
+      assert.strictEqual(Redacted.value(creds.value.apiKey), "test-sg-aaaa");
+    }
+
+    const p256UncompressedPrefix = [
+      0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+      0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+      0x42, 0x00, 0x04,
+    ];
+
+    const p256CompressedPrefix = [
+      0x30, 0x39, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+      0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+      0x22, 0x00, 0x03,
+    ];
+
+    const p256GeneratorX = [
+      0x6b, 0x17, 0xd1, 0xf2, 0xe1, 0x2c, 0x42, 0x47, 0xf8, 0xbc, 0xe6, 0xe5,
+      0x63, 0xa4, 0x40, 0xf2, 0x77, 0x03, 0x7d, 0x81, 0x2d, 0xeb, 0x33, 0xa0,
+      0xf4, 0xa1, 0x39, 0x45, 0xd8, 0x98, 0xc2, 0x96,
+    ];
+
+    const p256GeneratorY = [
+      0x4f, 0xe3, 0x42, 0xe2, 0xfe, 0x1a, 0x7f, 0x9b, 0x8e, 0xe7, 0xeb, 0x4a,
+      0x7c, 0x0f, 0x9e, 0x16, 0x2b, 0xce, 0x33, 0x57, 0x6b, 0x31, 0x5e, 0xce,
+      0xcb, 0xb6, 0x40, 0x68, 0x37, 0xbf, 0x51, 0xf5,
+    ];
+
+    const spkiDer = new Uint8Array([
+      ...p256UncompressedPrefix,
+      ...p256GeneratorX,
+      ...p256GeneratorY,
+    ]);
+
+    const spkiBase64 = Base64.encode(spkiDer);
+
+    const spkiPem = [
+      "-----BEGIN PUBLIC KEY-----",
+      spkiBase64.slice(0, 64),
+      spkiBase64.slice(64),
+      "-----END PUBLIC KEY-----",
+    ].join("\n");
+
+    const decodedRaw = decodePublicKey(spkiBase64);
+    assert.isTrue(Option.isSome(decodedRaw));
+
+    if (Option.isSome(decodedRaw)) {
+      assert.strictEqual(Redacted.value(decodedRaw.value), spkiBase64);
+    }
+
+    const decodedPem = decodePublicKey(spkiPem);
+    assert.isTrue(Option.isSome(decodedPem));
+
+    if (Option.isSome(decodedPem)) {
+      assert.strictEqual(Redacted.value(decodedPem.value), spkiBase64);
+    }
+
+    const compressedBase64 = Base64.encode(
+      new Uint8Array([...p256CompressedPrefix, ...p256GeneratorX])
+    );
+
+    assert.isTrue(Option.isSome(decodePublicKey(compressedBase64)));
+    assert.strictEqual(normalizeSendGridWebhookPublicKey(spkiPem), spkiBase64);
+
+    assert.isTrue(Option.isNone(decodePublicKey("not valid base64!!")));
+    assert.isTrue(Option.isNone(decodePublicKey("AAAA")));
+    assert.isTrue(Option.isNone(decodePublicKey("AAAAAAAAAAAAAAAA")));
+    assert.isTrue(
+      Option.isNone(
+        decodePublicKey(`-----BEGIN PUBLIC KEY-----\n${spkiBase64}`)
+      )
+    );
+
+    const corruptedDer = new Uint8Array(spkiDer);
+
+    corruptedDer[corruptedDer.length - 1] =
+      ((corruptedDer.at(-1) ?? 0) + 1) % 256;
+    assert.isTrue(Option.isNone(decodePublicKey(Base64.encode(corruptedDer))));
+
+    const wrongOidDer = new Uint8Array(spkiDer);
+    wrongOidDer[22] = 0x08;
+    assert.isTrue(Option.isNone(decodePublicKey(Base64.encode(wrongOidDer))));
+
+    const stored = decodeStoredSendGridCreds({
+      apiKey: "test-sg-aaaa",
+      webhookPublicKey: spkiBase64,
+    });
+
+    assert.isTrue(Option.isSome(stored));
   });
 });

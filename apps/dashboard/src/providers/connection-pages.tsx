@@ -42,6 +42,8 @@ const SENDER_DESCRIPTION = {
     "Who email sent through this connection is from. It must use a verified sending domain in your Mailtrap account.",
   postmark:
     "Who email sent through this connection is from. It must use a sender signature or domain verified in Postmark.",
+  sendgrid:
+    "Who email sent through this connection is from. It must use an authenticated domain or verified sender in SendGrid.",
   ses: "Who email sent through this connection is from. It must be an address or domain verified in SES.",
   smtp: "Who email sent through this connection is from. Your provider must allow this address.",
 } as const;
@@ -231,6 +233,10 @@ const editDescription = (connection: ProviderConnection | undefined) => {
 
   if (connection?.provider === "postmark") {
     return "Changing the Message Stream ID asks for the Postmark Server API token again.";
+  }
+
+  if (connection?.provider === "sendgrid") {
+    return "Change this connection’s display name, sender, sending rate, or rotate its SendGrid API key.";
   }
 
   return connection?.signsIn === true

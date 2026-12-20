@@ -1,0 +1,1 @@
+ALTER TABLE "provider_connections" DROP CONSTRAINT "provider_connections_provider_check", ADD CONSTRAINT "provider_connections_provider_check" CHECK ("provider" in ('smtp', 'ses', 'mailgun', 'mailtrap', 'postmark', 'sendgrid'));

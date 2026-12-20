@@ -434,6 +434,18 @@ export type {
   VerifiedPostmarkWebhook,
 } from "./postmark-provider.ts";
 
+export { SendGridProvider } from "./sendgrid-provider.ts";
+
+export type {
+  SendGridConfiguredWebhooks,
+  SendGridConfigureWebhooksInput,
+  SendGridInspectInput,
+  SendGridSettings,
+  SendGridVerifyWebhookInput,
+  VerifiedSendGridWebhook,
+  VerifiedSendGridWebhookItem,
+} from "./sendgrid-provider.ts";
+
 export { SesProvider } from "./ses-provider.ts";
 
 export type { SesSettings } from "./ses-provider.ts";
@@ -446,6 +458,7 @@ export {
   configureMailgunWebhooks,
   configureMailtrapWebhooks,
   configurePostmarkWebhooks,
+  configureSendGridWebhooks,
   createPostmarkBroadcastStream,
   createProviderConnection,
   createSesDomainIdentity,
@@ -458,6 +471,7 @@ export {
   saveMailgunWebhookSigningKey,
   saveMailtrapWebhookSigningSecret,
   savePostmarkWebhookSecret,
+  saveSendGridWebhookPublicKey,
   sendTestEmail,
   updateProviderConnection,
 } from "./provider-connections.ts";
@@ -564,6 +578,14 @@ export {
 } from "./postmark-notifications.ts";
 
 export { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
+
+export {
+  receiveSendGridNotification,
+  sendGridNotificationsUrl,
+  verifySendGridNotificationsToken,
+} from "./sendgrid-notifications.ts";
+
+export { InvalidSendGridWebhook } from "./invalid-sendgrid-webhook.ts";
 
 export {
   receiveSesNotification,

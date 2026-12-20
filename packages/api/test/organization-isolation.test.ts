@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+
 import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import {
@@ -974,6 +976,28 @@ const TENANT_ENDPOINTS = {
         params: { organizationId, providerConnectionId },
         payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
       }),
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.sendGridNotificationsUrl({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/setup":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.configureSendGridWebhooks({
+        params: { organizationId, providerConnectionId },
+      }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.saveSendGridPublicKey({
+        params: { organizationId, providerConnectionId },
+        payload: {
+          webhookPublicKey: Redacted.make(
+            generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+              .publicKey.export({ format: "der", type: "spki" })
+              .toString("base64")
+          ),
+        },
+      }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
       client.providerConnections.sesNotificationsUrl({
@@ -1579,6 +1603,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             },
           });
 
+          const foreignSendGrid = yield* owner.providerConnections.create({
+            params: { organizationId: target.organizationId },
+            payload: {
+              autoConfigureWebhook: false,
+              credentials: { apiKey: Redacted.make("test-sg-aaaa") },
+              from: { email: "hello@acme.example" },
+              name: "SendGrid",
+              provider: "sendgrid",
+            },
+          });
+
           const notificationsUrl = yield* outsider.providerConnections
             .sesNotificationsUrl({
               params: { ...params, providerConnectionId: foreignSes.id },
@@ -1651,6 +1686,31 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const sendGridUrl = yield* outsider.providerConnections
+            .sendGridNotificationsUrl({
+              params: { ...params, providerConnectionId: foreignSendGrid.id },
+            })
+            .pipe(Effect.flip);
+
+          const sendGridSetup = yield* outsider.providerConnections
+            .configureSendGridWebhooks({
+              params: { ...params, providerConnectionId: foreignSendGrid.id },
+            })
+            .pipe(Effect.flip);
+
+          const sendGridKeySave = yield* outsider.providerConnections
+            .saveSendGridPublicKey({
+              params: { ...params, providerConnectionId: foreignSendGrid.id },
+              payload: {
+                webhookPublicKey: Redacted.make(
+                  generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+                    .publicKey.export({ format: "der", type: "spki" })
+                    .toString("base64")
+                ),
+              },
+            })
+            .pipe(Effect.flip);
+
           const connections = yield* outsider.providerConnections.list({
             params,
           });
@@ -1682,11 +1742,17 @@ layer(TestApp, { timeout: "2 minutes" })(
             postmarkWebhookSecret._tag,
             "ProviderConnectionNotFound"
           );
+          assert.strictEqual(sendGridUrl._tag, "ProviderConnectionNotFound");
+          assert.strictEqual(sendGridSetup._tag, "ProviderConnectionNotFound");
+          assert.strictEqual(
+            sendGridKeySave._tag,
+            "ProviderConnectionNotFound"
+          );
           assert.lengthOf(
             yield* owner.providerConnections.list({
               params: { organizationId: target.organizationId },
             }),
-            4
+            5
           );
           assert.deepStrictEqual(
             connections.map((connection) => connection.id),

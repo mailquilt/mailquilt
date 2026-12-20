@@ -20,6 +20,8 @@ export { PostmarkProviderLive } from "./postmark.ts";
 
 export { QueueWorkersLive } from "./queue.ts";
 
+export { SendGridProviderLive } from "./sendgrid.ts";
+
 export { SesProviderLive } from "./ses.ts";
 
 export { SmtpProviderLive } from "./smtp.ts";

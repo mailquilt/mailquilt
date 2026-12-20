@@ -85,6 +85,13 @@ const whereItSends = (connection: ProviderConnection) => {
     };
   }
 
+  if (connection.provider === "sendgrid") {
+    return {
+      host: "api.sendgrid.com",
+      server: "SendGrid (api.sendgrid.com)",
+    };
+  }
+
   return {
     host: connection.smtp.host,
     server: `${connection.smtp.host}:${connection.smtp.port}`,
@@ -258,6 +265,40 @@ const sendFailure = (
     };
 
     return { ...postmarkByReason[reason], detail } satisfies Failure;
+  }
+
+  if (connection.provider === "sendgrid") {
+    const sendGridByReason: typeof byReason = {
+      ...byReason,
+      auth: {
+        ...byReason.auth,
+        fix: "Check the SendGrid API key and confirm it has the Mail Send (mail.send) permission.",
+        title: "SendGrid refused the API key",
+      },
+      failed: {
+        ...byReason.failed,
+        detailLabel: "What went wrong",
+        fix: "It may still arrive. Check the inbox before you send again.",
+        title: "SendGrid didn’t confirm it sent the email",
+      },
+      rejected: {
+        ...byReason.rejected,
+        fix: "Check that the sender address uses an authenticated domain or verified single sender in SendGrid.",
+        title: "SendGrid refused the email",
+      },
+      unavailable: {
+        canEdit: false,
+        detailLabel: "What went wrong",
+        fix: "SendGrid is temporarily unavailable or rate limiting requests. Try again shortly.",
+        title: "SendGrid couldn’t accept the email right now",
+      },
+      unreachable: {
+        ...byReason.unreachable,
+        fix: "Check that this Mailquilt server can reach api.sendgrid.com.",
+      },
+    };
+
+    return { ...sendGridByReason[reason], detail } satisfies Failure;
   }
 
   const sesByReason: typeof byReason = {

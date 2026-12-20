@@ -1,0 +1,32 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7d88f1cf-65d5-4f11-ab85-44c2aab856d1",
+  "prevIds": ["302f3724-83c4-4f15-b0da-d8617faa4248"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.provider"
+      ],
+      "sqlHash": "620d6054f40da1df"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_provider_check\"]",
+      "set": {
+        "value": "\"provider\" in ('smtp', 'ses', 'mailgun', 'mailtrap', 'postmark', 'sendgrid')"
+      }
+    }
+  ]
+}

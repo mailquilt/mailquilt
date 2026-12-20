@@ -995,4 +995,49 @@ describe("providers page", () => {
       `/providers/${postmark.id}/bounces`
     );
   });
+
+  it("shows SendGrid connection details and offers Bounces and complaints in its actions menu", async () => {
+    const sendgrid = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@sg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02y",
+      name: "SendGrid Primary",
+      provider: "sendgrid",
+      sendgrid: {
+        webhookConfigured: true,
+        webhookId: "wh_sg_1",
+      },
+    };
+
+    withConnections([sendgrid]);
+    renderPage();
+
+    const sendgridLabel = await screen.findByText("SendGrid Primary");
+    const row = sendgridLabel.closest("tr");
+
+    expect(row).not.toBeNull();
+    expect(
+      missingFrom(row ?? document.body, [
+        "SendGrid Primary",
+        "SendGrid, connected",
+        "SendGrid (api.sendgrid.com)",
+        "HTTPS, with an API key",
+      ])
+    ).toStrictEqual([]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for SendGrid Primary" })
+    );
+
+    const bouncesItem = await screen.findByRole("menuitem", {
+      name: "Bounces and complaints",
+    });
+
+    expect(bouncesItem.getAttribute("href")).toBe(
+      `/providers/${sendgrid.id}/bounces`
+    );
+  });
 });

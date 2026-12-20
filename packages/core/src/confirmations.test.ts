@@ -39,6 +39,7 @@ import { PublicPagesUrl } from "./public-pages-url.ts";
 import { QUEUE_RETRIES } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SendDeferred } from "./send-deferred.ts";
+import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
@@ -192,6 +193,7 @@ describe(sendConfirmationEmail, () => {
           updateMailgunWebhookConfig: unused,
           updateMailtrapWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
           withCredentials: (id) => {
             const found = connections.get(id);
 
@@ -233,7 +235,8 @@ describe(sendConfirmationEmail, () => {
               sesLayer,
               Layer.mock(MailgunProvider, {}),
               Layer.mock(MailtrapProvider, {}),
-              Layer.mock(PostmarkProvider, {})
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
             )
           ),
           Effect.forkChild
@@ -284,6 +287,7 @@ describe(sendConfirmationEmail, () => {
           updateMailgunWebhookConfig: unused,
           updateMailtrapWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
           withCredentials: () =>
             Effect.succeed(smtpConnection(CONN_A, "old@acme.example", 60)),
         });
@@ -315,7 +319,8 @@ describe(sendConfirmationEmail, () => {
               sesLayer,
               Layer.mock(MailgunProvider, {}),
               Layer.mock(MailtrapProvider, {}),
-              Layer.mock(PostmarkProvider, {})
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
             )
           ),
           Effect.forkChild
@@ -364,6 +369,7 @@ describe(sendConfirmationEmail, () => {
           updateMailgunWebhookConfig: unused,
           updateMailtrapWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
         });
 
@@ -394,7 +400,8 @@ describe(sendConfirmationEmail, () => {
               sesLayer,
               Layer.mock(MailgunProvider, {}),
               Layer.mock(MailtrapProvider, {}),
-              Layer.mock(PostmarkProvider, {})
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
             )
           )
         );
@@ -434,6 +441,7 @@ describe(sendConfirmationEmail, () => {
           updateMailgunWebhookConfig: unused,
           updateMailtrapWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
         });
 
@@ -459,7 +467,8 @@ describe(sendConfirmationEmail, () => {
               sesLayer,
               Layer.mock(MailgunProvider, {}),
               Layer.mock(MailtrapProvider, {}),
-              Layer.mock(PostmarkProvider, {})
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
             )
           )
         );
@@ -541,6 +550,7 @@ const basePorts = (overrides: {
     Layer.mock(MailgunProvider, {}),
     Layer.mock(MailtrapProvider, {}),
     Layer.mock(PostmarkProvider, {}),
+    Layer.mock(SendGridProvider, {}),
     overrides.smtp ?? Layer.mock(SmtpProvider, {})
   );
 

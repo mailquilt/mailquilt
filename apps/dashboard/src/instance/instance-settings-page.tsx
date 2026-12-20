@@ -226,7 +226,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (
   failure: Error | null,
-  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark"
+  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark" | "sendgrid"
 ) =>
   serverFailureMessage(
     failure,
@@ -248,7 +248,8 @@ const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
   if (
     result.provider === "mailgun" ||
     result.provider === "mailtrap" ||
-    result.provider === "postmark"
+    result.provider === "postmark" ||
+    result.provider === "sendgrid"
   ) {
     throw new Error(
       `${result.provider} is not supported as an account-email provider.`

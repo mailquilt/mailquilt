@@ -30,6 +30,11 @@ import {
   ProviderInspectionResult,
   ProviderSetupSessionIdSchema,
   SenderInput,
+  SendGridConnection,
+  SendGridCredentials,
+  SendGridNotificationsUrl,
+  SendGridWebhookPublicKeyInput,
+  SendGridWebhookSetupResult,
   SesConfigurationSetName,
   SesCreatedIdentity,
   SesCredentials,
@@ -238,6 +243,24 @@ const InspectPostmarkConnection = Schema.Struct({
   provider: Schema.Literal("postmark"),
 });
 
+const NewSendGridConnection = Schema.Struct({
+  autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
+  credentials: SendGridCredentials,
+  ...connectionBasics,
+  provider: Schema.Literal("sendgrid"),
+});
+
+const SendGridConnectionChanges = Schema.Struct({
+  credentials: Schema.optionalKey(SendGridCredentials),
+  ...connectionBasics,
+  provider: Schema.Literal("sendgrid"),
+});
+
+const InspectSendGridConnection = Schema.Struct({
+  credentials: SendGridCredentials,
+  provider: Schema.Literal("sendgrid"),
+});
+
 const InspectSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
   provider: Schema.Literal("smtp"),
@@ -329,6 +352,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           NewMailgunConnection,
           NewMailtrapConnection,
           NewPostmarkConnection,
+          NewSendGridConnection,
         ]),
         success: ProviderConnectionSchema.pipe(HttpApiSchema.status(201)),
       }
@@ -356,6 +380,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           MailgunConnectionChanges,
           MailtrapConnectionChanges,
           PostmarkConnectionChanges,
+          SendGridConnectionChanges,
         ]),
         success: ProviderConnectionSchema,
       }
@@ -633,6 +658,64 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
     )
   )
   .add(
+    HttpApiEndpoint.get(
+      "sendGridNotificationsUrl",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SendGridNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "configureSendGridWebhooks",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/setup",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SendGridWebhookSetupResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveSendGridPublicKey",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: SendGridWebhookPublicKeyInput,
+        success: SendGridConnection,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.post(
       "createSesSetupSession",
       "/organizations/:organizationId/ses-setup-sessions",
@@ -692,6 +775,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           InspectMailgunConnection,
           InspectMailtrapConnection,
           InspectPostmarkConnection,
+          InspectSendGridConnection,
           InspectSmtpConnection,
         ]),
         success: ProviderInspectionResult,

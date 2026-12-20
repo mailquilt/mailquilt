@@ -19,12 +19,14 @@ import {
   PostmarkAccount,
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
+  SendGridAccount,
   SesAccount,
   SmtpCredentials,
   SmtpServer,
   StoredMailgunCredentials,
   StoredMailtrapCredentials,
   StoredPostmarkCredentials,
+  StoredSendGridCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
@@ -47,7 +49,14 @@ import { providerConnections, sendSlots } from "./schema.ts";
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["ses", "smtp", "mailgun", "mailtrap", "postmark"])
+  Schema.Literals([
+    "ses",
+    "smtp",
+    "mailgun",
+    "mailtrap",
+    "postmark",
+    "sendgrid",
+  ])
 );
 
 const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
@@ -95,6 +104,22 @@ const PostmarkCredentialsJson = Schema.fromJsonString(
 const encodePostmarkCredentials = Schema.encodeEffect(PostmarkCredentialsJson);
 
 const decodePostmarkCredentials = Schema.decodeEffect(PostmarkCredentialsJson);
+
+const StoredSendGridAccountJson = Schema.toCodecJson(SendGridAccount);
+
+const decodeStoredSendGridAccountJson = Schema.decodeUnknownEffect(
+  StoredSendGridAccountJson
+);
+
+const encodeSendGridAccount = Schema.encodeEffect(SendGridAccount);
+
+const SendGridCredentialsJson = Schema.fromJsonString(
+  StoredSendGridCredentials
+);
+
+const encodeSendGridCredentials = Schema.encodeEffect(SendGridCredentialsJson);
+
+const decodeSendGridCredentials = Schema.decodeEffect(SendGridCredentialsJson);
 
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
@@ -161,6 +186,10 @@ type NewCredentials =
   | {
       readonly provider: "postmark";
       readonly credentials: typeof StoredPostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly credentials: typeof StoredSendGridCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
@@ -197,6 +226,15 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       : Option.some<NewCredentials>({
           credentials: changes.credentials,
           provider: "postmark",
+        });
+  }
+
+  if (changes.provider === "sendgrid") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "sendgrid",
         });
   }
 
@@ -238,6 +276,13 @@ const settingsOf = (target: Target) =>
       });
     }
 
+    if (target.provider === "sendgrid") {
+      return yield* encodeSendGridAccount({
+        webhookConfigured: target.sendgrid?.webhookConfigured ?? false,
+        webhookId: target.sendgrid?.webhookId ?? null,
+      });
+    }
+
     return yield* encodeServer(target.smtp);
   }).pipe(Effect.orDie);
 
@@ -262,6 +307,12 @@ const credentialsJsonOf = (target: NewCredentials) =>
       if (target.provider === "postmark") {
         return Option.some(
           yield* encodePostmarkCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "sendgrid") {
+        return Option.some(
+          yield* encodeSendGridCredentials(target.credentials)
         );
       }
 
@@ -358,6 +409,13 @@ const toConnection = (row: ConnectionRow) =>
       return yield* decodeConnection({
         ...basics,
         postmark: yield* decodeStoredPostmarkAccountJson(row.settings),
+      });
+    }
+
+    if (row.provider === "sendgrid") {
+      return yield* decodeConnection({
+        ...basics,
+        sendgrid: yield* decodeStoredSendGridAccountJson(row.settings),
       });
     }
 
@@ -691,6 +749,96 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const preserveSendGridWebhookOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<
+        ProviderConnectionChanges,
+        { readonly provider: "sendgrid" }
+      >,
+      initialSettings: typeof SendGridAccount.Encoded,
+      initialEntered: Option.Option<NewCredentials>
+    ) =>
+      Effect.gen(function* preserveSendGridState() {
+        const [existing] = yield* db
+          .select({
+            credentials: providerConnections.credentials,
+            credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        if (existing === undefined || existing.provider !== "sendgrid") {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        const existingAccount = yield* decodeStoredSendGridAccountJson(
+          existing.settings
+        ).pipe(Effect.orDie);
+
+        let entered = initialEntered;
+
+        let webhookConfigured =
+          changes.sendgrid?.webhookConfigured ??
+          existingAccount.webhookConfigured;
+
+        const webhookId =
+          changes.sendgrid?.webhookId === undefined
+            ? existingAccount.webhookId
+            : changes.sendgrid.webhookId;
+
+        if (
+          changes.credentials !== "keep" &&
+          changes.credentials.webhookPublicKey === undefined &&
+          existing.credentials !== null &&
+          existing.credentialsKeyVersion !== null
+        ) {
+          const openedExisting = yield* cipher
+            .open(
+              {
+                keyVersion: existing.credentialsKeyVersion,
+                value: existing.credentials,
+              },
+              sealedFor(organization, id)
+            )
+            .pipe(
+              Effect.flatMap((json) =>
+                withoutCredentials(
+                  decodeSendGridCredentials(Redacted.value(json))
+                )
+              ),
+              Effect.asSome,
+              Effect.catchTag("CredentialsUnreadable", () => Effect.succeedNone)
+            );
+
+          if (
+            Option.isSome(openedExisting) &&
+            openedExisting.value.webhookPublicKey !== undefined
+          ) {
+            entered = Option.some<NewCredentials>({
+              credentials: {
+                apiKey: changes.credentials.apiKey,
+                webhookPublicKey: openedExisting.value.webhookPublicKey,
+              },
+              provider: "sendgrid",
+            });
+          } else if (Option.isNone(openedExisting)) {
+            webhookConfigured = changes.sendgrid?.webhookConfigured ?? false;
+          }
+        }
+
+        const settings = yield* encodeSendGridAccount({
+          webhookConfigured,
+          webhookId,
+        }).pipe(Effect.orDie);
+
+        return { entered, settings };
+      });
+
     return {
       all: Effect.gen(function* allConnections() {
         const organization = yield* currentOrganizationId;
@@ -762,7 +910,8 @@ export const ProviderConnectionsLive = Layer.effect(
                   (connection.provider === "ses" ||
                     connection.provider === "mailgun" ||
                     connection.provider === "mailtrap" ||
-                    connection.provider === "postmark") &&
+                    connection.provider === "postmark" ||
+                    connection.provider === "sendgrid") &&
                   connection.reservedId !== undefined
                     ? connection.reservedId
                     : yield* newProviderConnectionId.pipe(
@@ -1080,6 +1229,24 @@ export const ProviderConnectionsLive = Layer.effect(
                     );
                   }
 
+                  if (changes.provider === "sendgrid") {
+                    return Effect.flatMap(
+                      encodeSendGridAccount({
+                        webhookConfigured:
+                          changes.sendgrid?.webhookConfigured ?? false,
+                        webhookId: changes.sendgrid?.webhookId ?? null,
+                      }).pipe(Effect.orDie),
+                      (encoded) =>
+                        preserveSendGridWebhookOnUpdate(
+                          organization,
+                          id,
+                          changes,
+                          encoded,
+                          initialEntered
+                        )
+                    );
+                  }
+
                   return Effect.map(settingsOf(changes), (resolved) => ({
                     entered: initialEntered,
                     settings: resolved,
@@ -1123,6 +1290,10 @@ export const ProviderConnectionsLive = Layer.effect(
 
                   if (changes.provider === "postmark") {
                     return sql`${providerConnections.settings}->>'messageStream' = ${changes.postmark.messageStream}`;
+                  }
+
+                  if (changes.provider === "sendgrid") {
+                    return sql`true`;
                   }
 
                   return sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
@@ -1485,6 +1656,108 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      updateSendGridWebhookConfig: (id, config) =>
+        Effect.gen(function* updateSendGridWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateWebhookInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [row] = yield* db
+                  .select({
+                    ...connectionColumns,
+                    credentials: providerConnections.credentials,
+                    credentialsKeyVersion:
+                      providerConnections.credentialsKeyVersion,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  row.provider !== "sendgrid" ||
+                  row.credentials === null ||
+                  row.credentialsKeyVersion === null
+                ) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const existingJson = Redacted.value(
+                  yield* cipher.open(
+                    {
+                      keyVersion: row.credentialsKeyVersion,
+                      value: row.credentials,
+                    },
+                    sealedFor(organization, id)
+                  )
+                );
+
+                const existingCredentials = yield* withoutCredentials(
+                  decodeSendGridCredentials(existingJson)
+                );
+
+                const existingAccount = yield* decodeStoredSendGridAccountJson(
+                  row.settings
+                ).pipe(Effect.orDie);
+
+                const sealed = yield* sealedColumns(organization, id, {
+                  credentials: {
+                    apiKey: existingCredentials.apiKey,
+                    webhookPublicKey: config.webhookPublicKey,
+                  },
+                  provider: "sendgrid",
+                });
+
+                const updatedSettings = yield* encodeSendGridAccount({
+                  webhookConfigured: config.webhookConfigured,
+                  webhookId:
+                    config.webhookId === undefined
+                      ? existingAccount.webhookId
+                      : config.webhookId,
+                }).pipe(Effect.orDie);
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...sealed,
+                    settings: updatedSettings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const decoded = yield* toConnection(updated);
+
+                if (decoded.provider !== "sendgrid") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated SendGrid connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       withCredentials: (id) =>
         Effect.gen(function* connectionWithCredentials() {
           const organization = yield* currentOrganizationId;
@@ -1570,6 +1843,18 @@ export const ProviderConnectionsLive = Layer.effect(
               connection,
               credentials,
               provider: "postmark",
+            } satisfies ProviderConnectionWithCredentials;
+          }
+
+          if (connection.provider === "sendgrid") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(Effect.fromOption(json), decodeSendGridCredentials)
+            );
+
+            return {
+              connection,
+              credentials,
+              provider: "sendgrid",
             } satisfies ProviderConnectionWithCredentials;
           }
 

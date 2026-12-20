@@ -8,8 +8,10 @@ import {
 import {
   InsufficientRole,
   MAX_CREDENTIAL_LENGTH,
+  normalizeSendGridWebhookPublicKey,
   ProviderConnectionNotFound,
   SendFailed,
+  SendGridWebhookPublicKey,
   SignInRequired,
 } from "@repo/domain";
 import type {
@@ -22,10 +24,12 @@ import type {
   PostmarkWebhookSetupResult,
   ProviderConnection,
   ProviderConnectionId,
+  SendGridConnection,
+  SendGridWebhookSetupResult,
   SesConnection,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Redacted } from "effect";
+import { Option, Redacted, Schema } from "effect";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -50,6 +54,7 @@ import {
   useConfigureMailgunWebhooks,
   useConfigureMailtrapWebhooks,
   useConfigurePostmarkWebhooks,
+  useConfigureSendGridWebhooks,
   useMailgunNotificationsUrl,
   useMailtrapNotificationsUrl,
   usePostmarkNotificationsUrl,
@@ -57,6 +62,8 @@ import {
   useSaveMailgunSigningKey,
   useSaveMailtrapSigningSecret,
   useSavePostmarkWebhookSecret,
+  useSaveSendGridPublicKey,
+  useSendGridNotificationsUrl,
   useSesNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
@@ -187,6 +194,10 @@ const AddressFailed = ({
 
 const HEADER_SAFE_CREDENTIAL = /^[\u0020-\u007E]+$/u;
 
+const decodeSendGridWebhookPublicKey = Schema.decodeUnknownOption(
+  SendGridWebhookPublicKey
+);
+
 const SIGNING_KEY_FIELD =
   "w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg";
 
@@ -196,6 +207,28 @@ const mailgunWebhooksConsoleUrl = (domain: string) =>
 const MAILTRAP_WEBHOOKS_CONSOLE_URL = "https://mailtrap.io/sending/webhooks";
 
 const POSTMARK_SERVERS_URL = "https://account.postmarkapp.com/servers";
+
+const SENDGRID_EVENT_WEBHOOKS_URL =
+  "https://app.sendgrid.com/settings/mail_settings";
+
+const sendGridPublicKeyIssue = (value: string) => {
+  const normalized = normalizeSendGridWebhookPublicKey(value);
+
+  if (normalized === "") {
+    return { message: "Enter the SendGrid Event Webhook verification key." };
+  }
+
+  if (normalized.length > MAX_CREDENTIAL_LENGTH) {
+    return { message: `Use at most ${MAX_CREDENTIAL_LENGTH} characters.` };
+  }
+
+  return Option.isSome(decodeSendGridWebhookPublicKey(value))
+    ? undefined
+    : {
+        message:
+          "Enter a valid base64 or PEM-encoded SendGrid ECDSA public key.",
+      };
+};
 
 const signingSecretIssue = (value: string, label: string) => {
   const trimmed = value.trim();
@@ -242,7 +275,8 @@ const NotificationsAddress = ({
     | ReturnType<typeof useSesNotificationsUrl>
     | ReturnType<typeof useMailgunNotificationsUrl>
     | ReturnType<typeof useMailtrapNotificationsUrl>
-    | ReturnType<typeof usePostmarkNotificationsUrl>;
+    | ReturnType<typeof usePostmarkNotificationsUrl>
+    | ReturnType<typeof useSendGridNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
@@ -1085,6 +1119,224 @@ const PostmarkBounces = ({
   );
 };
 
+const SendGridBounces = ({
+  address,
+  connection,
+  organization,
+}: {
+  address: ReturnType<typeof useSendGridNotificationsUrl>;
+  connection: SendGridConnection;
+  organization: Organization;
+}) => {
+  const configure = useConfigureSendGridWebhooks(
+    organization.id,
+    connection.id
+  );
+
+  const saveKey = useSaveSendGridPublicKey(organization.id, connection.id);
+  const confirmations = useConfirmationToast();
+
+  const [setupOutcome, setSetupOutcome] =
+    useState<typeof SendGridWebhookSetupResult.Type>();
+
+  const form = useForm({
+    defaultValues: { webhookPublicKey: "" },
+    onSubmit: ({ formApi, value }) => {
+      if (saveKey.isPending) {
+        return;
+      }
+
+      setSetupOutcome(undefined);
+      saveKey.mutate(
+        Redacted.make(
+          normalizeSendGridWebhookPublicKey(value.webhookPublicKey)
+        ),
+        {
+          onSuccess: () => {
+            formApi.reset();
+            confirmations.add({
+              title: "Saved SendGrid ECDSA verification key",
+            });
+          },
+        }
+      );
+    },
+  });
+
+  const handleAutoSetup = () => {
+    if (configure.isPending) {
+      return;
+    }
+
+    setSetupOutcome(undefined);
+    configure.mutate(undefined, {
+      onSuccess: (result) => {
+        setSetupOutcome(result);
+
+        if (result.webhookConfigured) {
+          confirmations.add({
+            title: "SendGrid Event Webhook configured",
+          });
+        }
+      },
+    });
+  };
+
+  if (connection.sendgrid.webhookConfigured) {
+    return (
+      <section
+        aria-labelledby="sendgrid-webhook-status"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="sr-only" id="sendgrid-webhook-status">
+            SendGrid Event Webhook status
+          </h2>
+          <DoneLine>Signed Event Webhook configured</DoneLine>
+          <Badge variant="outline">ECDSA verified</Badge>
+        </div>
+        <p className={`max-w-[42rem] ${BODY}`}>
+          SendGrid sends bounce, dropped, and spam report events to this
+          connection’s signed webhook URL. Mailquilt checks every payload’s
+          ECDSA P-256 signature and timestamp before recording it.
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Checking webhook…"
+              : "Re-check or repair webhook"}
+          </Button>
+          <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
+            Open SendGrid Event Webhooks
+          </ConsoleLink>
+        </div>
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring SendGrid webhooks",
+              "SendGrid"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic repair couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby="sendgrid-manual-setup"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="sendgrid-manual-setup"
+        >
+          Manual webhook setup
+        </h2>
+        <Badge variant="outline">ECDSA key needed</Badge>
+      </div>
+      <p className={`max-w-[42rem] ${BODY}`}>
+        In SendGrid Mail Settings → Event Webhook, set the HTTP Post URL below,
+        enable Bounced, Dropped, and Spam Reports, turn on Signed Event Webhook
+        Requests, then paste the ECDSA verification key here.
+      </p>
+      <NotificationsAddress address={address} />
+      <form
+        className="flex flex-col gap-3 pt-1"
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          name="webhookPublicKey"
+          validators={{
+            onSubmit: ({ value }) => sendGridPublicKeyIssue(value),
+          }}
+        >
+          {(field) => (
+            <PasswordField
+              autoComplete="new-password"
+              className={SIGNING_KEY_FIELD}
+              field={field}
+              label="SendGrid ECDSA verification key"
+              size="base"
+            />
+          )}
+        </form.Field>
+        {saveKey.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              saveKey.error,
+              "Saving the SendGrid webhook verification key",
+              "SendGrid"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {configure.isError ? (
+          <Banner
+            role="alert"
+            title={webhookActionError(
+              configure.error,
+              "Configuring SendGrid webhooks",
+              "SendGrid"
+            )}
+            variant="error"
+          />
+        ) : null}
+        {setupOutcome !== undefined &&
+        !setupOutcome.webhookConfigured &&
+        setupOutcome.reason !== null ? (
+          <Banner
+            description={setupOutcome.reason}
+            role="alert"
+            title="Automatic setup couldn’t finish"
+            variant="alert"
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+            {saveKey.isPending ? "Saving…" : "Save verification key"}
+          </Button>
+          <Button
+            aria-disabled={configure.isPending || undefined}
+            onClick={handleAutoSetup}
+            type="button"
+            variant="secondary"
+          >
+            {configure.isPending
+              ? "Setting up webhook…"
+              : "Try automatic setup"}
+          </Button>
+          <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
+            Open SendGrid Event Webhooks
+          </ConsoleLink>
+        </div>
+      </form>
+    </section>
+  );
+};
+
 const BOUNCES_HEADER_DESCRIPTION: Record<
   Exclude<ProviderConnection["provider"], "smtp">,
   string
@@ -1095,6 +1347,8 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
     "Mailquilt verifies Mailtrap bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
   postmark:
     "Mailquilt verifies Postmark bounce and spam complaint webhooks with a secret header so addresses that bounce or complain stop getting Campaigns.",
+  sendgrid:
+    "Mailquilt verifies SendGrid Event Webhooks with ECDSA P-256 so addresses that bounce or complain stop getting Campaigns.",
   ses: "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.",
 };
 
@@ -1155,6 +1409,7 @@ const BouncesBody = ({
   mailtrapAddress,
   organization,
   postmarkAddress,
+  sendGridAddress,
   sesAddress,
 }: {
   canManage: boolean;
@@ -1164,6 +1419,7 @@ const BouncesBody = ({
   mailtrapAddress: ReturnType<typeof useMailtrapNotificationsUrl>;
   organization: Organization;
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
+  sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
 }) => {
   if (connections.data === undefined) {
@@ -1190,8 +1446,8 @@ const BouncesBody = ({
   if (connection.provider === "smtp") {
     return (
       <NotHere
-        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Mailtrap, and Postmark.`}
-        title="This page is for Amazon SES, Mailgun, Mailtrap, and Postmark connections"
+        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid.`}
+        title="This page is for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid connections"
       />
     );
   }
@@ -1224,6 +1480,16 @@ const BouncesBody = ({
       return (
         <PostmarkBounces
           address={postmarkAddress}
+          connection={connection}
+          organization={organization}
+        />
+      );
+    }
+
+    if (connection.provider === "sendgrid") {
+      return (
+        <SendGridBounces
+          address={sendGridAddress}
           connection={connection}
           organization={organization}
         />
@@ -1270,7 +1536,13 @@ const neededNotificationsUrls = (
   canManage: boolean
 ) => {
   if (connection === undefined || !canManage) {
-    return { mailgun: false, mailtrap: false, postmark: false, ses: false };
+    return {
+      mailgun: false,
+      mailtrap: false,
+      postmark: false,
+      sendgrid: false,
+      ses: false,
+    };
   }
 
   return {
@@ -1283,14 +1555,24 @@ const neededNotificationsUrls = (
     postmark:
       connection.provider === "postmark" &&
       !connection.postmark.webhookConfigured,
+    sendgrid:
+      connection.provider === "sendgrid" &&
+      !connection.sendgrid.webhookConfigured,
     ses: connection.provider === "ses",
   };
 };
 
+const isAnyNotificationsUrlLoading = (
+  queries: readonly (readonly [
+    boolean,
+    Parameters<typeof loadingFirstTime>[0],
+  ])[]
+) => queries.some(([needed, query]) => needed && loadingFirstTime(query));
+
 /**
- * How to have an SES, Mailgun, Mailtrap, or Postmark connection's bounces and
- * complaints reach Mailquilt. Waits for the connection and any needed
- * notifications address, and draws once.
+ * How to have an SES, Mailgun, Mailtrap, Postmark, or SendGrid connection's
+ * bounces and complaints reach Mailquilt. Waits for the connection and any
+ * needed notifications address, and draws once.
  */
 export const BouncesPage = ({
   organization,
@@ -1332,11 +1614,19 @@ export const BouncesPage = ({
     { enabled: needed.postmark }
   );
 
-  const addressLoading =
-    (needed.ses && loadingFirstTime(sesAddress)) ||
-    (needed.mailgun && loadingFirstTime(mailgunAddress)) ||
-    (needed.mailtrap && loadingFirstTime(mailtrapAddress)) ||
-    (needed.postmark && loadingFirstTime(postmarkAddress));
+  const sendGridAddress = useSendGridNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    { enabled: needed.sendgrid }
+  );
+
+  const addressLoading = isAnyNotificationsUrlLoading([
+    [needed.ses, sesAddress],
+    [needed.mailgun, mailgunAddress],
+    [needed.mailtrap, mailtrapAddress],
+    [needed.postmark, postmarkAddress],
+    [needed.sendgrid, sendGridAddress],
+  ]);
 
   if (loadingFirstTime(connections) || addressLoading) {
     return <PageAreaLoading label="Loading the connection" />;
@@ -1365,6 +1655,7 @@ export const BouncesPage = ({
           mailtrapAddress={mailtrapAddress}
           organization={organization}
           postmarkAddress={postmarkAddress}
+          sendGridAddress={sendGridAddress}
           sesAddress={sesAddress}
         />
       </div>
