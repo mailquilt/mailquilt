@@ -43,7 +43,6 @@ import type {
   SesNotifications,
   SesSetupConfig,
   CloudflareDns,
-  CloudflareEmailProvider,
   SesProvider,
   SmtpProvider,
   Storage,
@@ -55,7 +54,6 @@ import type {
   AddressVerifierOutbox,
   DnsZone,
   CloudflareDnsOutbox,
-  CloudflareEmailOutbox,
   InMemoryStorage,
   SesOutbox,
   SmtpOutbox,
@@ -69,7 +67,6 @@ import {
   QueueInbox,
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
-  RecordingCloudflareEmailProviderLive,
   RecordingSesProviderLive,
   RecordingSmtpProviderLive,
   recordingTelemetryLayer,
@@ -145,8 +142,6 @@ type Fakes =
   | SesOutbox
   | CloudflareDns
   | CloudflareDnsOutbox
-  | CloudflareEmailProvider
-  | CloudflareEmailOutbox
   | SesNotifications
   | SesSetupConfig
   | Queue
@@ -484,7 +479,6 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingCloudflareDnsLive,
-          RecordingCloudflareEmailProviderLive,
           sesNotificationsFor(snsSigner),
           sesSetupConfigLayer(),
           InProcessQueueLive,

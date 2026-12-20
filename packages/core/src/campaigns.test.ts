@@ -35,7 +35,6 @@ import {
   sendCampaign,
 } from "./campaigns.ts";
 import type { CampaignBatch, RecipientOutcome } from "./campaigns.ts";
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Confirmations } from "./confirmations.ts";
 import { ContactImports } from "./contact-imports.ts";
 import { CurrentOrganization } from "./current-organization.ts";
@@ -247,7 +246,6 @@ const commonBatchLayers = Layer.mergeAll(
     sign: () => Effect.succeed("signed-token"),
     verify: unused,
   }),
-  Layer.succeed(CloudflareEmailProvider, { inspect: unused, send: unused }),
   Layer.succeed(Confirmations, {
     confirm: unused,
     confirmationOf: unused,

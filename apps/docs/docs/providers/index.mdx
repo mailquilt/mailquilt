@@ -1,30 +1,22 @@
 ---
 title: Provider Connections
-description: How Mailquilt sends Campaigns through your own Amazon SES, SMTP, or Cloudflare Email (beta) Provider Connections with encrypted credentials and per-connection throttling.
+description: How Mailquilt sends Campaigns through your own Amazon SES or SMTP Provider Connections with encrypted credentials and per-connection throttling.
 sidebar:
   label: Overview
 ---
 
-Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account, SMTP server, or Cloudflare Email (beta) account—and pays the Provider directly at its wholesale rate.
+Mailquilt never operates shared sending infrastructure. Every Organization connects one or more **Provider Connections**—your own Amazon SES account or SMTP server—and pays the Provider directly at its wholesale rate.
 
 ## Supported Providers
 
-<CardGroup cols={3}>
+<CardGroup cols={2}>
   <Card title="Amazon SES" href="/providers/amazon-ses" icon="cloud">
     1-click CloudFormation setup, automatic `MaxSendRate` throttling, and
     automatic SNS bounce and complaint Suppressions.
   </Card>
   <Card title="SMTP" href="/providers/smtp" icon="mail">
-    One-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, and
-    Microsoft 365, plus any custom SMTP relay.
-  </Card>
-  <Card
-    title="Cloudflare Email (Beta)"
-    href="/providers/cloudflare-email"
-    icon="zap"
-  >
-    Send via Cloudflare's Email Sending REST API with automatic Account ID
-    discovery.
+    One-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare
+    Email, and Microsoft 365, plus any custom SMTP relay.
   </Card>
 </CardGroup>
 
@@ -49,7 +41,7 @@ An Organization can hold several Provider Connections at once:
 Every Provider Connection supports an optional **sending rate** between **`10` and `60,000` emails per minute** (whole numbers). Mailquilt enforces each connection's rate across every Campaign and batch using send slots in PostgreSQL, and sends in batches of up to 100 recipients.
 
 - **Amazon SES:** Leave the sending rate empty to follow your AWS account's live `MaxSendRate` automatically (read via `ses:GetAccount` before each batch; defaults to 1 email/second if your IAM key cannot call `ses:GetAccount`). Set an explicit rate if you want a lower ceiling or if multiple SES connections share one AWS account and Region.
-- **SMTP and Cloudflare Email:** Set an explicit rate whenever your relay enforces a cap (for example `30` emails/minute for Microsoft 365).
+- **SMTP:** Set an explicit rate whenever your relay enforces a cap (for example `30` emails/minute for Microsoft 365).
 - Test emails do not wait for a sending slot and are rate-limited separately to 10 per 10 minutes per user.
 
 ## Credential security
@@ -58,5 +50,5 @@ All Provider Connection credentials are:
 
 - **Encrypted at rest** with AES-256-GCM under your versioned `ENCRYPTION_KEYS`, cryptographically bound to their database row.
 - **Write-only**—no API endpoint or UI screen ever returns a stored secret, password, access key, or API token.
-- **Bound to their destination**—editing an SMTP server's host, port, or encryption, an access-key Amazon SES connection's Region, or a Cloudflare account ID requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES provider instead.)
+- **Bound to their destination**—editing an SMTP server's host, port, or encryption, or an access-key Amazon SES connection's Region requires re-entering credentials (`422 CredentialsRequired`) so a saved secret can never be redirected to another server. (Hosted IAM-role SES connections cannot change Region or Role ARN in place; connect a new SES provider instead.)
 - **Protected by recent sign-in**—creating, editing, deleting, or changing the default on a Provider Connection requires a sign-in within the last 10 minutes (`403 RecentSignInRequired`), logs a security event, and emails Organization owners.

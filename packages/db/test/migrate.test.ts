@@ -35,6 +35,9 @@ const TRACKING_DOMAIN_UNIQUE_MIGRATION =
 const NEXT_DISPATCH_BATCH_MIGRATION =
   "20261220044427_campaign_next_dispatch_batch";
 
+const REMOVE_CLOUDFLARE_EMAIL_MIGRATION =
+  "20261220161910_remove_cloudflare_email_provider";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -1212,6 +1215,121 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
               update campaigns
               set next_dispatch_batch = -1
               where id = 'cmp_draft'
+            `);
+          }).pipe(Effect.provide(client));
+        } finally {
+          rmSync(beforeDir, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "cleans up legacy Cloudflare Email connections and System Mailer rows before tightening provider check constraints",
+    () =>
+      Effect.gen(function* removeCloudflareEmailUpgrade() {
+        const url = yield* emptyDatabase;
+
+        const migrationIndex = MIGRATION_NAMES.indexOf(
+          REMOVE_CLOUDFLARE_EMAIL_MIGRATION
+        );
+
+        assert.isAbove(migrationIndex, 0);
+
+        const beforeDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-before-remove-cf-email-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES.slice(0, migrationIndex)) {
+            cpSync(
+              path.join(MIGRATIONS_DIR, name),
+              path.join(beforeDir, name),
+              { recursive: true }
+            );
+          }
+
+          yield* migrateFromOneReplica(url, beforeDir);
+
+          const client = PgClient.layer({ url: Redacted.make(url) });
+
+          yield* Effect.gen(function* seedLegacyCloudflareEmail() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into organizations (id, name)
+              values ('org_cf', 'Cloudflare Legacy Org')
+            `;
+            yield* sql`
+              insert into provider_connections (id, organization_id, name, provider, from_email, settings, credentials, credentials_key_version)
+              values
+                ('pcn_cf', 'org_cf', 'Legacy Cloudflare', 'cloudflare', 'news@acme.example', '{"accountId":"023e105f4ecef8ad9ca31a8372d0c353"}'::jsonb, 'sealed', 1),
+                ('pcn_smtp', 'org_cf', 'Keep SMTP', 'smtp', 'news@acme.example', '{"host":"smtp.mx.cloudflare.net","port":465,"security":"tls"}'::jsonb, 'sealed', 1)
+            `;
+            yield* sql`
+              insert into instance (id, sign_up, system_mailer_from_name, system_mailer_from_email, system_mailer_provider, system_mailer_settings, system_mailer_credentials, system_mailer_credentials_key_version)
+              values (true, 'invite-only', 'Mailquilt', 'accounts@acme.example', 'cloudflare', '{"accountId":"023e105f4ecef8ad9ca31a8372d0c353"}'::jsonb, 'sealed', 1)
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          yield* Effect.gen(function* verifyCleanupAndConstraints() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const connections = yield* sql<{
+              readonly id: string;
+              readonly provider: string;
+            }>`
+              select id, provider
+              from provider_connections
+              where organization_id = 'org_cf'
+              order by id asc
+            `;
+
+            assert.deepStrictEqual(connections, [
+              { id: "pcn_smtp", provider: "smtp" },
+            ]);
+
+            const [inst] = yield* sql<{
+              readonly system_mailer_credentials: string | null;
+              readonly system_mailer_credentials_key_version: number | null;
+              readonly system_mailer_from_email: string | null;
+              readonly system_mailer_from_name: string | null;
+              readonly system_mailer_provider: string | null;
+              readonly system_mailer_settings: unknown;
+            }>`
+              select
+                system_mailer_from_name,
+                system_mailer_from_email,
+                system_mailer_provider,
+                system_mailer_settings,
+                system_mailer_credentials,
+                system_mailer_credentials_key_version
+              from instance
+            `;
+
+            assert.deepStrictEqual(inst, {
+              system_mailer_credentials: null,
+              system_mailer_credentials_key_version: null,
+              system_mailer_from_email: null,
+              system_mailer_from_name: null,
+              system_mailer_provider: null,
+              system_mailer_settings: null,
+            });
+
+            yield* assertConstraintFails(sql`
+              insert into provider_connections (id, organization_id, name, provider, from_email, settings, credentials, credentials_key_version)
+              values ('pcn_bad', 'org_cf', 'Bad', 'cloudflare', 'news@acme.example', '{}'::jsonb, 'sealed', 1)
+            `);
+
+            yield* assertConstraintFails(sql`
+              update instance
+              set
+                system_mailer_from_email = 'accounts@acme.example',
+                system_mailer_provider = 'cloudflare',
+                system_mailer_settings = '{}'::jsonb,
+                system_mailer_credentials = 'sealed',
+                system_mailer_credentials_key_version = 1
             `);
           }).pipe(Effect.provide(client));
         } finally {

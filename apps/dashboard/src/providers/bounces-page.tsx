@@ -414,15 +414,6 @@ export const BouncesPage = ({
       );
     }
 
-    if (connection.provider === "cloudflare") {
-      return (
-        <NotHere
-          description={`${connection.name} is a Cloudflare Email connection. Cloudflare sends Mailquilt no bounces or complaints: it keeps its own suppression list, and an email to an address on it is recorded as failed.`}
-          title="This page is for Amazon SES connections"
-        />
-      );
-    }
-
     if (connection.provider !== "ses") {
       return (
         <NotHere

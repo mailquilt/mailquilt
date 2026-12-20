@@ -8,7 +8,7 @@ import {
 } from "@repo/domain";
 import type { CampaignId, ListId, OrganizationId } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import { DateTime, Effect, Redacted, Stream } from "effect";
+import { DateTime, Effect, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -22,14 +22,6 @@ import {
   sesSetup,
 } from "./sns-helpers.ts";
 import type { SesOrganization } from "./sns-helpers.ts";
-
-const CLOUDFLARE_ACCOUNT = {
-  cloudflare: { accountId: "0123456789abcdef0123456789abcdef" },
-  credentials: { apiToken: Redacted.make("cf-test-api-token") },
-  from: { email: "hello@acme.example" },
-  name: "Cloudflare Email",
-  provider: "cloudflare",
-} as const;
 
 const SMTP_ACCOUNT = {
   from: { email: "hello@acme.example" },
@@ -466,7 +458,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "gates Sample-first strictly to SES (SMTP and Cloudflare coerce to false) and skips automatically below 200 recipients",
+      "gates Sample-first strictly to SES (SMTP coerces to false) and skips automatically below 200 recipients",
       () =>
         Effect.gen(function* sampleFirstGatingAndThreshold() {
           const owner = yield* sesSetup;
@@ -475,11 +467,6 @@ layer(TestApp, { timeout: "2 minutes" })(
           const smtp = yield* owner.client.providerConnections.create({
             params: owner.params,
             payload: SMTP_ACCOUNT,
-          });
-
-          const cloudflare = yield* owner.client.providerConnections.create({
-            params: owner.params,
-            payload: CLOUDFLARE_ACCOUNT,
           });
 
           const smtpDraft = yield* owner.client.campaigns.create({
@@ -496,21 +483,6 @@ layer(TestApp, { timeout: "2 minutes" })(
           });
 
           assert.isFalse(smtpDraft.sampleFirst);
-
-          const cfDraft = yield* owner.client.campaigns.create({
-            params: owner.params,
-            payload: {
-              excludedListIds: [],
-              from: { email: "news@acme.example" },
-              html: "<p>CF</p>",
-              listIds: [owner.listId],
-              providerConnectionId: cloudflare.id,
-              sampleFirst: true,
-              subject: "Cloudflare sample attempt",
-            },
-          });
-
-          assert.isFalse(cfDraft.sampleFirst);
 
           const smallList = yield* newList(owner, "Small 199");
 

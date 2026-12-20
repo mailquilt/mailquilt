@@ -11,8 +11,6 @@ import type {
 } from "@repo/core";
 import type { OrganizationId } from "@repo/domain";
 import {
-  CloudflareAccount,
-  CloudflareCredentials,
   CredentialsRequired,
   newProviderConnectionId,
   normalizeSenderName,
@@ -43,7 +41,7 @@ import { providerConnections, sendSlots } from "./schema.ts";
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["cloudflare", "ses", "smtp"])
+  Schema.Literals(["ses", "smtp"])
 );
 
 const StoredSesAccountJson = Schema.toCodecJson(
@@ -68,8 +66,6 @@ const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
 
 const SesCredentialsJson = Schema.fromJsonString(StoredSesCredentials);
 
-const CloudflareCredentialsJson = Schema.fromJsonString(CloudflareCredentials);
-
 const encodeSmtpCredentials = Schema.encodeEffect(SmtpCredentialsJson);
 
 const decodeSmtpCredentials = Schema.decodeEffect(SmtpCredentialsJson);
@@ -78,19 +74,9 @@ const encodeSesCredentials = Schema.encodeEffect(SesCredentialsJson);
 
 const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
 
-const encodeCloudflareCredentials = Schema.encodeEffect(
-  CloudflareCredentialsJson
-);
-
-const decodeCloudflareCredentials = Schema.decodeEffect(
-  CloudflareCredentialsJson
-);
-
 const encodeServer = Schema.encodeEffect(SmtpServer);
 
 const encodeAccount = Schema.encodeEffect(SesAccount);
-
-const encodeCloudflareAccount = Schema.encodeEffect(CloudflareAccount);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -111,22 +97,9 @@ type NewCredentials =
   | {
       readonly provider: "ses";
       readonly credentials: typeof StoredSesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly credentials: typeof CloudflareCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
-  if (changes.provider === "cloudflare") {
-    return changes.credentials === "keep"
-      ? Option.none<NewCredentials>()
-      : Option.some<NewCredentials>({
-          credentials: changes.credentials,
-          provider: "cloudflare",
-        });
-  }
-
   if (changes.provider === "ses") {
     return changes.credentials === "keep"
       ? Option.none<NewCredentials>()
@@ -146,10 +119,6 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
 
 const settingsOf = (target: Target) =>
   Effect.gen(function* settingsOfTarget() {
-    if (target.provider === "cloudflare") {
-      return yield* encodeCloudflareAccount(target.cloudflare);
-    }
-
     if (target.provider === "ses") {
       return yield* encodeAccount(target.ses);
     }
@@ -161,12 +130,6 @@ const settingsOf = (target: Target) =>
 const credentialsJsonOf = (target: NewCredentials) =>
   withoutCredentials(
     Effect.gen(function* credentialsJson() {
-      if (target.provider === "cloudflare") {
-        return Option.some(
-          yield* encodeCloudflareCredentials(target.credentials)
-        );
-      }
-
       if (target.provider === "ses") {
         return Option.some(yield* encodeSesCredentials(target.credentials));
       }
@@ -238,10 +201,6 @@ const toConnection = (row: ConnectionRow) =>
       name: row.name,
       provider: row.provider,
     };
-
-    if (row.provider === "cloudflare") {
-      return yield* decodeConnection({ ...basics, cloudflare: row.settings });
-    }
 
     if (row.provider === "ses") {
       return yield* decodeConnection({
@@ -742,21 +701,6 @@ export const ProviderConnectionsLive = Layer.effect(
                     )
                   )
                 );
-
-          if (connection.provider === "cloudflare") {
-            const credentials = yield* withoutCredentials(
-              Effect.flatMap(
-                Effect.fromOption(json),
-                decodeCloudflareCredentials
-              )
-            );
-
-            return {
-              connection,
-              credentials,
-              provider: "cloudflare",
-            } satisfies ProviderConnectionWithCredentials;
-          }
 
           if (connection.provider === "ses") {
             const credentials = yield* withoutCredentials(

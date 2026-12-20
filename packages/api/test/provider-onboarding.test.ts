@@ -2,7 +2,6 @@ import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import {
   CloudflareDnsOutbox,
-  CloudflareEmailOutbox,
   DnsZone,
   SesOutbox,
   SmtpOutbox,
@@ -139,79 +138,83 @@ const setupTwoOrgsWithSeparateUser = Effect.gen(
 layer(TestApp, { timeout: 60_000 })(
   "Provider onboarding & DNS automation",
   (it) => {
-    it.effect(
-      "inspects SES, Cloudflare Email, and SMTP credentials without persisting them",
-      () =>
-        Effect.gen(function* inspectProviders() {
-          const { client, params } = yield* ownOrganization;
-          const sesOutbox = yield* SesOutbox;
-          const cfOutbox = yield* CloudflareEmailOutbox;
-          const smtpOutbox = yield* SmtpOutbox;
+    it.effect("inspects SES and SMTP credentials without persisting them", () =>
+      Effect.gen(function* inspectProviders() {
+        const { client, params } = yield* ownOrganization;
+        const sesOutbox = yield* SesOutbox;
+        const smtpOutbox = yield* SmtpOutbox;
 
-          yield* sesOutbox.setInspection({
-            canListIdentities: true,
-            identities: [
-              {
-                dkimSelectors: ["sel1", "sel2", "sel3"],
-                dkimStatus: "SUCCESS",
-                identity: "acme.example",
-                mailFromDomain: "mail.acme.example",
-                mailFromStatus: "SUCCESS",
-                type: "DOMAIN",
-                verified: true,
-              },
-            ],
-            max24HourSend: 50_000,
-            maxSendRate: 50,
-            productionAccessEnabled: false,
+        yield* sesOutbox.setInspection({
+          canListIdentities: true,
+          identities: [
+            {
+              dkimSelectors: ["sel1", "sel2", "sel3"],
+              dkimStatus: "SUCCESS",
+              identity: "acme.example",
+              mailFromDomain: "mail.acme.example",
+              mailFromStatus: "SUCCESS",
+              type: "DOMAIN",
+              verified: true,
+            },
+          ],
+          max24HourSend: 50_000,
+          maxSendRate: 50,
+          productionAccessEnabled: false,
+          provider: "ses",
+          sendingEnabled: true,
+          sentLast24Hours: 12,
+        });
+
+        const sesResult = yield* client.providerConnections.inspect({
+          params,
+          payload: {
+            credentials: {
+              accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+              secretAccessKey: Redacted.make(
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+              ),
+            },
             provider: "ses",
-            sendingEnabled: true,
-            sentLast24Hours: 12,
-          });
+            ses: { authMode: "access-key", region: "eu-west-1" },
+          },
+        });
 
-          const sesResult = yield* client.providerConnections.inspect({
-            params,
-            payload: {
-              credentials: {
-                accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-                secretAccessKey: Redacted.make(
-                  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-                ),
-              },
-              provider: "ses",
-              ses: { authMode: "access-key", region: "eu-west-1" },
+        assert.strictEqual(sesResult.provider, "ses");
+
+        if (sesResult.provider === "ses") {
+          assert.strictEqual(sesResult.productionAccessEnabled, false);
+          assert.strictEqual(sesResult.maxSendRate, 50);
+          assert.lengthOf(sesResult.identities, 1);
+          assert.deepStrictEqual(sesResult.identities[0]?.dkimSelectors, [
+            "sel1",
+            "sel2",
+            "sel3",
+          ]);
+        }
+
+        const smtpResult = yield* client.providerConnections.inspect({
+          params,
+          payload: {
+            provider: "smtp",
+            smtp: {
+              host: "smtp.example.com",
+              port: 587,
+              security: "starttls",
             },
-          });
+          },
+        });
 
-          assert.strictEqual(sesResult.provider, "ses");
+        assert.deepStrictEqual(smtpResult, { ok: true, provider: "smtp" });
 
-          if (sesResult.provider === "ses") {
-            assert.strictEqual(sesResult.productionAccessEnabled, false);
-            assert.strictEqual(sesResult.maxSendRate, 50);
-            assert.lengthOf(sesResult.identities, 1);
-            assert.deepStrictEqual(sesResult.identities[0]?.dkimSelectors, [
-              "sel1",
-              "sel2",
-              "sel3",
-            ]);
-          }
+        yield* smtpOutbox.failNextVerify(
+          new SendFailed({
+            detail: "535 Authentication failed",
+            reason: "auth",
+          })
+        );
 
-          const cfResult = yield* client.providerConnections.inspect({
-            params,
-            payload: {
-              credentials: { apiToken: Redacted.make("cf-token-123") },
-              provider: "cloudflare",
-            },
-          });
-
-          assert.strictEqual(cfResult.provider, "cloudflare");
-
-          if (cfResult.provider === "cloudflare") {
-            assert.strictEqual(cfResult.sendingReady, true);
-            assert.lengthOf(cfResult.accounts, 1);
-          }
-
-          const smtpResult = yield* client.providerConnections.inspect({
+        const verifyError = yield* client.providerConnections
+          .inspect({
             params,
             payload: {
               provider: "smtp",
@@ -221,39 +224,16 @@ layer(TestApp, { timeout: 60_000 })(
                 security: "starttls",
               },
             },
-          });
+          })
+          .pipe(Effect.flip);
 
-          assert.deepStrictEqual(smtpResult, { ok: true, provider: "smtp" });
+        assert.strictEqual(verifyError._tag, "SendFailed");
 
-          yield* smtpOutbox.failNextVerify(
-            new SendFailed({
-              detail: "535 Authentication failed",
-              reason: "auth",
-            })
-          );
-
-          const verifyError = yield* client.providerConnections
-            .inspect({
-              params,
-              payload: {
-                provider: "smtp",
-                smtp: {
-                  host: "smtp.example.com",
-                  port: 587,
-                  security: "starttls",
-                },
-              },
-            })
-            .pipe(Effect.flip);
-
-          assert.strictEqual(verifyError._tag, "SendFailed");
-
-          assert.deepStrictEqual(
-            yield* client.providerConnections.list({ params }),
-            []
-          );
-          assert.isDefined(cfOutbox);
-        })
+        assert.deepStrictEqual(
+          yield* client.providerConnections.list({ params }),
+          []
+        );
+      })
     );
 
     it.effect(
@@ -510,8 +490,12 @@ layer(TestApp, { timeout: 60_000 })(
           } = yield* setupTwoOrgsWithSeparateUser;
 
           const inspectPayload = {
-            credentials: { apiToken: Redacted.make("cf-inspect-token") },
-            provider: "cloudflare" as const,
+            provider: "smtp" as const,
+            smtp: {
+              host: "smtp.example.com",
+              port: 587,
+              security: "starttls" as const,
+            },
           };
 
           const firstOrgInspect = clientA.providerConnections.inspect({
@@ -543,8 +527,12 @@ layer(TestApp, { timeout: 60_000 })(
             `/api/organizations/${firstParamsA.organizationId}/provider-connections/inspect`,
             {
               body: {
-                credentials: { apiToken: "cf-inspect-token" },
-                provider: "cloudflare",
+                provider: "smtp",
+                smtp: {
+                  host: "smtp.example.com",
+                  port: 587,
+                  security: "starttls",
+                },
               },
               cookie: cookieA,
             }
@@ -557,7 +545,7 @@ layer(TestApp, { timeout: 60_000 })(
             payload: inspectPayload,
           });
 
-          assert.strictEqual(otherUserResult.provider, "cloudflare");
+          assert.strictEqual(otherUserResult.provider, "smtp");
 
           yield* TestClock.adjust("599 seconds");
 
@@ -573,7 +561,7 @@ layer(TestApp, { timeout: 60_000 })(
 
           const afterWindow = yield* firstOrgInspect;
 
-          assert.strictEqual(afterWindow.provider, "cloudflare");
+          assert.strictEqual(afterWindow.provider, "smtp");
         }).pipe(Effect.provide(TestClock.layer()))
     );
 

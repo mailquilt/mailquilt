@@ -42,18 +42,6 @@ const SES_CONNECTION = {
   },
 };
 
-const CLOUDFLARE_CONNECTION = {
-  cloudflare: { accountId: "0123456789abcdef0123456789abcdef" },
-  createdAt: "2026-11-22T09:00:00.000Z",
-  defaultForCampaigns: false,
-  defaultForTransactional: false,
-  emailsPerMinute: null,
-  from: { email: "news@acme.example", name: "Acme News" },
-  id: "pcn_01h455vb4pex5vsknk084sn02s",
-  name: "Cloudflare Email",
-  provider: "cloudflare",
-};
-
 const IMPORTED_LIST = {
   ...ROAST,
   id: "lst_01h455vb4pex5vsknk084sn02s",
@@ -181,29 +169,6 @@ describe("sample-first sending and auto-pause UI", () => {
     });
 
     expect(smtpToggle.dataset.disabled).toBeDefined();
-    expect(
-      screen.getByText(
-        "Available on Amazon SES connections, which report bounce and complaint feedback."
-      )
-    ).toBeDefined();
-  });
-
-  it("disables Sample-first with explanation on Cloudflare Email", async () => {
-    server.use(
-      ...ready({
-        connections: [CLOUDFLARE_CONNECTION],
-        lists: [IMPORTED_LIST],
-        recipients: 4800,
-      })
-    );
-
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
-
-    const cfToggle = await screen.findByRole("switch", {
-      name: "Sample-first sending",
-    });
-
-    expect(cfToggle.dataset.disabled).toBeDefined();
     expect(
       screen.getByText(
         "Available on Amazon SES connections, which report bounce and complaint feedback."

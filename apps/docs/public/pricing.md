@@ -16,11 +16,11 @@ Mailquilt is preparing an **invite-only hosted beta at $0/month**. Paid hosted p
 
 | Plan | Monthly | Annual (2 months free) | Scope & Capacity | Included Features |
 | --- | --- | --- | --- | --- |
-| **Pro** | **$39/mo** | **$390/yr** (~$33/mo) | 1 Organization · Up to **1M emails/month** | Unlimited Contacts, Lists, Campaigns & Members; Visual, MJML & raw HTML Templates; Amazon SES (IAM role on hosted, access key on self-hosted), Cloudflare Email (beta) & SMTP; live DKIM & DMARC send gate, return-path warnings & Suppressions; hosted signup pages, embeddable forms & REST API |
+| **Pro** | **$39/mo** | **$390/yr** (~$33/mo) | 1 Organization · Up to **1M emails/month** | Unlimited Contacts, Lists, Campaigns & Members; Visual, MJML & raw HTML Templates; Amazon SES (IAM role on hosted, access key on self-hosted) & SMTP; live DKIM & DMARC send gate, return-path warnings & Suppressions; hosted signup pages, embeddable forms & REST API |
 | **Scale** | **$149/mo** (+$150/mo per extra 10M) | **$1,490/yr** (~$124/mo; +$1,500/yr per extra 10M) | 1 Organization · Up to **10M emails/month** included, scaling to **100M+/month** in 10M blocks | Everything in Pro on Mailquilt Cloud with priority sending throughput and predictable 10M capacity blocks (20M: $299/mo · 50M: $749/mo · 100M: $1,499/mo) |
 | **Agency** | **$99/mo** + **$15/mo** per extra Org | **$990/yr** (~$83/mo) + **$150/yr** per extra Org | **5 isolated Organizations included** (+$15/mo each additional) · Up to 1M emails/mo per Org (up to 10M/mo combined, then +$150/mo per extra 10M) | Everything in Pro per Organization; per-Organization Provider Connections, Sending Domains, Contacts, Lists & Suppressions; role-based Member invitations (Owner, Admin, Member); white-label & pre-send approval workflow planned in Phase 4 |
 
-- **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails, Cloudflare Email (beta), or your SMTP relay) and never appears on a Mailquilt invoice.
+- **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails or your SMTP relay) and never appears on a Mailquilt invoice.
 - **No surprise overages:** Crossing 1M emails/month moves cleanly from Pro ($39) to Scale ($149); above 10M emails/month adds predictable 10M capacity blocks (+$150/mo each, with a quick account check on first burst past 10M/mo).
 - **No lifetime deals:** Hosted PostgreSQL storage, queue workers, and ongoing deliverability engineering have recurring costs.
 

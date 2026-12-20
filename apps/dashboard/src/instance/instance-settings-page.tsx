@@ -146,14 +146,11 @@ const SECURITY_NAME = {
 };
 
 const PROVIDER_NAME = {
-  cloudflare: "Cloudflare Email",
   ses: "Amazon SES",
   smtp: "SMTP server",
 } as const;
 
 const SENDER_DESCRIPTION = {
-  cloudflare:
-    "Use an address on a domain with Email Sending turned on in this Cloudflare account.",
   ses: "Use an address or domain verified in this SES Region.",
   smtp: "Use an address on a domain your server may send for.",
 } as const;
@@ -176,19 +173,6 @@ const EnvironmentProviderRows = ({
 }: {
   mailer: SystemMailerSettings;
 }) => {
-  if (mailer.provider === "cloudflare") {
-    return (
-      <>
-        <Setting label="Account ID">
-          <span className="font-mono">
-            <Breakable value={mailer.cloudflare.accountId} />
-          </span>
-        </Setting>
-        <Setting label="API token">Configured</Setting>
-      </>
-    );
-  }
-
   if (mailer.provider === "ses") {
     return (
       <>
@@ -242,7 +226,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (
   failure: Error | null,
-  provider: "smtp" | "ses" | "cloudflare"
+  provider: "smtp" | "ses"
 ) =>
   serverFailureMessage(
     failure,
@@ -261,23 +245,6 @@ const mailerFailureMessage = (
   );
 
 const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
-  if (result.provider === "cloudflare") {
-    return (
-      result.credentials === undefined
-        ? {
-            cloudflare: result.cloudflare,
-            from: result.from,
-            provider: "cloudflare",
-          }
-        : {
-            cloudflare: result.cloudflare,
-            credentials: result.credentials,
-            from: result.from,
-            provider: "cloudflare",
-          }
-    ) satisfies SystemMailerToSave;
-  }
-
   if (result.provider === "ses") {
     const ses = { region: result.ses.region };
 

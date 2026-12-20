@@ -12,7 +12,7 @@
 - **Exit bar:** Invite-only $0 hosted beta & open-source release.
 - **Organizations & Auth:** Email/password, magic link, Google & GitHub sign-in, optional 2FA, Organizations, Members, roles & invitations, 90-day security event log.
 - **Contacts & Lists:** Typed custom fields, CSV import & safe CSV export, Lists, double opt-in & editable confirmation emails, Opt-out & automatic Amazon SES bounce/complaint Suppressions, hosted signup pages & embeddable forms.
-- **Templates & Sending:** Visual block editor, MJML & raw HTML Templates, merge tags, automatic plain text & test sends, Amazon SES (IAM roles on hosted, access keys on self-hosted), SMTP & Cloudflare Email (beta), live DKIM & DMARC send gate, scheduling, pause/resume/cancel.
+- **Templates & Sending:** Visual block editor, MJML & raw HTML Templates, merge tags, automatic plain text & test sends, Amazon SES (IAM roles on hosted, access keys on self-hosted) & SMTP, live DKIM & DMARC send gate, scheduling, pause/resume/cancel.
 - **Reporting & API:** Campaign reports with delivery, click, unsubscribe, and Amazon SES bounce/complaint counts plus explicit Apple Mail Privacy Protection open notice, RFC 8058 one-click List-Unsubscribe headers, Public REST API & scoped `mq_` keys, Docker + PostgreSQL self-host image.
 
 ## Phase 2 · Building Next — Replace Sendy, listmonk, Mailchimp & Kit

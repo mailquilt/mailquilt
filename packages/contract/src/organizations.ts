@@ -1,6 +1,6 @@
 import {
   AddressCheckSettingsSchema,
-  CloudflareCredentials,
+  CloudflareDnsApiToken,
   DomainName,
   Organization,
   OrganizationName,
@@ -128,7 +128,7 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         ],
         params: organizationParams,
         payload: Schema.Struct({
-          apiToken: CloudflareCredentials.fields.apiToken,
+          apiToken: CloudflareDnsApiToken,
           mode: Schema.Literals(["preview", "apply"]),
         }),
         success: TrackingDomainCloudflareDnsResult,

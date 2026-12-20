@@ -56,7 +56,6 @@ import {
 import { CampaignChanged } from "./campaign-changed.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
-import type { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
 import { Contacts } from "./contacts.ts";
@@ -1542,7 +1541,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred,
-          SmtpProvider | SesProvider | CloudflareEmailProvider
+          SmtpProvider | SesProvider
         > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),

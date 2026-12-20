@@ -1,6 +1,6 @@
 ---
 title: Connect SMTP
-description: Connect Postmark, Mailgun, Resend, Brevo, SendGrid, Microsoft 365, or any custom SMTP relay to Mailquilt with STARTTLS/TLS verification and rate limiting.
+description: Connect Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, Microsoft 365, or any custom SMTP relay to Mailquilt with STARTTLS/TLS verification and rate limiting.
 ---
 
 Mailquilt can send Campaigns through any standard SMTP server—either a hosted relay using Mailquilt's one-click presets or your own self-hosted mail transfer agent.
@@ -16,6 +16,7 @@ In **Providers → Connect a provider → SMTP**, click any preset to pre-fill i
 | **Resend** | `smtp.resend.com` | `587` | `STARTTLS` | Username is always `resend`; password is your Resend API key. |
 | **Brevo** | `smtp-relay.brevo.com` | `587` | `STARTTLS` | Use your Brevo SMTP login and SMTP key. |
 | **SendGrid** | `smtp.sendgrid.net` | `587` | `STARTTLS` | Username is always `apikey`; password is your SendGrid API key. |
+| **Cloudflare Email** | `smtp.mx.cloudflare.net` | `465` | `TLS` | Username is always `api_token`; password is a Cloudflare API token with `Email Sending: Edit`. |
 | **Microsoft 365** | `smtp.office365.com` | `587` | `STARTTLS` | Pre-fills a recommended rate of `30` emails/minute to match Microsoft 365's submission cap. |
 
 ## Connect an SMTP server

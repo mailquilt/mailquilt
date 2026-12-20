@@ -65,9 +65,8 @@ const ONE_HUNDRED = 100;
  * never offers false safety on Providers that cannot report bounces or
  * complaints.
  */
-export const isFeedbackCapableProvider = (
-  provider: "smtp" | "ses" | "cloudflare"
-) => provider === "ses";
+export const isFeedbackCapableProvider = (provider: "smtp" | "ses") =>
+  provider === "ses";
 
 /**
  * Computes the Sample-first slice size for an audience of `recipientsTotal`

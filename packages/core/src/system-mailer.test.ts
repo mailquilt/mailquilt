@@ -15,7 +15,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Instance } from "./instance.ts";
 import { PublicUrl } from "./public-url.ts";
 import { SendDeferred } from "./send-deferred.ts";
@@ -171,8 +170,7 @@ const CONFIGURED_MAILER: Option.Option<SystemMailerTarget> = Option.some({
 
 const EMPTY_PROVIDERS = Layer.mergeAll(
   Layer.mock(SmtpProvider, {}),
-  Layer.mock(SesProvider, {}),
-  Layer.mock(CloudflareEmailProvider, {})
+  Layer.mock(SesProvider, {})
 );
 
 const captureWarnings = () => {
@@ -300,7 +298,6 @@ describe("SystemMailerLive warning logs", () => {
                     Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
                     Layer.mock(Instance, {}),
                     Layer.mock(SesProvider, {}),
-                    Layer.mock(CloudflareEmailProvider, {}),
                     Layer.mock(SmtpProvider, {
                       send: () => testCase.effect,
                     })
@@ -327,122 +324,79 @@ describe("SystemMailerLive warning logs", () => {
       })
   );
 
-  it.effect(
-    "dispatches account emails through Amazon SES and Cloudflare Email",
-    () =>
-      Effect.gen(function* dispatchAcrossProviders() {
-        const sesCalls: string[] = [];
-        const cloudflareCalls: string[] = [];
-        const smtpCalls: string[] = [];
+  it.effect("dispatches account emails through SMTP and Amazon SES", () =>
+    Effect.gen(function* dispatchAcrossProviders() {
+      const sesCalls: string[] = [];
+      const smtpCalls: string[] = [];
 
-        yield* Effect.gen(function* sendViaSmtp() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
-                  Layer.mock(Instance, {}),
-                  Layer.mock(SesProvider, {}),
-                  Layer.mock(CloudflareEmailProvider, {}),
-                  Layer.mock(SmtpProvider, {
-                    send: (_settings, email) => {
-                      smtpCalls.push(`${email.to}:${email.html ?? ""}`);
+      yield* Effect.gen(function* sendViaSmtp() {
+        const mailer = yield* SystemMailer;
+        yield* mailer.send(EMAIL);
+      }).pipe(
+        Effect.provide(
+          SystemMailerLive.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(SystemMailerConfig, CONFIGURED_MAILER),
+                Layer.mock(Instance, {}),
+                Layer.mock(SesProvider, {}),
+                Layer.mock(SmtpProvider, {
+                  send: (_settings, email) => {
+                    smtpCalls.push(`${email.to}:${email.html ?? ""}`);
 
-                      return Effect.succeed({ messageId: "smtp_1" });
-                    },
-                  })
-                )
+                    return Effect.succeed({ messageId: "smtp_1" });
+                  },
+                })
               )
             )
           )
-        );
+        )
+      );
 
-        assert.deepStrictEqual(smtpCalls, [
-          "person@example.com:<p>Open this link</p>",
-        ]);
+      assert.deepStrictEqual(smtpCalls, [
+        "person@example.com:<p>Open this link</p>",
+      ]);
 
-        const sesTarget: SystemMailerTarget = {
-          credentials: {
-            accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
-            secretAccessKey: Redacted.make("secret-key"),
-          },
-          from: { email: "accounts@example.com", name: "Mailquilt" },
-          provider: "ses",
-          ses: { region: "eu-west-1" },
-        };
+      const sesTarget: SystemMailerTarget = {
+        credentials: {
+          accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+          secretAccessKey: Redacted.make("secret-key"),
+        },
+        from: { email: "accounts@example.com", name: "Mailquilt" },
+        provider: "ses",
+        ses: { region: "eu-west-1" },
+      };
 
-        yield* Effect.gen(function* sendViaSes() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, Option.some(sesTarget)),
-                  Layer.mock(Instance, {}),
-                  Layer.mock(SmtpProvider, {}),
-                  Layer.mock(CloudflareEmailProvider, {}),
-                  Layer.mock(SesProvider, {
-                    send: (settings, email) => {
-                      sesCalls.push(
-                        `${settings.account.region}:${email.to}:${email.html ?? ""}`
-                      );
+      yield* Effect.gen(function* sendViaSes() {
+        const mailer = yield* SystemMailer;
+        yield* mailer.send(EMAIL);
+      }).pipe(
+        Effect.provide(
+          SystemMailerLive.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(SystemMailerConfig, Option.some(sesTarget)),
+                Layer.mock(Instance, {}),
+                Layer.mock(SmtpProvider, {}),
+                Layer.mock(SesProvider, {
+                  send: (settings, email) => {
+                    sesCalls.push(
+                      `${settings.account.region}:${email.to}:${email.html ?? ""}`
+                    );
 
-                      return Effect.succeed({ messageId: "ses_1" });
-                    },
-                  })
-                )
+                    return Effect.succeed({ messageId: "ses_1" });
+                  },
+                })
               )
             )
           )
-        );
+        )
+      );
 
-        assert.deepStrictEqual(sesCalls, [
-          "eu-west-1:person@example.com:<p>Open this link</p>",
-        ]);
-
-        const cfTarget: SystemMailerTarget = {
-          cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
-          credentials: { apiToken: Redacted.make("cf-token") },
-          from: { email: "accounts@example.com", name: null },
-          provider: "cloudflare",
-        };
-
-        yield* Effect.gen(function* sendViaCloudflare() {
-          const mailer = yield* SystemMailer;
-          yield* mailer.send(EMAIL);
-        }).pipe(
-          Effect.provide(
-            SystemMailerLive.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(SystemMailerConfig, Option.some(cfTarget)),
-                  Layer.mock(Instance, {}),
-                  Layer.mock(SmtpProvider, {}),
-                  Layer.mock(SesProvider, {}),
-                  Layer.mock(CloudflareEmailProvider, {
-                    send: (settings, email) => {
-                      cloudflareCalls.push(
-                        `${settings.account.accountId}:${email.to}:${email.html ?? ""}`
-                      );
-
-                      return Effect.succeed({ messageId: "cf_1" });
-                    },
-                  })
-                )
-              )
-            )
-          )
-        );
-
-        assert.deepStrictEqual(cloudflareCalls, [
-          "023e105f4ecef8ad9ca31a8372d0c353:person@example.com:<p>Open this link</p>",
-        ]);
-      })
+      assert.deepStrictEqual(sesCalls, [
+        "eu-west-1:person@example.com:<p>Open this link</p>",
+      ]);
+    })
   );
 });
 

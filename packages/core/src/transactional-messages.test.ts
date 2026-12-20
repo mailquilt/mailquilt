@@ -8,7 +8,6 @@ import {
 import { DateTime, Effect, Layer, Option, Ref } from "effect";
 import { Dns } from "effect/net";
 
-import { RecordingCloudflareEmailProviderLive } from "./cloudflare-email-outbox.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
@@ -125,8 +124,7 @@ describe("Transactional Messages review regressions", () => {
           messagesLayer,
           connectionsLayer,
           RecordingSmtpProviderLive,
-          RecordingSesProviderLive,
-          RecordingCloudflareEmailProviderLive
+          RecordingSesProviderLive
         );
 
         yield* deliverTransactionalMessage(

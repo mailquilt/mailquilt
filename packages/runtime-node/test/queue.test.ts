@@ -7,7 +7,6 @@ import {
   BillingAccounts,
   CampaignDispatchLaneResolver,
   Campaigns,
-  CloudflareEmailProvider,
   Confirmations,
   ContactEventPartitions,
   ContactEvents,
@@ -904,7 +903,6 @@ const consumerPorts = (
     campaigns,
     Layer.mock(AddressVerifier, {}),
     Layer.mock(BillingAccounts, {}),
-    Layer.mock(CloudflareEmailProvider, {}),
     Layer.mock(Confirmations, {}),
     contactImports ??
       Layer.mock(ContactImports, {

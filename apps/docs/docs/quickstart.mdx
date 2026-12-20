@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Set up an Organization, connect Amazon SES, SMTP, or Cloudflare Email, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
+description: Set up an Organization, connect Amazon SES or SMTP, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
 sidebar:
   icon: rocket
   order: 2
@@ -27,8 +27,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
     Open **Deliverability → Providers → Connect a provider** and add your own sending service:
 
     - **[Amazon SES](/providers/amazon-ses)** — recommended for marketing Campaigns: 1-click AWS CloudFormation setup, automatic `MaxSendRate` throttling, and automatic SNS bounce and complaint Suppressions.
-    - **[SMTP](/providers/smtp)** — one-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, and Microsoft 365, or any custom SMTP relay.
-    - **[Cloudflare Email (Beta)](/providers/cloudflare-email)** — send through Cloudflare's Email Sending REST API.
+    - **[SMTP](/providers/smtp)** — one-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, and Microsoft 365, or any custom SMTP relay.
 
     Your first Provider Connection automatically becomes the Organization's **default for Campaigns**. Click **Send test** from **Providers** to confirm credentials work before continuing.
 

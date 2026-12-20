@@ -11,7 +11,7 @@
 
 - **One login, isolated Organizations:** Run customer Organizations from a single account without juggling separate per-Contact subscriptions.
 - **Database-level isolation:** Contacts, Lists, Suppressions, Templates, Campaigns, Sending Domains, and Provider Connections stay strictly scoped to a single Organization.
-- **Per-Organization sending Providers:** Connect each customer Organization to its own Amazon SES account (IAM role on hosted, access key on self-hosted), Cloudflare Email (beta), or SMTP relay so sending reputation and wholesale bills remain separate.
+- **Per-Organization sending Providers:** Connect each customer Organization to its own Amazon SES account (IAM role on hosted, access key on self-hosted) or SMTP relay so sending reputation and wholesale bills remain separate.
 - **Role-based Member invitations:** Invite team Members or stakeholders as Owner, Admin, or Member with zero per-Member fees.
 
 ## Illustrative Agency Economics

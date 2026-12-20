@@ -1,6 +1,4 @@
 import {
-  CloudflareAccount,
-  CloudflareCredentials,
   EmailAddress,
   InstanceBillingAccount,
   InstanceOrganization,
@@ -50,20 +48,13 @@ const SesSystemMailerChanges = Schema.Struct({
   credentials: Schema.optionalKey(SesCredentials),
 });
 
-const CloudflareSystemMailerChanges = Schema.Struct({
-  provider: Schema.Literal("cloudflare"),
-  from: SenderInput,
-  cloudflare: CloudflareAccount,
-  credentials: Schema.optionalKey(CloudflareCredentials),
-});
-
 /**
  * The install itself. `status` is public, so the dashboard knows whether to
  * show first-run setup and whether sign-up is open. `setUp` makes the
  * instance admin, once: after it succeeds it answers `SetupClosed` (409)
  * forever. The settings endpoints answer only the instance admin. The
- * System Mailer supports SMTP (`provider` `smtp` or omitted), Amazon SES
- * (`ses`) and Cloudflare Email (`cloudflare`). Its credentials are write-only,
+ * System Mailer supports SMTP (`provider` `smtp` or omitted) and Amazon SES
+ * (`ses`). Its credentials are write-only,
  * kept when left out and removed when `null` for SMTP, and only ever sent to
  * the provider and target they were entered for (`CredentialsRequired`).
  * Environment variables win over the saved System Mailer, which then can't be
@@ -123,7 +114,6 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         payload: Schema.Union([
           SmtpSystemMailerChanges,
           SesSystemMailerChanges,
-          CloudflareSystemMailerChanges,
         ]),
         success: InstanceSettings,
       }

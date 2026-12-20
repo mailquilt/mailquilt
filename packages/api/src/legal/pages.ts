@@ -330,7 +330,7 @@ export const renderDpaPage = () =>
         null,
         "Mailquilt Cloud engages a limited set of infrastructure and billing subprocessors listed on our public ",
         h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
-        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (such as Amazon SES, SMTP relays, and Cloudflare Email) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
+        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (such as Amazon SES and SMTP relays) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
       ),
       h("h2", null, "Personal data breach notification"),
       h(
@@ -459,11 +459,7 @@ export const renderSubprocessorsPage = () =>
         h(
           "li",
           null,
-          h(
-            "strong",
-            null,
-            "Sending Providers (Amazon SES, SMTP, Cloudflare Email): "
-          ),
+          h("strong", null, "Sending Providers (Amazon SES, SMTP): "),
           "Each Organization connects its own Provider Connection credentials and contracts directly with its chosen Provider. Your sending Provider is your own subprocessor, not Mailquilt’s."
         ),
         h(

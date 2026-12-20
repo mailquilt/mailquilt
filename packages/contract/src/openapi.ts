@@ -1084,7 +1084,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.update",
     {
       description:
-        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, or Cloudflare account ID requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server or access-key SES Region requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Update a Provider Connection",
     },
   ],
@@ -1140,7 +1140,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.inspect",
     {
       description:
-        "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, or discovering Cloudflare accounts. Requires admin or owner role.",
+        "Verifies Provider credentials before saving—running an SMTP handshake or checking Amazon SES quotas and identities. Requires admin or owner role.",
       summary: "Inspect Provider credentials",
     },
   ],
@@ -1474,7 +1474,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "instance.updateSystemMailer",
     {
       description:
-        "Configures the instance's System Mailer (SMTP, Amazon SES, or Cloudflare Email) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
+        "Configures the instance's System Mailer (SMTP or Amazon SES) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
       summary: "Update System Mailer",
     },
   ],
@@ -1583,7 +1583,7 @@ const TAG_DESCRIPTIONS = new Map<string, string>([
   ],
   [
     "providerConnections",
-    "Encrypted credentials, rate limits, and guided setup sessions for Amazon SES, SMTP, and Cloudflare Email (beta).",
+    "Encrypted credentials, rate limits, and guided setup sessions for Amazon SES and SMTP.",
   ],
   [
     "securityEvents",

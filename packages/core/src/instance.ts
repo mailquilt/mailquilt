@@ -1,6 +1,4 @@
 import type {
-  CloudflareAccount,
-  CloudflareCredentials,
   CredentialsRequired,
   Sender,
   SesCredentials,
@@ -55,11 +53,6 @@ export type SavedSystemMailer =
       readonly provider: "ses";
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly from: typeof Sender.Type;
-      readonly cloudflare: typeof CloudflareAccount.Type;
     };
 
 /**
@@ -78,24 +71,9 @@ export type SystemMailerChanges =
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials: "keep" | typeof SesCredentials.Type;
-    }
-  | {
-      readonly provider: "cloudflare";
-      readonly from: typeof Sender.Type;
-      readonly cloudflare: typeof CloudflareAccount.Type;
-      readonly credentials: "keep" | typeof CloudflareCredentials.Type;
     };
 
 const settingsFromTarget = (target: SystemMailerTarget) => {
-  if (target.provider === "cloudflare") {
-    return {
-      cloudflare: target.cloudflare,
-      from: target.from,
-      provider: "cloudflare" as const,
-      source: "environment" as const,
-    } satisfies SystemMailerSettings;
-  }
-
   if (target.provider === "ses") {
     return {
       from: target.from,
@@ -115,15 +93,6 @@ const settingsFromTarget = (target: SystemMailerTarget) => {
 };
 
 const settingsFromSaved = (saved: SavedSystemMailer) => {
-  if (saved.provider === "cloudflare") {
-    return {
-      cloudflare: saved.cloudflare,
-      from: saved.from,
-      provider: "cloudflare" as const,
-      source: "settings" as const,
-    } satisfies SystemMailerSettings;
-  }
-
   if (saved.provider === "ses") {
     return {
       from: saved.from,
@@ -179,9 +148,8 @@ export class Instance extends Context.Service<
     >;
     /**
      * Saves the System Mailer. Keeping its saved credentials (`"keep"`)
-     * while the provider, server, Region, or Cloudflare account ID changes
-     * fails with `CredentialsRequired`, checked in the same statement as the
-     * write.
+     * while the provider, server, or Region changes fails with
+     * `CredentialsRequired`, checked in the same statement as the write.
      */
     readonly saveSystemMailer: (
       changes: SystemMailerChanges

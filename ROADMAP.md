@@ -73,7 +73,7 @@ Every pull request gets a review of its own diff against the release bar in [doc
 
 ### Sending
 
-- Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only), **Cloudflare Email** (labelled beta)
+- Providers: **SES** (API plus SNS webhooks for bounces and complaints), **SMTP** (send only, with one-click presets including Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, and Microsoft 365)
 - Several Provider Connections per Organization, with a default for Campaigns and an override per Campaign (the default for Transactional Messages arrives with the Transactional Messages API in P2)
 - Provider credentials encrypted at rest and never returned by the API
 - Sending Domain DNS checker for SPF, DKIM, DMARC and return path, plus 1-click ephemeral Cloudflare DNS publishing ([ADR 0023](docs/adr/0023-provider-onboarding-uses-least-privilege-discovery-and-ephemeral-dns-writes.md)). A Campaign is blocked on a DKIM failure or missing DMARC record and warned on weaker problems

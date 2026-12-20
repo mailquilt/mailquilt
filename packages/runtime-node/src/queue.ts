@@ -6,7 +6,6 @@ import type {
   BillingAccounts,
   CampaignDispatchLane,
   Campaigns,
-  CloudflareEmailProvider,
   Confirmations,
   ContactEventPartitions,
   ContactEvents,
@@ -723,7 +722,6 @@ type WorkerPorts =
   | Automations
   | BillingAccounts
   | Campaigns
-  | CloudflareEmailProvider
   | Confirmations
   | ContactEventPartitions
   | ContactEvents

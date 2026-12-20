@@ -36,7 +36,7 @@ const initialCombinedFrac = Math.max(
 <MarketingLayout
   activePage="product"
   betaAnchor="beta"
-  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES, Cloudflare Email (beta), or SMTP Provider — for one flat monthly fee."
+  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES or SMTP Provider — for one flat monthly fee."
   idPrefix="home"
   includeSoftwareSchema
   route="/"
@@ -48,8 +48,7 @@ const initialCombinedFrac = Math.max(
         <h1 class="mq-h1">Email marketing at your Provider’s price.</h1>
         <p class="mq-hero-deck">
           Write Campaigns, verify your Sending Domain, and dispatch through your
-          own Amazon SES, Cloudflare Email (beta), or SMTP Provider — for one
-          flat monthly fee.
+          own Amazon SES or SMTP Provider — for one flat monthly fee.
         </p>
         <div class="mq-hero-actions">
           <a class="mq-btn mq-btn-primary" href="#beta">
@@ -333,12 +332,12 @@ const initialCombinedFrac = Math.max(
 
           <article class="mq-panel mq-panel-light">
             <div class="mq-panel-head">
-              <h3>Amazon SES, Cloudflare Email (beta), or any SMTP.</h3>
+              <h3>Amazon SES or any SMTP server.</h3>
               <p>
                 Connect Amazon SES with a guided AWS CloudFormation IAM role on
-                hosted (or a least-privilege access key on self-hosted), plug in
-                Cloudflare Email (beta), or bring Postmark, Mailgun, or your own
-                SMTP server.
+                hosted (or a least-privilege access key on self-hosted), or
+                bring Postmark, Mailgun, Cloudflare Email, or your own SMTP
+                server.
               </p>
               <div class="mq-crop-hint">
                 Swipe horizontally to inspect full view
@@ -524,7 +523,7 @@ const initialCombinedFrac = Math.max(
               <li>Unlimited Contacts &amp; Lists</li>
               <li>Up to {PRICING.proMaxMonthlyLabel}</li>
               <li>Visual, MJML &amp; HTML Templates</li>
-              <li>Amazon SES, Cloudflare Email (beta) &amp; SMTP</li>
+              <li>Amazon SES &amp; SMTP</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
@@ -605,7 +604,7 @@ const initialCombinedFrac = Math.max(
   </section>
 
   <BetaFinale
-    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES, Cloudflare Email (beta), or SMTP and send your first verified Campaign."
+    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES or SMTP and send your first verified Campaign."
     headline="Keep your audience."
     headlineSecondLine="Keep your margin."
     id="beta"

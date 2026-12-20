@@ -524,52 +524,38 @@ describe("provider and domain onboarding assistants", () => {
     });
   });
 
-  it("discovers and auto-fills Cloudflare Account ID from a token", async () => {
+  it("fills Cloudflare Email SMTP settings from the one-click preset", async () => {
     server.use(
       organizations,
-      http.get(CONNECTIONS, () => HttpResponse.json([])),
-      http.post(INSPECT, () =>
-        HttpResponse.json({
-          accountLookupAllowed: true,
-          accounts: [
-            {
-              id: "023e105f4ecef8ad9ca31a8372d0c353",
-              name: "Acme Cloudflare",
-            },
-          ],
-          provider: "cloudflare",
-          selectedAccountId: "023e105f4ecef8ad9ca31a8372d0c353",
-          sendingReady: true,
-        })
-      )
+      http.get(CONNECTIONS, () => HttpResponse.json([]))
     );
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
     fireEvent.click(
-      await screen.findByRole("radio", { name: /Cloudflare Email/u })
-    );
-    fireEvent.change(
-      screen.getByLabelText("API token", { selector: "input" }),
-      {
-        target: { value: "cf_valid_token_12345" },
-      }
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Find account and check token" })
+      await screen.findByRole("button", { name: "Cloudflare Email" })
     );
 
-    await waitFor(() => {
-      expect(screen.getByLabelText("Account ID")).toHaveProperty(
-        "value",
-        "023e105f4ecef8ad9ca31a8372d0c353"
-      );
+    expect({
+      host: screen.getByLabelText<HTMLInputElement>("Host").value,
+      name: screen.getByLabelText<HTMLInputElement>("Name").value,
+      port: screen.getByLabelText<HTMLInputElement>("Port").value,
+      tlsChecked: screen
+        .getByRole("radio", { name: /^TLS\b/u })
+        .getAttribute("aria-checked"),
+      username: screen.getByLabelText<HTMLInputElement>("Username").value,
+    }).toStrictEqual({
+      host: "smtp.mx.cloudflare.net",
+      name: "Cloudflare Email",
+      port: "465",
+      tlsChecked: "true",
+      username: "api_token",
     });
-    await expect(
-      screen.findByText(
-        "Acme Cloudflare selected and Email Sending token verified."
+    expect(
+      screen.getByText(
+        "Username is always api_token; password is a Cloudflare API token with Email Sending: Edit."
       )
-    ).resolves.toBeDefined();
+    ).toBeDefined();
   });
 
   it("shows detected Cloudflare DNS host on DomainPage and runs preview-then-apply in CloudflareDnsDialog", async () => {

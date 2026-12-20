@@ -22,7 +22,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { CloudflareEmailProvider } from "./cloudflare-email-provider.ts";
 import { Confirmations, sendConfirmationEmail } from "./confirmations.ts";
 import type {
   ConfirmationDelivery,
@@ -139,8 +138,7 @@ const baseLayers = Layer.mergeAll(
   Layer.succeed(SignedTokens, {
     sign: () => Effect.succeed("signed-token"),
     verify: unused,
-  }),
-  Layer.succeed(CloudflareEmailProvider, { inspect: unused, send: unused })
+  })
 );
 
 describe(sendConfirmationEmail, () => {
@@ -512,7 +510,6 @@ const basePorts = (overrides: {
     Layer.mock(SignedTokens, {
       sign: () => Effect.succeed("1.signed.token"),
     }),
-    Layer.mock(CloudflareEmailProvider, {}),
     Layer.mock(SesProvider, {}),
     overrides.smtp ?? Layer.mock(SmtpProvider, {})
   );

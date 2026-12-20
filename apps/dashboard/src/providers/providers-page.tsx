@@ -51,10 +51,6 @@ const ENCRYPTION_NAME: Record<SmtpSecurity, string> = {
 };
 
 const securityOf = (connection: ProviderConnection, signIn: string) => {
-  if (connection.provider === "cloudflare") {
-    return "HTTPS, with an API token";
-  }
-
   if (connection.provider === "ses") {
     return connection.ses.authMode === "iam-role"
       ? "HTTPS, with an IAM role"
@@ -87,7 +83,6 @@ const ConnectButton = () => (
 );
 
 const PROVIDER_NAME: Record<ProviderConnection["provider"], string> = {
-  cloudflare: "Cloudflare Email",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -102,19 +97,10 @@ const rateOf = (connection: ProviderConnection) => {
     : "No limit";
 };
 
-const ACCOUNT_ID_ENDS = 4;
-
-const sendsThrough = (connection: ProviderConnection) => {
-  if (connection.provider === "cloudflare") {
-    const { accountId } = connection.cloudflare;
-
-    return `Cloudflare, ${accountId.slice(0, ACCOUNT_ID_ENDS)}…${accountId.slice(-ACCOUNT_ID_ENDS)}`;
-  }
-
-  return connection.provider === "ses"
+const sendsThrough = (connection: ProviderConnection) =>
+  connection.provider === "ses"
     ? `Amazon SES, ${connection.ses.region}`
     : `${connection.smtp.host}:${connection.smtp.port}`;
-};
 
 const makeDefaultProblem = (error: Error) =>
   matchApiError(error, {
@@ -285,21 +271,10 @@ const ConnectionBadges = ({
   connection,
 }: {
   connection: ProviderConnection;
-}) => {
-  const isDefault = connection.defaultForCampaigns;
-  const inBeta = connection.provider === "cloudflare";
-
-  if (!(isDefault || inBeta)) {
-    return null;
-  }
-
-  return (
-    <>
-      {isDefault ? <Badge variant="secondary">Default</Badge> : null}
-      {inBeta ? <Badge variant="outline">Beta</Badge> : null}
-    </>
-  );
-};
+}) =>
+  connection.defaultForCampaigns ? (
+    <Badge variant="secondary">Default</Badge>
+  ) : null;
 
 const helper = createColumnHelper<typeof features, ConnectionRow>();
 
@@ -518,8 +493,8 @@ export const ProvidersPage = ({
           actions={canManage ? <ConnectButton /> : undefined}
           description={
             canManage
-              ? "Connect your Amazon SES or Cloudflare Email account, or the SMTP server you send with."
-              : "Ask an organization admin or owner to connect an Amazon SES, Cloudflare Email, or SMTP provider."
+              ? "Connect your Amazon SES account or the SMTP server you send with."
+              : "Ask an organization admin or owner to connect an Amazon SES or SMTP provider."
           }
           title="No provider connected yet"
         />

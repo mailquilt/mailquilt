@@ -198,7 +198,7 @@ export const instance = pgTable(
     ),
     check(
       "instance_system_mailer_provider_check",
-      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses', 'cloudflare')`
+      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses')`
     ),
     check(
       "instance_system_mailer_credentials_check",
@@ -982,12 +982,12 @@ export const sendingDomains = pgTable(
 
 /**
  * An Organization's configured sending service (`pcn_…`). `settings` holds
- * where it sends, an SMTP server's host, port and encryption, an SES
- * account's Region or a Cloudflare account's ID, and never a secret. `credentials` is sealed with
+ * where it sends, an SMTP server's host, port and encryption or an SES
+ * account's Region, and never a secret. `credentials` is sealed with
  * AES-256-GCM under the key numbered `credentials_key_version`, bound to
  * this row's Organization and
  * ID (ADR 0009); both are null for an SMTP server that needs no sign-in,
- * and never for SES or Cloudflare Email.
+ * and never for SES.
  * `emails_per_minute` is its sending rate, null when it has none.
  * `default_for_campaigns` marks the one a new Campaign starts with, at most
  * one per Organization.
@@ -1023,15 +1023,11 @@ export const providerConnections = pgTable(
     ),
     check(
       "provider_connections_provider_check",
-      sql`${table.provider} in ('smtp', 'ses', 'cloudflare')`
+      sql`${table.provider} in ('smtp', 'ses')`
     ),
     check(
       "provider_connections_ses_credentials_check",
       sql`${table.provider} <> 'ses' or ${table.credentials} is not null`
-    ),
-    check(
-      "provider_connections_cloudflare_credentials_check",
-      sql`${table.provider} <> 'cloudflare' or ${table.credentials} is not null`
     ),
     check(
       "provider_connections_credentials_check",

@@ -1,8 +1,5 @@
 import {
   AwsRoleArn,
-  CloudflareAccount,
-  CloudflareAccountId,
-  CloudflareCredentials,
   DomainName,
   EmailsPerMinute,
   MailAddress,
@@ -93,13 +90,6 @@ const NewSesConnection = Schema.Union([
   NewSesRoleConnection,
 ]);
 
-const NewCloudflareConnection = Schema.Struct({
-  provider: Schema.Literal("cloudflare"),
-  ...connectionBasics,
-  cloudflare: CloudflareAccount,
-  credentials: CloudflareCredentials,
-});
-
 const SmtpConnectionChanges = Schema.Struct({
   provider: Schema.optionalKey(Schema.Literal("smtp")),
   ...connectionBasics,
@@ -126,13 +116,6 @@ const SesConnectionChanges = Schema.Union([
   SesRoleConnectionChanges,
 ]);
 
-const CloudflareConnectionChanges = Schema.Struct({
-  provider: Schema.Literal("cloudflare"),
-  ...connectionBasics,
-  cloudflare: CloudflareAccount,
-  credentials: Schema.optionalKey(CloudflareCredentials),
-});
-
 const InspectSesAccessKeyConnection = Schema.Struct({
   credentials: SesCredentials,
   provider: Schema.Literal("ses"),
@@ -151,12 +134,6 @@ const InspectSesConnection = Schema.Union([
   InspectSesAccessKeyConnection,
   InspectSesRoleConnection,
 ]);
-
-const InspectCloudflareConnection = Schema.Struct({
-  accountId: Schema.optionalKey(CloudflareAccountId),
-  credentials: CloudflareCredentials,
-  provider: Schema.Literal("cloudflare"),
-});
 
 const InspectSmtpConnection = Schema.Struct({
   credentials: Schema.optionalKey(SmtpCredentials),
@@ -184,14 +161,12 @@ const setupSessionParams = {
 
 /**
  * An Organization's Provider Connections: SMTP servers (`provider` `smtp`,
- * or left out), SES accounts (`ses`) and Cloudflare Email accounts
- * (`cloudflare`, in beta: Cloudflare describes it for transactional email).
+ * or left out) and SES accounts (`ses`).
  * Credentials are write-only: `create` accepts them and no endpoint returns
- * them; an SES account always needs its access key, and a Cloudflare Email
- * account its API token. `update` keeps the saved credentials when it leaves
+ * them; an SES account always needs its access key. `update` keeps the saved credentials when it leaves
  * them out, and for SMTP removes them when they are `null`; a change of
- * Provider, of an SMTP server's host, port or encryption, of an SES
- * account's Region or of a Cloudflare account's ID needs them entered again
+ * Provider, of an SMTP server's host, port or encryption, or of an SES
+ * account's Region needs them entered again
  * (`CredentialsRequired`), so saved credentials only ever go where they were
  * entered for. `emailsPerMinute` is the rate a
  * connection sends at, across every Campaign sending through it: each
@@ -245,11 +220,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([
-          NewSmtpConnection,
-          NewSesConnection,
-          NewCloudflareConnection,
-        ]),
+        payload: Schema.Union([NewSmtpConnection, NewSesConnection]),
         success: ProviderConnectionSchema.pipe(HttpApiSchema.status(201)),
       }
     )
@@ -270,11 +241,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: connectionParams,
-        payload: Schema.Union([
-          SmtpConnectionChanges,
-          SesConnectionChanges,
-          CloudflareConnectionChanges,
-        ]),
+        payload: Schema.Union([SmtpConnectionChanges, SesConnectionChanges]),
         success: ProviderConnectionSchema,
       }
     )
@@ -408,11 +375,7 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           RateLimitedError,
         ],
         params: organizationParams,
-        payload: Schema.Union([
-          InspectSesConnection,
-          InspectCloudflareConnection,
-          InspectSmtpConnection,
-        ]),
+        payload: Schema.Union([InspectSesConnection, InspectSmtpConnection]),
         success: ProviderInspectionResult,
       }
     )

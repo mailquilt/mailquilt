@@ -1,31 +1,27 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Option, Redacted, Schema } from "effect";
 
-import {
-  CloudflareCredentials,
-  SesAccount,
-  SesCredentials,
-  SmtpHost,
-} from "./provider-connection.ts";
+import { CloudflareDnsApiToken } from "./cloudflare-dns.ts";
+import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
 
 const decodeSes = Schema.decodeUnknownOption(SesCredentials);
 
 const decodeSesAccount = Schema.decodeUnknownOption(SesAccount);
 
-const decodeCloudflare = Schema.decodeUnknownOption(CloudflareCredentials);
+const decodeCloudflareDnsToken = Schema.decodeUnknownOption(
+  CloudflareDnsApiToken
+);
 
 const decodeSmtpHost = Schema.decodeUnknownOption(SmtpHost);
 
 describe("Provider Connection access keys", () => {
-  it("accepts valid AWS and Cloudflare credentials and trims surrounding spaces", () => {
+  it("accepts valid AWS and Cloudflare DNS credentials and trims surrounding spaces", () => {
     const ses = decodeSes({
       accessKeyId: "  AKIAIOSFODNN7EXAMPLE  ",
       secretAccessKey: "  wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY  ",
     });
 
-    const cloudflare = decodeCloudflare({
-      apiToken: "  cf-token_12345.ABC  ",
-    });
+    const cloudflare = decodeCloudflareDnsToken("  cf-token_12345.ABC  ");
 
     assert.isTrue(Option.isSome(ses));
 
@@ -44,7 +40,7 @@ describe("Provider Connection access keys", () => {
 
     if (Option.isSome(cloudflare)) {
       assert.strictEqual(
-        Redacted.value(cloudflare.value.apiToken),
+        Redacted.value(cloudflare.value),
         "cf-token_12345.ABC"
       );
     }
@@ -83,7 +79,7 @@ describe("Provider Connection access keys", () => {
       );
 
       assert.isTrue(
-        Option.isNone(decodeCloudflare({ apiToken: value })),
+        Option.isNone(decodeCloudflareDnsToken(value)),
         `expected apiToken ${JSON.stringify(value)} to be rejected`
       );
     }

@@ -1,0 +1,71 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "536669c7-36b5-44ad-868e-4e6fad315b75",
+  "prevIds": ["e34d0d24-ee92-44c5-9d2d-33439f6b5b11"],
+  "footprints": [
+    {
+      "statementType": "drop_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_cloudflare_credentials_check",
+        "n|ck|public.provider_connections.provider_connections_cloudflare_credentials_check",
+        "e|ck|public.provider_connections.provider_connections_cloudflare_credentials_check",
+        "n|con|public.provider_connections.provider_connections_cloudflare_credentials_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "e|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.credentials"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_provider_check"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "e|col|public.provider_connections.provider"
+      ],
+      "sqlHash": "70d9728fb68e6018"
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": ["s|ck|public.instance.instance_system_mailer_provider_check"],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_provider",
+        "e|col|public.instance.system_mailer_provider"
+      ],
+      "sqlHash": "8dbe796573ac61ce"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_cloudflare_credentials_check\"]"
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"provider_connections\",\"provider_connections_provider_check\"]",
+      "set": {
+        "value": "\"provider\" in ('smtp', 'ses')"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"instance\",\"instance_system_mailer_provider_check\"]",
+      "set": {
+        "value": "\"system_mailer_provider\" is null or \"system_mailer_provider\" in ('smtp', 'ses')"
+      }
+    }
+  ]
+}

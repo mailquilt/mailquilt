@@ -89,7 +89,7 @@ export const buildMarketingJsonLd = (
       "@type": "SoftwareApplication",
       applicationCategory: "BusinessApplication",
       description:
-        "Flat-price email marketing platform that sends through your own Amazon SES, Cloudflare Email (beta), or SMTP Provider with unlimited Contacts, live DKIM and DMARC verification, visual/MJML/HTML Templates, and isolated Organizations.",
+        "Flat-price email marketing platform that sends through your own Amazon SES or SMTP Provider with unlimited Contacts, live DKIM and DMARC verification, visual/MJML/HTML Templates, and isolated Organizations.",
       license: LICENSE_URL,
       name: "Mailquilt",
       offers: {

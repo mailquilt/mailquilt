@@ -44,8 +44,7 @@ If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered dom
 
     1. **DKIM (`<selector>._domainkey.<domain>`)**
        - **Amazon SES:** `CNAME` pointing to `<selector>.dkim.amazonses.com`
-       - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider
-       - **Cloudflare Email:** published automatically when Email Sending is enabled on that zone in Cloudflare
+       - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider (or published automatically when Cloudflare Email Sending is enabled on that zone)
     2. **DMARC (`_dmarc.<domain>`)**
        - Type: `TXT`
        - Suggested value: `v=DMARC1; p=quarantine`

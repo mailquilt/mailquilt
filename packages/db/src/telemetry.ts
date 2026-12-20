@@ -7,7 +7,7 @@ import { SqlClient } from "effect/sql";
 
 const decodeSignUp = Schema.decodeUnknownEffect(SignUpPolicySchema);
 
-const TelemetryProviderSchema = Schema.Literals(["smtp", "ses", "cloudflare"]);
+const TelemetryProviderSchema = Schema.Literals(["smtp", "ses"]);
 
 const TemplateFormatSchema = Schema.Literals(["visual", "html", "mjml"]);
 

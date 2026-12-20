@@ -56,7 +56,7 @@ Mailquilt is an open-source email platform for newsletters, automations and tran
 
 ### Delivery
 
-**Provider**: A kind of external email sending service Mailquilt can deliver through, such as SES, SMTP or Cloudflare Email. _Avoid_: ESP, integration, mailer, transport
+**Provider**: A kind of external email sending service Mailquilt can deliver through, such as SES or SMTP. _Avoid_: ESP, integration, mailer, transport
 
 **Provider Connection**: One Organization's configured credentials for a Provider. _Avoid_: Integration, account, sender
 

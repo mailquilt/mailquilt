@@ -287,58 +287,6 @@ describe("Instance settings", () => {
     });
   });
 
-  it("configures Cloudflare Email as the System Mailer without campaign bounce sections", async () => {
-    let saved: unknown;
-
-    const savedCloudflare = {
-      cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
-      from: { email: "accounts@example.com", name: null },
-      provider: "cloudflare",
-      source: "settings",
-    } as const;
-
-    answerSettings({ signUp: "invite-only", systemMailer: null });
-    server.use(
-      http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
-        saved = await request.json();
-
-        return HttpResponse.json({
-          signUp: "invite-only",
-          systemMailer: savedCloudflare,
-          telemetry: TELEMETRY,
-        });
-      }),
-      http.get("*/api/instance/organizations", () => HttpResponse.json([]))
-    );
-    renderPage();
-
-    fireEvent.click(
-      await screen.findByRole("radio", { name: /^Cloudflare Email/u })
-    );
-
-    expect(screen.queryByText("Bounces")).toBeNull();
-    expect(
-      screen.getByRole("link", {
-        name: "Create a scoped API token in Cloudflare ↗",
-      })
-    ).toBeDefined();
-
-    type("Account ID", "023e105f4ecef8ad9ca31a8372d0c353");
-    type("API token", "cf-secret-token");
-    type("From email", "accounts@example.com");
-    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
-
-    await expect(
-      screen.findByText("Saved account-email settings")
-    ).resolves.toBeDefined();
-    expect(saved).toStrictEqual({
-      cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
-      credentials: { apiToken: "cf-secret-token" },
-      from: { email: "accounts@example.com", name: null },
-      provider: "cloudflare",
-    });
-  });
-
   it("edits a saved Amazon SES System Mailer without showing a configuration set field", async () => {
     let saved: unknown;
 
@@ -390,13 +338,13 @@ describe("Instance settings", () => {
     });
   });
 
-  it("shows Cloudflare Email set by environment variables, with nothing to change", async () => {
+  it("shows Amazon SES set by environment variables, with nothing to change", async () => {
     answerSettings({
       signUp: "invite-only",
       systemMailer: {
-        cloudflare: { accountId: "023e105f4ecef8ad9ca31a8372d0c353" },
         from: { email: "accounts@example.com", name: "Example Mail" },
-        provider: "cloudflare",
+        provider: "ses",
+        ses: { region: "eu-west-1" },
         source: "environment",
       },
     });
@@ -405,10 +353,10 @@ describe("Instance settings", () => {
     await expect(screen.findByText("SYSTEM_MAILER_*")).resolves.toBeDefined();
     const listText = document.querySelector("dl")?.textContent ?? "";
 
-    expect(listText).toContain("ProviderCloudflare Email");
-    expect(listText).toContain("Account ID023e105f4ecef8ad9ca31a8372d0c353");
-    expect(listText).toContain("API tokenConfigured");
-    expect(screen.queryByLabelText("Account ID")).toBeNull();
+    expect(listText).toContain("ProviderAmazon SES");
+    expect(listText).toContain("Region");
+    expect(listText).toContain("Access keyConfigured");
+    expect(screen.queryByLabelText("Access key ID")).toBeNull();
   });
 
   it("shows a server set by environment variables, with nothing to change", async () => {
