@@ -15,5 +15,10 @@ export const migrateOnBoot = migrateDatabase.pipe(
   Effect.provide(
     PgClient.layerConfig({ url: Config.Redacted("DATABASE_URL") })
   ),
+  Effect.mapError((cause) =>
+    cause instanceof Error
+      ? new Error(cause.message, { cause })
+      : new Error(String(cause))
+  ),
   Effect.andThen(migratePgBoss)
 );

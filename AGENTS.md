@@ -48,7 +48,7 @@ Two gates apply to every ticket, `ready-for-agent` ones included:
 
 ### Running commands
 
-In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, and call tools such as `tsc`, `vitest` and `ultracite` from `node_modules/.bin` rather than through `pnpm exec`.
+In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, and use `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
 
 ### Merging
 
@@ -60,11 +60,11 @@ This project uses **Ultracite**, a zero-config preset that enforces strict code 
 
 ## Quick Reference
 
-- **Format code**: `./node_modules/.bin/ultracite fix`
-- **Check for issues**: `./node_modules/.bin/ultracite check`
-- **Diagnose setup**: `./node_modules/.bin/ultracite doctor`
+- **Format and fix**: `bun run fix` (`bun fmt && bun lint --fix`)
+- **Check for issues**: `bun run check` (`bun fmt --check && bun lint`)
+- **Type-check**: `./node_modules/.bin/turbo run check-types --ui=stream` (`bun check --no-script` per package)
 
-Oxlint + Oxfmt (the underlying engine) provides robust linting and formatting. Most issues are automatically fixable.
+Bun's built-in `bun lint` and `bun fmt` read `oxlint.config.mts` and `oxfmt.config.mts` natively (keeping the Ultracite, `@interfere/landmines`, and `@shadcn/lint` presets and custom guardrails). Most issues are automatically fixable.
 
 ---
 

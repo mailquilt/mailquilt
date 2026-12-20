@@ -1,7 +1,6 @@
-import { defineConfig } from "oxfmt";
 import ultracite from "ultracite/oxfmt";
 
-export default defineConfig({
+export default {
   ...ultracite,
   astro: true,
   ignorePatterns: [...ultracite.ignorePatterns, ".agents/**", ".claude/**"],
@@ -9,4 +8,4 @@ export default defineConfig({
     ...ultracite.sortTailwindcss,
     stylesheet: "./apps/dashboard/src/styles.css",
   },
-});
+};

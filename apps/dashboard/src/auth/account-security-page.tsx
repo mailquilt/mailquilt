@@ -208,6 +208,7 @@ const QrCodeSvg = ({ value }: { readonly value: string }) => {
         aria-label="Authenticator app QR code"
         className="size-full text-black"
         fill="currentColor"
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- inline vector QR code requires role="img" on <svg> so screen readers announce it with its aria-label.
         role="img"
         viewBox={`0 0 ${total} ${total}`}
       >

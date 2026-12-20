@@ -8,10 +8,21 @@
     "apps/docs/blume.config.ts",
     "apps/docs/docs/**/meta.ts"
   ],
+  "ignoreBinaries": ["lint"],
+  "ignoreDependencies": [
+    "@astrojs/compiler-rs",
+    "@interfere/landmines",
+    "@shadcn/lint"
+  ],
   "ignoreIssues": {
-    "apps/docs/src/facts.ts": ["exports", "types"]
+    "apps/docs/src/facts.ts": ["exports", "types"],
+    "oxfmt.config.mts": ["exports"],
+    "oxlint.config.mts": ["exports"]
   },
   "workspaces": {
+    ".": {
+      "entry": ["oxfmt.config.mts", "oxlint.config.mts"]
+    },
     "apps/dashboard": {
       "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"],
       "ignoreDependencies": ["cheerio"]

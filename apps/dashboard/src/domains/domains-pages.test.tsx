@@ -56,6 +56,24 @@ const renderDomain = (id: string = ACME_DOMAIN.id) =>
     />
   );
 
+const SwitchableAddDomain = () => {
+  const [domain, setDomain] = useState("first.example");
+
+  return (
+    <>
+      <button
+        onClick={() => {
+          setDomain("second.example");
+        }}
+        type="button"
+      >
+        Switch test domain
+      </button>
+      <AddDomainPage domain={domain} organization={organization} />
+    </>
+  );
+};
+
 describe("Sending Domains in the dashboard", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -704,14 +722,6 @@ describe("Sending Domains in the dashboard", () => {
 
   it("enforces the 253-character DNS name limit in AddDomainPage and updates the domain input when the domain prop changes", async () => {
     let posted = 0;
-    let switchDomain: ((next: string) => void) | undefined;
-
-    const SwitchableAddDomain = () => {
-      const [domain, setDomain] = useState("first.example");
-      switchDomain = setDomain;
-
-      return <AddDomainPage domain={domain} organization={organization} />;
-    };
 
     server.use(
       organizations,
@@ -730,9 +740,7 @@ describe("Sending Domains in the dashboard", () => {
 
     expect(domainInput.value).toBe("first.example");
 
-    act(() => {
-      switchDomain?.("second.example");
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Switch test domain" }));
 
     await expect.poll(() => domainInput.value).toBe("second.example");
 

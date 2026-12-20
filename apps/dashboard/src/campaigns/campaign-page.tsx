@@ -512,13 +512,15 @@ const senderFacts = (
     [
       "Reply-to",
       campaign.replyTo ?? (
-        <span className="text-kumo-subtle">The from email</span>
+        <span className="text-kumo-subtle" key="reply-to-from">
+          The from email
+        </span>
       ),
     ],
     [
       isUnsent(campaign) ? "Goes through" : "Went through",
       connection === undefined ? (
-        <Missing>The connection was deleted</Missing>
+        <Missing key="connection-deleted">The connection was deleted</Missing>
       ) : (
         connection.name
       ),
