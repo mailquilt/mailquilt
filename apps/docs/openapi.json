@@ -8982,7 +8982,7 @@
           "required": true
         },
         "summary": "Create a Provider Connection",
-        "description": "Creates an Amazon SES, SMTP, or Cloudflare Email (beta) Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Creates an Amazon SES or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}": {

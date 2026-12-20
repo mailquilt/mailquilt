@@ -1076,7 +1076,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "providerConnections.create",
     {
       description:
-        "Creates an Amazon SES, SMTP, or Cloudflare Email (beta) Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+        "Creates an Amazon SES or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
       summary: "Create a Provider Connection",
     },
   ],

@@ -134,7 +134,7 @@ const DoneLine = ({ children }: { children: React.ReactNode }) => (
 
 /**
  * Curated SMTP preset strip (Postmark, Mailgun, Resend, Brevo, SendGrid,
- * Microsoft 365) that fills server settings in one click.
+ * Microsoft 365, Cloudflare Email) that fills server settings in one click.
  */
 export const SmtpPresetStrip = ({
   activePresetId,
