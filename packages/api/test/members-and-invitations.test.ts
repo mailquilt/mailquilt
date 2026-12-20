@@ -38,7 +38,15 @@ import {
   TransactionalMessageIdSchema,
   VERIFICATION_EMAIL_SUBJECT,
 } from "@repo/domain";
-import { DateTime, Effect, Redacted, Schema, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpApi } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -1267,6 +1275,27 @@ const assertRoleAllowed = (
     }
   });
 
+const PARENT_CASCADE_DELETES = new Set([
+  "DELETE /api/organizations/:organizationId/contacts/:contactId",
+  "DELETE /api/organizations/:organizationId/tags/:tagId",
+]);
+
+const LIST_DELETE_ENDPOINT =
+  "DELETE /api/organizations/:organizationId/lists/:listId";
+
+const runAllowedWave = (
+  roleLabel: string,
+  entries: readonly (readonly [string, { readonly call: EndpointCall }])[],
+  client: Client,
+  target: RoleTarget
+) =>
+  Effect.forEach(
+    entries,
+    ([name, { call }]) =>
+      assertRoleAllowed(roleLabel, name, call, client, target),
+    { concurrency: 8 }
+  );
+
 const runAllowedTier = (
   roleLabel: string,
   tierEntries: readonly (readonly [string, { readonly call: EndpointCall }])[],
@@ -1275,24 +1304,36 @@ const runAllowedTier = (
   lastKey?: string
 ) =>
   Effect.gen(function* runTier() {
-    const nonDestructive = tierEntries.filter(
-      ([name]) => name !== lastKey && !isDestructiveRoleEndpoint(name)
+    const remaining = tierEntries.filter(([name]) => name !== lastKey);
+
+    const nonDestructive = remaining.filter(
+      ([name]) => !isDestructiveRoleEndpoint(name)
     );
 
-    const destructive = tierEntries.filter(
-      ([name]) => name !== lastKey && isDestructiveRoleEndpoint(name)
+    const destructiveActions = remaining.filter(
+      ([name]) => isDestructiveRoleEndpoint(name) && !name.startsWith("DELETE ")
     );
 
-    yield* Effect.forEach(
-      nonDestructive,
-      ([name, { call }]) =>
-        assertRoleAllowed(roleLabel, name, call, client, target),
-      { concurrency: 8 }
+    const leafDeletes = remaining.filter(
+      ([name]) =>
+        name.startsWith("DELETE ") &&
+        !PARENT_CASCADE_DELETES.has(name) &&
+        name !== LIST_DELETE_ENDPOINT
     );
 
-    for (const [name, { call }] of destructive) {
-      yield* assertRoleAllowed(roleLabel, name, call, client, target);
-    }
+    const parentCascadeDeletes = remaining.filter(([name]) =>
+      PARENT_CASCADE_DELETES.has(name)
+    );
+
+    const listDeletes = remaining.filter(
+      ([name]) => name === LIST_DELETE_ENDPOINT
+    );
+
+    yield* runAllowedWave(roleLabel, nonDestructive, client, target);
+    yield* runAllowedWave(roleLabel, destructiveActions, client, target);
+    yield* runAllowedWave(roleLabel, leafDeletes, client, target);
+    yield* runAllowedWave(roleLabel, parentCascadeDeletes, client, target);
+    yield* runAllowedWave(roleLabel, listDeletes, client, target);
 
     if (lastKey !== undefined) {
       const lastEntry = tierEntries.find(([name]) => name === lastKey);
@@ -1482,7 +1523,94 @@ const setupRoleMatrixTarget = (
     } satisfies RoleTarget;
   });
 
-layer(TestApp, { timeout: "2 minutes" })(
+interface RoleMatrixFixture {
+  readonly admin?: Client;
+  readonly member: Client;
+  readonly owner: Client;
+  readonly target: RoleTarget;
+}
+
+const RoleMatrixFixtures = Context.Service<{
+  readonly adminOwnerAllowed: RoleMatrixFixture & {
+    readonly admin: Client;
+  };
+  readonly memberAllowed: RoleMatrixFixture;
+  readonly refusals: RoleMatrixFixture & { readonly admin: Client };
+}>("test/RoleMatrixFixtures");
+
+const buildRoleMatrixFixture = (name: string, includeAdmin: boolean) =>
+  Effect.gen(function* createRoleMatrixFixture() {
+    const owner = yield* signedInClient;
+
+    const organization = yield* owner.organizations.create({
+      payload: { name },
+    });
+
+    if (includeAdmin) {
+      const [adminUser, memberUser] = yield* Effect.all(
+        [
+          inviteAndAccept(owner, organization.id, "admin"),
+          inviteAndAccept(owner, organization.id, "member"),
+        ],
+        { concurrency: 2 }
+      );
+
+      const target = yield* setupRoleMatrixTarget(
+        owner,
+        organization.id,
+        memberUser.member.id
+      );
+
+      return {
+        admin: adminUser.client,
+        member: memberUser.client,
+        owner,
+        target,
+      };
+    }
+
+    const memberUser = yield* inviteAndAccept(owner, organization.id, "member");
+
+    const target = yield* setupRoleMatrixTarget(
+      owner,
+      organization.id,
+      memberUser.member.id
+    );
+
+    return {
+      member: memberUser.client,
+      owner,
+      target,
+    };
+  });
+
+const MembersAndRolesApp = Layer.effect(
+  RoleMatrixFixtures,
+  Effect.gen(function* buildAllRoleMatrixFixtures() {
+    const [refusals, memberAllowed, adminOwnerAllowed] = yield* Effect.all(
+      [
+        buildRoleMatrixFixture("Acme Refusals", true),
+        buildRoleMatrixFixture("Acme Member Allowed", false),
+        buildRoleMatrixFixture("Acme Admin Owner Allowed", true),
+      ],
+      { concurrency: 3 }
+    );
+
+    return {
+      adminOwnerAllowed: {
+        ...adminOwnerAllowed,
+        admin: adminOwnerAllowed.admin ?? assert.fail(),
+      },
+      memberAllowed,
+      refusals: {
+        ...refusals,
+        admin: refusals.admin ?? assert.fail(),
+      },
+    };
+  })
+).pipe(Layer.provideMerge(TestApp));
+
+layer(MembersAndRolesApp, { timeout: "2 minutes" })(
   "Members, invitations and roles",
   (test) => {
     test.effect(
@@ -2210,25 +2338,8 @@ layer(TestApp, { timeout: "2 minutes" })(
             "Every tenant endpoint must be listed in TENANT_ENDPOINT_ROLES"
           );
 
-          const owner = yield* signedInClient;
-
-          const organization = yield* owner.organizations.create({
-            payload: { name: "Acme Refusals" },
-          });
-
-          const [adminUser, memberUser] = yield* Effect.all(
-            [
-              inviteAndAccept(owner, organization.id, "admin"),
-              inviteAndAccept(owner, organization.id, "member"),
-            ],
-            { concurrency: 2 }
-          );
-
-          const target = yield* setupRoleMatrixTarget(
-            owner,
-            organization.id,
-            memberUser.member.id
-          );
+          const { refusals } = yield* RoleMatrixFixtures;
+          const { admin: adminClient, member: memberClient, target } = refusals;
 
           const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
@@ -2237,7 +2348,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               .filter(([, { role }]) => role === "admin" || role === "owner")
               .map(([name, { call }]) => ({
                 call,
-                client: memberUser.client,
+                client: memberClient,
                 label: "member",
                 name,
               })),
@@ -2245,7 +2356,7 @@ layer(TestApp, { timeout: "2 minutes" })(
               .filter(([, { role }]) => role === "owner")
               .map(([name, { call }]) => ({
                 call,
-                client: adminUser.client,
+                client: adminClient,
                 label: "admin",
                 name,
               })),
@@ -2270,23 +2381,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
     test.effect("every member-role tenant endpoint allows a member", () =>
       Effect.gen(function* enforceMemberAllowed() {
-        const owner = yield* signedInClient;
-
-        const organization = yield* owner.organizations.create({
-          payload: { name: "Acme Member Allowed" },
-        });
-
-        const memberUser = yield* inviteAndAccept(
-          owner,
-          organization.id,
-          "member"
-        );
-
-        const target = yield* setupRoleMatrixTarget(
-          owner,
-          organization.id,
-          memberUser.member.id
-        );
+        const { memberAllowed } = yield* RoleMatrixFixtures;
 
         const memberEntries = Object.entries(TENANT_ENDPOINT_ROLES).filter(
           ([, { role }]) => role === "member"
@@ -2295,8 +2390,8 @@ layer(TestApp, { timeout: "2 minutes" })(
         yield* runAllowedTier(
           "member",
           memberEntries,
-          memberUser.client,
-          target
+          memberAllowed.member,
+          memberAllowed.target
         );
       })
     );
@@ -2305,40 +2400,22 @@ layer(TestApp, { timeout: "2 minutes" })(
       "every admin- and owner-role tenant endpoint allows its declared minimum role",
       () =>
         Effect.gen(function* enforceAdminAndOwnerAllowed() {
-          const owner = yield* signedInClient;
-
-          const organization = yield* owner.organizations.create({
-            payload: { name: "Acme Admin Owner Allowed" },
-          });
-
-          const [adminUser, memberUser] = yield* Effect.all(
-            [
-              inviteAndAccept(owner, organization.id, "admin"),
-              inviteAndAccept(owner, organization.id, "member"),
-            ],
-            { concurrency: 2 }
-          );
-
-          const target = yield* setupRoleMatrixTarget(
-            owner,
-            organization.id,
-            memberUser.member.id
-          );
+          const { adminOwnerAllowed } = yield* RoleMatrixFixtures;
 
           const entries = Object.entries(TENANT_ENDPOINT_ROLES);
 
           yield* runAllowedTier(
             "admin",
             entries.filter(([, { role }]) => role === "admin"),
-            adminUser.client,
-            target
+            adminOwnerAllowed.admin,
+            adminOwnerAllowed.target
           );
 
           yield* runAllowedTier(
             "owner",
             entries.filter(([, { role }]) => role === "owner"),
-            owner,
-            target,
+            adminOwnerAllowed.owner,
+            adminOwnerAllowed.target,
             "DELETE /api/organizations/:organizationId"
           );
         })

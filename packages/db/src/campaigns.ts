@@ -47,6 +47,7 @@ import {
   SegmentNotFound,
 } from "@repo/domain";
 import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
@@ -385,7 +386,13 @@ const requireSegments = (
     return byId;
   });
 
-const loadCampaignRecipientsSql = (
+const MAX_CONSENT_LIST_CACHE_SIZE = 256;
+
+const EMPTY_SEGMENT_FIELDS: Parameters<
+  typeof campaignRecipientsSql
+>[0]["fieldsByKey"] = new Map();
+
+const loadCampaignRecipientsConfig = (
   db: EffectPgDatabase,
   organization: OrganizationId,
   campaignId: CampaignId,
@@ -466,16 +473,30 @@ const loadCampaignRecipientsSql = (
       ...excludedSegments,
     ]);
 
-    return campaignRecipientsSql({
-      applyExclusions: options.applyExclusions,
-      excludedListIds,
-      excludedSegments,
-      fieldsByKey,
+    return {
       listIds,
-      organizationId: organization,
+      query: campaignRecipientsSql({
+        applyExclusions: options.applyExclusions,
+        excludedListIds,
+        excludedSegments,
+        fieldsByKey,
+        listIds,
+        organizationId: organization,
+        targetSegments,
+      }),
       targetSegments,
-    });
+    };
   });
+
+const loadCampaignRecipientsSql = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  options: { readonly applyExclusions: boolean }
+) =>
+  loadCampaignRecipientsConfig(db, organization, campaignId, options).pipe(
+    Effect.map((loaded) => loaded.query)
+  );
 
 const requireConnection = (
   db: EffectPgDatabase,
@@ -615,6 +636,9 @@ export const CampaignsLive = Layer.effect(
   Effect.gen(function* campaignsRepository() {
     const db = yield* Database;
     const random = yield* SecureRandom.SecureRandom;
+
+    // WARNING: once a Campaign is `sending`, its `campaign_lists` and `campaign_segments` rows can never be modified (`update` requires `draft`); caching list-only Campaigns avoids two extra SELECT round-trips per recipient during `claim`, while Campaigns with Segments always reload live Segment definitions.
+    const sendingListOnlyTargets = new Map<string, readonly ListId[]>();
 
     const one = (organization: OrganizationId, id: CampaignId) =>
       db
@@ -1510,14 +1534,37 @@ export const CampaignsLive = Layer.effect(
       claim: (id, contactId, at) =>
         Effect.gen(function* claim() {
           const organization = yield* currentOrganizationId;
+          const cacheKey = `${organization}:${id}`;
+          const cachedListIds = sendingListOnlyTargets.get(cacheKey);
+
+          let consentQuery: SQL;
+          let cacheableListIds: readonly ListId[] | null = null;
 
           // WARNING: the check before each email is about consent, and its failure says so; who a Campaign leaves out is fixed when it starts sending, so a Contact added to an excluded List or matching an excluded Segment partway through still gets it.
-          const consentQuery = yield* loadCampaignRecipientsSql(
-            db,
-            organization,
-            id,
-            { applyExclusions: false }
-          );
+          if (cachedListIds === undefined) {
+            const loaded = yield* loadCampaignRecipientsConfig(
+              db,
+              organization,
+              id,
+              { applyExclusions: false }
+            );
+
+            consentQuery = loaded.query;
+
+            if (loaded.targetSegments.length === 0) {
+              cacheableListIds = loaded.listIds;
+            }
+          } else {
+            consentQuery = campaignRecipientsSql({
+              applyExclusions: false,
+              excludedListIds: [],
+              excludedSegments: [],
+              fieldsByKey: EMPTY_SEGMENT_FIELDS,
+              listIds: cachedListIds,
+              organizationId: organization,
+              targetSegments: [],
+            });
+          }
 
           const { rows } = yield* db.execute<{
             readonly sending: boolean;
@@ -1554,6 +1601,14 @@ export const CampaignsLive = Layer.effect(
           `);
 
           const [row] = rows;
+
+          if (row?.sending === true && cacheableListIds !== null) {
+            if (sendingListOnlyTargets.size >= MAX_CONSENT_LIST_CACHE_SIZE) {
+              sendingListOnlyTargets.clear();
+            }
+
+            sendingListOnlyTargets.set(cacheKey, cacheableListIds);
+          }
 
           if (row?.sending !== true) {
             return "stopped" as const;
