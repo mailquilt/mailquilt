@@ -422,6 +422,18 @@ export type {
   VerifiedMailtrapWebhookEvent,
 } from "./mailtrap-provider.ts";
 
+export { PostmarkProvider } from "./postmark-provider.ts";
+
+export type {
+  PostmarkConfiguredWebhooks,
+  PostmarkConfigureWebhooksInput,
+  PostmarkCreateBroadcastStreamInput,
+  PostmarkInspectInput,
+  PostmarkSettings,
+  PostmarkVerifyWebhookInput,
+  VerifiedPostmarkWebhook,
+} from "./postmark-provider.ts";
+
 export { SesProvider } from "./ses-provider.ts";
 
 export type { SesSettings } from "./ses-provider.ts";
@@ -433,6 +445,8 @@ export type { SmtpSettings } from "./smtp-provider.ts";
 export {
   configureMailgunWebhooks,
   configureMailtrapWebhooks,
+  configurePostmarkWebhooks,
+  createPostmarkBroadcastStream,
   createProviderConnection,
   createSesDomainIdentity,
   deleteProviderConnection,
@@ -443,6 +457,7 @@ export {
   ProviderConnections,
   saveMailgunWebhookSigningKey,
   saveMailtrapWebhookSigningSecret,
+  savePostmarkWebhookSecret,
   sendTestEmail,
   updateProviderConnection,
 } from "./provider-connections.ts";
@@ -541,6 +556,14 @@ export {
 } from "./mailtrap-notifications.ts";
 
 export { InvalidMailtrapWebhook } from "./invalid-mailtrap-webhook.ts";
+
+export {
+  postmarkNotificationsUrl,
+  receivePostmarkNotification,
+  verifyPostmarkNotificationsToken,
+} from "./postmark-notifications.ts";
+
+export { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
 
 export {
   receiveSesNotification,

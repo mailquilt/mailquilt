@@ -1,0 +1,71 @@
+---
+title: Connect Postmark
+description: Connect Postmark to Mailquilt with Broadcast and Transactional Message Stream discovery, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.
+---
+
+Postmark is a native Provider Connection in Mailquilt. Mailquilt connects directly to Postmark's fixed REST API (`api.postmarkapp.com`) with zero vendor SDKs, discovers your server's Broadcast and Transactional Message Streams, can create a Broadcast stream in one click, and automatically registers bounce and spam complaint webhooks authenticated with a random secret header.
+
+## Prerequisites
+
+- A Postmark account with a server and verified sender signature or domain
+- The server's **Server API token** from [Postmark Servers](https://account.postmarkapp.com/servers)
+- Organization **admin** or **owner** role (and a sign-in within the last 10 minutes to save the connection)
+
+## Connect Postmark
+
+<Steps>
+  <Step title="Choose Postmark and paste your Server API token">
+    Open **Deliverability → Providers → Connect a provider** and select **Postmark** from the **Provider** menu.
+
+    Paste your **Server API token** and click **Check token and discover streams**. Mailquilt verifies the server (`GET /server`) and lists every non-archived Transactional and Broadcast Message Stream (`GET /message-streams`).
+
+  </Step>
+
+  <Step title="Choose a Message Stream (or create a Broadcast stream)">
+    Pick one of the discovered streams to fill **Message stream ID** and **Stream type**:
+
+    - **Broadcast stream** (such as `broadcast`) — required by Postmark for Campaigns and bulk newsletters. If your server does not have a Broadcast stream yet, click **Create Broadcast stream** to create `broadcast` (`Broadcasts`) in one click and select it automatically.
+    - **Transactional stream** (such as `outbound`) — for 1:1 transactional emails and double opt-in confirmations.
+
+  </Step>
+
+  <Step title="Connect and configure webhooks">
+    Keep **Configure bounce and spam complaint webhook automatically when connecting** checked (enabled by default). When you click **Connect**, Mailquilt:
+
+    1. Reserves the connection's permanent signed webhook URL (`/api/webhooks/postmark?token=…`).
+    2. Generates a random 32-byte hex webhook secret and seals it alongside your Server API token under row-bound AES-256-GCM encryption.
+    3. Creates (or updates) a Postmark webhook on your chosen Message Stream for `Bounce` and `SpamComplaint` events with the custom HTTP header `X-Mailquilt-Webhook-Secret`.
+
+    If automatic webhook registration is refused, Mailquilt still saves the connection so you can finish manual webhook setup or retry later from **Bounces and complaints**.
+
+  </Step>
+</Steps>
+
+## Manual webhook setup or repair
+
+Open **Providers → More (`…`) → Bounces and complaints** on any Postmark connection:
+
+- **Webhook configured:** shows the configured Message Stream and type, lets you click **Re-check or repair webhook** at any time, and links directly to your Postmark servers screen.
+- **Manual setup:** shows the connection's masked signed webhook URL (`POST /api/webhooks/postmark?token=…`), explains how to add the `X-Mailquilt-Webhook-Secret` header in Postmark, lets you save your **Postmark webhook secret** manually, or lets you retry automatic setup.
+
+## How bounces and spam complaints work
+
+Every incoming Postmark webhook is verified in two layers:
+
+1. **Signed URL token** (`postmark-notifications` purpose, HKDF-derived from `ENCRYPTION_KEYS`) binding the request to its Organization and Postmark Provider Connection.
+2. **Constant-time secret header check** comparing `X-Mailquilt-Webhook-Secret` against the connection's sealed webhook secret via `timingSafeEqual`, with replay deduplication on `postmark:<ID>`.
+
+Verified events map cleanly into Mailquilt's deliverability guardrails:
+
+| Postmark webhook event | Mailquilt action |
+| --- | --- |
+| `Bounce` (`Type: "HardBounce"` or `TypeCode: 1`) | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `Bounce` (`SoftBounce`, `Transient`, `DnsError`, `Blocked`, etc.) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
+| `SpamComplaint` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+
+## Credential rotation and security
+
+- Editing a Postmark connection's **name**, **sender**, **stream type**, or **sending rate** keeps your saved Server API token and webhook secret intact.
+- Rotating your **Server API token** on the same **Message stream ID** preserves your sealed webhook secret and webhook configuration automatically.
+- Changing the **Message stream ID** requires entering the Server API token again (`422 CredentialsRequired`) so a saved token can never be redirected to another stream.
+- Postmark is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.

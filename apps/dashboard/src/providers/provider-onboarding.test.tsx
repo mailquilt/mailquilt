@@ -1569,4 +1569,77 @@ describe("provider and domain onboarding assistants", () => {
       screen.getByText("Manual webhook setup after connecting")
     ).toBeTruthy();
   });
+
+  it("discovers Postmark server streams, creates a Broadcast stream in 1 click, and selects it automatically", async () => {
+    let createStreamPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: true,
+          hasBroadcastStream: false,
+          provider: "postmark",
+          serverName: "Acme Mail",
+          streams: [
+            {
+              id: "outbound",
+              name: "Default Transactional Stream",
+              streamType: "transactional",
+            },
+          ],
+        })
+      ),
+      http.post(
+        `${CONNECTIONS}/postmark/broadcast-stream`,
+        async ({ request }) => {
+          createStreamPayload = await request.json();
+
+          return HttpResponse.json(
+            {
+              id: "broadcast",
+              name: "Broadcasts",
+              streamType: "broadcast",
+            },
+            { status: 201 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Postmark$/u);
+    fireEvent.change(
+      screen.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: "test-pm-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check token and discover streams" })
+    );
+
+    await screen.findByText(
+      "Postmark server “Acme Mail” verified. Automatic webhook setup is ready."
+    );
+    expect(
+      screen.getByRole("button", { name: "outbound (Transactional)" })
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create Broadcast stream" })
+    );
+
+    const broadcastChip = await screen.findByRole("button", {
+      name: "broadcast (Broadcast)",
+    });
+
+    expect(createStreamPayload).toStrictEqual({
+      credentials: { serverToken: "test-pm-aaaa" },
+    });
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Message stream ID").value
+    ).toBe("broadcast");
+    expect(document.activeElement).toBe(broadcastChip);
+  });
 });

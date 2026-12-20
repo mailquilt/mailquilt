@@ -949,4 +949,50 @@ describe("providers page", () => {
       `/providers/${mailtrap.id}/bounces`
     );
   });
+
+  it("shows Postmark connection details and offers Bounces and complaints in its actions menu", async () => {
+    const postmark = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Postmark Broadcast",
+      postmark: {
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      },
+      provider: "postmark",
+    };
+
+    withConnections([postmark]);
+    renderPage();
+
+    const postmarkLabel = await screen.findByText("Postmark Broadcast");
+    const row = postmarkLabel.closest("tr");
+
+    expect(row).not.toBeNull();
+    expect(
+      missingFrom(row ?? document.body, [
+        "Postmark Broadcast",
+        "Postmark, connected",
+        "Postmark, broadcast",
+        "HTTPS, with a Server API token",
+      ])
+    ).toStrictEqual([]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for Postmark Broadcast" })
+    );
+
+    const bouncesItem = await screen.findByRole("menuitem", {
+      name: "Bounces and complaints",
+    });
+
+    expect(bouncesItem.getAttribute("href")).toBe(
+      `/providers/${postmark.id}/bounces`
+    );
+  });
 });

@@ -11,6 +11,7 @@ import { Dns } from "effect/net";
 import { CurrentOrganization } from "./current-organization.ts";
 import { RecordingMailgunProviderLive } from "./mailgun-outbox.ts";
 import { RecordingMailtrapProviderLive } from "./mailtrap-outbox.ts";
+import { RecordingPostmarkProviderLive } from "./postmark-outbox.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { SendTransactionalMessage } from "./send-transactional-message.ts";
 import {
@@ -128,7 +129,8 @@ describe("Transactional Messages review regressions", () => {
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
-          RecordingMailtrapProviderLive
+          RecordingMailtrapProviderLive,
+          RecordingPostmarkProviderLive
         );
 
         yield* deliverTransactionalMessage(

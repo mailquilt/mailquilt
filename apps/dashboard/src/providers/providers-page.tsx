@@ -66,6 +66,10 @@ const securityOf = (connection: ProviderConnection, signIn: string) => {
     return "HTTPS, with an API token";
   }
 
+  if (connection.provider === "postmark") {
+    return "HTTPS, with a Server API token";
+  }
+
   return `${ENCRYPTION_NAME[connection.smtp.security]}, ${signIn}`;
 };
 
@@ -94,6 +98,7 @@ const ConnectButton = () => (
 const PROVIDER_NAME: Record<ProviderConnection["provider"], string> = {
   mailgun: "Mailgun",
   mailtrap: "Mailtrap",
+  postmark: "Postmark",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -119,6 +124,10 @@ const sendsThrough = (connection: ProviderConnection) => {
 
   if (connection.provider === "mailtrap") {
     return `Mailtrap, ${connection.mailtrap.stream === "bulk" ? "Bulk stream" : "Transactional stream"}`;
+  }
+
+  if (connection.provider === "postmark") {
+    return `Postmark, ${connection.postmark.messageStream}`;
   }
 
   return `${connection.smtp.host}:${connection.smtp.port}`;
@@ -515,8 +524,8 @@ export const ProvidersPage = ({
           actions={canManage ? <ConnectButton /> : undefined}
           description={
             canManage
-              ? "Connect Amazon SES, Mailgun, Mailtrap, or the SMTP server you send with."
-              : "Ask an organization admin or owner to connect Amazon SES, Mailgun, Mailtrap, or an SMTP provider."
+              ? "Connect Amazon SES, Mailgun, Mailtrap, Postmark, or the SMTP server you send with."
+              : "Ask an organization admin or owner to connect Amazon SES, Mailgun, Mailtrap, Postmark, or an SMTP provider."
           }
           title="No provider connected yet"
         />

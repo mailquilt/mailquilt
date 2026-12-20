@@ -16,6 +16,7 @@ import {
   MailtrapAccount,
   newProviderConnectionId,
   normalizeSenderName,
+  PostmarkAccount,
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
   SesAccount,
@@ -23,6 +24,7 @@ import {
   SmtpServer,
   StoredMailgunCredentials,
   StoredMailtrapCredentials,
+  StoredPostmarkCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
@@ -45,7 +47,7 @@ import { providerConnections, sendSlots } from "./schema.ts";
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
 const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["ses", "smtp", "mailgun", "mailtrap"])
+  Schema.Literals(["ses", "smtp", "mailgun", "mailtrap", "postmark"])
 );
 
 const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
@@ -77,6 +79,22 @@ const MailtrapCredentialsJson = Schema.fromJsonString(
 const encodeMailtrapCredentials = Schema.encodeEffect(MailtrapCredentialsJson);
 
 const decodeMailtrapCredentials = Schema.decodeEffect(MailtrapCredentialsJson);
+
+const StoredPostmarkAccountJson = Schema.toCodecJson(PostmarkAccount);
+
+const decodeStoredPostmarkAccountJson = Schema.decodeUnknownEffect(
+  StoredPostmarkAccountJson
+);
+
+const encodePostmarkAccount = Schema.encodeEffect(PostmarkAccount);
+
+const PostmarkCredentialsJson = Schema.fromJsonString(
+  StoredPostmarkCredentials
+);
+
+const encodePostmarkCredentials = Schema.encodeEffect(PostmarkCredentialsJson);
+
+const decodePostmarkCredentials = Schema.decodeEffect(PostmarkCredentialsJson);
 
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
@@ -139,6 +157,10 @@ type NewCredentials =
   | {
       readonly provider: "mailtrap";
       readonly credentials: typeof StoredMailtrapCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly credentials: typeof StoredPostmarkCredentials.Type;
     };
 
 const enteredCredentials = (changes: ProviderConnectionChanges) => {
@@ -166,6 +188,15 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
       : Option.some<NewCredentials>({
           credentials: changes.credentials,
           provider: "mailtrap",
+        });
+  }
+
+  if (changes.provider === "postmark") {
+    return changes.credentials === "keep"
+      ? Option.none<NewCredentials>()
+      : Option.some<NewCredentials>({
+          credentials: changes.credentials,
+          provider: "postmark",
         });
   }
 
@@ -199,6 +230,14 @@ const settingsOf = (target: Target) =>
       });
     }
 
+    if (target.provider === "postmark") {
+      return yield* encodePostmarkAccount({
+        messageStream: target.postmark.messageStream,
+        streamType: target.postmark.streamType,
+        webhookConfigured: target.postmark.webhookConfigured ?? false,
+      });
+    }
+
     return yield* encodeServer(target.smtp);
   }).pipe(Effect.orDie);
 
@@ -217,6 +256,12 @@ const credentialsJsonOf = (target: NewCredentials) =>
       if (target.provider === "mailtrap") {
         return Option.some(
           yield* encodeMailtrapCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "postmark") {
+        return Option.some(
+          yield* encodePostmarkCredentials(target.credentials)
         );
       }
 
@@ -306,6 +351,13 @@ const toConnection = (row: ConnectionRow) =>
       return yield* decodeConnection({
         ...basics,
         mailtrap: yield* decodeStoredMailtrapAccountJson(row.settings),
+      });
+    }
+
+    if (row.provider === "postmark") {
+      return yield* decodeConnection({
+        ...basics,
+        postmark: yield* decodeStoredPostmarkAccountJson(row.settings),
       });
     }
 
@@ -546,6 +598,99 @@ export const ProviderConnectionsLive = Layer.effect(
         return { entered, settings };
       });
 
+    const preservePostmarkWebhookOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<
+        ProviderConnectionChanges,
+        { readonly provider: "postmark" }
+      >,
+      initialSettings: typeof PostmarkAccount.Encoded,
+      initialEntered: Option.Option<NewCredentials>
+    ) =>
+      Effect.gen(function* preservePostmarkState() {
+        const [existing] = yield* db
+          .select({
+            credentials: providerConnections.credentials,
+            credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        if (existing === undefined || existing.provider !== "postmark") {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        const existingAccount = yield* decodeStoredPostmarkAccountJson(
+          existing.settings
+        ).pipe(Effect.orDie);
+
+        const sameTarget =
+          existingAccount.messageStream === changes.postmark.messageStream;
+
+        if (!sameTarget) {
+          return { entered: initialEntered, settings: initialSettings };
+        }
+
+        let entered = initialEntered;
+
+        let webhookConfigured =
+          changes.postmark.webhookConfigured ??
+          existingAccount.webhookConfigured;
+
+        if (
+          changes.credentials !== "keep" &&
+          changes.credentials.webhookSecret === undefined &&
+          existing.credentials !== null &&
+          existing.credentialsKeyVersion !== null
+        ) {
+          const openedExisting = yield* cipher
+            .open(
+              {
+                keyVersion: existing.credentialsKeyVersion,
+                value: existing.credentials,
+              },
+              sealedFor(organization, id)
+            )
+            .pipe(
+              Effect.flatMap((json) =>
+                withoutCredentials(
+                  decodePostmarkCredentials(Redacted.value(json))
+                )
+              ),
+              Effect.asSome,
+              Effect.catchTag("CredentialsUnreadable", () => Effect.succeedNone)
+            );
+
+          if (
+            Option.isSome(openedExisting) &&
+            openedExisting.value.webhookSecret !== undefined
+          ) {
+            entered = Option.some<NewCredentials>({
+              credentials: {
+                serverToken: changes.credentials.serverToken,
+                webhookSecret: openedExisting.value.webhookSecret,
+              },
+              provider: "postmark",
+            });
+          } else if (Option.isNone(openedExisting)) {
+            webhookConfigured = changes.postmark.webhookConfigured ?? false;
+          }
+        }
+
+        const settings = yield* encodePostmarkAccount({
+          messageStream: changes.postmark.messageStream,
+          streamType: changes.postmark.streamType,
+          webhookConfigured,
+        }).pipe(Effect.orDie);
+
+        return { entered, settings };
+      });
+
     return {
       all: Effect.gen(function* allConnections() {
         const organization = yield* currentOrganizationId;
@@ -616,7 +761,8 @@ export const ProviderConnectionsLive = Layer.effect(
                 const id =
                   (connection.provider === "ses" ||
                     connection.provider === "mailgun" ||
-                    connection.provider === "mailtrap") &&
+                    connection.provider === "mailtrap" ||
+                    connection.provider === "postmark") &&
                   connection.reservedId !== undefined
                     ? connection.reservedId
                     : yield* newProviderConnectionId.pipe(
@@ -876,42 +1022,71 @@ export const ProviderConnectionsLive = Layer.effect(
 
                 const initialEntered = enteredCredentials(changes);
 
-                let entered = initialEntered;
-                let settings: unknown;
+                const resolveUpdatePayload = () => {
+                  if (changes.provider === "mailgun") {
+                    return Effect.flatMap(
+                      encodeMailgunAccount({
+                        domain: changes.mailgun.domain,
+                        region: changes.mailgun.region,
+                        webhookConfigured:
+                          changes.mailgun.webhookConfigured ?? false,
+                      }).pipe(Effect.orDie),
+                      (encoded) =>
+                        preserveMailgunWebhookOnUpdate(
+                          organization,
+                          id,
+                          changes,
+                          encoded,
+                          initialEntered
+                        )
+                    );
+                  }
 
-                if (changes.provider === "mailgun") {
-                  const preserved = yield* preserveMailgunWebhookOnUpdate(
-                    organization,
-                    id,
-                    changes,
-                    yield* encodeMailgunAccount({
-                      domain: changes.mailgun.domain,
-                      region: changes.mailgun.region,
-                      webhookConfigured:
-                        changes.mailgun.webhookConfigured ?? false,
-                    }).pipe(Effect.orDie),
-                    initialEntered
-                  );
+                  if (changes.provider === "mailtrap") {
+                    return Effect.flatMap(
+                      encodeMailtrapAccount({
+                        domainId: changes.mailtrap.domainId ?? null,
+                        stream: changes.mailtrap.stream,
+                        webhookConfigured:
+                          changes.mailtrap.webhookConfigured ?? false,
+                      }).pipe(Effect.orDie),
+                      (encoded) =>
+                        preserveMailtrapWebhookOnUpdate(
+                          organization,
+                          id,
+                          changes,
+                          encoded,
+                          initialEntered
+                        )
+                    );
+                  }
 
-                  ({ entered, settings } = preserved);
-                } else if (changes.provider === "mailtrap") {
-                  const preserved = yield* preserveMailtrapWebhookOnUpdate(
-                    organization,
-                    id,
-                    changes,
-                    yield* encodeMailtrapAccount({
-                      domainId: changes.mailtrap.domainId ?? null,
-                      stream: changes.mailtrap.stream,
-                      webhookConfigured:
-                        changes.mailtrap.webhookConfigured ?? false,
-                    }).pipe(Effect.orDie),
-                    initialEntered
-                  );
+                  if (changes.provider === "postmark") {
+                    return Effect.flatMap(
+                      encodePostmarkAccount({
+                        messageStream: changes.postmark.messageStream,
+                        streamType: changes.postmark.streamType,
+                        webhookConfigured:
+                          changes.postmark.webhookConfigured ?? false,
+                      }).pipe(Effect.orDie),
+                      (encoded) =>
+                        preservePostmarkWebhookOnUpdate(
+                          organization,
+                          id,
+                          changes,
+                          encoded,
+                          initialEntered
+                        )
+                    );
+                  }
 
-                  ({ entered, settings } = preserved);
-                } else {
-                  settings = yield* settingsOf(changes);
-                }
+                  return Effect.map(settingsOf(changes), (resolved) => ({
+                    entered: initialEntered,
+                    settings: resolved,
+                  }));
+                };
+
+                const { entered, settings } = yield* resolveUpdatePayload();
 
                 const credentials = Option.isSome(entered)
                   ? yield* sealedColumns(organization, id, entered.value)
@@ -944,6 +1119,10 @@ export const ProviderConnectionsLive = Layer.effect(
 
                   if (changes.provider === "mailtrap") {
                     return sql`${providerConnections.settings}->>'stream' = ${changes.mailtrap.stream}`;
+                  }
+
+                  if (changes.provider === "postmark") {
+                    return sql`${providerConnections.settings}->>'messageStream' = ${changes.postmark.messageStream}`;
                   }
 
                   return sql`${providerConnections.settings} = ${JSON.stringify(settings)}::jsonb`;
@@ -1202,6 +1381,110 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      updatePostmarkWebhookConfig: (id, config) =>
+        Effect.gen(function* updatePostmarkWebhook() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateWebhookInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [row] = yield* db
+                  .select({
+                    ...connectionColumns,
+                    credentials: providerConnections.credentials,
+                    credentialsKeyVersion:
+                      providerConnections.credentialsKeyVersion,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (
+                  row === undefined ||
+                  row.provider !== "postmark" ||
+                  row.credentials === null ||
+                  row.credentialsKeyVersion === null
+                ) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const existingJson = Redacted.value(
+                  yield* cipher.open(
+                    {
+                      keyVersion: row.credentialsKeyVersion,
+                      value: row.credentials,
+                    },
+                    sealedFor(organization, id)
+                  )
+                );
+
+                const existingCredentials = yield* withoutCredentials(
+                  decodePostmarkCredentials(existingJson)
+                );
+
+                const existingAccount = yield* decodeStoredPostmarkAccountJson(
+                  row.settings
+                ).pipe(Effect.orDie);
+
+                const nextCredentials =
+                  config.webhookSecret === undefined
+                    ? { serverToken: existingCredentials.serverToken }
+                    : {
+                        serverToken: existingCredentials.serverToken,
+                        webhookSecret: config.webhookSecret,
+                      };
+
+                const sealed = yield* sealedColumns(organization, id, {
+                  credentials: nextCredentials,
+                  provider: "postmark",
+                });
+
+                const updatedSettings = yield* encodePostmarkAccount({
+                  ...existingAccount,
+                  webhookConfigured: config.webhookConfigured,
+                }).pipe(Effect.orDie);
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    ...sealed,
+                    settings: updatedSettings,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const decoded = yield* toConnection(updated);
+
+                if (decoded.provider !== "postmark") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated Postmark connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       withCredentials: (id) =>
         Effect.gen(function* connectionWithCredentials() {
           const organization = yield* currentOrganizationId;
@@ -1275,6 +1558,18 @@ export const ProviderConnectionsLive = Layer.effect(
               connection,
               credentials,
               provider: "mailtrap",
+            } satisfies ProviderConnectionWithCredentials;
+          }
+
+          if (connection.provider === "postmark") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(Effect.fromOption(json), decodePostmarkCredentials)
+            );
+
+            return {
+              connection,
+              credentials,
+              provider: "postmark",
             } satisfies ProviderConnectionWithCredentials;
           }
 

@@ -1,0 +1,642 @@
+import { assert, layer } from "@effect/vitest";
+import { SignedTokens, signedTokensLayer } from "@repo/core";
+import { PostmarkOutbox } from "@repo/core/testing";
+import { SendFailed } from "@repo/domain";
+import { Duration, Effect, Redacted } from "effect";
+import { TestClock } from "effect/testing";
+
+import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
+import { ownOrganization } from "./accounts.ts";
+import {
+  APP_URL,
+  AppFetch,
+  QueueWorker,
+  TEST_ENCRYPTION_KEYS,
+  TestApp,
+} from "./harness.ts";
+import { addReadySendingDomain } from "./ready-sending-domain.ts";
+
+const assertWebhookSecurityHeaders = (headers: Headers) => {
+  assert.strictEqual(headers.get("content-security-policy"), API_CSP);
+  assert.strictEqual(headers.get("x-content-type-options"), "nosniff");
+  assert.strictEqual(headers.get("x-frame-options"), "DENY");
+  assert.strictEqual(headers.get("referrer-policy"), DEFAULT_REFERRER_POLICY);
+  assert.deepStrictEqual(headers.getSetCookie(), []);
+};
+
+const postPostmarkWebhook = (
+  url: string,
+  body: string,
+  secretHeader?: string
+) =>
+  Effect.gen(function* postWebhook() {
+    const fetch = yield* AppFetch;
+
+    const headers = new Headers({
+      "content-type": "application/json",
+    });
+
+    if (secretHeader !== undefined) {
+      headers.set("X-Mailquilt-Webhook-Secret", secretHeader);
+    }
+
+    const response = yield* Effect.promise(() =>
+      fetch(url, {
+        body,
+        headers,
+        method: "POST",
+      })
+    );
+
+    assertWebhookSecurityHeaders(response.headers);
+
+    return response.status;
+  });
+
+layer(TestApp, { timeout: Duration.minutes(2) })(
+  "Postmark sending provider",
+  (it) => {
+    it.effect(
+      "inspects server streams, creates a Broadcast stream, connects with 1-click auto-webhook setup, preserves sealed webhook secret on token rotation, enforces CredentialsRequired on stream change, and processes verified bounce/complaint webhooks",
+      () =>
+        Effect.gen(function* fullPostmarkLifecycle() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const outbox = yield* PostmarkOutbox;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+          });
+
+          yield* addReadySendingDomain(owner, "pm.acme.example");
+
+          yield* outbox.setInspection({
+            canConfigureWebhooks: true,
+            hasBroadcastStream: false,
+            provider: "postmark",
+            serverName: "Acme Production",
+            streams: [
+              {
+                id: "outbound",
+                name: "Default Transactional Stream",
+                streamType: "transactional",
+              },
+            ],
+          });
+
+          const inspected = yield* client.providerConnections.inspect({
+            params,
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(inspected.provider, "postmark");
+
+          if (inspected.provider === "postmark") {
+            assert.strictEqual(inspected.serverName, "Acme Production");
+            assert.isFalse(inspected.hasBroadcastStream);
+            assert.isTrue(inspected.canConfigureWebhooks);
+          }
+
+          const createdStream =
+            yield* client.providerConnections.createPostmarkBroadcastStream({
+              params,
+              payload: {
+                credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              },
+            });
+
+          assert.deepStrictEqual(createdStream, {
+            id: "broadcast",
+            name: "Broadcasts",
+            streamType: "broadcast",
+          });
+
+          const created = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "news@pm.acme.example", name: "Acme News" },
+              name: "Postmark Broadcast",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(created.provider, "postmark");
+
+          if (created.provider !== "postmark") {
+            return;
+          }
+
+          assert.strictEqual(created.postmark.messageStream, "broadcast");
+          assert.strictEqual(created.postmark.streamType, "broadcast");
+          assert.isTrue(created.postmark.webhookConfigured);
+
+          const { url: webhookUrl } =
+            yield* client.providerConnections.postmarkNotificationsUrl({
+              params: { ...params, providerConnectionId: created.id },
+            });
+
+          const setups = yield* outbox.webhookSetups;
+
+          const matchingSetup = setups.find(
+            (setup) =>
+              setup.messageStream === "broadcast" &&
+              setup.webhookUrl === webhookUrl
+          );
+
+          assert.isDefined(matchingSetup);
+
+          const generatedSecret = Redacted.value(
+            matchingSetup?.webhookSecret ?? Redacted.make("")
+          );
+
+          assert.strictEqual(generatedSecret.length, 64);
+
+          const keptUpdate = yield* client.providerConnections.update({
+            params: { ...params, providerConnectionId: created.id },
+            payload: {
+              from: { email: "news@pm.acme.example", name: "Acme Renamed" },
+              name: "Postmark Primary",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(keptUpdate.provider, "postmark");
+
+          if (keptUpdate.provider === "postmark") {
+            assert.isTrue(keptUpdate.postmark.webhookConfigured);
+          }
+
+          const streamChangeWithoutToken = yield* client.providerConnections
+            .update({
+              params: { ...params, providerConnectionId: created.id },
+              payload: {
+                from: { email: "news@pm.acme.example" },
+                name: "Postmark Primary",
+                postmark: {
+                  messageStream: "outbound",
+                  streamType: "transactional",
+                },
+                provider: "postmark",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            streamChangeWithoutToken._tag,
+            "CredentialsRequired"
+          );
+
+          const rotated = yield* client.providerConnections.update({
+            params: { ...params, providerConnectionId: created.id },
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-bbbb") },
+              from: { email: "news@pm.acme.example", name: "Acme Renamed" },
+              name: "Postmark Primary",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(rotated.provider, "postmark");
+
+          if (rotated.provider === "postmark") {
+            assert.isTrue(rotated.postmark.webhookConfigured);
+          }
+
+          const testSent = yield* client.providerConnections.sendTestEmail({
+            params: { ...params, providerConnectionId: created.id },
+            payload: { to: "check@example.com" },
+          });
+
+          assert.include(testSent.messageId, "postmark-msg-");
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { name: "Postmark Audience" },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: "bounce-pm@example.com", listIds: [list.id] },
+          });
+
+          yield* client.contacts.create({
+            params,
+            payload: { email: "complain-pm@example.com", listIds: [list.id] },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@pm.acme.example" },
+              html: "<p>Postmark campaign</p>",
+              listIds: [list.id],
+              providerConnectionId: created.id,
+              sampleFirst: true,
+              subject: "Postmark Launch",
+            },
+          });
+
+          assert.isTrue(campaign.sampleFirst);
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* TestClock.withLive((yield* QueueWorker).deliverAll);
+
+          const sentEmails = yield* outbox.sent;
+
+          const bounceSendIdx = sentEmails.findIndex(
+            (entry) =>
+              entry.email.subject === "Postmark Launch" &&
+              entry.email.to === "bounce-pm@example.com"
+          );
+
+          const complainSendIdx = sentEmails.findIndex(
+            (entry) =>
+              entry.email.subject === "Postmark Launch" &&
+              entry.email.to === "complain-pm@example.com"
+          );
+
+          assert.isAtLeast(bounceSendIdx, 0);
+          assert.isAtLeast(complainSendIdx, 0);
+
+          const bounceMsgId = `postmark-msg-${bounceSendIdx + 1}`;
+          const complainMsgId = `postmark-msg-${complainSendIdx + 1}`;
+
+          const wrongTokenStatus = yield* postPostmarkWebhook(
+            `${APP_URL}/api/webhooks/postmark?token=bad.token.here`,
+            "{}",
+            generatedSecret
+          );
+
+          assert.strictEqual(wrongTokenStatus, 404);
+
+          const mailgunToken = yield* SignedTokens.pipe(
+            Effect.flatMap((tokens) =>
+              tokens.sign(
+                "mailgun-notifications",
+                `${params.organizationId}.${created.id}`
+              )
+            ),
+            Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS))
+          );
+
+          const crossPurposeStatus = yield* postPostmarkWebhook(
+            `${APP_URL}/api/webhooks/postmark?token=${mailgunToken}`,
+            "{}",
+            generatedSecret
+          );
+
+          assert.strictEqual(crossPurposeStatus, 404);
+
+          const missingSecretStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ID: 9001,
+              MessageID: bounceMsgId,
+              RecordType: "Bounce",
+              Type: "HardBounce",
+              TypeCode: 1,
+            })
+          );
+
+          assert.strictEqual(missingSecretStatus, 403);
+
+          const wrongSecretStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ID: 9001,
+              MessageID: bounceMsgId,
+              RecordType: "Bounce",
+              Type: "HardBounce",
+              TypeCode: 1,
+            }),
+            "test-sec-bbbb"
+          );
+
+          assert.strictEqual(wrongSecretStatus, 403);
+
+          const hardBounceBody = JSON.stringify({
+            ID: 9001,
+            MessageID: bounceMsgId,
+            RecordType: "Bounce",
+            Type: "HardBounce",
+            TypeCode: 1,
+          });
+
+          const hardBounceStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            hardBounceBody,
+            generatedSecret
+          );
+
+          assert.strictEqual(hardBounceStatus, 200);
+
+          const duplicateStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            hardBounceBody,
+            generatedSecret
+          );
+
+          assert.strictEqual(duplicateStatus, 200);
+
+          const complaintStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ID: 9002,
+              MessageID: complainMsgId,
+              RecordType: "SpamComplaint",
+            }),
+            generatedSecret
+          );
+
+          assert.strictEqual(complaintStatus, 200);
+
+          const suppressions = yield* client.suppressions.list({
+            params,
+            query: {},
+          });
+
+          const byEmail = new Map(
+            suppressions.suppressions.map((entry) => [
+              entry.email,
+              entry.reason,
+            ])
+          );
+
+          assert.strictEqual(
+            byEmail.get("bounce-pm@example.com"),
+            "hard-bounce"
+          );
+          assert.strictEqual(
+            byEmail.get("complain-pm@example.com"),
+            "complaint"
+          );
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.hardBounced, 1);
+          assert.strictEqual(report.complained, 1);
+        })
+    );
+
+    it.effect(
+      "degrades gracefully when auto-webhook setup fails on connect, and supports manual webhook secret save and automatic repair",
+      () =>
+        Effect.gen(function* manualSecretAndRepairFlow() {
+          const { client, params } = yield* ownOrganization;
+          const outbox = yield* PostmarkOutbox;
+
+          yield* outbox.failNextConfigureWebhooks(
+            new SendFailed({ detail: "Forbidden", reason: "auth" })
+          );
+
+          const created = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "news@manual.example" },
+              name: "Postmark Manual",
+              postmark: {
+                messageStream: "outbound",
+                streamType: "transactional",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(created.provider, "postmark");
+
+          if (created.provider !== "postmark") {
+            return;
+          }
+
+          assert.isFalse(created.postmark.webhookConfigured);
+
+          const manualSecret = "test-sec-aaaa";
+
+          const saved =
+            yield* client.providerConnections.savePostmarkWebhookSecret({
+              params: { ...params, providerConnectionId: created.id },
+              payload: { webhookSecret: Redacted.make(manualSecret) },
+            });
+
+          assert.isTrue(saved.postmark.webhookConfigured);
+
+          const { url: webhookUrl } =
+            yield* client.providerConnections.postmarkNotificationsUrl({
+              params: { ...params, providerConnectionId: created.id },
+            });
+
+          const verifiedManualStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ID: 55,
+              MessageID: "pm-delivery-1",
+              RecordType: "Delivery",
+            }),
+            manualSecret
+          );
+
+          assert.strictEqual(verifiedManualStatus, 200);
+
+          const repaired =
+            yield* client.providerConnections.configurePostmarkWebhooks({
+              params: { ...params, providerConnectionId: created.id },
+            });
+
+          assert.isTrue(repaired.webhookConfigured);
+          assert.isNull(repaired.reason);
+        })
+    );
+
+    it.effect(
+      "answers Postmark synchronous webhook verification probes with 200 OK during Connect and automatic setup, and clears staged secrets on failure",
+      () =>
+        Effect.gen(function* liveProbeVerificationFlow() {
+          const { client, params } = yield* ownOrganization;
+          const outbox = yield* PostmarkOutbox;
+          const fetch = yield* AppFetch;
+          const probeStatuses: number[] = [];
+
+          const probeHook = (input: {
+            readonly webhookSecret: Redacted.Redacted<string>;
+            readonly webhookUrl: string;
+          }) =>
+            Effect.gen(function* sendProbe() {
+              const probeBody = JSON.stringify({
+                ID: 42,
+                MessageID: "00000000-0000-0000-0000-000000000000",
+                RecordType: "Bounce",
+                Type: "HardBounce",
+                TypeCode: 1,
+              });
+
+              const response = yield* Effect.promise(() =>
+                fetch(input.webhookUrl, {
+                  body: probeBody,
+                  headers: {
+                    "content-type": "application/json",
+                    "X-Mailquilt-Webhook-Secret": Redacted.value(
+                      input.webhookSecret
+                    ),
+                  },
+                  method: "POST",
+                })
+              );
+
+              probeStatuses.push(response.status);
+
+              if (response.status !== 200) {
+                return yield* new SendFailed({
+                  detail: `Postmark webhook probe received HTTP ${response.status}.`,
+                  reason: "failed",
+                });
+              }
+            });
+
+          yield* outbox.setConfigureWebhooksHook(probeHook);
+
+          const created = yield* Effect.ensuring(
+            client.providerConnections.create({
+              params,
+              payload: {
+                credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+                from: { email: "probe@example.com" },
+                name: "Postmark Live Probe",
+                postmark: {
+                  messageStream: "broadcast",
+                  streamType: "broadcast",
+                },
+                provider: "postmark",
+              },
+            }),
+            outbox.setConfigureWebhooksHook(undefined)
+          );
+
+          assert.strictEqual(created.provider, "postmark");
+
+          if (created.provider !== "postmark") {
+            return;
+          }
+
+          assert.isTrue(created.postmark.webhookConfigured);
+          assert.deepStrictEqual(probeStatuses, [200]);
+
+          const unconfigured = yield* client.providerConnections.create({
+            params,
+            payload: {
+              autoConfigureWebhook: false,
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "probe2@example.com" },
+              name: "Postmark Auto Setup Later",
+              postmark: {
+                messageStream: "outbound",
+                streamType: "transactional",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(unconfigured.provider, "postmark");
+
+          if (unconfigured.provider !== "postmark") {
+            return;
+          }
+
+          assert.isFalse(unconfigured.postmark.webhookConfigured);
+
+          yield* outbox.setConfigureWebhooksHook(probeHook);
+
+          const setupResult = yield* Effect.ensuring(
+            client.providerConnections.configurePostmarkWebhooks({
+              params: { ...params, providerConnectionId: unconfigured.id },
+            }),
+            outbox.setConfigureWebhooksHook(undefined)
+          );
+
+          assert.isTrue(setupResult.webhookConfigured);
+          assert.deepStrictEqual(probeStatuses, [200, 200]);
+
+          const stagedFail = yield* client.providerConnections.create({
+            params,
+            payload: {
+              autoConfigureWebhook: false,
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "probe3@example.com" },
+              name: "Postmark Failed Stage",
+              postmark: {
+                messageStream: "outbound",
+                streamType: "transactional",
+              },
+              provider: "postmark",
+            },
+          });
+
+          let stagedSecret = "";
+
+          yield* outbox.setConfigureWebhooksHook((input) => {
+            stagedSecret = Redacted.value(input.webhookSecret);
+
+            return Effect.fail(
+              new SendFailed({
+                detail: "Postmark rejected webhook probe.",
+                reason: "failed",
+              })
+            );
+          });
+
+          const failedSetup = yield* Effect.ensuring(
+            client.providerConnections
+              .configurePostmarkWebhooks({
+                params: { ...params, providerConnectionId: stagedFail.id },
+              })
+              .pipe(Effect.flip),
+            outbox.setConfigureWebhooksHook(undefined)
+          );
+
+          assert.strictEqual(failedSetup._tag, "SendFailed");
+          assert.isAbove(stagedSecret.length, 0);
+
+          const { url: failedUrl } =
+            yield* client.providerConnections.postmarkNotificationsUrl({
+              params: { ...params, providerConnectionId: stagedFail.id },
+            });
+
+          const afterFailureStatus = yield* postPostmarkWebhook(
+            failedUrl,
+            JSON.stringify({
+              ID: 99,
+              MessageID: "pm-after-fail",
+              RecordType: "Bounce",
+              Type: "HardBounce",
+              TypeCode: 1,
+            }),
+            stagedSecret
+          );
+
+          assert.strictEqual(afterFailureStatus, 403);
+        })
+    );
+  }
+);

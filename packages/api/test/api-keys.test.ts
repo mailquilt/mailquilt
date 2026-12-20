@@ -275,6 +275,8 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-notifications-url":
     { access: "session-only" },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
+    { access: "session-only" },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     { access: "session-only" },
   "GET /api/organizations/:organizationId/security-events": {
@@ -460,9 +462,13 @@ const API_ENDPOINT_AUTH = {
   "POST /api/organizations/:organizationId/provider-connections/inspect": {
     access: "session-only",
   },
+  "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
+    { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
     { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/setup":
+    { access: "session-only" },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
     { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
     { access: "session-only" },
@@ -556,6 +562,8 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/signing-key":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/signing-secret":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
     { access: "session-only" },

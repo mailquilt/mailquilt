@@ -531,6 +531,14 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.postmarkNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       access: "session-only",
@@ -905,6 +913,17 @@ const ENDPOINT_AUTH_MATRIX = {
         },
       }),
   },
+  "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
+    {
+      access: "session-only",
+      call: (client, { organizationId }) =>
+        client.providerConnections.createPostmarkBroadcastStream({
+          params: { organizationId },
+          payload: {
+            credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+          },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-webhooks/setup":
     {
       access: "session-only",
@@ -918,6 +937,14 @@ const ENDPOINT_AUTH_MATRIX = {
       access: "session-only",
       call: (client, { organizationId, providerConnectionId }) =>
         client.providerConnections.configureMailtrapWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configurePostmarkWebhooks({
           params: { organizationId, providerConnectionId },
         }),
     },
@@ -1209,6 +1236,15 @@ const ENDPOINT_AUTH_MATRIX = {
         client.providerConnections.saveMailtrapSigningSecret({
           params: { organizationId, providerConnectionId },
           payload: { webhookSigningSecret: Redacted.make("test-sign-aaaa") },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.savePostmarkWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
         }),
     },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":

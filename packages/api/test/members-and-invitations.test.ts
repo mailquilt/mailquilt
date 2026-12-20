@@ -1100,6 +1100,42 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
+  "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
+    {
+      call: (client, { organizationId }) =>
+        client.providerConnections.createPostmarkBroadcastStream({
+          params: { organizationId },
+          payload: {
+            credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+          },
+        }),
+      role: "admin",
+    },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.postmarkNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.configurePostmarkWebhooks({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.savePostmarkWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: { webhookSecret: Redacted.make("test-sec-aaaa") },
+        }),
+      role: "admin",
+    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
     {
       call: (client, { organizationId, providerConnectionId }) =>

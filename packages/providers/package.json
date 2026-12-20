@@ -12,6 +12,7 @@
     "./mailgun": "./src/mailgun.ts",
     "./mailtrap": "./src/mailtrap.ts",
     "./millionverifier": "./src/millionverifier.ts",
+    "./postmark": "./src/postmark.ts",
     "./sns": "./src/sns.ts",
     "./testing": "./test/sns.ts",
     "./smtp": "./src/smtp.ts",

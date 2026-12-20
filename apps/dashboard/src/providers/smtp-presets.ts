@@ -24,7 +24,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.postmarkapp.com",
     id: "postmark",
     label: "Postmark",
-    note: "Use your Server API token for both username and password.",
+    note: "Prefer the native Postmark provider for Broadcast stream discovery and automatic bounce and spam complaint webhooks. For SMTP, use your Server API token for both username and password.",
     port: "587",
     security: "starttls",
   },

@@ -57,6 +57,7 @@ import { CreemWebhookRoutes } from "./webhooks/creem.ts";
 import { IncomingWebhookIngestionRoutes } from "./webhooks/incoming.ts";
 import { MailgunWebhookRoutes } from "./webhooks/mailgun.ts";
 import { MailtrapWebhookRoutes } from "./webhooks/mailtrap.ts";
+import { PostmarkWebhookRoutes } from "./webhooks/postmark.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
@@ -296,6 +297,7 @@ export const ApiLive = Layer.mergeAll(
     IncomingWebhookIngestionRoutes,
     MailgunWebhookRoutes,
     MailtrapWebhookRoutes,
+    PostmarkWebhookRoutes,
     SesWebhookRoutes,
     SignupRoutes,
     TlsAllowRoutes,

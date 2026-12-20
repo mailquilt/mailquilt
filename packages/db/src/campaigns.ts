@@ -268,7 +268,8 @@ const isFeedbackCapable = (provider: string) =>
   (provider === "smtp" ||
     provider === "ses" ||
     provider === "mailgun" ||
-    provider === "mailtrap") &&
+    provider === "mailtrap" ||
+    provider === "postmark") &&
   isFeedbackCapableProvider(provider);
 
 const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
@@ -1874,14 +1875,20 @@ export const CampaignsLive = Layer.effect(
             );
           }
 
-          let finishedProvider: "smtp" | "ses" | "mailgun" | "mailtrap" | null =
-            null;
+          let finishedProvider:
+            | "smtp"
+            | "ses"
+            | "mailgun"
+            | "mailtrap"
+            | "postmark"
+            | null = null;
 
           if (
             finished?.provider === "smtp" ||
             finished?.provider === "ses" ||
             finished?.provider === "mailgun" ||
-            finished?.provider === "mailtrap"
+            finished?.provider === "mailtrap" ||
+            finished?.provider === "postmark"
           ) {
             finishedProvider = finished.provider;
           }

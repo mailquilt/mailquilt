@@ -73,6 +73,7 @@ import {
   requireOrganizationNotSuspended,
 } from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
+import type { PostmarkProvider } from "./postmark-provider.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
@@ -1543,7 +1544,11 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred,
-          SmtpProvider | SesProvider | MailgunProvider | MailtrapProvider
+          | SmtpProvider
+          | SesProvider
+          | MailgunProvider
+          | MailtrapProvider
+          | PostmarkProvider
         > = Option.match(currentConnection, {
           onNone: () => Effect.fail(NO_CONNECTION),
           onSome: (opened) => sendThrough(opened, email),

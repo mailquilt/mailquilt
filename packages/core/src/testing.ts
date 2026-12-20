@@ -47,6 +47,11 @@ export {
 } from "./mailtrap-outbox.ts";
 
 export {
+  PostmarkOutbox,
+  RecordingPostmarkProviderLive,
+} from "./postmark-outbox.ts";
+
+export {
   RECORDING_SES_MAX_SEND_RATE,
   RecordingSesProviderLive,
   SesOutbox,

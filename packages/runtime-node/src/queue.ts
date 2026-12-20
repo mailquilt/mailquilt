@@ -18,6 +18,7 @@ import type {
   MailgunProvider,
   MailtrapProvider,
   Organizations,
+  PostmarkProvider,
   ProviderConnections,
   ProviderSetupSessions,
   PublicPagesUrl,
@@ -737,6 +738,7 @@ type WorkerPorts =
   | MailgunProvider
   | MailtrapProvider
   | Organizations
+  | PostmarkProvider
   | ProviderConnections
   | ProviderSetupSessions
   | PublicPagesUrl

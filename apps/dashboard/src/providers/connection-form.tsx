@@ -15,6 +15,8 @@ import {
   MAX_CREDENTIAL_LENGTH,
   MAX_EMAILS_PER_MINUTE,
   MIN_EMAILS_PER_MINUTE,
+  PostmarkMessageStreamId,
+  PostmarkStreamTypeSchema,
   ProviderConnectionName,
   SenderNameInput,
   SesConfigurationSetName,
@@ -29,6 +31,8 @@ import type {
   MailtrapAccountInspection,
   MailtrapStream,
   OrganizationId,
+  PostmarkAccount,
+  PostmarkStreamType,
   ProviderSetupSessionId,
   Sender,
   SesAccount,
@@ -56,6 +60,7 @@ import type {
 import {
   MailgunVerifyAndDiscover,
   MailtrapVerifyAndDiscover,
+  PostmarkVerifyAndDiscover,
   SesGuidedSetupCard,
   SesVerifyAndDiscover,
   SmtpPresetStrip,
@@ -66,7 +71,13 @@ import { SES_REGIONS, sesRegionLabel } from "./ses-regions.ts";
 
 const SignInSchema = Schema.Literals(["keep", "new", "none"]);
 
-const ProviderSchema = Schema.Literals(["smtp", "ses", "mailgun", "mailtrap"]);
+const ProviderSchema = Schema.Literals([
+  "smtp",
+  "ses",
+  "mailgun",
+  "mailtrap",
+  "postmark",
+]);
 
 const AccessKeySchema = Schema.Literals(["keep", "new"]);
 
@@ -95,6 +106,10 @@ const ConnectionFormValues = Schema.Struct({
   mailtrapDomainId: Schema.NullOr(Schema.Int),
   mailtrapApiTokenChoice: AccessKeySchema,
   mailtrapApiToken: Schema.String,
+  postmarkMessageStream: Schema.String,
+  postmarkStreamType: PostmarkStreamTypeSchema,
+  postmarkTokenChoice: AccessKeySchema,
+  postmarkServerToken: Schema.String,
   autoConfigureWebhook: Schema.Boolean,
   emailsPerMinute: Schema.String,
 });
@@ -149,6 +164,9 @@ const MAILGUN_CHANGED_MESSAGE =
 
 const MAILTRAP_CHANGED_MESSAGE =
   "You changed the sending stream, so enter the Mailtrap API token again. Mailquilt only sends it to the stream it was entered for.";
+
+const POSTMARK_CHANGED_MESSAGE =
+  "You changed the Message Stream ID, so enter the Postmark Server API token again. Mailquilt only sends it to the stream it was entered for.";
 
 const SES_ROLE_CHANGED_MESSAGE =
   "Region and IAM role ARN can’t be changed on an IAM role connection. Connect a new SES provider to use another Region or IAM role.";
@@ -226,16 +244,26 @@ export interface SavedMailtrapAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, or a Mailtrap stream. */
+/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and webhook status, never its Server API token. */
+export interface SavedPostmarkAccount {
+  readonly name?: string;
+  readonly from: typeof Sender.Type;
+  readonly postmark: typeof PostmarkAccount.Type;
+  readonly emailsPerMinute?: number | null;
+}
+
+/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, a Mailtrap stream, or a Postmark Message Stream. */
 export type SavedConnection =
   | SavedServer
   | SavedSesAccount
   | SavedMailgunAccount
-  | SavedMailtrapAccount;
+  | SavedMailtrapAccount
+  | SavedPostmarkAccount;
 
 const CREDENTIALS_MESSAGE: Record<Provider, string> = {
   mailgun: MAILGUN_CHANGED_MESSAGE,
   mailtrap: MAILTRAP_CHANGED_MESSAGE,
+  postmark: POSTMARK_CHANGED_MESSAGE,
   ses: REGION_CHANGED_MESSAGE,
   smtp: SERVER_CHANGED_MESSAGE,
 };
@@ -299,6 +327,8 @@ const decodeHost = Schema.decodeSync(SmtpHost);
 
 const decodeDomainName = Schema.decodeSync(DomainName);
 
+const decodePostmarkMessageStream = Schema.decodeSync(PostmarkMessageStreamId);
+
 // WARNING: every rule is a field validator; TanStack skips form-level validators while any field has an error, so their errors would arrive a round later.
 const CHECKS = {
   fromEmail: { onSubmit: Schema.toStandardSchemaV1(MailAddress) },
@@ -306,6 +336,9 @@ const CHECKS = {
   host: { onSubmit: Schema.toStandardSchemaV1(SmtpHost) },
   mailgunDomain: { onSubmit: Schema.toStandardSchemaV1(DomainName) },
   name: { onSubmit: Schema.toStandardSchemaV1(ProviderConnectionName) },
+  postmarkMessageStream: {
+    onSubmit: Schema.toStandardSchemaV1(PostmarkMessageStreamId),
+  },
 };
 
 const isConfigurationSetName = Schema.is(SesConfigurationSetName);
@@ -327,6 +360,11 @@ const isMailtrap = (
 ): connection is SavedMailtrapAccount =>
   connection !== undefined && "mailtrap" in connection;
 
+const isPostmark = (
+  connection: SavedConnection | undefined
+): connection is SavedPostmarkAccount =>
+  connection !== undefined && "postmark" in connection;
+
 const isServer = (
   connection: SavedConnection | undefined
 ): connection is SavedServer =>
@@ -343,6 +381,10 @@ const providerOf = (connection?: SavedConnection) => {
 
   if (isMailtrap(connection)) {
     return "mailtrap" as const;
+  }
+
+  if (isPostmark(connection)) {
+    return "postmark" as const;
   }
 
   return "smtp" as const;
@@ -417,16 +459,36 @@ const mailtrapDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
+const postmarkDefaultsFor = (connection?: SavedConnection) => {
+  if (!isPostmark(connection)) {
+    return {
+      postmarkMessageStream: "",
+      postmarkStreamType: "broadcast" as const,
+      postmarkTokenChoice: "new" as const,
+    };
+  }
+
+  return {
+    postmarkMessageStream: connection.postmark.messageStream,
+    postmarkStreamType: connection.postmark.streamType,
+    postmarkTokenChoice: "keep" as const,
+  };
+};
+
 const defaultsFor = (connection?: SavedConnection) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
   const mailgunDefaults = mailgunDefaultsFor(connection);
   const mailtrapDefaults = mailtrapDefaultsFor(connection);
+  const postmarkDefaults = postmarkDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
     accessKey: sesDefaults.accessKey,
     accessKeyId: "",
-    autoConfigureWebhook: !isMailgun(connection) && !isMailtrap(connection),
+    autoConfigureWebhook:
+      !isMailgun(connection) &&
+      !isMailtrap(connection) &&
+      !isPostmark(connection),
     configurationSetName: sesDefaults.configurationSetName,
     emailsPerMinute: rateTextOf(connection),
     fromEmail: connection?.from.email ?? "",
@@ -443,6 +505,10 @@ const defaultsFor = (connection?: SavedConnection) => {
     name: connection?.name ?? "",
     password: "",
     port: String(server?.smtp.port ?? USUAL_PORT.starttls),
+    postmarkMessageStream: postmarkDefaults.postmarkMessageStream,
+    postmarkServerToken: "",
+    postmarkStreamType: postmarkDefaults.postmarkStreamType,
+    postmarkTokenChoice: postmarkDefaults.postmarkTokenChoice,
     provider: providerOf(connection),
     region: sesDefaults.region,
     roleArn: sesDefaults.roleArn,
@@ -629,6 +695,31 @@ const resultFrom = (
     } satisfies ConnectionFormResult;
   }
 
+  if (value.provider === "postmark") {
+    const postmark = {
+      messageStream: decodePostmarkMessageStream(value.postmarkMessageStream),
+      streamType: value.postmarkStreamType,
+    };
+
+    const base = {
+      ...basics,
+      postmark,
+      provider: "postmark" as const,
+    };
+
+    if (value.postmarkTokenChoice === "keep") {
+      return base satisfies ConnectionFormResult;
+    }
+
+    return {
+      ...base,
+      autoConfigureWebhook: value.autoConfigureWebhook,
+      credentials: {
+        serverToken: Redacted.make(value.postmarkServerToken.trim()),
+      },
+    } satisfies ConnectionFormResult;
+  }
+
   const server = {
     ...basics,
     provider: "smtp" as const,
@@ -682,6 +773,7 @@ const rateIssue = (rate: string) => {
 const NAME_EXAMPLE: Record<Provider, string> = {
   mailgun: "Mailgun",
   mailtrap: "Mailtrap",
+  postmark: "Postmark",
   ses: "SES",
   smtp: "Postmark",
 };
@@ -691,6 +783,8 @@ const RATE_DESCRIPTION: Record<Provider, string> = {
     "Leave it empty to send as fast as Mailgun accepts them, or set a cap per minute.",
   mailtrap:
     "Leave it empty to send as fast as Mailtrap accepts them, or set a cap per minute.",
+  postmark:
+    "Leave it empty to send as fast as Postmark accepts them, or set a cap per minute.",
   ses: "Leave it empty to keep to your SES account’s own limit, which Mailquilt reads from SES before each batch.",
   smtp: "Leave it empty to send as fast as your server takes them. Set it if your provider limits you, such as Microsoft 365’s 30 a minute.",
 };
@@ -972,6 +1066,23 @@ const OptionalMailtrapVerify = ({
     />
   );
 
+const OptionalPostmarkVerify = ({
+  getValues,
+  onPickStream,
+  organizationId,
+  resetKey,
+}: Omit<Parameters<typeof PostmarkVerifyAndDiscover>[0], "organizationId"> & {
+  organizationId?: OrganizationId | undefined;
+}) =>
+  organizationId === undefined ? null : (
+    <PostmarkVerifyAndDiscover
+      getValues={getValues}
+      onPickStream={onPickStream}
+      organizationId={organizationId}
+      resetKey={resetKey}
+    />
+  );
+
 const AutoAddDomainOption = ({
   checked,
   discoveredDomain,
@@ -1143,7 +1254,13 @@ const PROVIDERS = [
   },
   {
     capability:
-      "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
+      "Supports Broadcast and Transactional Message Streams, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.",
+    label: "Postmark",
+    value: "postmark",
+  },
+  {
+    capability:
+      "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
     label: "SMTP server",
     value: "smtp",
   },
@@ -1152,6 +1269,7 @@ const PROVIDERS = [
 const PROVIDER_LABEL: Record<Provider, string> = {
   mailgun: "Mailgun",
   mailtrap: "Mailtrap",
+  postmark: "Postmark",
   ses: "Amazon SES",
   smtp: "SMTP server",
 };
@@ -1161,9 +1279,19 @@ const PROVIDER_CAPABILITY: Record<Provider, string> = {
     "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
   mailtrap:
     "Supports Bulk and Transactional streams, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
+  postmark:
+    "Supports Broadcast and Transactional Message Streams, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.",
   ses: "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
-  smtp: "Any provider’s SMTP settings, such as Postmark, Resend, Cloudflare Email, or your own relay.",
+  smtp: "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
 };
+
+const POSTMARK_STREAM_TYPE_OPTIONS: readonly {
+  readonly label: string;
+  readonly value: PostmarkStreamType;
+}[] = [
+  { label: "Broadcast", value: "broadcast" },
+  { label: "Transactional", value: "transactional" },
+];
 
 const MAILGUN_REGION_OPTIONS: readonly {
   readonly label: string;
@@ -1365,6 +1493,34 @@ const MailtrapWebhookSection = ({
     )}
   </div>
 );
+
+const PostmarkWebhookCheckbox = ({ field }: { field: AnyFieldApi }) => (
+  <div className="rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    <div className="flex flex-col gap-1.5">
+      <Checkbox
+        checked={Boolean(field.state.value)}
+        label="Configure bounce and spam complaint webhook automatically when connecting"
+        onCheckedChange={(checked) => field.handleChange(Boolean(checked))}
+      />
+      <p className="text-sm text-pretty text-kumo-subtle">
+        Mailquilt registers a Postmark webhook for Bounce and SpamComplaint
+        events on this stream with a random secret header.
+      </p>
+    </div>
+  </div>
+);
+
+const hasRegionChanged = (
+  connection: SavedConnection | undefined,
+  region: string
+) => isSes(connection) && region !== connection.ses.region;
+
+const hasPostmarkTargetChanged = (
+  connection: SavedConnection | undefined,
+  messageStream: string
+) =>
+  isPostmark(connection) &&
+  messageStream.trim() !== connection.postmark.messageStream;
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
@@ -1573,7 +1729,7 @@ export const ConnectionForm = ({
     );
 
   const regionChanged = (values: typeof form.state.values) =>
-    isSes(connection) && values.region !== connection.ses.region;
+    hasRegionChanged(connection, values.region);
 
   const mailgunTargetChanged = (values: typeof form.state.values) =>
     mailgunDomainChanged(
@@ -1584,6 +1740,9 @@ export const ConnectionForm = ({
 
   const mailtrapStreamChanged = (values: typeof form.state.values) =>
     mailtrapStreamDidChange(connection, values.mailtrapStream);
+
+  const postmarkTargetChanged = (values: typeof form.state.values) =>
+    hasPostmarkTargetChanged(connection, values.postmarkMessageStream);
 
   const requireNewSignInIfServerChanged = () => {
     if (
@@ -1596,14 +1755,12 @@ export const ConnectionForm = ({
 
   const requireNewKeyIfRegionChanged = () => {
     if (
-      existingSesRole ||
-      form.getFieldValue("accessKey") !== "keep" ||
-      !regionChanged(form.state.values)
+      !existingSesRole &&
+      form.getFieldValue("accessKey") === "keep" &&
+      regionChanged(form.state.values)
     ) {
-      return;
+      form.setFieldValue("accessKey", "new");
     }
-
-    form.setFieldValue("accessKey", "new");
   };
 
   const requireNewMailgunKeyIfTargetChanged = () => {
@@ -1621,6 +1778,15 @@ export const ConnectionForm = ({
       mailtrapStreamChanged(form.state.values)
     ) {
       form.setFieldValue("mailtrapApiTokenChoice", "new");
+    }
+  };
+
+  const requireNewPostmarkTokenIfTargetChanged = () => {
+    if (
+      form.getFieldValue("postmarkTokenChoice") === "keep" &&
+      postmarkTargetChanged(form.state.values)
+    ) {
+      form.setFieldValue("postmarkTokenChoice", "new");
     }
   };
 
@@ -2425,14 +2591,158 @@ export const ConnectionForm = ({
     </>
   );
 
+  const postmarkSections = (
+    <>
+      <Part
+        about="Stored encrypted. Mailquilt never shows it again, not even to you."
+        nested={nested}
+        title="Server API token"
+      >
+        <OptionalBlock when={isPostmark(connection)}>
+          <form.Field
+            name="postmarkTokenChoice"
+            validators={{
+              onSubmit: ({ fieldApi, value }) =>
+                value === "keep" &&
+                postmarkTargetChanged(fieldApi.form.state.values)
+                  ? issue(POSTMARK_CHANGED_MESSAGE)
+                  : undefined,
+            }}
+          >
+            {(field) => (
+              <SavedSecretChoice
+                field={field}
+                legend="Saved Server API token"
+              />
+            )}
+          </form.Field>
+        </OptionalBlock>
+        <form.Subscribe selector={(state) => state.values.postmarkTokenChoice}>
+          {(choice) =>
+            choice === "new" ? (
+              <>
+                <form.Field
+                  name="postmarkServerToken"
+                  validators={{
+                    onSubmit: ({ value }) =>
+                      accessKeyIssue(
+                        value,
+                        "Enter the Postmark Server API token."
+                      ),
+                  }}
+                >
+                  {(field) => (
+                    <PasswordField
+                      autoComplete="new-password"
+                      className={FIELD}
+                      field={field}
+                      label="Server API token"
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe
+                  selector={(state) => state.values.postmarkServerToken}
+                >
+                  {(tokenKey) => (
+                    <OptionalPostmarkVerify
+                      getValues={() => ({
+                        messageStream: form.getFieldValue(
+                          "postmarkMessageStream"
+                        ),
+                        serverToken: form.getFieldValue("postmarkServerToken"),
+                      })}
+                      onPickStream={(stream) => {
+                        form.setFieldValue("postmarkMessageStream", stream.id);
+                        form.setFieldValue(
+                          "postmarkStreamType",
+                          stream.streamType
+                        );
+                        requireNewPostmarkTokenIfTargetChanged();
+                      }}
+                      organizationId={assistantOrgId}
+                      resetKey={tokenKey}
+                    />
+                  )}
+                </form.Subscribe>
+              </>
+            ) : null
+          }
+        </form.Subscribe>
+      </Part>
+      <Part
+        about="The Postmark Message Stream Mailquilt sends through."
+        nested={nested}
+        title="Message stream"
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewPostmarkTokenIfTargetChanged();
+            },
+          }}
+          name="postmarkMessageStream"
+          validators={CHECKS.postmarkMessageStream}
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className={FIELD}
+              description="Use a Broadcast stream for Campaigns, or outbound for transactional mail only."
+              field={field}
+              label="Message stream ID"
+              placeholder="broadcast"
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+        <form.Field name="postmarkStreamType">
+          {(field) => {
+            const streamType = Schema.decodeUnknownSync(
+              PostmarkStreamTypeSchema
+            )(field.state.value);
+
+            return (
+              <Radio.Group
+                appearance="segmented"
+                legend="Stream type"
+                name={field.name}
+                onValueChange={(value) =>
+                  field.handleChange(
+                    Schema.decodeUnknownSync(PostmarkStreamTypeSchema)(value)
+                  )
+                }
+                value={streamType}
+              >
+                {POSTMARK_STREAM_TYPE_OPTIONS.map((option) => (
+                  <Radio.Item
+                    key={option.value}
+                    label={option.label}
+                    value={option.value}
+                  />
+                ))}
+              </Radio.Group>
+            );
+          }}
+        </form.Field>
+      </Part>
+      <WebhookSetupPart nested={nested} show={chooseProvider}>
+        <form.Field name="autoConfigureWebhook">
+          {(field) => <PostmarkWebhookCheckbox field={field} />}
+        </form.Field>
+      </WebhookSetupPart>
+    </>
+  );
+
   const sectionsByProvider: Record<Provider, React.ReactNode> = {
     mailgun: mailgunSections,
     mailtrap: mailtrapSections,
+    postmark: postmarkSections,
     ses: sesSections,
     smtp: smtpSections,
   };
-
-  const sectionsFor = (provider: Provider) => sectionsByProvider[provider];
 
   const handleProviderChange = (
     field: AnyFieldApi,
@@ -2510,7 +2820,7 @@ export const ConnectionForm = ({
         </Part>
       ) : null}
       <form.Subscribe selector={(state) => state.values.provider}>
-        {(provider) => sectionsFor(provider)}
+        {(provider) => sectionsByProvider[provider]}
       </form.Subscribe>
       {sendingRate ? (
         <Part

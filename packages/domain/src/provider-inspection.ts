@@ -2,6 +2,10 @@ import { Schema } from "effect";
 
 import { MailgunRegionSchema } from "./mailgun-connection.ts";
 import { MailtrapStreamSchema } from "./mailtrap-connection.ts";
+import {
+  PostmarkMessageStreamId,
+  PostmarkStreamTypeSchema,
+} from "./postmark-connection.ts";
 import { DkimSelector, DomainName } from "./sending-domain.ts";
 
 /** How many Provider credential inspections a user may run in one window across Organizations. */
@@ -68,6 +72,22 @@ export const MailtrapAccountInspection = Schema.Struct({
   stream: MailtrapStreamSchema,
 });
 
+/** One Postmark Message Stream discovered from `GET /message-streams`. */
+export const PostmarkDiscoveredStream = Schema.Struct({
+  id: PostmarkMessageStreamId,
+  name: Schema.String,
+  streamType: PostmarkStreamTypeSchema,
+});
+
+/** What Mailquilt learned by inspecting a Postmark Server API token before saving. */
+export const PostmarkAccountInspection = Schema.Struct({
+  canConfigureWebhooks: Schema.Boolean,
+  hasBroadcastStream: Schema.Boolean,
+  provider: Schema.Literal("postmark"),
+  serverName: Schema.String,
+  streams: Schema.Array(PostmarkDiscoveredStream),
+});
+
 const SmtpInspection = Schema.Struct({
   ok: Schema.Literal(true),
   provider: Schema.Literal("smtp"),
@@ -78,6 +98,7 @@ export const ProviderInspectionResult = Schema.Union([
   SesAccountInspection,
   MailgunAccountInspection,
   MailtrapAccountInspection,
+  PostmarkAccountInspection,
   SmtpInspection,
 ]);
 

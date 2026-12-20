@@ -3,6 +3,8 @@ import {
   asMemberOf,
   configureMailgunWebhooks,
   configureMailtrapWebhooks,
+  configurePostmarkWebhooks,
+  createPostmarkBroadcastStream,
   createProviderConnection,
   createSesDomainIdentity,
   createSesSetupSession,
@@ -14,8 +16,10 @@ import {
   mailtrapNotificationsUrl,
   makeCampaignDefault,
   makeTransactionalDefault,
+  postmarkNotificationsUrl,
   saveMailgunWebhookSigningKey,
   saveMailtrapWebhookSigningSecret,
+  savePostmarkWebhookSecret,
   sendTestEmail,
   sesNotificationsUrl,
   updateProviderConnection,
@@ -27,6 +31,9 @@ import {
   MailgunNotificationsUrl,
   MailtrapNotificationsUrl,
   normalizeSender,
+  POSTMARK_STREAM_CREATE_LIMIT,
+  POSTMARK_WEBHOOK_SETUP_LIMIT,
+  PostmarkNotificationsUrl,
   PROVIDER_INSPECT_LIMIT,
   SES_IDENTITY_CREATE_LIMIT,
   SES_SETUP_SESSION_LIMIT,
@@ -111,6 +118,16 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
+        if (payload.provider === "postmark") {
+          return createProviderConnection({
+            ...basics,
+            autoConfigureWebhook: payload.autoConfigureWebhook,
+            credentials: payload.credentials,
+            postmark: payload.postmark,
+            provider: "postmark",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
         return createProviderConnection({
           ...basics,
           credentials: Option.fromUndefinedOr(payload.credentials),
@@ -152,6 +169,15 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
             credentials: payload.credentials ?? "keep",
             mailtrap: payload.mailtrap,
             provider: "mailtrap",
+          }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
+        }
+
+        if (payload.provider === "postmark") {
+          return updateProviderConnection(params.providerConnectionId, {
+            ...basics,
+            credentials: payload.credentials ?? "keep",
+            postmark: payload.postmark,
+            provider: "postmark",
           }).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn);
         }
 
@@ -246,6 +272,51 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           payload.webhookSigningSecret
         ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
       )
+      .handle("createPostmarkBroadcastStream", ({ params, payload }) =>
+        createPostmarkBroadcastStream({
+          id: payload.id,
+          name: payload.name,
+          serverToken: payload.credentials.serverToken,
+        }).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: POSTMARK_STREAM_CREATE_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("postmarkNotificationsUrl", ({ params }) =>
+        postmarkNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new PostmarkNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("configurePostmarkWebhooks", ({ params }) =>
+        configurePostmarkWebhooks(params.providerConnectionId).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: POSTMARK_WEBHOOK_SETUP_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("savePostmarkWebhookSecret", ({ params, payload }) =>
+        savePostmarkWebhookSecret(
+          params.providerConnectionId,
+          payload.webhookSecret
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
       .handle("createSesSetupSession", ({ params, payload }) =>
         createSesSetupSession(payload).pipe(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
@@ -289,6 +360,13 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               credentials: payload.credentials,
               mailtrap: payload.mailtrap,
               provider: "mailtrap",
+            });
+          }
+
+          if (payload.provider === "postmark") {
+            return inspectProviderConnection({
+              credentials: payload.credentials,
+              provider: "postmark",
             });
           }
 

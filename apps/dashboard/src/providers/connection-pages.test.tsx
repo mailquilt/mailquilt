@@ -876,4 +876,125 @@ describe("connecting and editing an SMTP server", () => {
       "You changed the sending stream, so enter the Mailtrap API token again."
     );
   });
+
+  it("connects a Postmark Broadcast stream with automatic webhook setup enabled by default", async () => {
+    const create = answerWith(201);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, create.handler)
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Postmark$/u);
+    type("Name", "Postmark Broadcast");
+    fireEvent.change(
+      screen.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: " test-pm-aaaa " } }
+    );
+    type("Message stream ID", "broadcast");
+    type("From email", "news@pm.acme.example");
+    submit();
+
+    await expect(create.received).resolves.toStrictEqual({
+      autoConfigureWebhook: true,
+      credentials: { serverToken: "test-pm-aaaa" },
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: null },
+      name: "Postmark Broadcast",
+      postmark: { messageStream: "broadcast", streamType: "broadcast" },
+      provider: "postmark",
+    });
+  });
+
+  it("requires re-entering the Postmark Server API token when changing the Message stream ID on edit", async () => {
+    const postmark = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Postmark Broadcast",
+      postmark: {
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      },
+      provider: "postmark",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([postmark]))
+    );
+    renderWithOrganizations(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(postmark.id)}
+      />
+    );
+
+    await screen.findByDisplayValue("Postmark Broadcast");
+    type("Message stream ID", "outbound");
+    fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
+    submit();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "You changed the Message Stream ID, so enter the Postmark Server API token again."
+    );
+  });
+
+  it("preserves an already-entered Message stream ID when checking a Postmark token", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(`${CONNECTIONS}/inspect`, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: true,
+          hasBroadcastStream: true,
+          provider: "postmark",
+          serverName: "Acme Mail",
+          streams: [
+            {
+              id: "outbound",
+              name: "Default Transactional Stream",
+              streamType: "transactional",
+            },
+            {
+              id: "broadcast",
+              name: "Broadcasts",
+              streamType: "broadcast",
+            },
+          ],
+        })
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Postmark$/u);
+    type("Message stream ID", "outbound");
+    fireEvent.change(
+      screen.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: "test-pm-bbbb" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check token and discover streams" })
+    );
+
+    await screen.findByText(
+      "Postmark server “Acme Mail” verified. Automatic webhook setup is ready."
+    );
+
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Message stream ID").value
+    ).toBe("outbound");
+    expect(
+      screen
+        .getByRole("button", { name: "outbound (Transactional)" })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+  });
 });
