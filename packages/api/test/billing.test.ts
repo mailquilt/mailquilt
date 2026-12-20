@@ -25,6 +25,7 @@ import {
 } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { creemBillingProviderLayer } from "@repo/providers/creem";
+import type { CreemBillingConfig } from "@repo/providers/creem";
 import {
   Clock,
   DateTime,
@@ -92,7 +93,7 @@ const PNG_BYTES = new Uint8Array([
 const signCreemBody = (rawBody: string, secret = CREEM_WEBHOOK_SECRET) =>
   createHmac("sha256", secret).update(rawBody, "utf-8").digest("hex");
 
-const makeFakeCreemProvider = () => {
+const makeFakeCreemProvider = (config: CreemBillingConfig = CREEM_CONFIG) => {
   const http = HttpClient.make((request) => {
     if (request.url.endsWith("/v1/checkouts")) {
       return Effect.succeed(
@@ -132,7 +133,7 @@ const makeFakeCreemProvider = () => {
       ),
   });
 
-  return creemBillingProviderLayer(CREEM_CONFIG).pipe(
+  return creemBillingProviderLayer(config).pipe(
     Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
     Layer.provide(Layer.succeed(OutboundGuard, guard))
   );
@@ -146,6 +147,8 @@ interface CreemTestWebhookPayload {
     readonly id?: string;
     readonly metadata?: {
       readonly billingAccountId?: string | undefined;
+      readonly extraOrganizations?: number | undefined;
+      readonly extraVolumeBlocks?: number | undefined;
     };
     readonly product?: { readonly id: string };
     readonly subscription?: { readonly id: string };
@@ -416,7 +419,7 @@ layer(
 
         assert.strictEqual(secondOrgError._tag, "OrganizationLimitReached");
 
-        const highVolBlocked = yield* owner.billing
+        const checkoutExtraVolumeBlocked = yield* owner.billing
           .createCheckout({
             params,
             payload: {
@@ -428,8 +431,24 @@ layer(
           .pipe(Effect.flip);
 
         assert.strictEqual(
-          highVolBlocked._tag,
-          "HighVolumeVerificationRequired"
+          checkoutExtraVolumeBlocked._tag,
+          "BillingPlanChangeNotAllowed"
+        );
+
+        const checkoutExtraOrgsBlocked = yield* owner.billing
+          .createCheckout({
+            params,
+            payload: {
+              billingInterval: "monthly",
+              extraOrganizations: 1,
+              plan: "agency",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          checkoutExtraOrgsBlocked._tag,
+          "BillingPlanChangeNotAllowed"
         );
 
         const checkout = yield* owner.billing.createCheckout({
@@ -468,7 +487,11 @@ layer(
           id: "evt_activate_1",
           object: {
             customer: { id: "cust_hosted_1" },
-            metadata: { billingAccountId },
+            metadata: {
+              billingAccountId,
+              extraOrganizations: 1000,
+              extraVolumeBlocks: 100,
+            },
             product: { id: "prod_pro_mo" },
             subscription: { id: "sub_hosted_1" },
           },
@@ -496,6 +519,8 @@ layer(
 
         const afterActivate = yield* owner.billing.get({ params });
         assert.strictEqual(afterActivate.billingAccount?.status, "active");
+        assert.strictEqual(afterActivate.billingAccount?.extraOrganizations, 0);
+        assert.strictEqual(afterActivate.billingAccount?.extraVolumeBlocks, 0);
         assert.isTrue(afterActivate.billingAccount?.hasProviderCustomer);
         assert.isTrue(afterActivate.billingAccount?.hasProviderSubscription);
 
@@ -801,6 +826,8 @@ layer(
               id: "sub_trial_reactivated",
               metadata: {
                 billingAccountId: expired.billingAccount?.id,
+                extraOrganizations: 1000,
+                extraVolumeBlocks: 100,
               },
               product: { id: "prod_scale_mo" },
             },
@@ -813,6 +840,8 @@ layer(
         const reactivated = yield* owner.billing.get({ params });
         assert.strictEqual(reactivated.billingAccount?.status, "active");
         assert.strictEqual(reactivated.billingAccount?.plan, "scale");
+        assert.strictEqual(reactivated.billingAccount?.extraOrganizations, 0);
+        assert.strictEqual(reactivated.billingAccount?.extraVolumeBlocks, 0);
         assert.isNull(reactivated.billingAccount?.readOnlySince);
         assert.isNull(reactivated.billingAccount?.deleteAfter);
 
@@ -1057,6 +1086,133 @@ layer(
   );
 
   test.effect(
+    "ignores untrusted add-on counts in Creem webhook metadata across checkout, updates, and reactivation",
+    () =>
+      Effect.gen(function* testUntrustedWebhookAddOnMetadata() {
+        const owner = yield* signedInClient;
+
+        const org = yield* owner.organizations.create({
+          payload: { name: "Webhook Addon Guard Org" },
+        });
+
+        const params = { organizationId: org.id };
+        const initial = yield* owner.billing.get({ params });
+        const billingAccountId = initial.billingAccount?.id;
+
+        if (billingAccountId === undefined) {
+          return yield* Effect.die(new Error("Expected Billing Account ID"));
+        }
+
+        const forgedCheckoutRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_forged_checkout_addons",
+          object: {
+            customer: { id: "cust_guard_1" },
+            metadata: {
+              billingAccountId,
+              extraOrganizations: 1000,
+              extraVolumeBlocks: 100,
+            },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_guard_1" },
+          },
+        });
+
+        assert.strictEqual(forgedCheckoutRes.status, 200);
+
+        const afterCheckout = yield* owner.billing.get({ params });
+        assert.strictEqual(afterCheckout.billingAccount?.extraOrganizations, 0);
+        assert.strictEqual(afterCheckout.billingAccount?.extraVolumeBlocks, 0);
+        assert.strictEqual(afterCheckout.billingAccount?.organizationLimit, 5);
+        assert.strictEqual(
+          afterCheckout.billingAccount?.monthlySendLimit,
+          10_000_000
+        );
+
+        const upgraded = yield* owner.billing.updatePlan({
+          params,
+          payload: {
+            billingInterval: "monthly",
+            extraOrganizations: 2,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        });
+
+        assert.strictEqual(upgraded.billingAccount?.extraOrganizations, 2);
+
+        const forgedUpdateRes = yield* postCreemWebhook({
+          eventType: "subscription.update",
+          id: "evt_forged_update_addons",
+          object: {
+            customer: "cust_guard_1",
+            id: "sub_guard_1",
+            metadata: {
+              billingAccountId,
+              extraOrganizations: 1000,
+              extraVolumeBlocks: 100,
+            },
+            product: { id: "prod_agency_mo" },
+          },
+        });
+
+        assert.strictEqual(forgedUpdateRes.status, 200);
+
+        const afterUpdate = yield* owner.billing.get({ params });
+        assert.strictEqual(afterUpdate.billingAccount?.extraOrganizations, 2);
+        assert.strictEqual(afterUpdate.billingAccount?.extraVolumeBlocks, 0);
+
+        const cancelRes = yield* postCreemWebhook({
+          eventType: "subscription.canceled",
+          id: "evt_guard_cancel",
+          object: { customer: "cust_guard_1", id: "sub_guard_1" },
+        });
+
+        assert.strictEqual(cancelRes.status, 200);
+
+        const reactivateCheckout = yield* owner.billing.createCheckout({
+          params,
+          payload: {
+            billingInterval: "monthly",
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            plan: "agency",
+          },
+        });
+
+        assert.isNotEmpty(reactivateCheckout.checkoutUrl);
+
+        const reactivateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_guard_reactivate",
+          object: {
+            customer: { id: "cust_guard_1" },
+            metadata: {
+              billingAccountId,
+              extraOrganizations: 1000,
+              extraVolumeBlocks: 100,
+            },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_guard_2" },
+          },
+        });
+
+        assert.strictEqual(reactivateRes.status, 200);
+
+        const afterReactivate = yield* owner.billing.get({ params });
+        assert.strictEqual(afterReactivate.billingAccount?.status, "active");
+        assert.strictEqual(
+          afterReactivate.billingAccount?.extraOrganizations,
+          0
+        );
+        assert.strictEqual(
+          afterReactivate.billingAccount?.extraVolumeBlocks,
+          0
+        );
+      })
+  );
+
+  test.effect(
     "routes hosted Scale Plan Campaigns to the scale dispatch lane and Pro/Agency/trialing/beta/read_only to standard",
     () =>
       Effect.gen(function* testHostedDispatchLanes() {
@@ -1242,4 +1398,69 @@ layer(
     assert.isAbove(checked.length, 40);
     assert.deepStrictEqual(missing, []);
   });
+});
+
+layer(
+  makeTestApp({
+    billingProvider: makeFakeCreemProvider({
+      ...CREEM_CONFIG,
+      addOns: undefined,
+    }),
+    hosted: true,
+  }),
+  { timeout: "2 minutes" }
+)("hosted Billing Accounts without Creem add-on product IDs", (test) => {
+  test.effect(
+    "refuses PUT /billing/plan add-on upgrades with BillingNotConfigured without mutating Postgres",
+    () =>
+      Effect.gen(function* testMissingAddOnProductIdsNoMutation() {
+        const owner = yield* signedInClient;
+
+        const org = yield* owner.organizations.create({
+          payload: { name: "No Add-On Products Org" },
+        });
+
+        const params = { organizationId: org.id };
+        const initial = yield* owner.billing.get({ params });
+        const billingAccountId = initial.billingAccount?.id;
+        assert.isDefined(billingAccountId);
+
+        const activateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_no_addons_activate",
+          object: {
+            customer: { id: "cust_no_addons_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_agency_mo" },
+            subscription: { id: "sub_no_addons_1" },
+          },
+        });
+
+        assert.strictEqual(activateRes.status, 200);
+
+        const updateErr = yield* owner.billing
+          .updatePlan({
+            params,
+            payload: {
+              billingInterval: "monthly",
+              extraOrganizations: 2,
+              extraVolumeBlocks: 0,
+              plan: "agency",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(updateErr._tag, "BillingNotConfigured");
+
+        const afterFailedUpdate = yield* owner.billing.get({ params });
+        assert.strictEqual(
+          afterFailedUpdate.billingAccount?.extraOrganizations,
+          0
+        );
+        assert.strictEqual(
+          afterFailedUpdate.billingAccount?.organizationLimit,
+          5
+        );
+      })
+  );
 });

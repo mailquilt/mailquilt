@@ -18,8 +18,6 @@ export interface CreateCheckoutSessionRequest {
   readonly billingAccountId: BillingAccountId;
   readonly billingInterval: BillingInterval;
   readonly customerEmail: string;
-  readonly extraOrganizations: number;
-  readonly extraVolumeBlocks: number;
   readonly plan: Plan;
   readonly successUrl: string;
 }

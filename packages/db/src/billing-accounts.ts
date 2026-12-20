@@ -1069,11 +1069,20 @@ export const BillingAccountsLive = Layer.effect(
         const nextPlan = event.plan ?? existingPlan;
         const nextInterval = event.billingInterval ?? target.billingInterval;
 
-        const nextAddOns = normalizedAddOnsForPlan(
-          nextPlan,
-          event.extraOrganizations ?? target.extraOrganizations,
-          event.extraVolumeBlocks ?? target.extraVolumeBlocks
-        );
+        const isFreshCheckoutActivation =
+          event._tag === "checkout_completed" ||
+          target.providerSubscriptionId === null ||
+          target.providerSubscriptionId !== event.providerSubscriptionId ||
+          target.status === "read_only" ||
+          target.status === "trialing";
+
+        const nextAddOns = isFreshCheckoutActivation
+          ? { extraOrganizations: 0, extraVolumeBlocks: 0 }
+          : normalizedAddOnsForPlan(
+              nextPlan,
+              target.extraOrganizations,
+              target.extraVolumeBlocks
+            );
 
         const nextStatus =
           event._tag === "subscription_updated" ? target.status : "active";
