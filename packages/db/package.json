@@ -10,9 +10,9 @@
   },
   "scripts": {
     "check-types": "bun check --no-script",
-    "generate": "drizzle-kit generate",
-    "migrate": "node scripts/migrate.ts",
-    "test": "vitest run"
+    "generate": "bun --bun drizzle-kit generate",
+    "migrate": "bun scripts/migrate.ts",
+    "test": "bun --bun vitest run"
   },
   "dependencies": {
     "@effect/sql-pg": "catalog:",

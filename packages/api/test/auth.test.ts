@@ -1,4 +1,5 @@
 import { createHash, createSign, generateKeyPairSync } from "node:crypto";
+import { createRequire } from "node:module";
 import { formatWithOptions } from "node:util";
 
 import { assert, layer } from "@effect/vitest";
@@ -17,7 +18,8 @@ import {
 import { Effect, Fiber, Option, pipe, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
+import { defineNetwork, InterceptorSource } from "msw/experimental";
+import { AsyncHandlersController } from "msw/node";
 import { vi } from "vitest";
 
 import {
@@ -2288,6 +2290,47 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 });
 
+const localRequire = createRequire(import.meta.url);
+const mswRequire = createRequire(localRequire.resolve("msw/package.json"));
+
+// SAFETY: `@mswjs/interceptors/fetch/web` is a direct dependency of `msw` and exposes the web `FetchInterceptor`, avoiding Node-internal `_wrapHandle` / `ClientRequestInterceptor` hooks that fail under Bun.
+const { FetchInterceptor } = mswRequire("@mswjs/interceptors/fetch/web") as {
+  readonly FetchInterceptor: new () => ConstructorParameters<
+    typeof InterceptorSource
+  >[0]["interceptors"][number];
+};
+
+const setupFetchServer = (
+  ...handlers: ConstructorParameters<typeof AsyncHandlersController>[0]
+) =>
+  defineNetwork({
+    context: { quiet: true },
+    handlers: new AsyncHandlersController(handlers),
+    onUnhandledFrame: "error",
+    sources: [
+      new InterceptorSource({ interceptors: [new FetchInterceptor()] }),
+    ],
+  });
+
+const withFetchServer = <A, E, R>(
+  handlers: ConstructorParameters<typeof AsyncHandlersController>[0],
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const server = setupFetchServer(...handlers);
+
+      server.enable();
+
+      return server;
+    }),
+    () => effect,
+    (server) =>
+      Effect.sync(() => {
+        server.disable();
+      })
+  );
+
 const runGithubCallback = (
   email: string,
   githubId: number,
@@ -2320,42 +2363,33 @@ const runGithubCallback = (
         ? { [TRUSTED_IP_HEADER]: uniqueIp() }
         : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
 
-    const githubServer = setupServer(
-      http.post("https://github.com/login/oauth/access_token", () =>
-        HttpResponse.json({
-          access_token: "test-github-access",
-          scope: "read:user,user:email",
-          token_type: "bearer",
-        })
-      ),
-      http.get("https://api.github.com/user", () =>
-        HttpResponse.json({
-          avatar_url: null,
-          email,
-          id: githubId,
-          login: `user-${githubId}`,
-          name,
-        })
-      ),
-      http.get("https://api.github.com/user/emails", () =>
-        HttpResponse.json([{ email, primary: true, verified: true }])
-      )
-    );
-
-    return yield* Effect.acquireUseRelease(
-      Effect.sync(() => {
-        githubServer.listen({ onUnhandledFrame: "error" });
-      }),
-      () =>
-        send(
-          "GET",
-          `/api/auth/callback/github?code=code-${githubId}&state=${encodeURIComponent(state)}`,
-          { headers: callbackHeaders }
+    return yield* withFetchServer(
+      [
+        http.post("https://github.com/login/oauth/access_token", () =>
+          HttpResponse.json({
+            access_token: "test-github-access",
+            scope: "read:user,user:email",
+            token_type: "bearer",
+          })
         ),
-      () =>
-        Effect.sync(() => {
-          githubServer.close();
-        })
+        http.get("https://api.github.com/user", () =>
+          HttpResponse.json({
+            avatar_url: null,
+            email,
+            id: githubId,
+            login: `user-${githubId}`,
+            name,
+          })
+        ),
+        http.get("https://api.github.com/user/emails", () =>
+          HttpResponse.json([{ email, primary: true, verified: true }])
+        ),
+      ],
+      send(
+        "GET",
+        `/api/auth/callback/github?code=code-${githubId}&state=${encodeURIComponent(state)}`,
+        { headers: callbackHeaders }
+      )
     );
   });
 
@@ -2709,42 +2743,33 @@ layer(
             ? { [TRUSTED_IP_HEADER]: uniqueIp() }
             : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
 
-        const githubOAuthServer = setupServer(
-          http.post("https://github.com/login/oauth/access_token", () =>
-            HttpResponse.json({
-              access_token: "gho_test_token",
-              scope: "read:user,user:email",
-              token_type: "bearer",
-            })
-          ),
-          http.get("https://api.github.com/user", () =>
-            HttpResponse.json({
-              avatar_url: null,
-              email,
-              id: 987_654_321,
-              login: "ada-2fa",
-              name: "Ada",
-            })
-          ),
-          http.get("https://api.github.com/user/emails", () =>
-            HttpResponse.json([{ email, primary: true, verified: true }])
-          )
-        );
-
-        const callback = yield* Effect.acquireUseRelease(
-          Effect.sync(() => {
-            githubOAuthServer.listen({ onUnhandledFrame: "error" });
-          }),
-          () =>
-            send(
-              "GET",
-              `/api/auth/callback/github?code=test-oauth-code&state=${encodeURIComponent(state)}`,
-              { headers: callbackHeaders }
+        const callback = yield* withFetchServer(
+          [
+            http.post("https://github.com/login/oauth/access_token", () =>
+              HttpResponse.json({
+                access_token: "gho_test_token",
+                scope: "read:user,user:email",
+                token_type: "bearer",
+              })
             ),
-          () =>
-            Effect.sync(() => {
-              githubOAuthServer.close();
-            })
+            http.get("https://api.github.com/user", () =>
+              HttpResponse.json({
+                avatar_url: null,
+                email,
+                id: 987_654_321,
+                login: "ada-2fa",
+                name: "Ada",
+              })
+            ),
+            http.get("https://api.github.com/user/emails", () =>
+              HttpResponse.json([{ email, primary: true, verified: true }])
+            ),
+          ],
+          send(
+            "GET",
+            `/api/auth/callback/github?code=test-oauth-code&state=${encodeURIComponent(state)}`,
+            { headers: callbackHeaders }
+          )
         );
 
         assert.strictEqual(callback.status, 302);
@@ -2811,44 +2836,35 @@ layer(
             ? { [TRUSTED_IP_HEADER]: uniqueIp() }
             : { cookie: stateCookies, [TRUSTED_IP_HEADER]: uniqueIp() };
 
-        const githubOAuthServer = setupServer(
-          http.post("https://github.com/login/oauth/access_token", () =>
-            HttpResponse.json({
-              access_token: "gho_unverified_token",
-              scope: "read:user,user:email",
-              token_type: "bearer",
-            })
-          ),
-          http.get("https://api.github.com/user", () =>
-            HttpResponse.json({
-              avatar_url: null,
-              email: unverifiedEmail,
-              id: 123_456_789,
-              login: "unverified-user",
-              name: "Unverified",
-            })
-          ),
-          http.get("https://api.github.com/user/emails", () =>
-            HttpResponse.json([
-              { email: unverifiedEmail, primary: true, verified: false },
-            ])
-          )
-        );
-
-        const callback = yield* Effect.acquireUseRelease(
-          Effect.sync(() => {
-            githubOAuthServer.listen({ onUnhandledFrame: "error" });
-          }),
-          () =>
-            send(
-              "GET",
-              `/api/auth/callback/github?code=test-unverified-code&state=${encodeURIComponent(state)}`,
-              { headers: callbackHeaders }
+        const callback = yield* withFetchServer(
+          [
+            http.post("https://github.com/login/oauth/access_token", () =>
+              HttpResponse.json({
+                access_token: "gho_unverified_token",
+                scope: "read:user,user:email",
+                token_type: "bearer",
+              })
             ),
-          () =>
-            Effect.sync(() => {
-              githubOAuthServer.close();
-            })
+            http.get("https://api.github.com/user", () =>
+              HttpResponse.json({
+                avatar_url: null,
+                email: unverifiedEmail,
+                id: 123_456_789,
+                login: "unverified-user",
+                name: "Unverified",
+              })
+            ),
+            http.get("https://api.github.com/user/emails", () =>
+              HttpResponse.json([
+                { email: unverifiedEmail, primary: true, verified: false },
+              ])
+            ),
+          ],
+          send(
+            "GET",
+            `/api/auth/callback/github?code=test-unverified-code&state=${encodeURIComponent(state)}`,
+            { headers: callbackHeaders }
+          )
         );
 
         assert.strictEqual(callback.status, 302);
@@ -2911,37 +2927,28 @@ layer(
           sub: `google-sub-unverified-${Date.now()}`,
         });
 
-        const googleJwksServer = setupServer(
-          http.get("https://www.googleapis.com/oauth2/v3/certs", () =>
-            HttpResponse.json({ keys: [publicJwk] })
-          )
-        );
-
-        const [enrolledRes, unverifiedRes] = yield* Effect.acquireUseRelease(
-          Effect.sync(() => {
-            googleJwksServer.listen({ onUnhandledFrame: "error" });
-          }),
-          () =>
-            Effect.all([
-              send("POST", "/api/auth/sign-in/social", {
-                body: {
-                  idToken: { token: enrolledIdToken },
-                  provider: "google",
-                },
-                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
-              }),
-              send("POST", "/api/auth/sign-in/social", {
-                body: {
-                  idToken: { token: unverifiedIdToken },
-                  provider: "google",
-                },
-                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
-              }),
-            ]),
-          () =>
-            Effect.sync(() => {
-              googleJwksServer.close();
-            })
+        const [enrolledRes, unverifiedRes] = yield* withFetchServer(
+          [
+            http.get("https://www.googleapis.com/oauth2/v3/certs", () =>
+              HttpResponse.json({ keys: [publicJwk] })
+            ),
+          ],
+          Effect.all([
+            send("POST", "/api/auth/sign-in/social", {
+              body: {
+                idToken: { token: enrolledIdToken },
+                provider: "google",
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }),
+            send("POST", "/api/auth/sign-in/social", {
+              body: {
+                idToken: { token: unverifiedIdToken },
+                provider: "google",
+              },
+              headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+            }),
+          ])
         );
 
         assert.strictEqual(enrolledRes.status, 200);

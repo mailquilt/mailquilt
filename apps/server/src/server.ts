@@ -253,7 +253,7 @@ export const makeDashboardLive = (root: string) =>
  * Runs server boot under `observability` and catches any boot failure —
  * including when `observability` itself fails to build — logging it once as
  * scrubbed JSON via `JsonLoggingLive`. Pair with
- * `NodeRuntime.runMain(effect, { disableErrorReporting: true })` so Effect
+ * `BunRuntime.runMain(effect, { disableErrorReporting: true })` so Effect
  * does not print a second unscrubbed copy to stderr.
  */
 export const withBootFailureLogging = <A, E, R, EO, RO>(

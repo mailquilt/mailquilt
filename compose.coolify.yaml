@@ -160,13 +160,7 @@ services:
     # first, and the batch would wait for its heartbeat to lapse instead.
     stop_grace_period: 45s
     healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
-        ]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s
       timeout: 5s
       start_period: 30s

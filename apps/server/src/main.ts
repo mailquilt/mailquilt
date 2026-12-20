@@ -1,7 +1,6 @@
-import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 
-import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
+import { BunHttpServer, BunRuntime } from "@effect/platform-bun";
 import {
   API_ROUTER_CONFIG,
   ApiLive,
@@ -69,12 +68,15 @@ const ServerPortFromEnv = Layer.effect(
   })
 );
 
+const HTTP_IDLE_TIMEOUT_SECONDS = 120;
+
 const HttpServerLive = Layer.unwrap(
   Effect.gen(function* httpServer() {
     const port = yield* ServerPort;
 
-    return NodeHttpServer.layer(createServer, {
+    return BunHttpServer.layer({
       gracefulShutdownTimeout: HTTP_SHUTDOWN_TIMEOUT,
+      idleTimeout: HTTP_IDLE_TIMEOUT_SECONDS,
       port,
     });
   })
@@ -219,6 +221,6 @@ const boot = runBootSequence({
   validateConfig: ConfigLive,
 });
 
-NodeRuntime.runMain(withBootFailureLogging(boot, ObservabilityLive), {
+BunRuntime.runMain(withBootFailureLogging(boot, ObservabilityLive), {
   disableErrorReporting: true,
 });

@@ -12,7 +12,7 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). Report s
 
 ## Setting up
 
-You need Bun (the version in `packageManager` in `package.json`), Node 24, and Docker, which the tests use to start Postgres.
+You need Bun (the version in `packageManager` in `package.json`) and Docker, which the tests use to start Postgres.
 
 ```sh
 bun install
@@ -23,7 +23,7 @@ bun run check-types  # type-check every package (bun check)
 bun run test         # run the tests
 ```
 
-`bun run dev` runs each app's dev task, including the Node server on port 3000 and the dashboard's dev server on port 3001, which sends `/api` to it. Open the dashboard at http://localhost:3001. The server needs a Postgres and the settings `compose.yaml` describes, in your shell before you run it. For example:
+`bun run dev` runs each app's dev task, including the Bun server on port 3000 and the dashboard's dev server on port 3001, which sends `/api` to it. Open the dashboard at http://localhost:3001. The server needs a Postgres and the settings `compose.yaml` describes, in your shell before you run it. For example:
 
 ```sh
 docker run -d --name mailquilt-dev-db -p 127.0.0.1:5432:5432 \

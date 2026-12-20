@@ -44,6 +44,7 @@ export const onSessionFetchStart = (listener: () => void) => {
 export const authClient = createAuthClient({
   basePath: "/api/auth",
   fetchOptions: {
+    customFetchImpl: (input, init) => globalThis.fetch(input, init),
     onRequest: (context) => {
       const pathname =
         context.url instanceof URL

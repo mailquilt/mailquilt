@@ -1,21 +1,40 @@
+import { createRequire } from "node:module";
+
 import { focusManager } from "@tanstack/react-query";
 import { cleanup } from "@testing-library/react";
-import { setupServer } from "msw/node";
+import { defineNetwork, InterceptorSource } from "msw/experimental";
+import { AsyncHandlersController } from "msw/node";
 import { cleanStores } from "nanostores";
 import { afterAll, afterEach, beforeAll, expect } from "vitest";
 
 import { authClient } from "./auth/auth-client.ts";
 
+const localRequire = createRequire(import.meta.url);
+const mswRequire = createRequire(localRequire.resolve("msw/package.json"));
+
+// SAFETY: `@mswjs/interceptors/fetch/web` is a direct dependency of `msw` and exposes the web `FetchInterceptor`, avoiding Node-internal `_wrapHandle` / `ClientRequestInterceptor` hooks that fail under Bun.
+const { FetchInterceptor } = mswRequire("@mswjs/interceptors/fetch/web") as {
+  readonly FetchInterceptor: new () => ConstructorParameters<
+    typeof InterceptorSource
+  >[0]["interceptors"][number];
+};
+
 /**
- * Shared MSW server for dashboard tests. Individual tests register handlers
+ * Shared MSW network for dashboard tests. Uses only `FetchInterceptor` so
+ * `ClientRequestInterceptor` is not registered under Bun, where it throws on
+ * Node-internal `handle.onhandshakedone`. Individual tests register handlers
  * with `server.use(...)`; handlers are reset after every test.
  */
-export const server = setupServer();
+export const server = defineNetwork({
+  context: { quiet: true },
+  handlers: new AsyncHandlersController([]),
+  sources: [new InterceptorSource({ interceptors: [new FetchInterceptor()] })],
+});
 
 const unhandledRequests: string[] = [];
 
 beforeAll(() => {
-  server.listen({
+  server.configure({
     onUnhandledFrame({ defaults, frame }) {
       const request =
         frame.protocol === "http" &&
@@ -31,6 +50,7 @@ beforeAll(() => {
       defaults.error();
     },
   });
+  server.enable();
 });
 
 afterEach(() => {
@@ -60,5 +80,5 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  server.close();
+  server.disable();
 });
