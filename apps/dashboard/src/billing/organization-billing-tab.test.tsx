@@ -1157,9 +1157,12 @@ describe("Organization Billing tab", () => {
 
     const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
 
-    fireEvent.click(
-      within(addOnsRegion).getByRole("button", { name: "Request verification" })
-    );
+    const requestButton = within(addOnsRegion).getByRole("button", {
+      name: "Request verification",
+    });
+
+    requestButton.focus();
+    fireEvent.click(requestButton);
 
     await expect(requestedSignal.promise).resolves.toBe(
       "2026-12-20T09:00:00.000Z"
@@ -1175,6 +1178,160 @@ describe("Organization Billing tab", () => {
         name: "Request verification",
       })
     ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("does not steer Agency owners to buy +10M blocks when a single organization hits its 1M cap", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 5,
+              extraVolumeBlocks: 0,
+              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+              monthlySendLimit: 10_000_000,
+              organizationCount: 10,
+              organizationLimit: 10,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-10T00:00:00.000Z",
+                alert100SentAt: "2026-12-18T00:00:00.000Z",
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 4_500_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: AGENCY_BREAKDOWN_10,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_100_000,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        "Bolt Weekly monthly send cap reached — new campaigns are paused"
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 10M block" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Request >10M verification" })
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        /Sending for this organization resumes in the next billing period\./u
+      )
+    ).toBeDefined();
+  });
+
+  it("names Your billing account when an Agency combined pool hits 100% with active soft buffer", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 5,
+              extraVolumeBlocks: 0,
+              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+              monthlySendLimit: 10_000_000,
+              organizationCount: 10,
+              organizationLimit: 10,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-10T00:00:00.000Z",
+                alert100SentAt: "2026-12-18T00:00:00.000Z",
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 10_250_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: AGENCY_BREAKDOWN_10,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 962_400,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        /Your billing account reached 10,000,000 of 10,000,000 included sends\./u
+      )
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Add 10M block" })).toBeDefined();
+  });
+
+  it("never promises a reset or next period when a trialing account reaches 100% cap", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              status: "trialing",
+              trialEndsAt: "2026-12-29T00:00:00.000Z",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-18T00:00:00.000Z",
+                alert100SentAt: "2026-12-19T00:00:00.000Z",
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000,
+                organizationBreakdown: null,
+                periodEnd: "2026-12-29T00:00:00.000Z",
+                periodStart: "2026-12-15T00:00:00.000Z",
+                sentCount: 11_000,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText("Trial send limit reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+
+    const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
+
+    expect(meterRegion.textContent).toContain(
+      "paused until you choose a paid plan"
+    );
+    expect(meterRegion.textContent).not.toContain("next period");
+    expect(
+      meterRegion.querySelector<HTMLElement>(".mq-usage-meter-buffer-fill")
+        ?.dataset.exhausted
+    ).toBe("true");
   });
 
   it("renders read-only Monthly sends for non-owner members without owner CTAs", async () => {

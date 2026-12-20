@@ -1449,12 +1449,16 @@ aside.mq-frame {
   background: var(--mq-warn);
 }
 
+.mq-usage-meter-buffer-fill[data-exhausted="true"] {
+  background: var(--color-kumo-danger);
+}
+
 .mq-usage-mini-bar {
   width: var(--mq-share, 0%);
 }
 
-/* Agency per-organization usage table: three columns on desktop, two-line rows on phones. */
-@media (max-width: 639px) {
+/* Agency per-organization usage table: three columns on roomy viewports, two-line rows on phones and compact two-column 1024-1279px viewports so percentages never clip. */
+@media (max-width: 639px), (min-width: 1024px) and (max-width: 1279px) {
   .mq-usage-table thead {
     position: absolute;
     width: 1px;

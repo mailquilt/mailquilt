@@ -23,7 +23,23 @@ import {
   resolveUsageAlert,
   resolveUsageCta,
 } from "./billing-usage.ts";
-import type { UsageAlert } from "./billing-usage.ts";
+import type { UsageAlert, UsageCtaKind } from "./billing-usage.ts";
+
+const globalUsage100ActionLabel = (kind: UsageCtaKind) => {
+  if (kind === "upgrade-to-scale") {
+    return "Upgrade to Scale";
+  }
+
+  if (kind === "choose-trial-plan") {
+    return "Choose a plan";
+  }
+
+  if (kind === "choose-paid-plan") {
+    return "Choose a paid plan";
+  }
+
+  return "Review billing";
+};
 
 const BILLING_BANNER_QUERY_OPTIONS = {
   refetchOnWindowFocus: false,
@@ -238,13 +254,22 @@ const HostedOrganizationBillingBanner = ({
     return null;
   }
 
-  const cta = resolveUsageCta({ account, isOwner, usage });
+  const cta = resolveUsageCta({
+    account,
+    alert: notice.alert,
+    isOwner,
+    usage,
+  });
 
   if (notice.kind === "usage_100") {
     const copy = formatUsage100Copy({
+      account,
       alert: notice.alert,
       organizationName: organization.name,
     });
+
+    const linkLabel = globalUsage100ActionLabel(cta.kind);
+    const usePrimaryEmphasis = isOwner && linkLabel !== "Review billing";
 
     return (
       <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
@@ -260,9 +285,9 @@ const HostedOrganizationBillingBanner = ({
               className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
               href="/settings?tab=billing"
               size="sm"
-              variant={isOwner ? "primary" : "secondary"}
+              variant={usePrimaryEmphasis ? "primary" : "secondary"}
             >
-              {cta.label}
+              {linkLabel}
             </LinkButton>
           </div>
         </Banner>
@@ -313,7 +338,7 @@ const HostedOrganizationBillingBanner = ({
               size="sm"
               variant="secondary"
             >
-              {cta.label}
+              Review billing
             </LinkButton>
             <Button
               aria-label="Dismiss usage warning"

@@ -373,10 +373,11 @@ describe(GlobalBillingBanner, () => {
       screen.findByText("84% of your monthly send allowance used")
     ).resolves.toBeDefined();
     expect(
-      screen
-        .getByRole("link", { name: "Request >10M verification" })
-        .getAttribute("href")
+      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
     ).toBe("/settings?tab=billing");
+    expect(
+      screen.queryByRole("link", { name: "Request >10M verification" })
+    ).toBeNull();
 
     const dismissButton = screen.getByRole("button", {
       name: "Dismiss usage warning",
@@ -389,9 +390,44 @@ describe(GlobalBillingBanner, () => {
 
     cleanup();
     renderBannerAt("/campaigns");
-    await expect(screen.findByText("Campaigns page")).resolves.toBeDefined();
+    await screen.findByText("Campaigns page");
     expect(
       screen.queryByText("84% of your monthly send allowance used")
+    ).toBeNull();
+  });
+
+  it("uses Review billing instead of a mutation-like label on Global 100% cap banner for unverified Scale/Agency", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            plan: "scale",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            monthlyAllowance: 10_000_000,
+            sentCount: 10_000_000,
+            softBufferLimit: 11_000_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Monthly send cap reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+    expect(
+      screen.queryByRole("link", { name: "Request >10M verification" })
     ).toBeNull();
   });
 

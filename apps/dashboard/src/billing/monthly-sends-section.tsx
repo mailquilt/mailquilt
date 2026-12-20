@@ -235,6 +235,9 @@ const UsageMeter = ({
                 {metrics.bufferUsed > 0 ? (
                   <span
                     className="mq-usage-meter-buffer-fill"
+                    data-exhausted={
+                      metrics.softBufferExhausted ? "true" : "false"
+                    }
                     style={bufferFillStyle}
                   />
                 ) : null}
@@ -306,6 +309,18 @@ export const MonthlySendsSection = ({
     orgMetrics !== null &&
     (!hasBreakdownTable || (orgMetrics.capReached && !metrics.capReached));
 
+  let capRuleExplanation =
+    "In-flight campaigns always finish. At 100%, new campaigns pause until the next period or a capacity upgrade, while transactional emails and active automations continue through the 10% soft buffer.";
+
+  if (isTrial && metrics.capReached) {
+    capRuleExplanation = `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. Starting or scheduling new campaigns is paused until you choose a paid plan. Transactional emails and active automations keep sending through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`;
+  } else if (isTrial) {
+    capRuleExplanation =
+      "In-flight campaigns always finish. At 100%, new campaigns pause until you choose a paid plan, while transactional emails and active automations continue through the 10% soft buffer.";
+  } else if (metrics.capReached) {
+    capRuleExplanation = `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. Starting or scheduling new campaigns is paused until ${resetDate} or an upgrade. Transactional emails and active automations keep sending through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`;
+  }
+
   return (
     <SettingsSection
       about="Accepted sends across campaigns, automations, transactional emails, and confirmations. Test sends don’t count."
@@ -335,9 +350,7 @@ export const MonthlySendsSection = ({
         ) : null}
 
         <p className="text-sm leading-5 text-pretty text-kumo-subtle">
-          {metrics.capReached
-            ? `In-flight campaigns finish normally, and Mailquilt never auto-charges overages. Starting or scheduling new campaigns is paused until ${resetDate} or an upgrade. Transactional emails and active automations keep sending through the ${formatCount(metrics.bufferSize)}-send soft buffer and stop at ${formatCount(metrics.softBufferLimit)}.`
-            : "In-flight campaigns always finish. At 100%, new campaigns pause until the next period or a capacity upgrade, while transactional emails and active automations continue through the 10% soft buffer."}
+          {capRuleExplanation}
         </p>
       </div>
     </SettingsSection>

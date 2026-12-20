@@ -6,7 +6,7 @@ import type {
   OrganizationBillingUsage,
   Plan,
 } from "@repo/domain";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -177,10 +177,10 @@ const UsageAlertBanner = ({
 }) => {
   const copy =
     alert.kind === "usage_100"
-      ? formatUsage100Copy({ alert, detailed: true, organizationName })
+      ? formatUsage100Copy({ account, alert, detailed: true, organizationName })
       : formatUsage80Copy({ account, alert, organizationName });
 
-  const cta = resolveUsageCta({ account, isOwner, usage });
+  const cta = resolveUsageCta({ account, alert, isOwner, usage });
 
   const canAct =
     isOwner &&
@@ -1028,19 +1028,19 @@ const AddOnsSection = ({
   requestVerificationBusy,
   requestVerificationError,
   usage,
-  volumeBlocksTriggerRef,
+  volumeStatusRef,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
   readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly isOwner: boolean;
   readonly onOpenExtraOrgs: () => void;
-  readonly onOpenVolumeBlocks: () => void;
+  readonly onOpenVolumeBlocks: (trigger: HTMLButtonElement) => void;
   readonly onRequestVerification: () => void;
   readonly requestVerificationBusy: boolean;
   readonly requestVerificationError: string | null;
   readonly usage: OrganizationBillingUsage | null;
-  readonly volumeBlocksTriggerRef: React.RefObject<HTMLElement | null>;
+  readonly volumeStatusRef: React.RefObject<HTMLDivElement | null>;
 }) => {
   const annual = account.billingInterval === "annual";
   const unit = annual ? "year" : "month";
@@ -1083,10 +1083,7 @@ const AddOnsSection = ({
       <Button
         className="shrink-0 max-sm:h-9"
         disabled={!billingConfigured}
-        onClick={onOpenVolumeBlocks}
-        ref={(node) => {
-          volumeBlocksTriggerRef.current = node;
-        }}
+        onClick={(event) => onOpenVolumeBlocks(event.currentTarget)}
         size="sm"
         type="button"
         variant="secondary"
@@ -1144,9 +1141,11 @@ const AddOnsSection = ({
         <div
           className={
             account.plan === "agency"
-              ? "flex flex-col gap-3 pt-4"
-              : "flex flex-col gap-3"
+              ? "flex flex-col gap-3 pt-4 focus:outline-none"
+              : "flex flex-col gap-3 focus:outline-none"
           }
+          ref={volumeStatusRef}
+          tabIndex={-1}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -1320,9 +1319,36 @@ const ActiveOrPastDueBillingView = ({
   const changePlanTriggerRef = useRef<HTMLElement | null>(null);
   const extraOrgsTriggerRef = useRef<HTMLButtonElement>(null);
   const volumeBlocksTriggerRef = useRef<HTMLElement | null>(null);
+  const volumeStatusRef = useRef<HTMLDivElement>(null);
+  const topBannerRef = useRef<HTMLDivElement>(null);
+  const verificationSourceRef = useRef<"addons" | "banner" | null>(null);
 
   const isPastDue = account.status === "past_due";
   const usageAlert = resolveUsageAlert(account, usage);
+
+  const verificationRequestedAt =
+    account.highVolumeVerificationRequestedAt ??
+    usage?.highVolumeVerificationRequestedAt ??
+    null;
+
+  // WARNING: requesting >10M verification unmounts the focused CTA button once the server marks the request pending; hand focus deliberately to the updated status container so it never drops to document.body.
+  useEffect(() => {
+    const source = verificationSourceRef.current;
+
+    if (source === null || verificationRequestedAt === null) {
+      return;
+    }
+
+    verificationSourceRef.current = null;
+
+    const target =
+      source === "addons"
+        ? volumeStatusRef.current
+        : (topBannerRef.current ??
+          document.querySelector<HTMLElement>("#main"));
+
+    target?.focus({ preventScroll: true });
+  }, [verificationRequestedAt]);
 
   const graceShortDate =
     account.graceEndsAt === null
@@ -1341,12 +1367,17 @@ const ActiveOrPastDueBillingView = ({
 
   const showAddOns = account.plan === "agency" || account.plan === "scale";
 
-  const handleRequestVerification = () => {
+  const handleRequestVerification = (source: "addons" | "banner") => {
     if (requestVerification.isPending) {
       return;
     }
 
+    verificationSourceRef.current = source;
+
     requestVerification.mutate(undefined, {
+      onError: () => {
+        verificationSourceRef.current = null;
+      },
       onSuccess: () => {
         toasts.add({
           description:
@@ -1378,7 +1409,7 @@ const ActiveOrPastDueBillingView = ({
     }
 
     if (kind === "request-verification") {
-      handleRequestVerification();
+      handleRequestVerification("banner");
     }
   };
 
@@ -1425,7 +1456,11 @@ const ActiveOrPastDueBillingView = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {topBanner}
+      {topBanner === null ? null : (
+        <div className="focus:outline-none" ref={topBannerRef} tabIndex={-1}>
+          {topBanner}
+        </div>
+      )}
 
       <div>
         <ActivePlanDetailsSection
@@ -1457,6 +1492,7 @@ const ActiveOrPastDueBillingView = ({
 
         <AgencyUsageBreakdownSection
           breakdown={usage?.organizationBreakdown ?? null}
+          key={organization.id}
           perOrganizationAllowance={perOrgAllowance}
         />
 
@@ -1467,12 +1503,15 @@ const ActiveOrPastDueBillingView = ({
             extraOrgsTriggerRef={extraOrgsTriggerRef}
             isOwner={isOwner}
             onOpenExtraOrgs={() => extraOrgsDialog.setOpen(true)}
-            onOpenVolumeBlocks={() => volumeBlocksDialog.setOpen(true)}
-            onRequestVerification={handleRequestVerification}
+            onOpenVolumeBlocks={(trigger) => {
+              volumeBlocksTriggerRef.current = trigger;
+              volumeBlocksDialog.setOpen(true);
+            }}
+            onRequestVerification={() => handleRequestVerification("addons")}
             requestVerificationBusy={requestVerification.isPending}
             requestVerificationError={requestVerificationError}
             usage={usage}
-            volumeBlocksTriggerRef={volumeBlocksTriggerRef}
+            volumeStatusRef={volumeStatusRef}
           />
         ) : null}
 

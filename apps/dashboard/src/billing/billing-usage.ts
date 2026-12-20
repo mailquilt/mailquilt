@@ -351,17 +351,20 @@ export const resolveUsageAlert = (
 };
 
 /**
- * Resolves the 1-click CTA for 80% and 100% usage banners based on plan,
- * owner role, and `>10M` verification status.
+ * Resolves the 1-click CTA for 80% and 100% usage banners based on alert
+ * scope, plan, owner role, and `>10M` verification status. On Agency accounts,
+ * per-Organization 1M caps cannot be raised by `+10M` pool blocks, so
+ * `scope === "organization"` always returns `"review-billing"`.
  */
 export const resolveUsageCta = (input: {
   readonly account: BillingAccount;
+  readonly alert: Pick<UsageAlert, "scope">;
   readonly isOwner: boolean;
   readonly usage: OrganizationBillingUsage;
 }) => {
-  const { account, isOwner, usage } = input;
+  const { account, alert, isOwner, usage } = input;
 
-  if (!isOwner) {
+  if (!isOwner || alert.scope === "organization") {
     return {
       kind: "review-billing",
       label: "Review billing",
@@ -447,18 +450,37 @@ export const formatUsage80Copy = (input: {
 
 /** Tailored plain-English cap-reached copy for the 100% usage banner. */
 export const formatUsage100Copy = (input: {
+  readonly account: Pick<BillingAccount, "plan" | "status">;
   readonly alert: UsageAlert;
   readonly detailed?: boolean;
   readonly organizationName: string;
 }) => {
-  const { alert, detailed = false, organizationName } = input;
+  const { account, alert, detailed = false, organizationName } = input;
+  const isTrial = account.status === "trialing";
 
-  const title =
-    alert.scope === "organization"
-      ? `${organizationName} monthly send cap reached — new campaigns are paused`
-      : "Monthly send cap reached — new campaigns are paused";
+  let title = "Monthly send cap reached — new campaigns are paused";
+
+  if (isTrial) {
+    title = "Trial send limit reached — new campaigns are paused";
+  } else if (alert.scope === "organization") {
+    title = `${organizationName} monthly send cap reached — new campaigns are paused`;
+  }
 
   if (alert.softBufferExhausted) {
+    if (isTrial) {
+      return {
+        description: `${formatCount(alert.sentCount)} of ${formatCount(alert.allowance)} trial sends used and your 10% soft buffer (${formatCount(alert.softBufferLimit)} total) is exhausted. Choose a paid plan to resume sending.`,
+        title,
+      };
+    }
+
+    if (alert.scope === "organization") {
+      return {
+        description: `${organizationName} used all ${formatCount(alert.allowance)} included sends and its 10% soft buffer (${formatCount(alert.softBufferLimit)} total). Sending for this organization resumes in the next billing period.`,
+        title,
+      };
+    }
+
     return {
       description: `${formatCount(alert.sentCount)} of ${formatCount(alert.allowance)} sends used and your 10% soft buffer (${formatCount(alert.softBufferLimit)} total) is exhausted. Upgrade capacity or wait for the next period.`,
       title,
@@ -467,10 +489,21 @@ export const formatUsage100Copy = (input: {
 
   if (detailed && alert.bufferUsed > 0 && alert.bufferSize > 0) {
     const subject =
-      alert.scope === "organization" ? organizationName : `${organizationName}`;
+      account.plan === "agency" && alert.scope === "account"
+        ? "Your billing account"
+        : organizationName;
+
+    const allowanceUnit = isTrial ? "trial sends" : "included sends";
 
     return {
-      description: `${subject} reached ${formatCount(alert.allowance)} of ${formatCount(alert.allowance)} included sends. Transactional emails and active automations are using your 10% soft buffer (${formatCount(alert.bufferUsed)} of ${formatCount(alert.bufferSize)} used).`,
+      description: `${subject} reached ${formatCount(alert.allowance)} of ${formatCount(alert.allowance)} ${allowanceUnit}. Transactional emails and active automations are using your 10% soft buffer (${formatCount(alert.bufferUsed)} of ${formatCount(alert.bufferSize)} used).`,
+      title,
+    };
+  }
+
+  if (isTrial) {
+    return {
+      description: `${formatCount(alert.sentCount)} of ${formatCount(alert.allowance)} trial sends used. Transactional emails and active automations are running on your 10% soft buffer. Choose a paid plan to resume campaigns.`,
       title,
     };
   }
