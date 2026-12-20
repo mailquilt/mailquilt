@@ -8,6 +8,7 @@ export default defineMeta({
     "events-and-incoming-webhooks",
     "transactional-messages",
     "automations",
+    "cloud-billing-and-plans",
   ],
   title: "Guides",
 });

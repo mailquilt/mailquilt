@@ -93,10 +93,13 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 | `POSTHOG_API_KEY` | Built-in self-hosted key | Overrides the write-only PostHog project API key. When `MAILQUILT_HOSTED=true`, telemetry stays disabled unless you set `POSTHOG_API_KEY` to isolate hosted analytics. |
 | `POSTHOG_HOST` | `https://us.i.posthog.com` | Overrides the `https://` PostHog ingestion base URL. |
 
-## Hosted mode and AWS CloudFormation overrides
+## Hosted mode, billing, and AWS CloudFormation overrides
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `MAILQUILT_HOSTED` | `false` | Enables multi-tenant hosted mode: requires `TURNSTILE_*` and `PUBLIC_PAGES_URL` on a distinct hostname from `APP_URL`, defaults new Lists to double opt-in, always blocks private networks, and keeps telemetry off unless `POSTHOG_API_KEY` is set. |
+| `MAILQUILT_HOSTED` | `false` | Enables multi-tenant hosted mode: requires `TURNSTILE_*` and `PUBLIC_PAGES_URL` on a distinct hostname from `APP_URL`, defaults new Lists to double opt-in, always blocks private networks, activates hosted [Cloud Billing & Plans](/guides/cloud-billing-and-plans), and keeps telemetry off unless `POSTHOG_API_KEY` is set. |
+| `CREEM_API_KEY`, `CREEM_WEBHOOK_SECRET`, `CREEM_PRODUCT_PRO_MONTHLY`, `CREEM_PRODUCT_PRO_ANNUAL`, `CREEM_PRODUCT_SCALE_MONTHLY`, `CREEM_PRODUCT_SCALE_ANNUAL`, `CREEM_PRODUCT_AGENCY_MONTHLY`, `CREEM_PRODUCT_AGENCY_ANNUAL` | Unset | Optional hosted Creem Merchant of Record credentials and Plan product IDs. Set all 8 required variables together or leave all `CREEM_*` variables unset (partial configuration stops startup). Keys prefixed `creem_test_` target `https://test-api.creem.io`; live keys target `https://api.creem.io`. |
+| `CREEM_PRODUCT_EXTRA_ORG_MONTHLY`, `CREEM_PRODUCT_EXTRA_ORG_ANNUAL` | Unset | Optional paired Creem product IDs for Agency extra-Organization add-ons. Set both or neither. |
+| `CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY`, `CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL` | Unset | Optional paired Creem product IDs for Scale/Agency extra 10M/month send-volume blocks. Set both or neither. |
 | `SES_CFN_ROLE_TEMPLATE_URL`, `SES_CFN_USER_TEMPLATE_URL` | Official Mailquilt v1 S3 URLs | Optional `https://` URLs overriding the CloudFormation templates launched by 1-click Amazon SES setup (the templates live in [`infra/cloudformation/`](https://github.com/mailquilt/mailquilt/tree/main/infra/cloudformation)). |
 | `HOSTED_AWS_ACCOUNT_ID`, `HOSTED_AWS_ACCESS_KEY_ID`, `HOSTED_AWS_SECRET_ACCESS_KEY` | Unset | Optional 12-digit AWS account ID and credentials for cross-account IAM Role (`sts:AssumeRole`) Amazon SES setup on hosted installs. Set all three or leave all three unset. |

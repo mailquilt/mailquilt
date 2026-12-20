@@ -71,8 +71,16 @@ sidebar:
     Build versioned multi-step flows with Triggers, waits, branches, and live
     consent checks.
   </Card>
+  <Card
+    title="Cloud Billing & Plans"
+    href="/guides/cloud-billing-and-plans"
+    icon="credit-card"
+  >
+    Understand Mailquilt Cloud Billing Accounts, Pro/Scale/Agency Plans,
+    metering, soft buffers, and self-hosted bypass.
+  </Card>
   <Card title="Public HTTP API" href="/api-reference" icon="code">
-    Authenticate with scoped `mq_…` API keys and browse all 155 endpoints in the
+    Authenticate with scoped `mq_…` API keys and browse all 163 endpoints in the
     OpenAPI 3.1 reference.
   </Card>
 </CardGroup>
@@ -96,4 +104,5 @@ Mailquilt uses a small, consistent vocabulary across the dashboard, documentatio
 | **Event & Incoming Webhook** | A named fact (**Event**, `evt_…`) reported about a Contact through the API or a signed **Incoming Webhook** (`whk_…`) with JSON-path mapping. |
 | **Transactional Message** | A single-recipient application email (`trx_…`) sent via API that bypasses marketing Subscriptions/Opt-outs while honoring bounce and complaint Suppressions. |
 | **Automation** | An acyclic, versioned multi-step flow (`aut_…`) enrolling Contacts on a Trigger and moving them through send, wait, branch, Tag, and field Steps. |
+| **Billing Account & Plan** | Hosted-only billing owner (`bac_…`) holding a Mailquilt Cloud **Plan** (`pro`, `scale`, or `agency`), monthly send-volume metering, and Creem subscription state; unused on self-hosted installs (`MAILQUILT_HOSTED=false`). |
 | **System Mailer** | The instance-level sender used exclusively for Mailquilt's own account emails (verification, magic links, password resets, invitations, and security alerts). |
