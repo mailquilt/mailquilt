@@ -103,3 +103,38 @@ export const useUpdateBillingPlan = (organizationId: OrganizationId) => {
     },
   });
 };
+
+/** Requests one-time >10M/month high-volume account verification from the Mailquilt team. */
+export const useRequestHighVolumeVerification = (
+  organizationId: OrganizationId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.billing.requestHighVolumeVerification({
+          params: { organizationId },
+        })
+      ),
+    onSuccess: async (updated: OrganizationBilling) => {
+      await updateQueryData<OrganizationBilling>(
+        queryClient,
+        billingQueryKey(organizationId),
+        () => updated
+      );
+
+      // WARNING: Agency Billing Accounts share verification state across Organizations, and instance admins read it on /instance.
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          (query.queryKey.length === 3 &&
+            query.queryKey[0] === "organizations" &&
+            query.queryKey[1] !== organizationId &&
+            query.queryKey[2] === "billing") ||
+          (query.queryKey.length === 2 &&
+            query.queryKey[0] === "instance" &&
+            query.queryKey[1] === "billing-accounts"),
+      });
+    },
+  });
+};

@@ -1,5 +1,5 @@
 import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import type { BillingAccount } from "@repo/domain";
+import type { BillingAccount, OrganizationBillingUsage } from "@repo/domain";
 import {
   Organization,
   OrganizationIdSchema,
@@ -93,18 +93,94 @@ type BillingAccountJson = {
     : never;
 };
 
+type BillingUsageJson = {
+  readonly [
+    K in keyof typeof OrganizationBillingUsage.Encoded
+  ]: (typeof OrganizationBillingUsage.Encoded)[K] extends infer V
+    ? V extends DateTime.Utc
+      ? string
+      : V extends DateTime.Utc | null
+        ? string | null
+        : V
+    : never;
+};
+
 const billingPayload = (
   accountOverrides: Partial<BillingAccountJson> = {},
   extra: {
     readonly billingConfigured?: boolean;
     readonly hosted?: boolean;
+    readonly usage?: BillingUsageJson | null;
   } = {}
 ) => ({
   billingAccount: { ...baseAccount, ...accountOverrides },
   billingConfigured: extra.billingConfigured ?? true,
   hosted: extra.hosted ?? true,
-  usage: null,
+  usage: extra.usage ?? null,
 });
+
+const AGENCY_BREAKDOWN_10 = [
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02r",
+    organizationName: "Fernhill Coffee",
+    sentCount: 962_400,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02s",
+    organizationName: "Harbor & Loom",
+    sentCount: 918_100,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02t",
+    organizationName: "Kestrel Press",
+    sentCount: 894_500,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02v",
+    organizationName: "Solstice Goods",
+    sentCount: 871_000,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02w",
+    organizationName: "Bramble Audio",
+    sentCount: 846_200,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02x",
+    organizationName: "Cinder Roasters",
+    sentCount: 812_000,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02y",
+    organizationName: "Tidewater Books",
+    sentCount: 790_500,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn02z",
+    organizationName: "Northwind Bikes",
+    sentCount: 785_300,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn030",
+    organizationName: "Redwood Ceramic",
+    sentCount: 780_000,
+  },
+  {
+    allowance: 1_000_000,
+    organizationId: "org_01h455vb4pex5vsknk084sn031",
+    organizationName: "Oakhaven Tea",
+    sentCount: 760_000,
+  },
+] as const;
 
 const TEST_ACCOUNT = {
   email: "ada@example.com",
@@ -866,5 +942,439 @@ describe("Organization Billing tab", () => {
       extraVolumeBlocks: 0,
       plan: "agency",
     });
+  });
+
+  it("hides Monthly sends when usage is null and renders accessible meter counts for normal (<80%) usage", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {},
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 420_000,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    const meterRegion = await screen.findByRole("region", {
+      name: "Monthly sends",
+    });
+
+    const progress = within(meterRegion).getByRole("progressbar", {
+      name: "Monthly sends",
+    });
+
+    expect(progress.getAttribute("aria-valuetext")).toContain(
+      "420,000 of 1,000,000 sent (42%)"
+    );
+    expect(meterRegion.textContent).toContain("580,000 remaining");
+    expect(meterRegion.textContent).toContain("+100,000 soft buffer");
+    expect(
+      screen.queryByText(/of your monthly send allowance used/u)
+    ).toBeNull();
+  });
+
+  it("renders 100% cap banner, active 10% soft buffer breakdown, and opens Scale upgrade dialog on click", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {},
+            {
+              usage: {
+                alert80SentAt: "2026-12-12T00:00:00.000Z",
+                alert100SentAt: "2026-12-18T00:00:00.000Z",
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_038_400,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText("Monthly send cap reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+
+    const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
+
+    expect(meterRegion.textContent).toContain(
+      "1,000,000 included sends used (100%)"
+    );
+    expect(meterRegion.textContent).toContain(
+      "38,400 of 100,000 soft buffer used"
+    );
+    expect(meterRegion.textContent).toContain("61,600 buffer remaining");
+
+    fireEvent.click(screen.getByRole("button", { name: "Upgrade to Scale" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+
+    expect(within(dialog).getAllByText("$149/month")).toHaveLength(2);
+  });
+
+  it("renders Agency 80% warning and paginated Usage by organization with focus handoff", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 5,
+              extraVolumeBlocks: 0,
+              highVolumeVerificationRequestedAt: null,
+              highVolumeVerifiedAt: null,
+              monthlySendLimit: 10_000_000,
+              organizationCount: 10,
+              organizationLimit: 10,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-19T00:00:00.000Z",
+                alert100SentAt: null,
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 8_420_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: AGENCY_BREAKDOWN_10,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 962_400,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText("84% of your monthly send allowance used")
+    ).resolves.toBeDefined();
+
+    const breakdownRegion = screen.getByRole("region", {
+      name: "Usage by organization",
+    });
+
+    const nextButton = within(breakdownRegion).getByRole("button", {
+      name: "Next organizations page",
+    });
+
+    const prevButton = within(breakdownRegion).getByRole("button", {
+      name: "Previous organizations page",
+    });
+
+    nextButton.focus();
+    fireEvent.click(nextButton);
+    expect(within(breakdownRegion).getByText("Cinder Roasters")).toBeDefined();
+    expect(document.activeElement).toBe(prevButton);
+
+    fireEvent.click(prevButton);
+    expect(within(breakdownRegion).getByText("Fernhill Coffee")).toBeDefined();
+    expect(document.activeElement).toBe(nextButton);
+  });
+
+  it("submits >10M high-volume verification request and swaps CTA to requested badge", async () => {
+    let requestedAt: string | null = null;
+    const requestedSignal = makeSignal<string>();
+
+    const agencyPayload = () =>
+      billingPayload(
+        {
+          extraOrganizations: 5,
+          extraVolumeBlocks: 0,
+          highVolumeVerificationRequestedAt: requestedAt,
+          highVolumeVerifiedAt: null,
+          monthlySendLimit: 10_000_000,
+          organizationCount: 10,
+          organizationLimit: 10,
+          perOrganizationMonthlySendLimit: 1_000_000,
+          plan: "agency",
+          status: "active",
+        },
+        {
+          usage: {
+            alert80SentAt: "2026-12-19T00:00:00.000Z",
+            alert100SentAt: null,
+            combinedAllowance: 10_000_000,
+            combinedSentCount: 8_420_000,
+            combinedSoftBufferLimit: 11_000_000,
+            highVolumeVerificationRequestedAt: requestedAt,
+            monthlyAllowance: 1_000_000,
+            organizationBreakdown: AGENCY_BREAKDOWN_10,
+            periodEnd: "2027-01-01T00:00:00.000Z",
+            periodStart: "2026-12-01T00:00:00.000Z",
+            sentCount: 962_400,
+            softBufferLimit: 1_100_000,
+          },
+        }
+      );
+
+    server.use(
+      http.get(BILLING_URL, () => HttpResponse.json(agencyPayload())),
+      http.post(`${BILLING_URL}/high-volume-verification-request`, () => {
+        requestedAt = "2026-12-20T09:00:00.000Z";
+        requestedSignal.resolve(requestedAt);
+
+        return HttpResponse.json(agencyPayload());
+      })
+    );
+
+    renderSettingsBilling();
+
+    const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
+
+    const requestButton = within(addOnsRegion).getByRole("button", {
+      name: "Request verification",
+    });
+
+    requestButton.focus();
+    fireEvent.click(requestButton);
+
+    await expect(requestedSignal.promise).resolves.toBe(
+      "2026-12-20T09:00:00.000Z"
+    );
+    await expect(
+      screen.findByText("Verification request sent")
+    ).resolves.toBeDefined();
+    expect(
+      within(addOnsRegion).getByText("Verification requested")
+    ).toBeDefined();
+    expect(
+      within(addOnsRegion).queryByRole("button", {
+        name: "Request verification",
+      })
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("does not steer Agency owners to buy +10M blocks when a single organization hits its 1M cap", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 5,
+              extraVolumeBlocks: 0,
+              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+              monthlySendLimit: 10_000_000,
+              organizationCount: 10,
+              organizationLimit: 10,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-10T00:00:00.000Z",
+                alert100SentAt: "2026-12-18T00:00:00.000Z",
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 4_500_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: AGENCY_BREAKDOWN_10,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_100_000,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        "Bolt Weekly monthly send cap reached — new campaigns are paused"
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 10M block" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Request >10M verification" })
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        /Sending for this organization resumes in the next billing period\./u
+      )
+    ).toBeDefined();
+  });
+
+  it("names Your billing account when an Agency combined pool hits 100% with active soft buffer", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 5,
+              extraVolumeBlocks: 0,
+              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+              monthlySendLimit: 10_000_000,
+              organizationCount: 10,
+              organizationLimit: 10,
+              perOrganizationMonthlySendLimit: 1_000_000,
+              plan: "agency",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-10T00:00:00.000Z",
+                alert100SentAt: "2026-12-18T00:00:00.000Z",
+                combinedAllowance: 10_000_000,
+                combinedSentCount: 10_250_000,
+                combinedSoftBufferLimit: 11_000_000,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: AGENCY_BREAKDOWN_10,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 962_400,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        /Your billing account reached 10,000,000 of 10,000,000 included sends\./u
+      )
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Add 10M block" })).toBeDefined();
+  });
+
+  it("never promises a reset or next period when a trialing account reaches 100% cap", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              status: "trialing",
+              trialEndsAt: "2026-12-29T00:00:00.000Z",
+            },
+            {
+              usage: {
+                alert80SentAt: "2026-12-18T00:00:00.000Z",
+                alert100SentAt: "2026-12-19T00:00:00.000Z",
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000,
+                organizationBreakdown: null,
+                periodEnd: "2026-12-29T00:00:00.000Z",
+                periodStart: "2026-12-15T00:00:00.000Z",
+                sentCount: 11_000,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText("Trial send limit reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+
+    const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
+
+    expect(meterRegion.textContent).toContain(
+      "paused until you choose a paid plan"
+    );
+    expect(meterRegion.textContent).not.toContain("next period");
+    expect(
+      meterRegion.querySelector<HTMLElement>(".mq-usage-meter-buffer-fill")
+        ?.dataset.exhausted
+    ).toBe("true");
+  });
+
+  it("renders read-only Monthly sends for non-owner members without owner CTAs", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {},
+            {
+              usage: {
+                alert80SentAt: "2026-12-19T00:00:00.000Z",
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 1_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 850_000,
+                softBufferLimit: 1_100_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling({ organization: MEMBER_ORG });
+
+    const meterRegion = await screen.findByRole("region", {
+      name: "Monthly sends",
+    });
+
+    expect(meterRegion.textContent).toContain(
+      "850,000 of 1,000,000 sent (85%)"
+    );
+    expect(
+      screen.queryByRole("button", { name: "Upgrade to Scale" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Request verification" })
+    ).toBeNull();
   });
 });

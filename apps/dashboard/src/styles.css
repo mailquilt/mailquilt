@@ -1356,6 +1356,136 @@ aside.mq-frame {
   background: var(--color-kumo-danger);
 }
 
+/*
+ * Monthly send-volume meter in the same dashed-slot language as .mq-meter,
+ * with a crisp 100% cap tick and a +10% soft-buffer extension zone.
+ */
+.mq-usage-meter {
+  position: relative;
+  display: flex;
+  height: 1rem;
+  width: 100%;
+  align-items: center;
+}
+
+.mq-usage-meter-track {
+  display: flex;
+  height: 0.625rem;
+  width: 100%;
+  align-items: center;
+}
+
+.mq-usage-meter-included {
+  display: flex;
+  height: 0.625rem;
+  width: var(--mq-cap-share, 100%);
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 0.3125rem;
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--mq-logo-slot) 0 0.375rem,
+    transparent 0.375rem 0.625rem
+  );
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+  background-size: 100% var(--mq-slot-dash);
+}
+
+.mq-usage-meter-included[data-has-buffer="true"] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.mq-usage-meter-fill {
+  height: 100%;
+  width: var(--mq-used-share, 0%);
+  min-width: 0.1875rem;
+  border-radius: 0.3125rem;
+  background: var(--mq-block-ink);
+}
+
+.mq-usage-meter-included[data-has-buffer="true"]
+  .mq-usage-meter-fill[data-full="true"] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.mq-usage-meter-tick {
+  width: 0.125rem;
+  height: 0.9375rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--mq-warn) 55%, var(--mq-logo-slot));
+}
+
+.mq-usage-meter-tick[data-active="true"] {
+  background: var(--mq-warn);
+}
+
+.mq-usage-meter-buffer {
+  display: flex;
+  height: 0.625rem;
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow: hidden;
+  border-top-right-radius: 0.3125rem;
+  border-bottom-right-radius: 0.3125rem;
+  background-color: color-mix(in srgb, var(--mq-warn) 10%, transparent);
+  background-image: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--mq-warn) 48%, transparent) 0 0.25rem,
+    transparent 0.25rem 0.4375rem
+  );
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+  background-size: 100% var(--mq-slot-dash);
+}
+
+.mq-usage-meter-buffer-fill {
+  height: 100%;
+  width: var(--mq-buffer-share, 0%);
+  min-width: 0.1875rem;
+  background: var(--mq-warn);
+}
+
+.mq-usage-meter-buffer-fill[data-exhausted="true"] {
+  background: var(--color-kumo-danger);
+}
+
+.mq-usage-mini-bar {
+  width: var(--mq-share, 0%);
+}
+
+/* Agency per-organization usage table: three columns on roomy viewports, two-line rows on phones and compact two-column 1024-1279px viewports so percentages never clip. */
+@media (max-width: 639px), (min-width: 1024px) and (max-width: 1279px) {
+  .mq-usage-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mq-usage-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0.375rem;
+    column-gap: 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .mq-usage-table tbody tr > td {
+    padding: 0;
+  }
+
+  .mq-usage-table tbody tr > td[data-col="share"] {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
 /* Where a CSV file is dropped: the logo's dashed slot, a piece not there yet. */
 .mq-dropzone {
   border: var(--mq-slot-dash) dashed var(--mq-logo-slot);

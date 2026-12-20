@@ -44,7 +44,7 @@ const ACCOUNTS = [
     extraOrganizations: 5,
     extraVolumeBlocks: 0,
     graceEndsAt: null,
-    highVolumeVerificationRequestedAt: null,
+    highVolumeVerificationRequestedAt: "2026-12-19T00:00:00.000Z",
     highVolumeVerifiedAt: null,
     id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3a",
     monthlyAllowance: 10_000_000,
@@ -59,7 +59,7 @@ const ACCOUNTS = [
     providerCustomerId: "cust_1",
     providerSubscriptionId: "sub_1",
     readOnlySince: null,
-    sentCount: 0,
+    sentCount: 8_420_000,
     status: "active",
     trialEndsAt: null,
     updatedAt: "2026-12-10T00:00:00.000Z",
@@ -489,5 +489,36 @@ describe("Instance Settings Billing accounts", () => {
       enabled: false,
       id: ACCOUNTS[1].id,
     });
+  });
+
+  it("displays current-period usage counts, Verification requested badge, and filters by Verification requested", async () => {
+    server.use(...hostedHandlers());
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    expect(section.textContent).toContain("8,420,000 / 10,000,000 sent");
+    expect(within(section).getByText("Verification requested")).toBeDefined();
+
+    const trigger = within(section).getByRole("combobox", {
+      name: "Filter by status",
+    });
+
+    fireEvent.click(trigger);
+
+    const option = await screen.findByRole("option", {
+      name: "Verification requested",
+    });
+
+    fireEvent.pointerDown(option);
+    fireEvent.mouseUp(option);
+    fireEvent.click(option);
+
+    expect(within(section).getByText("maya@northstar.studio")).toBeDefined();
+    expect(within(section).queryByText("dev@kestrellabs.io")).toBeNull();
+    expect(within(section).queryByText("samira@fernhillcoffee.com")).toBeNull();
   });
 });

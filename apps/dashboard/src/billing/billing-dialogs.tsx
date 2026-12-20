@@ -57,6 +57,7 @@ const parseNonNegativeInt = (raw: string) => {
 export const ChangePlanDialog = ({
   account,
   defaultInterval,
+  defaultPlan,
   finalFocus,
   onExited,
   onOpenChange,
@@ -65,6 +66,7 @@ export const ChangePlanDialog = ({
 }: {
   readonly account: BillingAccount;
   readonly defaultInterval: BillingInterval;
+  readonly defaultPlan?: Plan;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -85,7 +87,7 @@ export const ChangePlanDialog = ({
     null
   );
 
-  const selectedPlan = pickedPlan ?? account.plan;
+  const selectedPlan = pickedPlan ?? defaultPlan ?? account.plan;
   const selectedInterval = pickedInterval ?? defaultInterval;
 
   const [validationError, setValidationError] = useState<string | null>(null);

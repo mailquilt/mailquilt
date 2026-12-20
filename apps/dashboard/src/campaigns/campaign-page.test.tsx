@@ -716,6 +716,38 @@ describe("one campaign's page", () => {
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
   });
 
+  it("explains PlanVolumeLimitReached inside SendCampaignDialog with a link to Billing", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.post(SEND, () =>
+        HttpResponse.json(
+          {
+            _tag: "PlanVolumeLimitReached",
+            allowance: 1_000_000,
+            limit: 1_000_000,
+            plan: "pro",
+            scope: "account",
+            sentCount: 1_000_000,
+          },
+          { status: 409 }
+        )
+      )
+    );
+    renderPage();
+
+    const dialog = await confirmSend();
+
+    const alert = await within(dialog).findByRole("alert");
+
+    expect(alert.textContent).toContain("1,000,000 of 1,000,000 emails sent");
+    expect(
+      within(alert)
+        .getByRole("link", { name: "Go to Billing" })
+        .getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
+
   it("keeps the tracking domain refusal visible after refreshOrganization returns an identical Organization, and clears it once a tracking domain is set", async () => {
     const trackedDraft = { ...DRAFT, trackOpens: true };
     const seenOrganizations = new Set<Organization>();

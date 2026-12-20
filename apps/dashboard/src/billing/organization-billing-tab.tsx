@@ -3,9 +3,10 @@ import type {
   BillingAccount,
   BillingInterval,
   Organization,
+  OrganizationBillingUsage,
   Plan,
 } from "@repo/domain";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -21,10 +22,13 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import { AgencyUsageBreakdownSection } from "./agency-usage-breakdown.tsx";
 import {
   useCreateBillingCheckout,
   useCreateBillingPortal,
   useOrganizationBilling,
+  useRequestHighVolumeVerification,
 } from "./billing-api.ts";
 import {
   AdjustExtraOrganizationsDialog,
@@ -48,6 +52,14 @@ import {
   openBillingPortalUrl,
   planDefinition,
 } from "./billing-plans.ts";
+import {
+  formatUsage80Copy,
+  formatUsage100Copy,
+  resolveUsageAlert,
+  resolveUsageCta,
+} from "./billing-usage.ts";
+import type { UsageAlert, UsageCtaKind } from "./billing-usage.ts";
+import { MonthlySendsSection } from "./monthly-sends-section.tsx";
 import { PlanChooser } from "./plan-chooser.tsx";
 
 const BillingTabLoading = () => (
@@ -144,18 +156,100 @@ const PaymentAndInvoicesSection = ({
   </SettingsSection>
 );
 
+const UsageAlertBanner = ({
+  account,
+  alert,
+  billingConfigured,
+  isOwner,
+  onAction,
+  organizationName,
+  requestVerificationBusy,
+  usage,
+}: {
+  readonly account: BillingAccount;
+  readonly alert: UsageAlert;
+  readonly billingConfigured: boolean;
+  readonly isOwner: boolean;
+  readonly onAction?: (kind: UsageCtaKind, trigger: HTMLButtonElement) => void;
+  readonly organizationName: string;
+  readonly requestVerificationBusy?: boolean;
+  readonly usage: OrganizationBillingUsage;
+}) => {
+  const copy =
+    alert.kind === "usage_100"
+      ? formatUsage100Copy({ account, alert, detailed: true, organizationName })
+      : formatUsage80Copy({ account, alert, organizationName });
+
+  const cta = resolveUsageCta({ account, alert, isOwner, usage });
+
+  const canAct =
+    isOwner &&
+    onAction !== undefined &&
+    cta.kind !== "review-billing" &&
+    (cta.kind === "request-verification" ||
+      cta.kind === "choose-trial-plan" ||
+      billingConfigured);
+
+  const isPrimary = alert.kind === "usage_100";
+
+  let actionControl: React.ReactNode = null;
+
+  if (canAct && cta.kind === "request-verification") {
+    actionControl = (
+      <BusyButton
+        busy={requestVerificationBusy ?? false}
+        busyLabel="Requesting…"
+        className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+        onClick={(event) => onAction(cta.kind, event.currentTarget)}
+        size="sm"
+        type="button"
+        variant={isPrimary ? "primary" : "secondary"}
+      >
+        {cta.label}
+      </BusyButton>
+    );
+  } else if (canAct) {
+    actionControl = (
+      <Button
+        className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+        onClick={(event) => onAction(cta.kind, event.currentTarget)}
+        size="sm"
+        type="button"
+        variant={isPrimary ? "primary" : "secondary"}
+      >
+        {cta.label}
+      </Button>
+    );
+  }
+
+  return (
+    <Banner icon={<WarningIcon />} variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">{copy.title}</p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
+        </div>
+        {actionControl}
+      </div>
+    </Banner>
+  );
+};
+
 const TrialingBillingView = ({
   account,
   billingConfigured,
   isOwner,
   organization,
+  usage,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
   readonly isOwner: boolean;
   readonly organization: Organization;
+  readonly usage: OrganizationBillingUsage | null;
 }) => {
   const checkout = useCreateBillingCheckout(organization.id);
+  const choosePlanRef = useRef<HTMLDivElement>(null);
   const [selectedPlan, setSelectedPlan] = useState<Plan>(account.plan);
 
   const [selectedInterval, setSelectedInterval] = useState<BillingInterval>(
@@ -173,6 +267,32 @@ const TrialingBillingView = ({
     account.trialEndsAt === null
       ? null
       : formatBillingDate(account.trialEndsAt);
+
+  const usageAlert = resolveUsageAlert(account, usage);
+
+  const focusChoosePlan = () => {
+    const container = choosePlanRef.current;
+
+    if (!container) {
+      return;
+    }
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    container.scrollIntoView({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+
+    const target =
+      container.querySelector<HTMLElement>(
+        'input[type="radio"]:checked, button:not(:disabled)'
+      ) ?? container;
+
+    target.focus({ preventScroll: true });
+  };
 
   const handleCheckout = () => {
     if (checkout.isPending || !billingConfigured) {
@@ -207,102 +327,126 @@ const TrialingBillingView = ({
       : null);
 
   return (
-    <div>
-      <SettingsSection
-        about="Your cardless 14-day hosted trial. Every core feature is included while you evaluate Mailquilt."
-        title="Plan"
-      >
-        <div className="flex flex-col gap-4">
-          <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-            <DetailRow label="Plan">
-              <span className="font-medium text-kumo-strong">
-                14-day free trial
-              </span>
-            </DetailRow>
-            {trialEndLabel === null ? null : (
-              <DetailRow label="Trial ends">
-                {trialEndLabel}
-                {trialDaysLeft === null ? null : (
-                  <span className="text-kumo-subtle">
-                    {" "}
-                    ({formatDaysLeft(trialDaysLeft)})
-                  </span>
-                )}
-              </DetailRow>
-            )}
-            <DetailRow label="Send allowance">
-              {formatSendAllowance(account)}
-            </DetailRow>
-            <DetailRow label="Payment">No card on file</DetailRow>
-          </dl>
-          {isOwner ? null : <OwnerOnlyNote />}
-        </div>
-      </SettingsSection>
-
-      {isOwner ? (
-        <SettingsSection
-          about="Every core feature is included on every plan. Connect your own sending provider with no per-contact or per-email markup."
-          footer={
-            <BusyButton
-              busy={checkout.isPending}
-              busyLabel="Starting checkout…"
-              disabled={!billingConfigured}
-              onClick={handleCheckout}
-              type="button"
-              variant="primary"
-            >
-              Continue to checkout
-            </BusyButton>
-          }
-          title="Choose a plan"
-        >
-          <div className="flex flex-col gap-4">
-            {billingConfigured ? null : (
-              <Banner
-                icon={<WarningIcon />}
-                title="Checkout isn’t configured on this install yet. Contact your administrator to activate a plan."
-                variant="alert"
-              />
-            )}
-            <PlanChooser
-              disabled={checkout.isPending || !billingConfigured}
-              interval={selectedInterval}
-              legend="Choose a plan"
-              onIntervalChange={(next) => {
-                setSelectedInterval(next);
-                setUrlError(null);
-                checkout.reset();
-              }}
-              onPlanChange={(next) => {
-                setSelectedPlan(next);
-                setUrlError(null);
-                checkout.reset();
-              }}
-              organizationCount={account.organizationCount}
-              plan={selectedPlan}
-            />
-            {checkoutError === null ? null : (
-              <Banner
-                icon={<WarningCircleIcon />}
-                role="alert"
-                title={checkoutError}
-                variant="error"
-              />
-            )}
-          </div>
-        </SettingsSection>
+    <div className="flex flex-col gap-6">
+      {usageAlert !== null && usage !== null ? (
+        <UsageAlertBanner
+          account={account}
+          alert={usageAlert}
+          billingConfigured={billingConfigured}
+          isOwner={isOwner}
+          onAction={() => focusChoosePlan()}
+          organizationName={organization.name}
+          usage={usage}
+        />
       ) : null}
 
-      <SettingsSection
-        about="Nothing is charged automatically when your 14-day trial finishes."
-        title="When the trial ends"
-      >
-        <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
-          {trialEndLabel === null
-            ? `If you haven’t chosen a plan when the trial finishes, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`
-            : `If you haven’t chosen a plan by ${trialEndLabel}, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`}
-        </p>
-      </SettingsSection>
+      <div>
+        <SettingsSection
+          about="Your cardless 14-day hosted trial. Every core feature is included while you evaluate Mailquilt."
+          title="Plan"
+        >
+          <div className="flex flex-col gap-4">
+            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+              <DetailRow label="Plan">
+                <span className="font-medium text-kumo-strong">
+                  14-day free trial
+                </span>
+              </DetailRow>
+              {trialEndLabel === null ? null : (
+                <DetailRow label="Trial ends">
+                  {trialEndLabel}
+                  {trialDaysLeft === null ? null : (
+                    <span className="text-kumo-subtle">
+                      {" "}
+                      ({formatDaysLeft(trialDaysLeft)})
+                    </span>
+                  )}
+                </DetailRow>
+              )}
+              <DetailRow label="Send allowance">
+                {formatSendAllowance(account)}
+              </DetailRow>
+              <DetailRow label="Payment">No card on file</DetailRow>
+            </dl>
+            {isOwner ? null : <OwnerOnlyNote />}
+          </div>
+        </SettingsSection>
+
+        <MonthlySendsSection
+          account={account}
+          organizationName={organization.name}
+          usage={usage}
+        />
+
+        {isOwner ? (
+          <SettingsSection
+            about="Every core feature is included on every plan. Connect your own sending provider with no per-contact or per-email markup."
+            footer={
+              <BusyButton
+                busy={checkout.isPending}
+                busyLabel="Starting checkout…"
+                disabled={!billingConfigured}
+                onClick={handleCheckout}
+                type="button"
+                variant="primary"
+              >
+                Continue to checkout
+              </BusyButton>
+            }
+            title="Choose a plan"
+          >
+            <div
+              className="flex flex-col gap-4 focus:outline-none"
+              ref={choosePlanRef}
+              tabIndex={-1}
+            >
+              {billingConfigured ? null : (
+                <Banner
+                  icon={<WarningIcon />}
+                  title="Checkout isn’t configured on this install yet. Contact your administrator to activate a plan."
+                  variant="alert"
+                />
+              )}
+              <PlanChooser
+                disabled={checkout.isPending || !billingConfigured}
+                interval={selectedInterval}
+                legend="Choose a plan"
+                onIntervalChange={(next) => {
+                  setSelectedInterval(next);
+                  setUrlError(null);
+                  checkout.reset();
+                }}
+                onPlanChange={(next) => {
+                  setSelectedPlan(next);
+                  setUrlError(null);
+                  checkout.reset();
+                }}
+                organizationCount={account.organizationCount}
+                plan={selectedPlan}
+              />
+              {checkoutError === null ? null : (
+                <Banner
+                  icon={<WarningCircleIcon />}
+                  role="alert"
+                  title={checkoutError}
+                  variant="error"
+                />
+              )}
+            </div>
+          </SettingsSection>
+        ) : null}
+
+        <SettingsSection
+          about="Nothing is charged automatically when your 14-day trial finishes."
+          title="When the trial ends"
+        >
+          <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
+            {trialEndLabel === null
+              ? `If you haven’t chosen a plan when the trial finishes, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`
+              : `If you haven’t chosen a plan by ${trialEndLabel}, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`}
+          </p>
+        </SettingsSection>
+      </div>
     </div>
   );
 };
@@ -315,6 +459,7 @@ const BetaBillingView = ({
   organization,
   portalBusy,
   portalError,
+  usage,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
@@ -323,9 +468,11 @@ const BetaBillingView = ({
   readonly organization: Organization;
   readonly portalBusy: boolean;
   readonly portalError: string | null;
+  readonly usage: OrganizationBillingUsage | null;
 }) => {
   const changePlanDialog = useDialog();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const usageAlert = resolveUsageAlert(account, usage);
 
   let betaAction: React.ReactNode = null;
 
@@ -336,8 +483,10 @@ const BetaBillingView = ({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          onClick={() => changePlanDialog.setOpen(true)}
-          ref={triggerRef}
+          onClick={(event) => {
+            triggerRef.current = event.currentTarget;
+            changePlanDialog.setOpen(true);
+          }}
           type="button"
           variant="secondary"
         >
@@ -348,43 +497,67 @@ const BetaBillingView = ({
   }
 
   return (
-    <div>
-      <SettingsSection
-        about="This billing account has comped beta access managed by the Mailquilt team."
-        title="Plan"
-      >
-        <div className="flex flex-col gap-4">
-          <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-            <DetailRow label="Plan">
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <span className="font-medium text-kumo-strong">
-                  Beta (comped)
-                </span>
-                <Badge variant="outline">Beta</Badge>
-              </span>
-            </DetailRow>
-            <DetailRow label="Send allowance">
-              {formatSendAllowance(account)}
-            </DetailRow>
-            {account.organizationLimit > 1 || account.organizationCount > 1 ? (
-              <DetailRow label="Organizations">
-                {formatOrganizationsIncluded(account)}
-              </DetailRow>
-            ) : null}
-          </dl>
-          {betaAction}
-        </div>
-      </SettingsSection>
-
-      {isOwner && account.hasProviderCustomer ? (
-        <PaymentAndInvoicesSection
+    <div className="flex flex-col gap-6">
+      {usageAlert !== null && usage !== null ? (
+        <UsageAlertBanner
+          account={account}
+          alert={usageAlert}
           billingConfigured={billingConfigured}
-          hasProviderCustomer={account.hasProviderCustomer}
-          onOpenPortal={onOpenPortal}
-          portalBusy={portalBusy}
-          portalError={portalError}
+          isOwner={isOwner}
+          onAction={(_, trigger) => {
+            triggerRef.current = trigger;
+            changePlanDialog.setOpen(true);
+          }}
+          organizationName={organization.name}
+          usage={usage}
         />
       ) : null}
+
+      <div>
+        <SettingsSection
+          about="This billing account has comped beta access managed by the Mailquilt team."
+          title="Plan"
+        >
+          <div className="flex flex-col gap-4">
+            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+              <DetailRow label="Plan">
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-kumo-strong">
+                    Beta (comped)
+                  </span>
+                  <Badge variant="outline">Beta</Badge>
+                </span>
+              </DetailRow>
+              <DetailRow label="Send allowance">
+                {formatSendAllowance(account)}
+              </DetailRow>
+              {account.organizationLimit > 1 ||
+              account.organizationCount > 1 ? (
+                <DetailRow label="Organizations">
+                  {formatOrganizationsIncluded(account)}
+                </DetailRow>
+              ) : null}
+            </dl>
+            {betaAction}
+          </div>
+        </SettingsSection>
+
+        <MonthlySendsSection
+          account={account}
+          organizationName={organization.name}
+          usage={usage}
+        />
+
+        {isOwner && account.hasProviderCustomer ? (
+          <PaymentAndInvoicesSection
+            billingConfigured={billingConfigured}
+            hasProviderCustomer={account.hasProviderCustomer}
+            onOpenPortal={onOpenPortal}
+            portalBusy={portalBusy}
+            portalError={portalError}
+          />
+        ) : null}
+      </div>
 
       <ChangePlanDialog
         account={account}
@@ -851,15 +1024,23 @@ const AddOnsSection = ({
   isOwner,
   onOpenExtraOrgs,
   onOpenVolumeBlocks,
-  volumeBlocksTriggerRef,
+  onRequestVerification,
+  requestVerificationBusy,
+  requestVerificationError,
+  usage,
+  volumeStatusRef,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
   readonly extraOrgsTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readonly isOwner: boolean;
   readonly onOpenExtraOrgs: () => void;
-  readonly onOpenVolumeBlocks: () => void;
-  readonly volumeBlocksTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onOpenVolumeBlocks: (trigger: HTMLButtonElement) => void;
+  readonly onRequestVerification: () => void;
+  readonly requestVerificationBusy: boolean;
+  readonly requestVerificationError: string | null;
+  readonly usage: OrganizationBillingUsage | null;
+  readonly volumeStatusRef: React.RefObject<HTMLDivElement | null>;
 }) => {
   const annual = account.billingInterval === "annual";
   const unit = annual ? "year" : "month";
@@ -872,10 +1053,59 @@ const AddOnsSection = ({
     ? EXTRA_VOLUME_BLOCK_PRICE.annual
     : EXTRA_VOLUME_BLOCK_PRICE.monthly;
 
+  const verificationRequestedAt =
+    account.highVolumeVerificationRequestedAt ??
+    usage?.highVolumeVerificationRequestedAt ??
+    null;
+
+  const isVerified = account.highVolumeVerifiedAt !== null;
+  const isVerificationPending = !isVerified && verificationRequestedAt !== null;
+
   const addOnsAbout =
     account.plan === "agency"
       ? "Scale isolated organizations or pooled monthly send volume. Changes prorate through Creem."
       : "Add extra monthly send capacity in 10M blocks. Changes prorate through Creem.";
+
+  let volumeStatusLine =
+    "First block past 10M requires a quick one-time account check.";
+
+  if (isVerified) {
+    volumeStatusLine =
+      "Verified for high-volume capacity past 10M emails/month.";
+  } else if (isVerificationPending) {
+    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)} — we’ll notify you once approved.`;
+  }
+
+  let volumeAction: React.ReactNode = null;
+
+  if (isOwner && isVerified) {
+    volumeAction = (
+      <Button
+        className="shrink-0 max-sm:h-9"
+        disabled={!billingConfigured}
+        onClick={(event) => onOpenVolumeBlocks(event.currentTarget)}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Adjust
+      </Button>
+    );
+  } else if (isOwner && !isVerificationPending) {
+    volumeAction = (
+      <BusyButton
+        busy={requestVerificationBusy}
+        busyLabel="Requesting…"
+        className="shrink-0 max-sm:h-9"
+        onClick={onRequestVerification}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Request verification
+      </BusyButton>
+    );
+  }
 
   return (
     <SettingsSection about={addOnsAbout} title="Add-ons">
@@ -911,36 +1141,144 @@ const AddOnsSection = ({
         <div
           className={
             account.plan === "agency"
-              ? "flex flex-wrap items-center justify-between gap-3 pt-4"
-              : "flex flex-wrap items-center justify-between gap-3"
+              ? "flex flex-col gap-3 pt-4 focus:outline-none"
+              : "flex flex-col gap-3 focus:outline-none"
           }
+          ref={volumeStatusRef}
+          tabIndex={-1}
         >
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="text-sm font-medium text-kumo-strong">
-              Extra send volume (+10M blocks)
-            </p>
-            <p className="text-sm text-pretty text-kumo-subtle">
-              {formatCount(account.extraVolumeBlocks)} active ·{" "}
-              {formatUsd(extraBlockPrice)}/{unit} per 10M emails/month.{" "}
-              {account.highVolumeVerifiedAt === null
-                ? "Adding capacity past 10M emails/month requires a one-time account verification by the Mailquilt team."
-                : "Verified for high-volume capacity past 10M emails/month."}
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-medium text-kumo-strong">
+                  Extra send volume (+10M blocks)
+                </p>
+                {isVerificationPending ? (
+                  <Badge variant="warning">Verification requested</Badge>
+                ) : null}
+              </div>
+              <p className="text-sm text-pretty text-kumo-subtle">
+                {formatCount(account.extraVolumeBlocks)} active ·{" "}
+                {formatUsd(extraBlockPrice)}/{unit} per 10M emails/month.{" "}
+                {volumeStatusLine}
+              </p>
+            </div>
+            {volumeAction}
           </div>
-          {isOwner && account.highVolumeVerifiedAt !== null ? (
+          {requestVerificationError === null ? null : (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={requestVerificationError}
+              variant="error"
+            />
+          )}
+        </div>
+      </div>
+    </SettingsSection>
+  );
+};
+
+const ActivePlanDetailsSection = ({
+  account,
+  billingConfigured,
+  graceDaysLeft,
+  graceLongDate,
+  isOwner,
+  isPastDue,
+  onChangePlan,
+  onSwitchToAnnual,
+}: {
+  readonly account: BillingAccount;
+  readonly billingConfigured: boolean;
+  readonly graceDaysLeft: number | null;
+  readonly graceLongDate: string | null;
+  readonly isOwner: boolean;
+  readonly isPastDue: boolean;
+  readonly onChangePlan: (trigger: HTMLButtonElement) => void;
+  readonly onSwitchToAnnual: (trigger: HTMLButtonElement) => void;
+}) => {
+  const def = planDefinition(account.plan);
+  const total = billingTotalBreakdown(account);
+
+  const showOrganizationsRow =
+    account.plan === "agency" || account.organizationCount > 1;
+
+  const planAbout =
+    account.plan === "agency"
+      ? "Your hosted plan and billing cycle across every organization in this billing account."
+      : "Your hosted plan and billing cycle for this organization.";
+
+  return (
+    <SettingsSection about={planAbout} title="Plan">
+      <div className="flex flex-col gap-4">
+        <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+          <DetailRow label="Plan">
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>
+                <span className="font-medium text-kumo-strong">{def.name}</span>
+                <span className="text-kumo-subtle">
+                  {" "}
+                  · {intervalLabel(account.billingInterval)}
+                </span>
+              </span>
+              {isPastDue ? <Badge variant="error">Past due</Badge> : null}
+            </span>
+          </DetailRow>
+          <DetailRow label="Total">
+            <span className="font-medium text-kumo-strong tabular-nums">
+              {total.formattedTotal}
+            </span>
+            {total.breakdown === null ? null : (
+              <span className="text-kumo-subtle"> ({total.breakdown})</span>
+            )}
+          </DetailRow>
+          <DetailRow label="Send allowance">
+            {formatSendAllowance(account)}
+          </DetailRow>
+          {showOrganizationsRow ? (
+            <DetailRow label="Organizations">
+              {formatOrganizationsIncluded(account)}
+            </DetailRow>
+          ) : null}
+          {isPastDue && graceLongDate !== null ? (
+            <DetailRow label="Grace period">
+              Ends {graceLongDate}
+              {graceDaysLeft === null ? null : (
+                <span className="text-kumo-subtle">
+                  {" "}
+                  ({formatDaysLeft(graceDaysLeft)})
+                </span>
+              )}
+            </DetailRow>
+          ) : null}
+        </dl>
+        {isOwner ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
-              className="shrink-0 max-sm:h-9"
+              className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
               disabled={!billingConfigured}
-              onClick={onOpenVolumeBlocks}
-              ref={volumeBlocksTriggerRef}
-              size="sm"
+              onClick={(event) => onChangePlan(event.currentTarget)}
               type="button"
               variant="secondary"
             >
-              Adjust
+              Change plan
             </Button>
-          ) : null}
-        </div>
+            {account.billingInterval === "monthly" ? (
+              <Button
+                className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+                disabled={!billingConfigured}
+                onClick={(event) => onSwitchToAnnual(event.currentTarget)}
+                type="button"
+                variant="secondary"
+              >
+                Switch to annual (2 months free)
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <OwnerOnlyNote />
+        )}
       </div>
     </SettingsSection>
   );
@@ -954,6 +1292,7 @@ const ActiveOrPastDueBillingView = ({
   organization,
   portalBusy,
   portalError,
+  usage,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
@@ -962,21 +1301,54 @@ const ActiveOrPastDueBillingView = ({
   readonly organization: Organization;
   readonly portalBusy: boolean;
   readonly portalError: string | null;
+  readonly usage: OrganizationBillingUsage | null;
 }) => {
   const changePlanDialog = useDialog();
   const extraOrgsDialog = useDialog();
   const volumeBlocksDialog = useDialog();
+  const requestVerification = useRequestHighVolumeVerification(organization.id);
+  const toasts = useConfirmationToast();
 
   const [changePlanDefaultInterval, setChangePlanDefaultInterval] =
     useState<BillingInterval>(account.billingInterval);
 
+  const [changePlanDefaultPlan, setChangePlanDefaultPlan] = useState<
+    Plan | undefined
+  >(undefined);
+
   const changePlanTriggerRef = useRef<HTMLElement | null>(null);
   const extraOrgsTriggerRef = useRef<HTMLButtonElement>(null);
-  const volumeBlocksTriggerRef = useRef<HTMLButtonElement>(null);
+  const volumeBlocksTriggerRef = useRef<HTMLElement | null>(null);
+  const volumeStatusRef = useRef<HTMLDivElement>(null);
+  const topBannerRef = useRef<HTMLDivElement>(null);
+  const verificationSourceRef = useRef<"addons" | "banner" | null>(null);
 
-  const def = planDefinition(account.plan);
-  const total = billingTotalBreakdown(account);
   const isPastDue = account.status === "past_due";
+  const usageAlert = resolveUsageAlert(account, usage);
+
+  const verificationRequestedAt =
+    account.highVolumeVerificationRequestedAt ??
+    usage?.highVolumeVerificationRequestedAt ??
+    null;
+
+  // WARNING: requesting >10M verification unmounts the focused CTA button once the server marks the request pending; hand focus deliberately to the updated status container so it never drops to document.body.
+  useEffect(() => {
+    const source = verificationSourceRef.current;
+
+    if (source === null || verificationRequestedAt === null) {
+      return;
+    }
+
+    verificationSourceRef.current = null;
+
+    const target =
+      source === "addons"
+        ? volumeStatusRef.current
+        : (topBannerRef.current ??
+          document.querySelector<HTMLElement>("#main"));
+
+    target?.focus({ preventScroll: true });
+  }, [verificationRequestedAt]);
 
   const graceShortDate =
     account.graceEndsAt === null
@@ -995,110 +1367,134 @@ const ActiveOrPastDueBillingView = ({
 
   const showAddOns = account.plan === "agency" || account.plan === "scale";
 
-  const showOrganizationsRow =
-    account.plan === "agency" || account.organizationCount > 1;
+  const handleRequestVerification = (source: "addons" | "banner") => {
+    if (requestVerification.isPending) {
+      return;
+    }
 
-  const planAbout =
-    account.plan === "agency"
-      ? "Your hosted plan and billing cycle across every organization in this billing account."
-      : "Your hosted plan and billing cycle for this organization.";
+    verificationSourceRef.current = source;
+
+    requestVerification.mutate(undefined, {
+      onError: () => {
+        verificationSourceRef.current = null;
+      },
+      onSuccess: () => {
+        toasts.add({
+          description:
+            "The Mailquilt team will review your account for capacity past 10M emails/month.",
+          title: "Verification request sent",
+        });
+      },
+    });
+  };
+
+  const handleUsageBannerAction = (
+    kind: UsageCtaKind,
+    trigger: HTMLButtonElement
+  ) => {
+    if (kind === "upgrade-to-scale") {
+      changePlanTriggerRef.current = trigger;
+      setChangePlanDefaultPlan("scale");
+      setChangePlanDefaultInterval(account.billingInterval);
+      changePlanDialog.setOpen(true);
+
+      return;
+    }
+
+    if (kind === "add-volume-block") {
+      volumeBlocksTriggerRef.current = trigger;
+      volumeBlocksDialog.setOpen(true);
+
+      return;
+    }
+
+    if (kind === "request-verification") {
+      handleRequestVerification("banner");
+    }
+  };
+
+  const requestVerificationError = requestVerification.isError
+    ? billingActionErrorMessage(
+        requestVerification.error,
+        "Mailquilt couldn’t send your verification request. Check your connection, then try again."
+      )
+    : null;
+
+  const perOrgAllowance =
+    account.perOrganizationMonthlySendLimit ??
+    usage?.monthlyAllowance ??
+    1_000_000;
+
+  let topBanner: React.ReactNode = null;
+
+  if (isPastDue) {
+    topBanner = (
+      <PastDueBanner
+        billingConfigured={billingConfigured}
+        graceDaysLeft={graceDaysLeft}
+        graceShortDate={graceShortDate}
+        hasProviderCustomer={account.hasProviderCustomer}
+        isOwner={isOwner}
+        onOpenPortal={onOpenPortal}
+        portalBusy={portalBusy}
+      />
+    );
+  } else if (usageAlert !== null && usage !== null) {
+    topBanner = (
+      <UsageAlertBanner
+        account={account}
+        alert={usageAlert}
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        onAction={handleUsageBannerAction}
+        organizationName={organization.name}
+        requestVerificationBusy={requestVerification.isPending}
+        usage={usage}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
-      {isPastDue ? (
-        <PastDueBanner
-          billingConfigured={billingConfigured}
-          graceDaysLeft={graceDaysLeft}
-          graceShortDate={graceShortDate}
-          hasProviderCustomer={account.hasProviderCustomer}
-          isOwner={isOwner}
-          onOpenPortal={onOpenPortal}
-          portalBusy={portalBusy}
-        />
-      ) : null}
+      {topBanner === null ? null : (
+        <div className="focus:outline-none" ref={topBannerRef} tabIndex={-1}>
+          {topBanner}
+        </div>
+      )}
 
       <div>
-        <SettingsSection about={planAbout} title="Plan">
-          <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
-              <DetailRow label="Plan">
-                <span className="inline-flex flex-wrap items-center gap-2">
-                  <span>
-                    <span className="font-medium text-kumo-strong">
-                      {def.name}
-                    </span>
-                    <span className="text-kumo-subtle">
-                      {" "}
-                      · {intervalLabel(account.billingInterval)}
-                    </span>
-                  </span>
-                  {isPastDue ? <Badge variant="error">Past due</Badge> : null}
-                </span>
-              </DetailRow>
-              <DetailRow label="Total">
-                <span className="font-medium text-kumo-strong tabular-nums">
-                  {total.formattedTotal}
-                </span>
-                {total.breakdown === null ? null : (
-                  <span className="text-kumo-subtle"> ({total.breakdown})</span>
-                )}
-              </DetailRow>
-              <DetailRow label="Send allowance">
-                {formatSendAllowance(account)}
-              </DetailRow>
-              {showOrganizationsRow ? (
-                <DetailRow label="Organizations">
-                  {formatOrganizationsIncluded(account)}
-                </DetailRow>
-              ) : null}
-              {isPastDue && graceLongDate !== null ? (
-                <DetailRow label="Grace period">
-                  Ends {graceLongDate}
-                  {graceDaysLeft === null ? null : (
-                    <span className="text-kumo-subtle">
-                      {" "}
-                      ({formatDaysLeft(graceDaysLeft)})
-                    </span>
-                  )}
-                </DetailRow>
-              ) : null}
-            </dl>
-            {isOwner ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-                  disabled={!billingConfigured}
-                  onClick={(event) => {
-                    changePlanTriggerRef.current = event.currentTarget;
-                    setChangePlanDefaultInterval(account.billingInterval);
-                    changePlanDialog.setOpen(true);
-                  }}
-                  type="button"
-                  variant="secondary"
-                >
-                  Change plan
-                </Button>
-                {account.billingInterval === "monthly" ? (
-                  <Button
-                    className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-                    disabled={!billingConfigured}
-                    onClick={(event) => {
-                      changePlanTriggerRef.current = event.currentTarget;
-                      setChangePlanDefaultInterval("annual");
-                      changePlanDialog.setOpen(true);
-                    }}
-                    type="button"
-                    variant="secondary"
-                  >
-                    Switch to annual (2 months free)
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <OwnerOnlyNote />
-            )}
-          </div>
-        </SettingsSection>
+        <ActivePlanDetailsSection
+          account={account}
+          billingConfigured={billingConfigured}
+          graceDaysLeft={graceDaysLeft}
+          graceLongDate={graceLongDate}
+          isOwner={isOwner}
+          isPastDue={isPastDue}
+          onChangePlan={(trigger) => {
+            changePlanTriggerRef.current = trigger;
+            setChangePlanDefaultPlan(undefined);
+            setChangePlanDefaultInterval(account.billingInterval);
+            changePlanDialog.setOpen(true);
+          }}
+          onSwitchToAnnual={(trigger) => {
+            changePlanTriggerRef.current = trigger;
+            setChangePlanDefaultPlan(undefined);
+            setChangePlanDefaultInterval("annual");
+            changePlanDialog.setOpen(true);
+          }}
+        />
+
+        <MonthlySendsSection
+          account={account}
+          organizationName={organization.name}
+          usage={usage}
+        />
+
+        <AgencyUsageBreakdownSection
+          breakdown={usage?.organizationBreakdown ?? null}
+          key={organization.id}
+          perOrganizationAllowance={perOrgAllowance}
+        />
 
         {showAddOns ? (
           <AddOnsSection
@@ -1107,8 +1503,15 @@ const ActiveOrPastDueBillingView = ({
             extraOrgsTriggerRef={extraOrgsTriggerRef}
             isOwner={isOwner}
             onOpenExtraOrgs={() => extraOrgsDialog.setOpen(true)}
-            onOpenVolumeBlocks={() => volumeBlocksDialog.setOpen(true)}
-            volumeBlocksTriggerRef={volumeBlocksTriggerRef}
+            onOpenVolumeBlocks={(trigger) => {
+              volumeBlocksTriggerRef.current = trigger;
+              volumeBlocksDialog.setOpen(true);
+            }}
+            onRequestVerification={() => handleRequestVerification("addons")}
+            requestVerificationBusy={requestVerification.isPending}
+            requestVerificationError={requestVerificationError}
+            usage={usage}
+            volumeStatusRef={volumeStatusRef}
           />
         ) : null}
 
@@ -1126,6 +1529,7 @@ const ActiveOrPastDueBillingView = ({
       <ChangePlanDialog
         account={account}
         defaultInterval={changePlanDefaultInterval}
+        defaultPlan={changePlanDefaultPlan}
         finalFocus={changePlanTriggerRef}
         key={changePlanDialog.key}
         onExited={changePlanDialog.handleExited}
@@ -1190,7 +1594,8 @@ export const OrganizationBillingTab = ({
     );
   }
 
-  const { billingAccount, billingConfigured, hosted } = billingQuery.data;
+  const { billingAccount, billingConfigured, hosted, usage } =
+    billingQuery.data;
 
   if (!hosted || billingAccount === null) {
     return (
@@ -1236,6 +1641,7 @@ export const OrganizationBillingTab = ({
         billingConfigured={billingConfigured}
         isOwner={isOwner}
         organization={organization}
+        usage={usage}
       />
     );
   }
@@ -1250,6 +1656,7 @@ export const OrganizationBillingTab = ({
         organization={organization}
         portalBusy={portal.isPending}
         portalError={portalError}
+        usage={usage}
       />
     );
   }
@@ -1277,6 +1684,7 @@ export const OrganizationBillingTab = ({
       organization={organization}
       portalBusy={portal.isPending}
       portalError={portalError}
+      usage={usage}
     />
   );
 };

@@ -1,4 +1,4 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, LinkButton } from "@cloudflare/kumo";
 import {
   CampaignNotDraft,
   CampaignNotFound,
@@ -6,6 +6,7 @@ import {
   DnsLookupFailed,
   NoSubscribedContacts,
   OrganizationSuspended,
+  PlanVolumeLimitReached,
   PostalAddressRequired,
   ProviderConnectionNotFound,
   SendingDomainNotReady,
@@ -13,10 +14,12 @@ import {
   TrackingDomainRequired,
 } from "@repo/domain";
 import type { Campaign, List, Organization, Segment } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
+import { planVolumeLimitMessage } from "../billing/billing-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { AudienceLines } from "./campaign-lists.tsx";
 import { useSendCampaign } from "./campaigns-api.ts";
@@ -139,6 +142,7 @@ export const SendCampaignDialog = ({
   segments?: readonly Segment[];
 }) => {
   const send = useSendCampaign(organization.id, campaign.id);
+  const queryClient = useQueryClient();
   const formId = useId();
   const failure = send.error;
 
@@ -149,8 +153,13 @@ export const SendCampaignDialog = ({
 
   const sampleActive = sampleSize !== null && count !== undefined;
 
+  const volumeLimitError =
+    failure instanceof PlanVolumeLimitReached ? failure : null;
+
   const problem =
-    failure === null || refusalOf(failure) !== undefined
+    failure === null ||
+    volumeLimitError !== null ||
+    refusalOf(failure) !== undefined
       ? undefined
       : problemOf(failure);
 
@@ -161,6 +170,14 @@ export const SendCampaignDialog = ({
 
     send.mutate(undefined, {
       onError: (error) => {
+        if (error instanceof PlanVolumeLimitReached) {
+          void queryClient.invalidateQueries({
+            queryKey: ["organizations", organization.id, "billing"],
+          });
+
+          return;
+        }
+
         const refusal = refusalOf(error);
 
         if (refusal !== undefined) {
@@ -206,6 +223,22 @@ export const SendCampaignDialog = ({
           sendNow();
         }}
       >
+        {volumeLimitError === null ? null : (
+          <Banner role="alert" variant="error">
+            <div className="flex flex-col items-start gap-2.5">
+              <p className="text-sm leading-snug text-pretty">
+                {planVolumeLimitMessage(volumeLimitError)}
+              </p>
+              <LinkButton
+                href="/settings?tab=billing"
+                size="sm"
+                variant="secondary"
+              >
+                Go to Billing
+              </LinkButton>
+            </div>
+          </Banner>
+        )}
         {problem === undefined ? null : (
           <Banner role="alert" title={problem} variant="error" />
         )}

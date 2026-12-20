@@ -3,6 +3,7 @@ import {
   BillingAccount,
   BillingAccountIdSchema,
   Organization,
+  OrganizationBillingUsage,
   OrganizationIdSchema,
   UserIdSchema,
 } from "@repo/domain";
@@ -15,10 +16,10 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { DateTime } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { BOLT } from "../organizations/test-organizations.tsx";
@@ -102,16 +103,58 @@ const BOLT_ORG = new Organization({
   id: OrganizationIdSchema.make(BOLT.id),
 });
 
+const BOLT_MEMBER_ORG = new Organization({
+  ...BOLT,
+  id: OrganizationIdSchema.make(BOLT.id),
+  role: "member",
+});
+
+const encodedUsage = {
+  alert80SentAt: null,
+  alert100SentAt: null,
+  combinedAllowance: null,
+  combinedSentCount: null,
+  combinedSoftBufferLimit: null,
+  highVolumeVerificationRequestedAt: null,
+  monthlyAllowance: 1_000_000,
+  organizationBreakdown: null,
+  periodEnd: "2027-01-01T00:00:00.000Z",
+  periodStart: "2026-12-01T00:00:00.000Z",
+  sentCount: 840_000,
+  softBufferLimit: 1_100_000,
+} as const;
+
+const buildUsage = (
+  overrides: Partial<
+    ConstructorParameters<typeof OrganizationBillingUsage>[0]
+  > = {}
+) =>
+  new OrganizationBillingUsage({
+    alert80SentAt: null,
+    alert100SentAt: null,
+    combinedAllowance: null,
+    combinedSentCount: null,
+    combinedSoftBufferLimit: null,
+    highVolumeVerificationRequestedAt: null,
+    monthlyAllowance: 1_000_000,
+    organizationBreakdown: null,
+    periodEnd: DateTime.makeUnsafe("2027-01-01T00:00:00.000Z"),
+    periodStart: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
+    sentCount: 840_000,
+    softBufferLimit: 1_100_000,
+    ...overrides,
+  });
+
 const renderBannerAt = (
   initialPath: string,
   organization: Organization = BOLT_ORG
 ) => {
   const root = createRootRoute({
     component: () => (
-      <>
+      <main id="main" tabIndex={-1}>
         <GlobalBillingBanner organization={organization} />
         <Outlet />
-      </>
+      </main>
     ),
   });
 
@@ -146,6 +189,10 @@ const renderBannerAt = (
 };
 
 describe(GlobalBillingBanner, () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
   it("stays completely inert on self-hosted installs without requesting billing", async () => {
     let billingRequests = 0;
     server.use(
@@ -240,20 +287,176 @@ describe(GlobalBillingBanner, () => {
     expect(screen.queryByRole("link", { name: "Reactivate plan" })).toBeNull();
   });
 
-  it("resolves priority notices only for read_only and past_due", () => {
-    expect(resolveGlobalBillingNotice(buildBillingAccount())).toBeNull();
+  it("shows Priority 3 non-dismissible 100% cap banner with role- and plan-aware CTA", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: encodedAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            sentCount: 1_038_400,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Monthly send cap reached — new campaigns are paused")
+    ).resolves.toBeDefined();
     expect(
-      resolveGlobalBillingNotice(buildBillingAccount({ status: "trialing" }))
+      screen
+        .getByRole("link", { name: "Upgrade to Scale" })
+        .getAttribute("href")
+    ).toBe("/settings?tab=billing");
+    expect(
+      screen.queryByRole("button", { name: "Dismiss usage warning" })
+    ).toBeNull();
+  });
+
+  it("shows Review billing CTA for non-owners on 100% cap banner", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: encodedAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            sentCount: 1_000_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns", BOLT_MEMBER_ORG);
+
+    await expect(
+      screen.findByText("Monthly send cap reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
+
+  it("shows Priority 4 dismissible 80% warning, moves focus to #main on dismiss, and persists per (organizationId, periodStart)", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            plan: "agency",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            combinedAllowance: 10_000_000,
+            combinedSentCount: 8_420_000,
+            combinedSoftBufferLimit: 11_000_000,
+            sentCount: 500_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("84% of your monthly send allowance used")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+    expect(
+      screen.queryByRole("link", { name: "Request >10M verification" })
+    ).toBeNull();
+
+    const dismissButton = screen.getByRole("button", {
+      name: "Dismiss usage warning",
+    });
+
+    dismissButton.focus();
+    fireEvent.click(dismissButton);
+
+    expect(document.activeElement).toBe(document.querySelector("#main"));
+
+    cleanup();
+    renderBannerAt("/campaigns");
+    await screen.findByText("Campaigns page");
+    expect(
+      screen.queryByText("84% of your monthly send allowance used")
+    ).toBeNull();
+  });
+
+  it("uses Review billing instead of a mutation-like label on Global 100% cap banner for unverified Scale/Agency", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            plan: "scale",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            monthlyAllowance: 10_000_000,
+            sentCount: 10_000_000,
+            softBufferLimit: 11_000_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Monthly send cap reached — new campaigns are paused")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+    expect(
+      screen.queryByRole("link", { name: "Request >10M verification" })
+    ).toBeNull();
+  });
+
+  it("enforces the 4-level priority stack across read_only, past_due, usage_100, and usage_80", () => {
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount(),
+        buildUsage({ sentCount: 799_999 })
+      )
     ).toBeNull();
     expect(
-      resolveGlobalBillingNotice(buildBillingAccount({ status: "beta" }))
-    ).toBeNull();
+      resolveGlobalBillingNotice(
+        buildBillingAccount(),
+        buildUsage({ sentCount: 800_000 })
+      )?.kind
+    ).toBe("usage_80");
+    expect(
+      resolveGlobalBillingNotice(
+        buildBillingAccount(),
+        buildUsage({ sentCount: 1_000_000 })
+      )?.kind
+    ).toBe("usage_100");
     expect(
       resolveGlobalBillingNotice(
         buildBillingAccount({
           graceEndsAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
           status: "past_due",
-        })
+        }),
+        buildUsage({ sentCount: 1_000_000 })
       )?.kind
     ).toBe("past_due");
     expect(
@@ -261,8 +464,32 @@ describe(GlobalBillingBanner, () => {
         buildBillingAccount({
           deleteAfter: DateTime.makeUnsafe("2027-01-19T00:00:00.000Z"),
           status: "read_only",
-        })
+        }),
+        buildUsage({ sentCount: 1_000_000 })
       )?.kind
     ).toBe("read_only");
+  });
+
+  it("prioritizes an Agency per-organization 100% cap over a combined 84% warning", () => {
+    const agencyPerOrgCap = resolveGlobalBillingNotice(
+      buildBillingAccount({
+        monthlySendLimit: 10_000_000,
+        perOrganizationMonthlySendLimit: 1_000_000,
+        plan: "agency",
+      }),
+      buildUsage({
+        combinedAllowance: 10_000_000,
+        combinedSentCount: 8_420_000,
+        combinedSoftBufferLimit: 11_000_000,
+        monthlyAllowance: 1_000_000,
+        sentCount: 1_000_000,
+        softBufferLimit: 1_100_000,
+      })
+    );
+
+    expect(agencyPerOrgCap?.kind).toBe("usage_100");
+    expect(
+      agencyPerOrgCap?.kind === "usage_100" ? agencyPerOrgCap.alert.scope : null
+    ).toBe("organization");
   });
 });
