@@ -13,7 +13,8 @@
   },
   "workspaces": {
     "apps/dashboard": {
-      "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"]
+      "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"],
+      "ignoreDependencies": ["cheerio"]
     },
     "apps/docs": {
       "entry": ["scripts/*.ts", "src/marketing-client.ts", "src/schema.ts"]
