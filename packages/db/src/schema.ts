@@ -987,6 +987,7 @@ export const campaigns = pgTable(
     recipientsTotal: integer("recipients_total").notNull().default(0),
     recipientsSent: integer("recipients_sent").notNull().default(0),
     recipientsFailed: integer("recipients_failed").notNull().default(0),
+    nextDispatchBatch: integer("next_dispatch_batch").notNull().default(0),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     scheduleTimeZone: text("schedule_time_zone"),
     scheduleMissed: text("schedule_missed"),
@@ -1030,6 +1031,10 @@ export const campaigns = pgTable(
     check(
       "campaigns_recipients_counts_check",
       sql`${table.recipientsTotal} >= 0 and ${table.recipientsSent} >= 0 and ${table.recipientsFailed} >= 0 and ${table.recipientsSent} + ${table.recipientsFailed} <= ${table.recipientsTotal}`
+    ),
+    check(
+      "campaigns_next_dispatch_batch_check",
+      sql`${table.nextDispatchBatch} >= 0`
     ),
     check(
       "campaigns_pause_reason_check",

@@ -32,6 +32,9 @@ const SENDER_NAME_MIGRATION = "20261204175132_normalize_blank_sender_names";
 const TRACKING_DOMAIN_UNIQUE_MIGRATION =
   "20261206130109_organizations_tracking_domain_unique";
 
+const NEXT_DISPATCH_BATCH_MIGRATION =
+  "20261220044427_campaign_next_dispatch_batch";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -1122,6 +1125,98 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             recipient_link_clicks: 0,
           });
         }).pipe(Effect.provide(client));
+      })
+  );
+
+  test.effect(
+    "adds campaigns.next_dispatch_batch with non-negative check and backfills in-flight sending Campaigns on upgrade",
+    () =>
+      Effect.gen(function* nextDispatchBatchUpgrade() {
+        const url = yield* emptyDatabase;
+
+        const migrationIndex = MIGRATION_NAMES.indexOf(
+          NEXT_DISPATCH_BATCH_MIGRATION
+        );
+
+        assert.isAbove(migrationIndex, 0);
+
+        const beforeDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-before-next-dispatch-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES.slice(0, migrationIndex)) {
+            cpSync(
+              path.join(MIGRATIONS_DIR, name),
+              path.join(beforeDir, name),
+              { recursive: true }
+            );
+          }
+
+          yield* migrateFromOneReplica(url, beforeDir);
+
+          const client = PgClient.layer({ url: Redacted.make(url) });
+
+          yield* Effect.gen(function* seedPreUpgradeCampaigns() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into organizations (id, name)
+              values ('org_upgrade', 'Upgrade Org')
+            `;
+            yield* sql`
+              insert into campaigns (id, organization_id, subject, from_email, html, status, recipients_total)
+              values
+                ('cmp_draft', 'org_upgrade', 'Draft', 'a@b.com', '<p>D</p>', 'draft', 0),
+                ('cmp_sending', 'org_upgrade', 'Sending', 'a@b.com', '<p>S</p>', 'sending', 600)
+            `;
+            yield* sql`
+              insert into campaigns (id, organization_id, subject, from_email, html, status, recipients_total, sample_first, sample_size)
+              values
+                ('cmp_sample_sending', 'org_upgrade', 'Sample', 'a@b.com', '<p>M</p>', 'sending', 600, true, 200)
+            `;
+            yield* sql`
+              insert into campaign_recipients (organization_id, campaign_id, contact_id, email, batch, is_sample)
+              values
+                ('org_upgrade', 'cmp_sending', 'cnt_0', '0@b.com', 0, false),
+                ('org_upgrade', 'cmp_sending', 'cnt_5', '5@b.com', 5, false),
+                ('org_upgrade', 'cmp_sample_sending', 'cnt_s0', 's0@b.com', 0, true),
+                ('org_upgrade', 'cmp_sample_sending', 'cnt_s1', 's1@b.com', 1, true),
+                ('org_upgrade', 'cmp_sample_sending', 'cnt_r2', 'r2@b.com', 2, false),
+                ('org_upgrade', 'cmp_sample_sending', 'cnt_r5', 'r5@b.com', 5, false)
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          yield* Effect.gen(function* verifyBackfillAndConstraint() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const rows = yield* sql<{
+              readonly id: string;
+              readonly next_dispatch_batch: number;
+            }>`
+              select id, next_dispatch_batch
+              from campaigns
+              where organization_id = 'org_upgrade'
+              order by id asc
+            `;
+
+            assert.deepStrictEqual(rows, [
+              { id: "cmp_draft", next_dispatch_batch: 0 },
+              { id: "cmp_sample_sending", next_dispatch_batch: 2 },
+              { id: "cmp_sending", next_dispatch_batch: 6 },
+            ]);
+
+            yield* assertConstraintFails(sql`
+              update campaigns
+              set next_dispatch_batch = -1
+              where id = 'cmp_draft'
+            `);
+          }).pipe(Effect.provide(client));
+        } finally {
+          rmSync(beforeDir, { force: true, recursive: true });
+        }
       })
   );
 });

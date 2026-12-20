@@ -3,6 +3,7 @@ import { setTimeout as sleepMs } from "node:timers/promises";
 import type {
   AddressVerifier,
   Automations,
+  CampaignDispatchLane,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -31,6 +32,7 @@ import type {
 import {
   BatchDeferred,
   BatchStillSending,
+  CampaignDispatchLaneResolver,
   createContactEventPartitions,
   createDeliveryEventPartitions,
   handleQueueMessage,
@@ -56,6 +58,7 @@ import {
   TelemetrySnapshot,
 } from "@repo/core";
 import { MIN_EMAILS_PER_MINUTE } from "@repo/domain";
+import type { OrganizationId } from "@repo/domain";
 import { SEND_TIMEOUT_SECONDS } from "@repo/providers/smtp";
 import {
   Cause,
@@ -75,13 +78,33 @@ import { SqlClient } from "effect/sql";
 import { PgBoss } from "pg-boss";
 import type { BamEvent, BamStatusSummary } from "pg-boss";
 
-const MESSAGES_QUEUE = "mailquilt";
-
 export const TRANSACTIONAL_QUEUE = "send-transactional";
 
 export const AUTOMATION_QUEUE = "send-automation";
 
+export const CAMPAIGN_SCALE_QUEUE = "send-campaign-scale";
+
+export const CAMPAIGN_QUEUE = "send-campaign";
+
+/**
+ * Legacy v0.3.0 queue kept as a drain-only worker so pre-upgrade in-flight or
+ * scheduled jobs complete cleanly across zero-downtime upgrades.
+ */
+export const LEGACY_MESSAGES_QUEUE = "mailquilt";
+
 const MAINTENANCE_QUEUE = "maintenance";
+
+export const TRANSACTIONAL_QUEUE_CONCURRENCY = 4;
+
+export const AUTOMATION_QUEUE_CONCURRENCY = 4;
+
+export const CAMPAIGN_SCALE_QUEUE_CONCURRENCY = 4;
+
+export const CAMPAIGN_QUEUE_CONCURRENCY = 2;
+
+export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
+
+export const MAINTENANCE_QUEUE_CONCURRENCY = 1;
 
 const MARGIN_SECONDS = 300;
 
@@ -102,15 +125,6 @@ const HEARTBEAT_SECONDS = 30;
 
 const EVERY_DAY_AT_3_UTC = "0 3 * * *";
 
-const MESSAGES_QUEUE_OPTIONS = {
-  expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
-  heartbeatSeconds: HEARTBEAT_SECONDS,
-  retryBackoff: true,
-  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
-  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
-  retryLimit: QUEUE_RETRIES,
-};
-
 export const TRANSACTIONAL_QUEUE_OPTIONS = {
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
@@ -122,6 +136,24 @@ export const TRANSACTIONAL_QUEUE_OPTIONS = {
 
 export const AUTOMATION_QUEUE_OPTIONS = {
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const CAMPAIGN_SCALE_QUEUE_OPTIONS = {
+  expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const CAMPAIGN_QUEUE_OPTIONS = {
+  expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -482,9 +514,11 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
 
     yield* Effect.forEach(
       [
-        [MESSAGES_QUEUE, MESSAGES_QUEUE_OPTIONS],
         [TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS],
         [AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS],
+        [CAMPAIGN_SCALE_QUEUE, CAMPAIGN_SCALE_QUEUE_OPTIONS],
+        [CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
+        [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
         [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
       ] as const,
       ([name, options]) =>
@@ -531,16 +565,47 @@ interface Job {
   readonly startAfter?: Date;
 }
 
-const queueFor = (message: QueueMessage) => {
-  if (message._tag === "SendTransactionalMessage") {
-    return TRANSACTIONAL_QUEUE;
+const queueFor = (
+  message: QueueMessage,
+  resolveLane: (
+    organizationId: OrganizationId
+  ) => Effect.Effect<CampaignDispatchLane>
+) => {
+  if (
+    message._tag === "SendTransactionalMessage" ||
+    message._tag === "SendConfirmationEmail"
+  ) {
+    return Effect.succeed(TRANSACTIONAL_QUEUE);
   }
 
   if (message._tag === "AdvanceAutomationRun") {
-    return AUTOMATION_QUEUE;
+    return Effect.succeed(AUTOMATION_QUEUE);
   }
 
-  return MESSAGES_QUEUE;
+  if (message._tag === "SendCampaignBatch") {
+    if (message.lane === "scale") {
+      return Effect.succeed(CAMPAIGN_SCALE_QUEUE);
+    }
+
+    if (message.lane === "standard") {
+      return Effect.succeed(CAMPAIGN_QUEUE);
+    }
+
+    return Effect.map(resolveLane(message.organizationId), (lane) =>
+      lane === "scale" ? CAMPAIGN_SCALE_QUEUE : CAMPAIGN_QUEUE
+    );
+  }
+
+  if (
+    message._tag === "StartScheduledCampaign" ||
+    message._tag === "EvaluateCampaignSample"
+  ) {
+    return Effect.map(resolveLane(message.organizationId), (lane) =>
+      lane === "scale" ? CAMPAIGN_SCALE_QUEUE : CAMPAIGN_QUEUE
+    );
+  }
+
+  return Effect.succeed(CAMPAIGN_QUEUE);
 };
 
 const PgBossQueueLive = Layer.effectContext(
@@ -548,20 +613,43 @@ const PgBossQueueLive = Layer.effectContext(
     const boss = yield* Boss;
     const sql = yield* SqlClient.SqlClient;
 
+    const layerLaneResolver = yield* Effect.serviceOption(
+      CampaignDispatchLaneResolver
+    );
+
     const insert = (jobs: readonly Job[]) =>
       Effect.gen(function* insertJobs() {
         if (jobs.length === 0) {
           return;
         }
 
+        const callLaneResolver = yield* Effect.serviceOption(
+          CampaignDispatchLaneResolver
+        );
+
+        const activeResolver = Option.isSome(callLaneResolver)
+          ? callLaneResolver
+          : layerLaneResolver;
+
+        const resolveLane = (organizationId: OrganizationId) =>
+          Option.match(activeResolver, {
+            onNone: () => Effect.succeed("standard" as const),
+            onSome: (resolver) => resolver.laneFor(organizationId),
+          });
+
         const encoded = yield* pipe(
           jobs,
           Effect.forEach(({ message, startAfter }) =>
-            Effect.map(encodeMessage(message), (data) => ({
-              payload:
-                startAfter === undefined ? { data } : { data, startAfter },
-              queue: queueFor(message),
-            }))
+            Effect.gen(function* encodeAndRoute() {
+              const data = yield* encodeMessage(message);
+              const queue = yield* queueFor(message, resolveLane);
+
+              return {
+                payload:
+                  startAfter === undefined ? { data } : { data, startAfter },
+                queue,
+              };
+            })
           )
         );
 
@@ -575,34 +663,23 @@ const PgBossQueueLive = Layer.effectContext(
             ),
         };
 
-        const transactionalPayloads = encoded
-          .filter((entry) => entry.queue === TRANSACTIONAL_QUEUE)
-          .map((entry) => entry.payload);
+        const queuesToInsert = [
+          TRANSACTIONAL_QUEUE,
+          AUTOMATION_QUEUE,
+          CAMPAIGN_SCALE_QUEUE,
+          CAMPAIGN_QUEUE,
+        ] as const;
 
-        const automationPayloads = encoded
-          .filter((entry) => entry.queue === AUTOMATION_QUEUE)
-          .map((entry) => entry.payload);
+        for (const queueName of queuesToInsert) {
+          const payloads = encoded
+            .filter((entry) => entry.queue === queueName)
+            .map((entry) => entry.payload);
 
-        const defaultPayloads = encoded
-          .filter((entry) => entry.queue === MESSAGES_QUEUE)
-          .map((entry) => entry.payload);
-
-        if (transactionalPayloads.length > 0) {
-          yield* Effect.promise(() =>
-            boss.insert(TRANSACTIONAL_QUEUE, transactionalPayloads, { db })
-          );
-        }
-
-        if (automationPayloads.length > 0) {
-          yield* Effect.promise(() =>
-            boss.insert(AUTOMATION_QUEUE, automationPayloads, { db })
-          );
-        }
-
-        if (defaultPayloads.length > 0) {
-          yield* Effect.promise(() =>
-            boss.insert(MESSAGES_QUEUE, defaultPayloads, { db })
-          );
+          if (payloads.length > 0) {
+            yield* Effect.promise(() =>
+              boss.insert(queueName, payloads, { db })
+            );
+          }
         }
       }).pipe(Effect.orDie);
 
@@ -728,7 +805,7 @@ const consumeQueueJob = (job: NodeQueueJob, queueName: string) => {
  */
 export const consumeQueueJobs = (
   jobs: readonly NodeQueueJob[],
-  queueName: string = MESSAGES_QUEUE
+  queueName: string = CAMPAIGN_QUEUE
 ) =>
   Effect.forEach(jobs, (job) => consumeQueueJob(job, queueName), {
     discard: true,
@@ -864,114 +941,141 @@ export const runMaintenanceJob = (jobId: string) =>
     }
   });
 
+const workOptionsFor = (
+  localConcurrency: number,
+  pollingIntervalSeconds?: number
+) =>
+  pollingIntervalSeconds === undefined
+    ? { localConcurrency }
+    : { localConcurrency, pollingIntervalSeconds };
+
 /**
- * Starts consuming queued messages, and schedules the daily maintenance job,
- * which makes delivery events' coming partitions and drops expired ones past
- * the configured retention window. Makes coming partitions once at start
- * too, so a new install has them before its first send.
+ * Starts consuming queued messages across all priority queues, and schedules
+ * the daily maintenance job, which makes delivery events' coming partitions
+ * and drops expired ones past the configured retention window. Makes coming
+ * partitions once at start too, so a new install has them before its first send.
  */
-export const QueueWorkersLive = Layer.effectDiscard(
-  Effect.gen(function* queueWorkers() {
-    const boss = yield* Boss;
-    let ports = yield* Effect.context<WorkerPorts>();
+export const makeQueueWorkersLive = (options?: {
+  readonly pollingIntervalSeconds?: number;
+}) =>
+  Layer.effectDiscard(
+    Effect.gen(function* queueWorkers() {
+      const boss = yield* Boss;
+      let ports = yield* Effect.context<WorkerPorts>();
 
-    const telemetry = yield* Effect.serviceOption(Telemetry);
+      const telemetry = yield* Effect.serviceOption(Telemetry);
 
-    if (Option.isSome(telemetry)) {
-      ports = Context.add(ports, Telemetry, telemetry.value);
-    }
+      if (Option.isSome(telemetry)) {
+        ports = Context.add(ports, Telemetry, telemetry.value);
+      }
 
-    const telemetryRuntime = yield* Effect.serviceOption(TelemetryRuntimeInfo);
+      const telemetryRuntime =
+        yield* Effect.serviceOption(TelemetryRuntimeInfo);
 
-    if (Option.isSome(telemetryRuntime)) {
-      ports = Context.add(ports, TelemetryRuntimeInfo, telemetryRuntime.value);
-    }
+      if (Option.isSome(telemetryRuntime)) {
+        ports = Context.add(
+          ports,
+          TelemetryRuntimeInfo,
+          telemetryRuntime.value
+        );
+      }
 
-    const telemetrySnapshot = yield* Effect.serviceOption(TelemetrySnapshot);
+      const telemetrySnapshot = yield* Effect.serviceOption(TelemetrySnapshot);
 
-    if (Option.isSome(telemetrySnapshot)) {
-      ports = Context.add(ports, TelemetrySnapshot, telemetrySnapshot.value);
-    }
+      if (Option.isSome(telemetrySnapshot)) {
+        ports = Context.add(ports, TelemetrySnapshot, telemetrySnapshot.value);
+      }
 
-    const run = Effect.runPromiseWith(ports);
+      const laneResolver = yield* Effect.serviceOption(
+        CampaignDispatchLaneResolver
+      );
 
-    yield* createDeliveryEventPartitions;
-    yield* createContactEventPartitions;
+      if (Option.isSome(laneResolver)) {
+        ports = Context.add(
+          ports,
+          CampaignDispatchLaneResolver,
+          laneResolver.value
+        );
+      }
 
-    yield* Effect.acquireRelease(
-      Effect.promise(() =>
-        boss.work(TRANSACTIONAL_QUEUE, async (jobs) => {
-          await Promise.all(
-            jobs.map((job) =>
-              run(consumeQueueJobs([job], TRANSACTIONAL_QUEUE), {
-                signal: job.signal,
-              })
+      const run = Effect.runPromiseWith(ports);
+
+      yield* createDeliveryEventPartitions;
+      yield* createContactEventPartitions;
+
+      const registerMessageWorker = (
+        queueName: string,
+        localConcurrency: number
+      ) =>
+        Effect.acquireRelease(
+          Effect.promise(() =>
+            boss.work(
+              queueName,
+              workOptionsFor(localConcurrency, options?.pollingIntervalSeconds),
+              async (jobs) => {
+                await Promise.all(
+                  jobs.map((job) =>
+                    run(consumeQueueJobs([job], queueName), {
+                      signal: job.signal,
+                    })
+                  )
+                );
+              }
             )
-          );
-        })
-      ),
-      (id) =>
-        Effect.promise(() =>
-          boss.offWork(TRANSACTIONAL_QUEUE, { id, wait: false })
-        ).pipe(Effect.ignore)
-    );
+          ),
+          (id) =>
+            Effect.promise(() =>
+              boss.offWork(queueName, { id, wait: false })
+            ).pipe(Effect.ignore)
+        );
 
-    yield* Effect.acquireRelease(
-      Effect.promise(() =>
-        boss.work(AUTOMATION_QUEUE, async (jobs) => {
-          await Promise.all(
-            jobs.map((job) =>
-              run(consumeQueueJobs([job], AUTOMATION_QUEUE), {
-                signal: job.signal,
-              })
-            )
-          );
-        })
-      ),
-      (id) =>
-        Effect.promise(() =>
-          boss.offWork(AUTOMATION_QUEUE, { id, wait: false })
-        ).pipe(Effect.ignore)
-    );
+      yield* registerMessageWorker(
+        TRANSACTIONAL_QUEUE,
+        TRANSACTIONAL_QUEUE_CONCURRENCY
+      );
+      yield* registerMessageWorker(
+        AUTOMATION_QUEUE,
+        AUTOMATION_QUEUE_CONCURRENCY
+      );
+      yield* registerMessageWorker(
+        CAMPAIGN_SCALE_QUEUE,
+        CAMPAIGN_SCALE_QUEUE_CONCURRENCY
+      );
+      yield* registerMessageWorker(CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_CONCURRENCY);
+      yield* registerMessageWorker(
+        LEGACY_MESSAGES_QUEUE,
+        LEGACY_MESSAGES_QUEUE_CONCURRENCY
+      );
 
-    yield* Effect.acquireRelease(
-      Effect.promise(() =>
-        boss.work(MESSAGES_QUEUE, async (jobs) => {
-          await Promise.all(
-            jobs.map((job) =>
-              run(consumeQueueJobs([job], MESSAGES_QUEUE), {
-                signal: job.signal,
-              })
-            )
-          );
-        })
-      ),
-      (id) =>
+      yield* Effect.acquireRelease(
         Effect.promise(() =>
-          boss.offWork(MESSAGES_QUEUE, { id, wait: false })
-        ).pipe(Effect.ignore)
-    );
+          boss.work(
+            MAINTENANCE_QUEUE,
+            workOptionsFor(
+              MAINTENANCE_QUEUE_CONCURRENCY,
+              options?.pollingIntervalSeconds
+            ),
+            async (jobs) => {
+              await Promise.all(
+                jobs.map((job) =>
+                  run(runMaintenanceJob(job.id), { signal: job.signal })
+                )
+              );
+            }
+          )
+        ),
+        (id) =>
+          Effect.promise(() =>
+            boss.offWork(MAINTENANCE_QUEUE, { id, wait: false })
+          ).pipe(Effect.ignore)
+      );
 
-    yield* Effect.acquireRelease(
-      Effect.promise(() =>
-        boss.work(MAINTENANCE_QUEUE, async (jobs) => {
-          await Promise.all(
-            jobs.map((job) =>
-              run(runMaintenanceJob(job.id), { signal: job.signal })
-            )
-          );
+      yield* Effect.promise(() =>
+        boss.schedule(MAINTENANCE_QUEUE, EVERY_DAY_AT_3_UTC, null, {
+          missed: "once",
         })
-      ),
-      (id) =>
-        Effect.promise(() =>
-          boss.offWork(MAINTENANCE_QUEUE, { id, wait: false })
-        ).pipe(Effect.ignore)
-    );
+      );
+    })
+  );
 
-    yield* Effect.promise(() =>
-      boss.schedule(MAINTENANCE_QUEUE, EVERY_DAY_AT_3_UTC, null, {
-        missed: "once",
-      })
-    );
-  })
-);
+export const QueueWorkersLive = makeQueueWorkersLive();

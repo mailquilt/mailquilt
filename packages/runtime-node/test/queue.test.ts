@@ -4,6 +4,7 @@ import {
   AddressVerifier,
   AdvanceAutomationRun,
   Automations,
+  CampaignDispatchLaneResolver,
   Campaigns,
   CloudflareEmailProvider,
   Confirmations,
@@ -30,6 +31,7 @@ import {
   SEND_BATCH_SIZE,
   SendCampaignBatch,
   SendingDomains,
+  SendConfirmationEmail,
   SendTransactionalMessage,
   SesProvider,
   SignedTokens,
@@ -46,7 +48,9 @@ import {
 import {
   AutomationRunIdSchema,
   CampaignIdSchema,
+  ContactIdSchema,
   ContactImportIdSchema,
+  ListIdSchema,
   OrganizationIdSchema,
   StepIdSchema,
   TransactionalMessageIdSchema,
@@ -77,20 +81,32 @@ import type {
   ScheduleOptions,
   StopOptions,
   WorkHandler,
+  WorkOptions,
 } from "pg-boss";
 
 import { migrateOnBoot } from "../src/migrate.ts";
 import {
   acquireBoss,
   AUTOMATION_QUEUE,
+  AUTOMATION_QUEUE_CONCURRENCY,
   AUTOMATION_QUEUE_OPTIONS,
   Boss,
   BOSS_STOP_TIMEOUT_MS,
+  CAMPAIGN_QUEUE,
+  CAMPAIGN_QUEUE_CONCURRENCY,
+  CAMPAIGN_QUEUE_OPTIONS,
+  CAMPAIGN_SCALE_QUEUE,
+  CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+  CAMPAIGN_SCALE_QUEUE_OPTIONS,
   consumeQueueJobs,
   createMigrationBossOptions,
   createRuntimeBossOptions,
+  LEGACY_MESSAGES_QUEUE,
+  LEGACY_MESSAGES_QUEUE_CONCURRENCY,
   logBossError,
+  MAINTENANCE_QUEUE_CONCURRENCY,
   MAINTENANCE_QUEUE_OPTIONS,
+  makeQueueWorkersLive,
   migratePgBoss,
   PG_BOSS_MIGRATION_SESSION_STATEMENTS,
   PgBossLive,
@@ -98,11 +114,10 @@ import {
   runMaintenanceJob,
   runPgBossMigration,
   TRANSACTIONAL_QUEUE,
+  TRANSACTIONAL_QUEUE_CONCURRENCY,
   TRANSACTIONAL_QUEUE_OPTIONS,
 } from "../src/queue.ts";
 import type { BossErrorEvent } from "../src/queue.ts";
-
-const MESSAGES_QUEUE = "mailquilt";
 
 const MAINTENANCE_QUEUE = "maintenance";
 
@@ -122,7 +137,7 @@ const reclaimedWithin = (url: string, windowMs: number) =>
     }),
     ({ boss, clock }) =>
       Effect.promise(async () => {
-        const [claimed] = await boss.fetch(MESSAGES_QUEUE);
+        const [claimed] = await boss.fetch(CAMPAIGN_QUEUE);
 
         if (claimed === undefined) {
           return false;
@@ -131,10 +146,10 @@ const reclaimedWithin = (url: string, windowMs: number) =>
         const claimedAt = clock.now();
 
         await clock.setTime(claimedAt + HEARTBEAT_LAPSED_MS);
-        await boss.supervise(MESSAGES_QUEUE);
+        await boss.supervise(CAMPAIGN_QUEUE);
         await clock.setTime(claimedAt + windowMs);
 
-        const [again] = await boss.fetch(MESSAGES_QUEUE);
+        const [again] = await boss.fetch(CAMPAIGN_QUEUE);
 
         return again?.id === claimed.id;
       }),
@@ -217,7 +232,7 @@ const scheduleIn = (outcome: "commits" | "rolls back", campaign: string) =>
 
 const campaignsTaken = async (boss: PgBoss) => {
   const jobs = await boss.fetch<{ readonly campaignId: string }>(
-    MESSAGES_QUEUE,
+    CAMPAIGN_QUEUE,
     { batchSize: 10 }
   );
 
@@ -264,7 +279,7 @@ const queuedJobs = Effect.gen(function* queuedJobs() {
       retry_delay_max as "retryDelayMax",
       expire_seconds as "expireSeconds"
     from pgboss.job
-    where name = ${MESSAGES_QUEUE}
+    where name = ${CAMPAIGN_QUEUE}
   `.withoutTransform;
 });
 
@@ -290,58 +305,372 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
   );
 
   it.effect(
-    "routes SendTransactionalMessage onto the dedicated send-transactional queue transactionally",
+    "routes messages across all four priority queues transactionally, including Scale lane resolution and double opt-in confirmations",
     () =>
-      Effect.gen(function* routesTransactionalQueue() {
+      Effect.gen(function* routesPriorityQueues() {
         const url = yield* emptyDatabase;
 
         const messageId = TransactionalMessageIdSchema.make(
           "trx_01h455vb4pex5vsknk084sn02q"
         );
 
-        const organizationId = OrganizationIdSchema.make(
+        const standardOrgId = OrganizationIdSchema.make(
           "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const scaleOrgId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02r"
+        );
+
+        const campaignId = CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02q"
         );
 
         const runId = AutomationRunIdSchema.make(
           "aur_01h455vb4pex5vsknk084sn02q"
         );
 
-        const rows = yield* Effect.gen(function* enqueueTransactional() {
+        const laneResolver = Layer.succeed(CampaignDispatchLaneResolver, {
+          laneFor: (organizationId) =>
+            Effect.succeed(
+              organizationId === scaleOrgId
+                ? ("scale" as const)
+                : ("standard" as const)
+            ),
+        });
+
+        const rows = yield* Effect.gen(function* enqueueAcrossQueues() {
           const sql = yield* SqlClient.SqlClient;
           const queue = yield* Queue;
 
           yield* sql.withTransaction(
             queue.enqueue([
-              new SendTransactionalMessage({ messageId, organizationId }),
+              new SendTransactionalMessage({
+                messageId,
+                organizationId: standardOrgId,
+              }),
+              new SendConfirmationEmail({
+                contactId: ContactIdSchema.make(
+                  "cnt_01h455vb4pex5vsknk084sn02q"
+                ),
+                listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q"),
+                organizationId: standardOrgId,
+              }),
               new AdvanceAutomationRun({
                 expectedStepId: StepIdSchema.make("send_welcome"),
                 expectedWakeAt: null,
-                organizationId,
+                organizationId: standardOrgId,
                 runId,
               }),
-              batch(7),
+              new SendCampaignBatch({
+                batch: 0,
+                campaignId,
+                lane: "scale",
+                organizationId: standardOrgId,
+              }),
+              new SendCampaignBatch({
+                batch: 1,
+                campaignId,
+                organizationId: scaleOrgId,
+              }),
+              new SendCampaignBatch({
+                batch: 2,
+                campaignId,
+                organizationId: standardOrgId,
+              }),
             ])
           );
 
           return yield* sql<{
             readonly name: string;
-            readonly data: { readonly _tag: string };
+            readonly data: { readonly _tag: string; readonly batch?: number };
           }>`
             select name, data
             from pgboss.job
-            order by name asc
+            order by name asc, data->>'_tag' asc, coalesce((data->>'batch')::int, -1) asc
           `.withoutTransform;
-        }).pipe(Effect.provide(queueIn(url)));
+        }).pipe(Effect.provide(queueIn(url)), Effect.provide(laneResolver));
 
         assert.deepStrictEqual(
-          rows.map((row) => ({ name: row.name, tag: row.data._tag })),
+          rows.map((row) => ({
+            batch: row.data.batch,
+            name: row.name,
+            tag: row.data._tag,
+          })),
           [
-            { name: MESSAGES_QUEUE, tag: "SendCampaignBatch" },
-            { name: AUTOMATION_QUEUE, tag: "AdvanceAutomationRun" },
-            { name: TRANSACTIONAL_QUEUE, tag: "SendTransactionalMessage" },
+            {
+              batch: undefined,
+              name: AUTOMATION_QUEUE,
+              tag: "AdvanceAutomationRun",
+            },
+            { batch: 2, name: CAMPAIGN_QUEUE, tag: "SendCampaignBatch" },
+            { batch: 0, name: CAMPAIGN_SCALE_QUEUE, tag: "SendCampaignBatch" },
+            { batch: 1, name: CAMPAIGN_SCALE_QUEUE, tag: "SendCampaignBatch" },
+            {
+              batch: undefined,
+              name: TRANSACTIONAL_QUEUE,
+              tag: "SendConfirmationEmail",
+            },
+            {
+              batch: undefined,
+              name: TRANSACTIONAL_QUEUE,
+              tag: "SendTransactionalMessage",
+            },
           ]
         );
+      })
+  );
+
+  it.effect(
+    "isolates send-transactional, send-automation, and send-campaign-scale from a saturated send-campaign queue and interleaves a smaller Pro Campaign",
+    () =>
+      Effect.gen(function* priorityAndFairnessIsolation() {
+        const url = yield* emptyDatabase;
+
+        const largeProOrg = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02a"
+        );
+
+        const smallProOrg = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02b"
+        );
+
+        const scaleOrg = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02c"
+        );
+
+        const largeCampaignId = CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02a"
+        );
+
+        const smallCampaignId = CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02b"
+        );
+
+        const scaleCampaignId = CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02c"
+        );
+
+        const proWorkersSaturated = yield* Deferred.make<undefined>();
+        const releaseProBatches = yield* Deferred.make<undefined>();
+        const transactionalDone = yield* Deferred.make<undefined>();
+        const confirmationDone = yield* Deferred.make<undefined>();
+        const automationDone = yield* Deferred.make<undefined>();
+        const scaleCampaignDone = yield* Deferred.make<undefined>();
+        const smallProDone = yield* Deferred.make<undefined>();
+        const allLargeDone = yield* Deferred.make<undefined>();
+
+        const activeProBlocking = yield* Ref.make(0);
+        const completedLargeBatches = yield* Ref.make<readonly number[]>([]);
+        const completionOrder = yield* Ref.make<readonly string[]>([]);
+
+        const laneResolver = Layer.succeed(CampaignDispatchLaneResolver, {
+          laneFor: (organizationId) =>
+            Effect.succeed(
+              organizationId === scaleOrg
+                ? ("scale" as const)
+                : ("standard" as const)
+            ),
+        });
+
+        const totalLargeBatches = 6;
+        const nextLargeBatch = yield* Ref.make(4);
+
+        const recordCompletion = (label: string) =>
+          Ref.update(completionOrder, (items) => [...items, label]);
+
+        const fairnessCampaigns = Layer.mock(Campaigns, {
+          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
+          get: () => Effect.succeed({ status: "sending" } as never),
+          queuedBatch: (id, batchNumber) =>
+            Effect.gen(function* handleBatch() {
+              if (id === largeCampaignId && batchNumber < 2) {
+                const count = yield* Ref.updateAndGet(
+                  activeProBlocking,
+                  (n) => n + 1
+                );
+
+                if (count >= CAMPAIGN_QUEUE_CONCURRENCY) {
+                  yield* Deferred.succeed(proWorkersSaturated, undefined);
+                }
+
+                yield* Deferred.await(releaseProBatches);
+              }
+
+              // SAFETY: empty recipients triggers settleBatch directly without external providers.
+              return Option.some({ recipients: [] } as never);
+            }),
+          settleBatch: (
+            id,
+            batchNumber,
+            _claimedBefore,
+            _cutOff,
+            _sampleEvaluateAt,
+            _scheduleSampleEvaluation,
+            enqueueNextBatch
+          ) =>
+            Effect.gen(function* settleAndRefill() {
+              if (id === scaleCampaignId) {
+                yield* recordCompletion("scale-campaign");
+                yield* Deferred.succeed(scaleCampaignDone, undefined);
+              } else if (id === smallCampaignId) {
+                yield* recordCompletion("small-pro-campaign");
+                yield* Deferred.succeed(smallProDone, undefined);
+              } else if (id === largeCampaignId) {
+                const next = yield* Ref.modify(nextLargeBatch, (cursor) =>
+                  cursor < totalLargeBatches
+                    ? [cursor, cursor + 1]
+                    : [undefined, cursor]
+                );
+
+                if (next !== undefined && enqueueNextBatch !== undefined) {
+                  yield* enqueueNextBatch(next);
+                }
+
+                const doneList = yield* Ref.updateAndGet(
+                  completedLargeBatches,
+                  (list) => [...list, batchNumber]
+                );
+
+                yield* recordCompletion(`large-pro-${batchNumber}`);
+
+                if (doneList.length === totalLargeBatches) {
+                  yield* Deferred.succeed(allLargeDone, undefined);
+                }
+              }
+
+              return { unsettled: false };
+            }),
+        });
+
+        const fairnessConfirmations = Layer.mock(Confirmations, {
+          pendingFor: () =>
+            recordCompletion("confirmation").pipe(
+              Effect.andThen(Deferred.succeed(confirmationDone, undefined)),
+              Effect.as(Option.none())
+            ),
+        });
+
+        const fairnessTransactional = Layer.mock(TransactionalMessages, {
+          loadForDelivery: () =>
+            recordCompletion("transactional").pipe(
+              Effect.andThen(Deferred.succeed(transactionalDone, undefined)),
+              Effect.as(Option.none())
+            ),
+          pruneExpiredIdempotencyKeys: () => Effect.succeed(0),
+        });
+
+        const fairnessAutomations = Layer.mock(Automations, {
+          loadRun: () =>
+            recordCompletion("automation").pipe(
+              Effect.andThen(Deferred.succeed(automationDone, undefined)),
+              Effect.as(Option.none())
+            ),
+        });
+
+        const basePorts = Layer.mergeAll(
+          workerPorts({ campaigns: fairnessCampaigns }),
+          queueIn(url),
+          laneResolver,
+          fairnessConfirmations,
+          fairnessTransactional,
+          fairnessAutomations
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* runFairnessScenario() {
+            const queue = yield* Queue;
+
+            yield* Layer.build(
+              makeQueueWorkersLive({ pollingIntervalSeconds: 0.5 })
+            );
+
+            yield* queue.enqueue([
+              new SendCampaignBatch({
+                batch: 0,
+                campaignId: largeCampaignId,
+                organizationId: largeProOrg,
+              }),
+              new SendCampaignBatch({
+                batch: 1,
+                campaignId: largeCampaignId,
+                organizationId: largeProOrg,
+              }),
+              new SendCampaignBatch({
+                batch: 2,
+                campaignId: largeCampaignId,
+                organizationId: largeProOrg,
+              }),
+              new SendCampaignBatch({
+                batch: 3,
+                campaignId: largeCampaignId,
+                organizationId: largeProOrg,
+              }),
+            ]);
+
+            yield* Deferred.await(proWorkersSaturated);
+
+            yield* queue.enqueue([
+              new SendTransactionalMessage({
+                messageId: TransactionalMessageIdSchema.make(
+                  "trx_01h455vb4pex5vsknk084sn02z"
+                ),
+                organizationId: smallProOrg,
+              }),
+              new SendConfirmationEmail({
+                contactId: ContactIdSchema.make(
+                  "cnt_01h455vb4pex5vsknk084sn02z"
+                ),
+                listId: ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02z"),
+                organizationId: smallProOrg,
+              }),
+              new AdvanceAutomationRun({
+                expectedStepId: StepIdSchema.make("send_welcome"),
+                expectedWakeAt: null,
+                organizationId: smallProOrg,
+                runId: AutomationRunIdSchema.make(
+                  "aur_01h455vb4pex5vsknk084sn02z"
+                ),
+              }),
+              new SendCampaignBatch({
+                batch: 0,
+                campaignId: scaleCampaignId,
+                organizationId: scaleOrg,
+              }),
+              new SendCampaignBatch({
+                batch: 0,
+                campaignId: smallCampaignId,
+                organizationId: smallProOrg,
+              }),
+            ]);
+
+            yield* Effect.all(
+              [
+                Deferred.await(transactionalDone),
+                Deferred.await(confirmationDone),
+                Deferred.await(automationDone),
+                Deferred.await(scaleCampaignDone),
+              ],
+              { concurrency: "unbounded" }
+            );
+
+            assert.isEmpty(yield* Ref.get(completedLargeBatches));
+
+            yield* Deferred.succeed(releaseProBatches, undefined);
+            yield* Deferred.await(smallProDone);
+            yield* Deferred.await(allLargeDone);
+
+            const order = yield* Ref.get(completionOrder);
+            const smallIndex = order.indexOf("small-pro-campaign");
+
+            const lastLargeIndex = order.indexOf(
+              `large-pro-${totalLargeBatches - 1}`
+            );
+
+            assert.isAtLeast(smallIndex, 0);
+            assert.isBelow(smallIndex, lastLargeIndex);
+          })
+        ).pipe(Effect.provide(basePorts));
       })
   );
 
@@ -360,7 +689,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           }),
           (boss) =>
             Effect.promise(() =>
-              boss.createQueue(MESSAGES_QUEUE, {
+              boss.createQueue(CAMPAIGN_QUEUE, {
                 expireInSeconds: 60,
                 retryLimit: 1,
               })
@@ -643,7 +972,7 @@ describe("Node queue consumer", () => {
           entry.annotations.organizationId,
           "org_01h455vb4pex5vsknk084sn02q"
         );
-        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+        assert.strictEqual(entry.annotations.queue, CAMPAIGN_QUEUE);
         assert.include(entry.annotations.reason ?? "", "connection refused");
 
         assert.notInclude(line, "alice@example.com");
@@ -727,7 +1056,7 @@ describe("Node queue consumer", () => {
         assert.strictEqual(entry.level, "ERROR");
         assert.strictEqual(entry.annotations.jobId, "job-bad-1");
         assert.strictEqual(entry.annotations.attempt, 1);
-        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+        assert.strictEqual(entry.annotations.queue, CAMPAIGN_QUEUE);
         assert.isString(entry.annotations.reason);
 
         assert.notInclude(line, "alice@example.com");
@@ -851,7 +1180,7 @@ const makeJob = <T>(id: string, data: T, signal: AbortSignal, retryCount = 0) =>
     expireInSeconds: 60,
     heartbeatSeconds: 30,
     id,
-    name: MESSAGES_QUEUE,
+    name: CAMPAIGN_QUEUE,
     retryCount,
     signal,
   }) satisfies Job<T>;
@@ -905,8 +1234,8 @@ const recordingBoss = (handlers: Map<string, RecordedHandler>) =>
     insert: () => Promise.resolve(null),
     offWork: () => Promise.resolve(),
     schedule: () => Promise.resolve(),
-    // SAFETY: QueueWorkersLive always registers two-argument work(name, handler) callbacks.
-    work: ((name: string, handler: RecordedHandler) => {
+    // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+    work: ((name: string, _options: WorkOptions, handler: RecordedHandler) => {
       handlers.set(name, handler);
 
       return Promise.resolve(`worker-${name}`);
@@ -938,11 +1267,15 @@ describe("QueueWorkersLive and maintenance", () => {
           return Promise.resolve();
         };
 
-        const work: PgBoss["work"] = (name: string) => {
+        const workOptions: Record<string, WorkOptions | undefined> = {};
+
+        // SAFETY: QueueWorkersLive always registers three-argument work(name, options, handler) callbacks.
+        const work = ((name: string, options: WorkOptions) => {
           events.push(`work:${name}`);
+          workOptions[name] = options;
 
           return Promise.resolve(`worker-${name}`);
-        };
+        }) as PgBoss["work"];
 
         const offWork: PgBoss["offWork"] = (name, options) => {
           events.push(
@@ -990,14 +1323,36 @@ describe("QueueWorkersLive and maintenance", () => {
           "contactEventPartitions:createAhead",
           `work:${TRANSACTIONAL_QUEUE}`,
           `work:${AUTOMATION_QUEUE}`,
-          `work:${MESSAGES_QUEUE}`,
+          `work:${CAMPAIGN_SCALE_QUEUE}`,
+          `work:${CAMPAIGN_QUEUE}`,
+          `work:${LEGACY_MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
-          `offWork:${MESSAGES_QUEUE}:worker-${MESSAGES_QUEUE}:false`,
+          `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:false`,
+          `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:false`,
+          `offWork:${CAMPAIGN_SCALE_QUEUE}:worker-${CAMPAIGN_SCALE_QUEUE}:false`,
           `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:false`,
           `offWork:${TRANSACTIONAL_QUEUE}:worker-${TRANSACTIONAL_QUEUE}:false`,
         ]);
+        assert.deepStrictEqual(workOptions, {
+          [AUTOMATION_QUEUE]: {
+            localConcurrency: AUTOMATION_QUEUE_CONCURRENCY,
+          },
+          [CAMPAIGN_QUEUE]: { localConcurrency: CAMPAIGN_QUEUE_CONCURRENCY },
+          [CAMPAIGN_SCALE_QUEUE]: {
+            localConcurrency: CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+          },
+          [LEGACY_MESSAGES_QUEUE]: {
+            localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
+          },
+          [MAINTENANCE_QUEUE]: {
+            localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
+          },
+          [TRANSACTIONAL_QUEUE]: {
+            localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
+          },
+        });
         assert.deepStrictEqual(schedules, [
           {
             cron: "0 3 * * *",
@@ -1040,7 +1395,7 @@ describe("QueueWorkersLive and maintenance", () => {
           )
         );
 
-        const messageHandler = handlers.get(MESSAGES_QUEUE);
+        const messageHandler = handlers.get(CAMPAIGN_QUEUE);
         assert.isDefined(messageHandler);
 
         const controller = new AbortController();
@@ -1061,7 +1416,7 @@ describe("QueueWorkersLive and maintenance", () => {
         const entry = decodeLogEntry(lines[0] ?? "");
         assert.strictEqual(entry.level, "WARN");
         assert.strictEqual(entry.annotations.jobId, "job-abort-1");
-        assert.strictEqual(entry.annotations.queue, MESSAGES_QUEUE);
+        assert.strictEqual(entry.annotations.queue, CAMPAIGN_QUEUE);
       })
   );
 
@@ -1282,6 +1637,19 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.deepStrictEqual(
           created.find((entry) => entry.name === AUTOMATION_QUEUE)?.options,
           AUTOMATION_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === CAMPAIGN_SCALE_QUEUE)?.options,
+          CAMPAIGN_SCALE_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === CAMPAIGN_QUEUE)?.options,
+          CAMPAIGN_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === LEGACY_MESSAGES_QUEUE)
+            ?.options,
+          CAMPAIGN_QUEUE_OPTIONS
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
