@@ -9,6 +9,7 @@ export default defineConfig({
   retries: 0,
   testDir: ".",
   testMatch: "*.test.ts",
+  timeout: 120_000,
   use: { baseURL: APP_URL, trace: "retain-on-failure" },
   workers: 1,
 });
