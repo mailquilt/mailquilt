@@ -1,0 +1,870 @@
+import { LinkProvider, Toasty } from "@cloudflare/kumo";
+import type { BillingAccount } from "@repo/domain";
+import {
+  Organization,
+  OrganizationIdSchema,
+  UpdateBillingPlanInput,
+} from "@repo/domain";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { DateTime } from "effect";
+import { Deferred, Effect, Exit, Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { RouterLink } from "../layout/router-link.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
+import { OrganizationSettingsPage } from "../organizations/organization-settings-page.tsx";
+import { BOLT } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
+
+const BILLING_URL = `*/api/organizations/${BOLT.id}/billing`;
+
+const OWNER_ORG = new Organization({
+  ...BOLT,
+  id: OrganizationIdSchema.make(BOLT.id),
+});
+
+const MEMBER_ORG = new Organization({
+  ...BOLT,
+  id: OrganizationIdSchema.make(BOLT.id),
+  role: "member",
+});
+
+const ADMIN_ORG = new Organization({
+  ...BOLT,
+  id: OrganizationIdSchema.make(BOLT.id),
+  role: "admin",
+});
+
+const makeSignal = <T,>() => {
+  const deferred = Deferred.makeUnsafe<T>();
+
+  return {
+    promise: Effect.runPromise(Deferred.await(deferred)),
+    resolve: (value: T) => {
+      Deferred.doneUnsafe(deferred, Exit.succeed(value));
+    },
+  };
+};
+
+const baseAccount = {
+  betaMonthlyLimit: null,
+  billingInterval: "monthly",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  deleteAfter: null,
+  extraOrganizations: 0,
+  extraVolumeBlocks: 0,
+  graceEndsAt: null,
+  hasProviderCustomer: true,
+  hasProviderSubscription: true,
+  highVolumeVerificationRequestedAt: null,
+  highVolumeVerifiedAt: null,
+  id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
+  monthlySendLimit: 1_000_000,
+  organizationCount: 1,
+  organizationLimit: 1,
+  ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
+  perOrganizationMonthlySendLimit: null,
+  plan: "pro",
+  provider: "creem",
+  readOnlySince: null,
+  status: "active",
+  trialEndsAt: null,
+  updatedAt: "2026-12-15T00:00:00.000Z",
+} as const;
+
+type BillingAccountJson = {
+  readonly [
+    K in keyof typeof BillingAccount.Encoded
+  ]: (typeof BillingAccount.Encoded)[K] extends infer V
+    ? V extends DateTime.Utc
+      ? string
+      : V
+    : never;
+};
+
+const billingPayload = (
+  accountOverrides: Partial<BillingAccountJson> = {},
+  extra: {
+    readonly billingConfigured?: boolean;
+    readonly hosted?: boolean;
+  } = {}
+) => ({
+  billingAccount: { ...baseAccount, ...accountOverrides },
+  billingConfigured: extra.billingConfigured ?? true,
+  hosted: extra.hosted ?? true,
+  usage: null,
+});
+
+const TEST_ACCOUNT = {
+  email: "ada@example.com",
+  id: "usr_01jq8m4k9v2x7m3n5p8q1r2s3t",
+  instanceAdmin: false,
+  name: "Ada",
+} as const;
+
+const renderSettingsBilling = ({
+  hosted = true,
+  organization = OWNER_ORG,
+  retry = false,
+}: {
+  readonly hosted?: boolean;
+  readonly organization?: Organization;
+  readonly retry?: boolean;
+} = {}) => {
+  const root = createRootRoute({ component: Outlet });
+
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/settings?tab=billing"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: () => (
+          <OrganizationSettingsPage
+            activeTab="billing"
+            hosted={hosted}
+            organization={organization}
+          />
+        ),
+        getParentRoute: () => root,
+        path: "/settings",
+      }),
+      createRoute({
+        component: () => <p>Contacts</p>,
+        getParentRoute: () => root,
+        path: "/contacts",
+      }),
+      createRoute({
+        component: () => <p>Suppressions</p>,
+        getParentRoute: () => root,
+        path: "/suppressions",
+      }),
+      createRoute({
+        component: () => <p>Campaigns</p>,
+        getParentRoute: () => root,
+        path: "/campaigns",
+      }),
+    ]),
+  });
+
+  render(
+    <QueryClientProvider client={createTestQueryClient({ retry })}>
+      <LinkProvider component={RouterLink}>
+        <Toasty>
+          <AccountContext value={TEST_ACCOUNT}>
+            <RouterProvider router={router} />
+          </AccountContext>
+        </Toasty>
+      </LinkProvider>
+    </QueryClientProvider>
+  );
+};
+
+describe("Organization Billing tab", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("omits the Billing tab on self-hosted installs and falls back to General", async () => {
+    renderSettingsBilling({ hosted: false });
+
+    await expect(
+      screen.findByRole("region", { name: "Postal address" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("tab", { name: "Billing" })).toBeNull();
+  });
+
+  it("shows a focus-preserving Try again state when billing fails to load", async () => {
+    let failing = true;
+    server.use(
+      http.get(BILLING_URL, () => {
+        if (failing) {
+          return HttpResponse.error();
+        }
+
+        return HttpResponse.json({
+          billingAccount: baseAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    const retryButton = await screen.findByRole("button", {
+      name: "Try again",
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Billing details didn’t load" })
+    ).toBeDefined();
+
+    failing = false;
+    retryButton.focus();
+    fireEvent.click(retryButton);
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    expect(screen.getByText("$39/month")).toBeDefined();
+  });
+
+  it("renders the 14-day free trial with Monthly/Annual toggle and starts checkout", async () => {
+    const requested = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: "2026-12-29T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/checkout`, async ({ request }) => {
+        requested.resolve(await request.json());
+
+        return HttpResponse.json({
+          checkoutUrl: "ftp://creem.io/unsafe",
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
+    expect(screen.getByText("$39/month")).toBeDefined();
+
+    fireEvent.click(screen.getByLabelText("Annual (2 months free)"));
+    expect(screen.getByText("$1,490/year")).toBeDefined();
+
+    fireEvent.click(screen.getByText("Scale"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to checkout" })
+    );
+
+    await expect(requested.promise).resolves.toStrictEqual({
+      billingInterval: "annual",
+      plan: "scale",
+    });
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Mailquilt received an invalid checkout link from the billing provider."
+    );
+  });
+
+  it("renders Agency plan cost breakdown and adjusts extra organizations via dialog", async () => {
+    const saved = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            extraOrganizations: 5,
+            extraVolumeBlocks: 0,
+            highVolumeVerifiedAt: null,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 10,
+            organizationLimit: 10,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.put(`${BILLING_URL}/plan`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
+          await request.json()
+        );
+
+        saved.resolve(body);
+
+        return HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            billingInterval: body.billingInterval,
+            extraOrganizations: body.extraOrganizations,
+            extraVolumeBlocks: body.extraVolumeBlocks,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 10,
+            organizationLimit: 5 + body.extraOrganizations,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: body.plan,
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    const planRegion = await screen.findByRole("region", { name: "Plan" });
+
+    expect(within(planRegion).getByText("$174/month")).toBeDefined();
+    expect(planRegion.textContent).toContain(
+      "10 of 10 included (5 base + 5 extra)"
+    );
+
+    const addOnsRegion = screen.getByRole("region", { name: "Add-ons" });
+
+    expect(
+      within(addOnsRegion).getAllByRole("button", { name: "Adjust" })
+    ).toHaveLength(1);
+
+    fireEvent.click(
+      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra organizations",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Extra organizations"), {
+      target: { value: "7" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save organizations" })
+    );
+
+    await expect(saved.promise).resolves.toStrictEqual({
+      billingInterval: "monthly",
+      extraOrganizations: 7,
+      extraVolumeBlocks: 0,
+      plan: "agency",
+    });
+    await expect(
+      screen.findByText("Updated extra organizations")
+    ).resolves.toBeDefined();
+  });
+
+  it("allows switching to annual through the Change plan dialog", async () => {
+    const saved = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: baseAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.put(`${BILLING_URL}/plan`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
+          await request.json()
+        );
+
+        saved.resolve(body);
+
+        return HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            billingInterval: body.billingInterval,
+            plan: body.plan,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Switch to annual (2 months free)",
+      })
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+
+    expect(within(dialog).getAllByText("$390/year")).toHaveLength(2);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Update plan" })
+    );
+
+    await expect(saved.promise).resolves.toStrictEqual({
+      billingInterval: "annual",
+      extraOrganizations: 0,
+      extraVolumeBlocks: 0,
+      plan: "pro",
+    });
+    await expect(screen.findByText("Updated your plan")).resolves.toBeDefined();
+  });
+
+  it("allows adjusting +10M volume blocks when highVolumeVerifiedAt is set", async () => {
+    const saved = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            extraVolumeBlocks: 1,
+            highVolumeVerifiedAt: "2026-12-10T00:00:00.000Z",
+            monthlySendLimit: 20_000_000,
+            plan: "scale",
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.put(`${BILLING_URL}/plan`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
+          await request.json()
+        );
+
+        saved.resolve(body);
+
+        return HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            extraVolumeBlocks: body.extraVolumeBlocks,
+            highVolumeVerifiedAt: "2026-12-10T00:00:00.000Z",
+            monthlySendLimit: 10_000_000 + body.extraVolumeBlocks * 10_000_000,
+            plan: "scale",
+            status: "active",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
+
+    expect(addOnsRegion.textContent).toContain("Verified for high-volume");
+    fireEvent.click(
+      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra send volume (+10M blocks)",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Extra 10M blocks"), {
+      target: { value: "2" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save send volume" })
+    );
+
+    await expect(saved.promise).resolves.toStrictEqual({
+      billingInterval: "monthly",
+      extraOrganizations: 0,
+      extraVolumeBlocks: 2,
+      plan: "scale",
+    });
+  });
+
+  it("renders past_due alert banner and requests the billing portal on Update payment method", async () => {
+    const portalRequested = makeSignal<string>();
+    const openSpy = vi.spyOn(window, "open");
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            graceEndsAt: "2026-12-24T00:00:00.000Z",
+            status: "past_due",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/portal`, () => {
+        portalRequested.resolve("requested");
+
+        return HttpResponse.json({
+          portalUrl: "https://creem.io/portal/cust_pastdue",
+        });
+      }),
+      http.get(
+        "https://creem.io/portal/cust_pastdue",
+        () => new HttpResponse(null, { status: 200 })
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(screen.findByText(/Payment failed/u)).resolves.toBeDefined();
+    expect(screen.getByText("Past due")).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update payment method" })
+    );
+
+    await expect(portalRequested.promise).resolves.toBe("requested");
+    await screen.findByRole("button", { name: "Update payment method" });
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://creem.io/portal/cust_pastdue",
+      "_blank",
+      "noopener,noreferrer"
+    );
+  });
+
+  it("renders read_only state with Export your data links and Reactivate plan checkout", async () => {
+    const requested = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            deleteAfter: "2027-01-19T00:00:00.000Z",
+            hasProviderSubscription: false,
+            readOnlySince: "2026-12-20T00:00:00.000Z",
+            status: "read_only",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/checkout`, async ({ request }) => {
+        requested.resolve(await request.json());
+
+        return HttpResponse.json({
+          checkoutUrl: "ftp://creem.io/unsafe",
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        /Bolt Weekly is read-only — permanent deletion on Jan 19, 2027/u
+      )
+    ).resolves.toBeDefined();
+
+    const exportRegion = screen.getByRole("region", {
+      name: "Export your data",
+    });
+
+    expect(
+      within(exportRegion)
+        .getByRole("link", { name: "Export contacts" })
+        .getAttribute("href")
+    ).toBe("/contacts");
+    expect(
+      within(exportRegion)
+        .getByRole("link", { name: "View suppressions" })
+        .getAttribute("href")
+    ).toBe("/suppressions");
+    expect(
+      within(exportRegion)
+        .getByRole("link", { name: "View campaign reports" })
+        .getAttribute("href")
+    ).toBe("/campaigns");
+
+    const reactivateRegion = screen.getByRole("region", { name: "Reactivate" });
+
+    fireEvent.click(
+      within(reactivateRegion).getByRole("button", { name: "Reactivate plan" })
+    );
+
+    await expect(requested.promise).resolves.toStrictEqual({
+      billingInterval: "monthly",
+      extraOrganizations: 0,
+      extraVolumeBlocks: 0,
+      plan: "pro",
+    });
+  });
+
+  it("renders comped Beta state cleanly", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            betaMonthlyLimit: 2_500_000,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 2_500_000,
+            status: "beta",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(screen.findByText("Beta (comped)")).resolves.toBeDefined();
+    expect(screen.getByText("Up to 2,500,000 emails/month")).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Choose a paid plan" })
+    ).toBeDefined();
+  });
+
+  it("shows a quiet read-only view for non-owner members", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: baseAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderSettingsBilling({ organization: MEMBER_ORG });
+
+    await expect(
+      screen.findByText(
+        "Only an organization owner can change the plan or open billing."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Payment & invoices" })
+    ).toBeNull();
+  });
+
+  it("shows an inline error banner on portal failure without clearing loaded billing data", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: baseAccount,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/portal`, () =>
+        HttpResponse.json(
+          { _tag: "BillingProviderUnavailable", detail: "Creem unavailable" },
+          { status: 502 }
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    const portalButton = await screen.findByRole("button", {
+      name: "Open billing portal",
+    });
+
+    fireEvent.click(portalButton);
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Mailquilt couldn’t reach the billing provider. Wait a moment, then try again."
+    );
+    expect(screen.getByText("$39/month")).toBeDefined();
+  });
+
+  it("shows Export your data to non-owner admins in read_only mode without Reactivate controls", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...baseAccount,
+            deleteAfter: "2027-01-19T00:00:00.000Z",
+            readOnlySince: "2026-12-20T00:00:00.000Z",
+            status: "read_only",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderSettingsBilling({ organization: ADMIN_ORG });
+
+    await expect(
+      screen.findByRole("region", { name: "Export your data" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("region", { name: "Reactivate" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Reactivate plan" })
+    ).toBeNull();
+  });
+
+  it("updates Scale and Agency add-on price descriptions when switching to annual cadence", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: "2026-12-29T00:00:00.000Z",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(/\+\$150\/month per 10M block/u)
+    ).resolves.toBeDefined();
+    expect(screen.getByText(/\+\$15\/month each extra/u)).toBeDefined();
+
+    fireEvent.click(screen.getByLabelText("Annual (2 months free)"));
+
+    expect(screen.getByText(/\+\$1,500\/year per 10M block/u)).toBeDefined();
+    expect(screen.getByText(/\+\$150\/year each extra/u)).toBeDefined();
+  });
+
+  it("keeps unopened dialogs synced with updated account values after a sibling edit", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            extraOrganizations: 2,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 6,
+            organizationLimit: 7,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      ),
+      http.put(`${BILLING_URL}/plan`, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(UpdateBillingPlanInput)(
+          await request.json()
+        );
+
+        return HttpResponse.json(
+          billingPayload({
+            billingInterval: body.billingInterval,
+            extraOrganizations: body.extraOrganizations,
+            extraVolumeBlocks: body.extraVolumeBlocks,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 6,
+            organizationLimit: 5 + body.extraOrganizations,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: body.plan,
+            status: "active",
+          })
+        );
+      })
+    );
+
+    renderSettingsBilling();
+
+    const addOnsRegion = await screen.findByRole("region", { name: "Add-ons" });
+
+    fireEvent.click(
+      within(addOnsRegion).getByRole("button", { name: "Adjust" })
+    );
+
+    const orgsDialog = await screen.findByRole("dialog", {
+      name: "Extra organizations",
+    });
+
+    fireEvent.change(within(orgsDialog).getByLabelText("Extra organizations"), {
+      target: { value: "5" },
+    });
+    fireEvent.click(
+      within(orgsDialog).getByRole("button", { name: "Save organizations" })
+    );
+
+    await expect(
+      screen.findByText("Updated extra organizations")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change plan" }));
+
+    const planDialog = await screen.findByRole("dialog", {
+      name: "Change plan",
+    });
+
+    expect(within(planDialog).getByText("$174/month")).toBeDefined();
+    expect(planDialog.textContent).toContain("5 extra organizations");
+  });
+
+  it("clamps unverified extra volume blocks to zero when reactivating a read-only account", async () => {
+    const requested = makeSignal<unknown>();
+
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            deleteAfter: "2027-01-19T00:00:00.000Z",
+            extraOrganizations: 2,
+            extraVolumeBlocks: 1,
+            hasProviderSubscription: false,
+            highVolumeVerifiedAt: null,
+            monthlySendLimit: 20_000_000,
+            organizationCount: 6,
+            organizationLimit: 7,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            readOnlySince: "2026-12-20T00:00:00.000Z",
+            status: "read_only",
+          })
+        )
+      ),
+      http.post(`${BILLING_URL}/checkout`, async ({ request }) => {
+        requested.resolve(await request.json());
+
+        return HttpResponse.json({
+          checkoutUrl: "ftp://creem.io/unsafe",
+        });
+      })
+    );
+
+    renderSettingsBilling();
+
+    const reactivateRegion = await screen.findByRole("region", {
+      name: "Reactivate",
+    });
+
+    expect(reactivateRegion.textContent).toContain("$129/month");
+    expect(reactivateRegion.textContent).toContain("2 extra organizations");
+
+    fireEvent.click(
+      within(reactivateRegion).getByRole("button", { name: "Reactivate plan" })
+    );
+
+    await expect(requested.promise).resolves.toStrictEqual({
+      billingInterval: "monthly",
+      extraOrganizations: 2,
+      extraVolumeBlocks: 0,
+      plan: "agency",
+    });
+  });
+});

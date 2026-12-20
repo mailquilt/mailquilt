@@ -1,7 +1,9 @@
 import type {
+  BillingAccountId,
   CloudflareAccount,
   CloudflareCredentials,
   EmailAddress,
+  InstanceBillingAccount,
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
@@ -31,6 +33,8 @@ const SETTINGS_KEY = ["instance", "settings"] as const;
 const UPDATE_KEY = ["instance", "update"] as const;
 
 const INSTANCE_ORGS_KEY = ["instance", "organizations"] as const;
+
+const INSTANCE_BILLING_ACCOUNTS_KEY = ["instance", "billing-accounts"] as const;
 
 /** Whether first-run setup has run, and who may sign up. Anyone may ask. */
 export const useInstanceStatus = () =>
@@ -268,6 +272,78 @@ export const useUnsuspendOrganization = () => {
     mutationFn: (organizationId: OrganizationId) =>
       callApi((client) =>
         client.instance.unsuspendOrganization({ params: { organizationId } })
+      ),
+    onSuccess: keep,
+  });
+};
+
+/** Lists every hosted Billing Account on this install (instance admin only). */
+export const useInstanceBillingAccounts = (enabled: boolean) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi((client) => client.instance.listBillingAccounts(), signal),
+    queryKey: INSTANCE_BILLING_ACCOUNTS_KEY,
+  });
+
+const useKeepInstanceBillingAccount = () => {
+  const queryClient = useQueryClient();
+
+  return async (updated: InstanceBillingAccount) => {
+    await updateQueryData<readonly InstanceBillingAccount[]>(
+      queryClient,
+      INSTANCE_BILLING_ACCOUNTS_KEY,
+      (accounts = []) =>
+        accounts.map((account) =>
+          account.id === updated.id ? updated : account
+        )
+    );
+    void queryClient.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey.length === 3 &&
+        query.queryKey[0] === "organizations" &&
+        query.queryKey[2] === "billing",
+    });
+  };
+};
+
+/** Sets or clears comped `beta` status and optional monthly send cap (instance admin only). */
+export const useSetBillingAccountBeta = () => {
+  const keep = useKeepInstanceBillingAccount();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly betaMonthlyLimit: number | null;
+      readonly billingAccountId: BillingAccountId;
+      readonly enabled: boolean;
+    }) =>
+      callApi((client) =>
+        client.instance.setBillingAccountBeta({
+          params: { billingAccountId: input.billingAccountId },
+          payload: {
+            betaMonthlyLimit: input.betaMonthlyLimit,
+            enabled: input.enabled,
+          },
+        })
+      ),
+    onSuccess: keep,
+  });
+};
+
+/** Toggles `high_volume_verified_at` (>10M/mo gate) on a Billing Account (instance admin only). */
+export const useSetBillingAccountHighVolumeVerification = () => {
+  const keep = useKeepInstanceBillingAccount();
+
+  return useMutation({
+    mutationFn: (input: {
+      readonly billingAccountId: BillingAccountId;
+      readonly verified: boolean;
+    }) =>
+      callApi((client) =>
+        client.instance.setBillingAccountHighVolumeVerification({
+          params: { billingAccountId: input.billingAccountId },
+          payload: { verified: input.verified },
+        })
       ),
     onSuccess: keep,
   });

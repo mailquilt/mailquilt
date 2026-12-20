@@ -12,7 +12,7 @@ import {
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -69,6 +69,22 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("Instance settings", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      )
+    );
+  });
+
   it("tells someone who isn't the instance admin that the settings aren't theirs", async () => {
     server.use(
       http.get(SETTINGS, () =>

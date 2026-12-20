@@ -1,0 +1,493 @@
+import { Toasty } from "@cloudflare/kumo";
+import type { InstanceBillingAccount } from "@repo/domain";
+import {
+  SetBillingAccountBetaInput,
+  SetBillingAccountHighVolumeVerificationInput,
+} from "@repo/domain";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { DateTime } from "effect";
+import { Deferred, Effect, Exit, Schema } from "effect";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import { createTestQueryClient } from "../test-query-client.ts";
+import { server } from "../test-setup.ts";
+import { InstanceSettingsPage } from "./instance-settings-page.tsx";
+
+const SETTINGS_RESPONSE = {
+  signUp: "open",
+  systemMailer: {
+    from: { email: "accounts@example.com", name: "Mailquilt" },
+    provider: "smtp",
+    signsIn: true,
+    smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    source: "settings",
+  },
+  telemetry: { enabled: true, source: "settings" },
+} as const;
+
+const ACCOUNTS = [
+  {
+    betaMonthlyLimit: null,
+    billingInterval: "monthly",
+    createdAt: "2026-11-01T00:00:00.000Z",
+    deleteAfter: null,
+    extraOrganizations: 5,
+    extraVolumeBlocks: 0,
+    graceEndsAt: null,
+    highVolumeVerificationRequestedAt: null,
+    highVolumeVerifiedAt: null,
+    id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3a",
+    monthlyAllowance: 10_000_000,
+    monthlySendLimit: 10_000_000,
+    organizationCount: 10,
+    organizationLimit: 10,
+    ownerEmail: "maya@northstar.studio",
+    ownerUserId: "usr_01jq8m4k9v2x7m3n5p8q1r2s3a",
+    perOrganizationMonthlySendLimit: 1_000_000,
+    plan: "agency",
+    provider: "creem",
+    providerCustomerId: "cust_1",
+    providerSubscriptionId: "sub_1",
+    readOnlySince: null,
+    sentCount: 0,
+    status: "active",
+    trialEndsAt: null,
+    updatedAt: "2026-12-10T00:00:00.000Z",
+  },
+  {
+    betaMonthlyLimit: 2_500_000,
+    billingInterval: "monthly",
+    createdAt: "2026-11-05T00:00:00.000Z",
+    deleteAfter: null,
+    extraOrganizations: 0,
+    extraVolumeBlocks: 0,
+    graceEndsAt: null,
+    highVolumeVerificationRequestedAt: null,
+    highVolumeVerifiedAt: null,
+    id: "bac_01jq7r2n5w8p7m3n5p8q1r2s3b",
+    monthlyAllowance: 2_500_000,
+    monthlySendLimit: 2_500_000,
+    organizationCount: 1,
+    organizationLimit: 1,
+    ownerEmail: "dev@kestrellabs.io",
+    ownerUserId: "usr_01jq7r2n5w8p7m3n5p8q1r2s3b",
+    perOrganizationMonthlySendLimit: null,
+    plan: "pro",
+    provider: "creem",
+    providerCustomerId: null,
+    providerSubscriptionId: null,
+    readOnlySince: null,
+    sentCount: 0,
+    status: "beta",
+    trialEndsAt: null,
+    updatedAt: "2026-12-12T00:00:00.000Z",
+  },
+  {
+    betaMonthlyLimit: null,
+    billingInterval: "monthly",
+    createdAt: "2026-11-10T00:00:00.000Z",
+    deleteAfter: null,
+    extraOrganizations: 0,
+    extraVolumeBlocks: 0,
+    graceEndsAt: "2026-12-23T00:00:00.000Z",
+    highVolumeVerificationRequestedAt: null,
+    highVolumeVerifiedAt: null,
+    id: "bac_01jq6c9t1m4h7m3n5p8q1r2s3c",
+    monthlyAllowance: 1_000_000,
+    monthlySendLimit: 1_000_000,
+    organizationCount: 1,
+    organizationLimit: 1,
+    ownerEmail: "samira@fernhillcoffee.com",
+    ownerUserId: "usr_01jq6c9t1m4h7m3n5p8q1r2s3c",
+    perOrganizationMonthlySendLimit: null,
+    plan: "pro",
+    provider: "creem",
+    providerCustomerId: "cust_3",
+    providerSubscriptionId: "sub_3",
+    readOnlySince: null,
+    sentCount: 0,
+    status: "past_due",
+    trialEndsAt: null,
+    updatedAt: "2026-12-16T00:00:00.000Z",
+  },
+] as const;
+
+const renderInstancePage = () => {
+  const root = createRootRoute({ component: Outlet });
+
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: ["/instance"] }),
+    routeTree: root.addChildren([
+      createRoute({
+        component: InstanceSettingsPage,
+        getParentRoute: () => root,
+        path: "/instance",
+      }),
+    ]),
+  });
+
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <Toasty>
+        <RouterProvider router={router} />
+      </Toasty>
+    </QueryClientProvider>
+  );
+};
+
+const instanceStatus = (hosted: boolean) => ({
+  hosted,
+  magicLinkEnabled: hosted,
+  setUp: true,
+  signUp: hosted ? "open" : "invite-only",
+  socialProviders: { github: false, google: false },
+  trackingCnameTarget: null,
+  turnstileSiteKey: null,
+});
+
+const makeSignal = <T,>() => {
+  const deferred = Deferred.makeUnsafe<T>();
+
+  return {
+    promise: Effect.runPromise(Deferred.await(deferred)),
+    resolve: (value: T) => {
+      Deferred.doneUnsafe(deferred, Exit.succeed(value));
+    },
+  };
+};
+
+type InstanceBillingAccountJson = {
+  readonly [
+    K in keyof typeof InstanceBillingAccount.Encoded
+  ]: (typeof InstanceBillingAccount.Encoded)[K] extends infer V
+    ? V extends DateTime.Utc
+      ? string
+      : V
+    : never;
+};
+
+const hostedHandlers = (
+  accounts: readonly InstanceBillingAccountJson[] = ACCOUNTS
+) => [
+  http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+  http.get("*/api/instance/settings", () =>
+    HttpResponse.json(SETTINGS_RESPONSE)
+  ),
+  http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+  http.get("*/api/instance/billing-accounts", () =>
+    HttpResponse.json(accounts)
+  ),
+];
+
+const PAGED_ACCOUNTS = Array.from({ length: 11 }, (_, idx) => ({
+  ...ACCOUNTS[0],
+  id: `bac_01jq8m4k9v2x7m3n5p8q1r2s${String(idx).padStart(2, "0")}`,
+  ownerEmail: `owner${idx + 1}@example.com`,
+}));
+
+describe("Instance Settings Billing accounts", () => {
+  it("completely hides Billing accounts on self-hosted installs without requesting /instance/billing-accounts", async () => {
+    let billingAccountRequests = 0;
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(instanceStatus(false))
+      ),
+      http.get("*/api/instance/settings", () =>
+        HttpResponse.json(SETTINGS_RESPONSE)
+      ),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+      http.get("*/api/instance/billing-accounts", () => {
+        billingAccountRequests += 1;
+
+        return HttpResponse.json([]);
+      })
+    );
+
+    renderInstancePage();
+
+    await expect(
+      screen.findByRole("region", { name: "Organizations (0)" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("region", { name: /Billing accounts/u })
+    ).toBeNull();
+    expect(billingAccountRequests).toBe(0);
+  });
+
+  it("shows LoadFailed instead of silently omitting Billing accounts when /api/instance fails", async () => {
+    let failing = true;
+
+    server.use(
+      http.get("*/api/instance", () => {
+        if (failing) {
+          return HttpResponse.error();
+        }
+
+        return HttpResponse.json(instanceStatus(true));
+      }),
+      http.get("*/api/instance/settings", () =>
+        HttpResponse.json(SETTINGS_RESPONSE)
+      ),
+      http.get("*/api/instance/organizations", () => HttpResponse.json([])),
+      http.get("*/api/instance/billing-accounts", () =>
+        HttpResponse.json(ACCOUNTS)
+      )
+    );
+
+    renderInstancePage();
+
+    const retryButton = await screen.findByRole("button", {
+      name: "Try again",
+    });
+
+    failing = false;
+    fireEvent.click(retryButton);
+
+    await expect(
+      screen.findByRole("region", { name: "Billing accounts (3)" })
+    ).resolves.toBeDefined();
+  });
+
+  it("toggles >10M high-volume verification using a WCAG 2.5.3 matching switch label", async () => {
+    const accounts = ACCOUNTS.map((item) => ({ ...item }));
+    const toggled = makeSignal<unknown>();
+
+    server.use(
+      ...hostedHandlers(accounts),
+      http.put(
+        "*/api/instance/billing-accounts/:billingAccountId/high-volume-verification",
+        async ({ params, request }) => {
+          const body = Schema.decodeUnknownSync(
+            SetBillingAccountHighVolumeVerificationInput
+          )(await request.json());
+
+          toggled.resolve({ id: params.billingAccountId, ...body });
+          const target = accounts.find((a) => a.id === params.billingAccountId);
+
+          if (!target) {
+            return HttpResponse.json(
+              { _tag: "BillingAccountNotFound" },
+              { status: 404 }
+            );
+          }
+
+          return HttpResponse.json({
+            ...target,
+            highVolumeVerifiedAt: body.verified
+              ? "2026-12-20T00:00:00.000Z"
+              : null,
+          });
+        }
+      )
+    );
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("switch", {
+        name: ">10M verified for maya@northstar.studio",
+      })
+    );
+
+    await expect(toggled.promise).resolves.toStrictEqual({
+      id: ACCOUNTS[0].id,
+      verified: true,
+    });
+    await expect(
+      screen.findByText("Approved >10M volume for maya@northstar.studio")
+    ).resolves.toBeDefined();
+  });
+
+  it("searches billing accounts and restores focus to search when clearing filters", async () => {
+    server.use(...hostedHandlers());
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    const searchInput = within(section).getByRole("searchbox", {
+      name: "Search billing accounts",
+    });
+
+    fireEvent.change(searchInput, { target: { value: "kestrel" } });
+    expect(within(section).queryByText("maya@northstar.studio")).toBeNull();
+    expect(within(section).getByText("dev@kestrellabs.io")).toBeDefined();
+
+    fireEvent.change(searchInput, { target: { value: "nonexistent" } });
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Clear filters" })
+    );
+
+    expect(document.activeElement).toBe(searchInput);
+    expect(within(section).getByText("maya@northstar.studio")).toBeDefined();
+  });
+
+  it("moves focus to the beta limit input and announces an error on invalid submission", async () => {
+    server.use(...hostedHandlers());
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", {
+        name: "Manage dev@kestrellabs.io",
+      })
+    );
+
+    const limitInput = within(section).getByLabelText(
+      "Beta monthly send limit"
+    );
+
+    fireEvent.change(limitInput, { target: { value: "not-a-number" } });
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save limit" })
+    );
+
+    await expect(within(section).findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Enter a whole number between 1 and 1,000,000,000, or leave blank."
+    );
+    expect(document.activeElement).toBe(limitInput);
+  });
+
+  it("hands focus to the opposite arrow when reaching the first or last billing accounts page", async () => {
+    server.use(...hostedHandlers(PAGED_ACCOUNTS));
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (11)",
+    });
+
+    const nextButton = within(section).getByRole("button", {
+      name: "Next billing accounts page",
+    });
+
+    const prevButton = within(section).getByRole("button", {
+      name: "Previous billing accounts page",
+    });
+
+    nextButton.focus();
+    fireEvent.click(nextButton);
+    expect(document.activeElement).toBe(prevButton);
+
+    fireEvent.click(prevButton);
+    expect(document.activeElement).toBe(nextButton);
+  });
+
+  it("saves a beta monthly send limit and confirms ending beta access via ActionDialog", async () => {
+    const accounts = ACCOUNTS.map((item) => ({ ...item }));
+    const savedLimit = makeSignal<unknown>();
+    const endedBeta = makeSignal<unknown>();
+
+    server.use(
+      ...hostedHandlers(accounts),
+      http.put(
+        "*/api/instance/billing-accounts/:billingAccountId/beta",
+        async ({ params, request }) => {
+          const body = Schema.decodeUnknownSync(SetBillingAccountBetaInput)(
+            await request.json()
+          );
+
+          const payload = { id: params.billingAccountId, ...body };
+
+          if (body.enabled) {
+            savedLimit.resolve(payload);
+          } else {
+            endedBeta.resolve(payload);
+          }
+
+          const target = accounts.find((a) => a.id === params.billingAccountId);
+
+          if (!target) {
+            return HttpResponse.json(
+              { _tag: "BillingAccountNotFound" },
+              { status: 404 }
+            );
+          }
+
+          return HttpResponse.json({
+            ...target,
+            betaMonthlyLimit: body.enabled ? body.betaMonthlyLimit : null,
+            monthlyAllowance: body.enabled
+              ? (body.betaMonthlyLimit ?? 1_000_000)
+              : 1_000_000,
+            monthlySendLimit: body.enabled
+              ? (body.betaMonthlyLimit ?? 1_000_000)
+              : 1_000_000,
+            status: body.enabled ? "beta" : "active",
+          });
+        }
+      )
+    );
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", {
+        name: "Manage dev@kestrellabs.io",
+      })
+    );
+
+    fireEvent.change(
+      within(section).getByLabelText("Beta monthly send limit"),
+      { target: { value: "5,000,000" } }
+    );
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Save limit" })
+    );
+
+    await expect(savedLimit.promise).resolves.toStrictEqual({
+      betaMonthlyLimit: 5_000_000,
+      enabled: true,
+      id: ACCOUNTS[1].id,
+    });
+
+    fireEvent.click(
+      await within(section).findByRole("button", {
+        name: "Manage dev@kestrellabs.io",
+      })
+    );
+    fireEvent.click(
+      within(section).getByRole("button", { name: "End beta access" })
+    );
+
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "End beta access",
+    });
+
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "End beta access" })
+    );
+
+    await expect(endedBeta.promise).resolves.toStrictEqual({
+      betaMonthlyLimit: null,
+      enabled: false,
+      id: ACCOUNTS[1].id,
+    });
+  });
+});

@@ -29,7 +29,6 @@ import { Context, DateTime, Effect, Option } from "effect";
 
 import type { BillingWebhookEvent } from "./billing-provider.ts";
 import { BillingProvider } from "./billing-provider.ts";
-import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
@@ -533,7 +532,6 @@ export const createBillingCheckout = (input: {
       return yield* new BillingNotConfigured();
     }
 
-    const organizationId = yield* currentOrganizationId;
     const user = yield* CurrentUser;
     const publicUrl = yield* PublicUrl;
     const billingAccounts = yield* BillingAccounts;
@@ -557,7 +555,7 @@ export const createBillingCheckout = (input: {
       plan: input.plan,
     });
 
-    const successUrl = `${publicUrl.origin}/organizations/${organizationId}/settings/billing?checkout=success`;
+    const successUrl = `${publicUrl.origin}/settings?tab=billing&checkout=success`;
 
     return yield* provider.createCheckoutSession({
       billingAccountId: account.id,

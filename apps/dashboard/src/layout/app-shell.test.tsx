@@ -45,8 +45,19 @@ const ADA = {
 
 const ORGANIZATION = "*/api/organizations/:organizationId";
 
+const SELF_HOSTED_INSTANCE = {
+  hosted: false,
+  magicLinkEnabled: false,
+  setUp: true,
+  signUp: "invite-only",
+  socialProviders: { github: false, google: false },
+  trackingCnameTarget: null,
+  turnstileSiteKey: null,
+} as const;
+
 const signedIn = [
   http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+  http.get("*/api/instance", () => HttpResponse.json(SELF_HOSTED_INSTANCE)),
   http.get("*/api/invitations/pending", () => HttpResponse.json([])),
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
 ];
@@ -136,6 +147,7 @@ const loadedMenuButton = async () => {
 describe("app shell", () => {
   beforeEach(() => {
     server.use(
+      http.get("*/api/instance", () => HttpResponse.json(SELF_HOSTED_INSTANCE)),
       http.get("*/api/invitations/pending", () => HttpResponse.json([]))
     );
   });

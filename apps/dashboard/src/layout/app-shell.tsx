@@ -11,6 +11,7 @@ import {
 } from "../audience/audience-api.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { useAutomations } from "../automations/automations-api.ts";
+import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
 import { useCampaignPage } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { UpdateAvailableBanner } from "../instance/update-available-banner.tsx";
@@ -136,6 +137,9 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
       switcher={<OrganizationSwitcher />}
     >
       <CrashPlaceContext value="page">
+        {active && !blockedByOrganizations ? (
+          <GlobalBillingBanner key={active.id} organization={active} />
+        ) : null}
         {blockedByOrganizations ? <OrganizationsUnavailable /> : children}
       </CrashPlaceContext>
     </Frame>

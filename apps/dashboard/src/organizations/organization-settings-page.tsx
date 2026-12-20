@@ -7,9 +7,10 @@ import {
 import type { Organization, SecurityEventId } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import { OrganizationBillingTab } from "../billing/organization-billing-tab.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -39,12 +40,13 @@ import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 export type OrganizationSettingsTab =
   | "address-checks"
   | "api-keys"
+  | "billing"
   | "general"
   | "incoming-webhooks"
   | "members"
   | "security";
 
-const SETTINGS_TABS: readonly {
+const BASE_SETTINGS_TABS: readonly {
   readonly id: OrganizationSettingsTab;
   readonly label: string;
 }[] = [
@@ -56,10 +58,15 @@ const SETTINGS_TABS: readonly {
   { id: "security", label: "Security log" },
 ];
 
+const HOSTED_SETTINGS_TABS: readonly {
+  readonly id: OrganizationSettingsTab;
+  readonly label: string;
+}[] = [...BASE_SETTINGS_TABS, { id: "billing", label: "Billing" }];
+
 const isOrganizationSettingsTab = (
-  value: string
-): value is OrganizationSettingsTab =>
-  SETTINGS_TABS.some((tab) => tab.id === value);
+  value: string,
+  tabs: readonly { readonly id: OrganizationSettingsTab }[]
+): value is OrganizationSettingsTab => tabs.some((tab) => tab.id === value);
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 
@@ -519,6 +526,7 @@ const DeleteOrganizationSection = ({
  */
 export const OrganizationSettingsPage = ({
   activeTab,
+  hosted = false,
   onDeleted,
   onSecurityPage,
   onTabChange,
@@ -528,6 +536,7 @@ export const OrganizationSettingsPage = ({
 }: {
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
+  readonly hosted?: boolean;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
   readonly securityFilter?: SecurityEventsFilter;
   readonly onSecurityPage?: (cursor: PageCursor<SecurityEventId>) => void;
@@ -537,8 +546,58 @@ export const OrganizationSettingsPage = ({
   const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
   const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
   const tabsId = useId();
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
 
-  const currentTab = activeTab ?? localTab;
+  const availableTabs = hosted ? HOSTED_SETTINGS_TABS : BASE_SETTINGS_TABS;
+  const requestedTab = activeTab ?? localTab;
+
+  const currentTab: OrganizationSettingsTab =
+    !hosted && requestedTab === "billing" ? "general" : requestedTab;
+
+  useEffect(() => {
+    const scrollActiveTabIntoView = () => {
+      const container = tabsContainerRef.current;
+
+      if (container === null) {
+        return;
+      }
+
+      const tablist = container.querySelector<HTMLElement>('[role="tablist"]');
+
+      const activeTabButton = container.querySelector<HTMLElement>(
+        `#${CSS.escape(`${tabsId}-tab-${currentTab}`)}`
+      );
+
+      if (tablist === null || activeTabButton === null) {
+        return;
+      }
+
+      const listRect = tablist.getBoundingClientRect();
+      const tabRect = activeTabButton.getBoundingClientRect();
+
+      if (tabRect.right > listRect.right) {
+        tablist.scrollLeft += Math.ceil(tabRect.right - listRect.right);
+      } else if (tabRect.left < listRect.left) {
+        tablist.scrollLeft -= Math.ceil(listRect.left - tabRect.left);
+      }
+    };
+
+    scrollActiveTabIntoView();
+
+    const container = tabsContainerRef.current;
+
+    if (container === null || !("ResizeObserver" in globalThis)) {
+      return;
+    }
+
+    const observer = new ResizeObserver(scrollActiveTabIntoView);
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [currentTab, tabsId]);
+
   const currentFilter = onSecurityPage ? securityFilter : localFilter;
 
   const selectTab = (tab: OrganizationSettingsTab) => {
@@ -565,15 +624,17 @@ export const OrganizationSettingsPage = ({
           title="Settings"
           titleDetail={organization.name}
         />
-        <div className="mt-6">
+        <div className="mt-6" ref={tabsContainerRef}>
           <Tabs
             indicatorClassName="mq-tabs-indicator"
+            listClassName="gap-2.5 sm:gap-3 lg:gap-3.5"
             onValueChange={(value) => {
-              if (isOrganizationSettingsTab(value)) {
+              if (isOrganizationSettingsTab(value, availableTabs)) {
                 selectTab(value);
               }
             }}
-            tabs={SETTINGS_TABS.map((tab) => ({
+            tabs={availableTabs.map((tab) => ({
+              className: "px-1.5 text-sm",
               label: tab.label,
               render: (props) => (
                 <button
@@ -630,6 +691,9 @@ export const OrganizationSettingsPage = ({
               onPage={handleSecurityPage}
               organization={organization}
             />
+          ) : null}
+          {hosted && currentTab === "billing" ? (
+            <OrganizationBillingTab organization={organization} />
           ) : null}
         </div>
       </div>

@@ -1,0 +1,610 @@
+import { Banner } from "@cloudflare/kumo";
+import {
+  ExtraOrganizations,
+  ExtraVolumeBlocks,
+  organizationLimitFor,
+} from "@repo/domain";
+import type {
+  BillingAccount,
+  BillingInterval,
+  OrganizationId,
+  Plan,
+} from "@repo/domain";
+import { useForm, useStore } from "@tanstack/react-form";
+import { Schema } from "effect";
+import { useEffect, useId, useRef, useState } from "react";
+
+import { formatCount } from "../audience/format.ts";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon } from "../icons/icons.tsx";
+import { ActionDialog } from "../layout/action-dialog.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  useCreateBillingCheckout,
+  useUpdateBillingPlan,
+} from "./billing-api.ts";
+import { billingActionErrorMessage } from "./billing-errors.ts";
+import {
+  billingTotalBreakdown,
+  intervalLabel,
+  navigateToBillingUrl,
+  planDefinition,
+} from "./billing-plans.ts";
+import { PlanChooser } from "./plan-chooser.tsx";
+
+const AGENCY_BASE_ORGANIZATIONS = 5;
+const INCLUDED_HIGH_VOLUME_SENDS = 10_000_000;
+const EXTRA_BLOCK_SENDS = 10_000_000;
+const NON_NEGATIVE_DIGITS = /^\d+$/u;
+
+const parseNonNegativeInt = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (!NON_NEGATIVE_DIGITS.test(trimmed)) {
+    return null;
+  }
+
+  const parsed = Math.trunc(Number(trimmed));
+
+  return Number.isSafeInteger(parsed) ? parsed : null;
+};
+
+/**
+ * Dialog for changing an active/past-due subscription's Plan or interval, or
+ * starting checkout from a comped Beta account.
+ */
+export const ChangePlanDialog = ({
+  account,
+  defaultInterval,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organizationId,
+}: {
+  readonly account: BillingAccount;
+  readonly defaultInterval: BillingInterval;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+}) => {
+  const isCheckoutFlow =
+    !account.hasProviderSubscription ||
+    (account.status !== "active" && account.status !== "past_due");
+
+  const update = useUpdateBillingPlan(organizationId);
+  const checkout = useCreateBillingCheckout(organizationId);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const [pickedPlan, setPickedPlan] = useState<Plan | null>(null);
+
+  const [pickedInterval, setPickedInterval] = useState<BillingInterval | null>(
+    null
+  );
+
+  const selectedPlan = pickedPlan ?? account.plan;
+  const selectedInterval = pickedInterval ?? defaultInterval;
+
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const nextExtraOrganizations =
+    selectedPlan === "agency" ? account.extraOrganizations : 0;
+
+  const nextExtraVolumeBlocks =
+    selectedPlan === "pro" ? 0 : account.extraVolumeBlocks;
+
+  const nextTotal = billingTotalBreakdown({
+    billingInterval: selectedInterval,
+    extraOrganizations: nextExtraOrganizations,
+    extraVolumeBlocks: nextExtraVolumeBlocks,
+    plan: selectedPlan,
+  });
+
+  const busy = update.isPending || checkout.isPending;
+  const activeError = isCheckoutFlow ? checkout.error : update.error;
+
+  const unchanged =
+    !isCheckoutFlow &&
+    selectedPlan === account.plan &&
+    selectedInterval === account.billingInterval;
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (busy) {
+      return;
+    }
+
+    const nextOrgLimit = organizationLimitFor(
+      selectedPlan,
+      nextExtraOrganizations
+    );
+
+    if (account.organizationCount > nextOrgLimit) {
+      setValidationError(
+        `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planDefinition(selectedPlan).name}.`
+      );
+
+      return;
+    }
+
+    if (unchanged) {
+      onOpenChange(false);
+
+      return;
+    }
+
+    setValidationError(null);
+
+    if (isCheckoutFlow) {
+      checkout.mutate(
+        {
+          billingInterval: selectedInterval,
+          extraOrganizations: nextExtraOrganizations,
+          extraVolumeBlocks: nextExtraVolumeBlocks,
+          plan: selectedPlan,
+        },
+        {
+          onSuccess: ({ checkoutUrl }) => {
+            if (!navigateToBillingUrl(checkoutUrl)) {
+              setValidationError(
+                "Mailquilt received an invalid checkout link from the billing provider."
+              );
+            }
+          },
+        }
+      );
+
+      return;
+    }
+
+    update.mutate(
+      {
+        billingInterval: selectedInterval,
+        extraOrganizations: nextExtraOrganizations,
+        extraVolumeBlocks: nextExtraVolumeBlocks,
+        plan: selectedPlan,
+      },
+      {
+        onSuccess: () => {
+          toasts.add({
+            description: `${planDefinition(selectedPlan).name} · ${intervalLabel(selectedInterval)} (${nextTotal.formattedTotal})`,
+            title: "Updated your plan",
+          });
+          onOpenChange(false);
+        },
+      }
+    );
+  };
+
+  let actionLabel = "Update plan";
+
+  if (isCheckoutFlow) {
+    actionLabel = "Continue to checkout";
+  } else if (unchanged) {
+    actionLabel = "Done";
+  }
+
+  return (
+    <ActionDialog
+      actionLabel={actionLabel}
+      busy={busy}
+      description={
+        isCheckoutFlow
+          ? "Pick a hosted plan and billing cadence. You’ll finish checkout in Creem."
+          : "Changes apply immediately and prorate through Creem."
+      }
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={isCheckoutFlow ? "Choose a paid plan" : "Change plan"}
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={handleSubmit}
+      >
+        <PlanChooser
+          disabled={busy}
+          interval={selectedInterval}
+          legend="Plan"
+          onIntervalChange={(next) => {
+            setPickedInterval(next);
+            setValidationError(null);
+            update.reset();
+            checkout.reset();
+          }}
+          onPlanChange={(next) => {
+            setPickedPlan(next);
+            setValidationError(null);
+            update.reset();
+            checkout.reset();
+          }}
+          organizationCount={account.organizationCount}
+          plan={selectedPlan}
+        />
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-kumo-hairline pt-3 text-sm">
+          <span className="text-kumo-subtle">New total</span>
+          <span className="font-medium text-kumo-strong tabular-nums">
+            {nextTotal.formattedTotal}
+            {nextTotal.breakdown === null ? null : (
+              <span className="font-normal text-kumo-subtle">
+                {" "}
+                ({nextTotal.breakdown})
+              </span>
+            )}
+          </span>
+        </div>
+        {validationError === null ? null : (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={validationError}
+            variant="error"
+          />
+        )}
+        {activeError === null ? null : (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={billingActionErrorMessage(
+              activeError,
+              isCheckoutFlow
+                ? "Mailquilt couldn’t start checkout. Check your connection, then try again."
+                : "Mailquilt couldn’t update your plan. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        )}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const extraOrganizationsSchema = (minExtra: number) =>
+  Schema.Struct({
+    count: Schema.String.check(
+      Schema.makeFilter(
+        (raw) => {
+          const parsed = parseNonNegativeInt(raw);
+
+          if (parsed === null || parsed < minExtra) {
+            return false;
+          }
+
+          return Schema.is(ExtraOrganizations)(parsed);
+        },
+        {
+          message:
+            minExtra > 0
+              ? `Enter a whole number of at least ${formatCount(minExtra)} to cover your existing organizations.`
+              : "Enter a whole number between 0 and 1,000.",
+        }
+      )
+    ),
+  });
+
+/** Dialog for adjusting the Agency extra-organization count. */
+export const AdjustExtraOrganizationsDialog = ({
+  account,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organizationId,
+}: {
+  readonly account: BillingAccount;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+}) => {
+  const update = useUpdateBillingPlan(organizationId);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const minExtra = Math.max(
+    0,
+    account.organizationCount - AGENCY_BASE_ORGANIZATIONS
+  );
+
+  const form = useForm({
+    defaultValues: { count: String(account.extraOrganizations) },
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const parsed = parseNonNegativeInt(value.count);
+
+      if (parsed === null) {
+        return;
+      }
+
+      update.mutate(
+        {
+          billingInterval: account.billingInterval,
+          extraOrganizations: parsed,
+          extraVolumeBlocks: account.extraVolumeBlocks,
+          plan: account.plan,
+        },
+        {
+          onSuccess: () => {
+            const totalOrgs = AGENCY_BASE_ORGANIZATIONS + parsed;
+
+            toasts.add({
+              description: `${formatCount(totalOrgs)} total organizations included`,
+              title: "Updated extra organizations",
+            });
+            onOpenChange(false);
+          },
+        }
+      );
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(extraOrganizationsSchema(minExtra)),
+    },
+  });
+
+  useEffect(() => {
+    if (!open) {
+      form.reset({ count: String(account.extraOrganizations) });
+      update.reset();
+    }
+  }, [account.extraOrganizations, form, open, update]);
+
+  const rawCount = useStore(form.store, (state) => state.values.count);
+  const parsedCount = parseNonNegativeInt(rawCount);
+  const previewExtra = parsedCount ?? account.extraOrganizations;
+
+  const previewTotal = billingTotalBreakdown({
+    billingInterval: account.billingInterval,
+    extraOrganizations: previewExtra,
+    extraVolumeBlocks: account.extraVolumeBlocks,
+    plan: account.plan,
+  });
+
+  return (
+    <ActionDialog
+      actionLabel="Save organizations"
+      busy={update.isPending}
+      description="Agency includes 5 isolated organizations. Add or remove extra organizations at $15/month ($150/year) each, prorated through Creem."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={inputRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Extra organizations"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="count"
+        >
+          {(field) => (
+            <FormField
+              description={
+                minExtra > 0
+                  ? `You currently have ${formatCount(account.organizationCount)} organizations, so at least ${formatCount(minExtra)} extra ${minExtra === 1 ? "organization is" : "organizations are"} required.`
+                  : `Currently using ${formatCount(account.organizationCount)} of ${formatCount(account.organizationLimit)} included organizations.`
+              }
+              field={field}
+              inputMode="numeric"
+              label="Extra organizations"
+              ref={inputRef}
+              required
+            />
+          )}
+        </form.Field>
+        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
+          <dt className="text-kumo-subtle">Total organizations</dt>
+          <dd className="font-medium text-kumo-strong tabular-nums">
+            {formatCount(AGENCY_BASE_ORGANIZATIONS + previewExtra)} (5 base +{" "}
+            {formatCount(previewExtra)} extra)
+          </dd>
+          <dt className="text-kumo-subtle">Updated total</dt>
+          <dd className="font-medium text-kumo-strong tabular-nums">
+            {previewTotal.formattedTotal}
+          </dd>
+        </dl>
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={billingActionErrorMessage(
+              update.error,
+              "Mailquilt couldn’t update extra organizations. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const extraVolumeBlocksSchema = Schema.Struct({
+  blocks: Schema.String.check(
+    Schema.makeFilter(
+      (raw) => {
+        const parsed = parseNonNegativeInt(raw);
+
+        if (parsed === null) {
+          return false;
+        }
+
+        return Schema.is(ExtraVolumeBlocks)(parsed);
+      },
+      {
+        message: "Enter a whole number between 0 and 100.",
+      }
+    )
+  ),
+});
+
+/** Dialog for adjusting extra 10M/month send-volume blocks on verified Scale/Agency accounts. */
+export const AdjustVolumeBlocksDialog = ({
+  account,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organizationId,
+}: {
+  readonly account: BillingAccount;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organizationId: OrganizationId;
+}) => {
+  const update = useUpdateBillingPlan(organizationId);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const form = useForm({
+    defaultValues: { blocks: String(account.extraVolumeBlocks) },
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const parsed = parseNonNegativeInt(value.blocks);
+
+      if (parsed === null) {
+        return;
+      }
+
+      update.mutate(
+        {
+          billingInterval: account.billingInterval,
+          extraOrganizations: account.extraOrganizations,
+          extraVolumeBlocks: parsed,
+          plan: account.plan,
+        },
+        {
+          onSuccess: () => {
+            const totalSends =
+              INCLUDED_HIGH_VOLUME_SENDS + parsed * EXTRA_BLOCK_SENDS;
+
+            toasts.add({
+              description: `Monthly send cap is now ${formatCount(totalSends)} emails/month`,
+              title: "Updated send volume capacity",
+            });
+            onOpenChange(false);
+          },
+        }
+      );
+    },
+    validators: {
+      onSubmit: Schema.toStandardSchemaV1(extraVolumeBlocksSchema),
+    },
+  });
+
+  useEffect(() => {
+    if (!open) {
+      form.reset({ blocks: String(account.extraVolumeBlocks) });
+      update.reset();
+    }
+  }, [account.extraVolumeBlocks, form, open, update]);
+
+  const rawBlocks = useStore(form.store, (state) => state.values.blocks);
+  const parsedBlocks = parseNonNegativeInt(rawBlocks);
+  const previewBlocks = parsedBlocks ?? account.extraVolumeBlocks;
+
+  const previewTotal = billingTotalBreakdown({
+    billingInterval: account.billingInterval,
+    extraOrganizations: account.extraOrganizations,
+    extraVolumeBlocks: previewBlocks,
+    plan: account.plan,
+  });
+
+  const previewSends =
+    INCLUDED_HIGH_VOLUME_SENDS + previewBlocks * EXTRA_BLOCK_SENDS;
+
+  return (
+    <ActionDialog
+      actionLabel="Save send volume"
+      busy={update.isPending}
+      description="Each extra block adds 10,000,000 emails/month at $150/month ($1,500/year), prorated through Creem."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={inputRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Extra send volume (+10M blocks)"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="blocks"
+        >
+          {(field) => (
+            <FormField
+              description="Number of additional 10M/month blocks above your included 10,000,000 allowance."
+              field={field}
+              inputMode="numeric"
+              label="Extra 10M blocks"
+              ref={inputRef}
+              required
+            />
+          )}
+        </form.Field>
+        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
+          <dt className="text-kumo-subtle">Monthly allowance</dt>
+          <dd className="font-medium text-kumo-strong tabular-nums">
+            {formatCount(previewSends)} emails/month
+          </dd>
+          <dt className="text-kumo-subtle">Updated total</dt>
+          <dd className="font-medium text-kumo-strong tabular-nums">
+            {previewTotal.formattedTotal}
+          </dd>
+        </dl>
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={billingActionErrorMessage(
+              update.error,
+              "Mailquilt couldn’t update send volume blocks. Check your connection, then try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};

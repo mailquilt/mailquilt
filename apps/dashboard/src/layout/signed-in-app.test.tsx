@@ -61,6 +61,17 @@ const LATE = {
 } as const;
 
 const emptyOrgEndpoints = [
+  http.get("*/api/instance", () =>
+    HttpResponse.json({
+      hosted: false,
+      magicLinkEnabled: false,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      trackingCnameTarget: null,
+      turnstileSiteKey: null,
+    })
+  ),
   http.get("*/api/organizations/:organizationId/automations", () =>
     HttpResponse.json([])
   ),
