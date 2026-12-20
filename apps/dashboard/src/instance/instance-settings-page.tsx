@@ -44,6 +44,7 @@ import { sesRegionLabel } from "../providers/ses-regions.ts";
 import {
   useInstanceOrganizations,
   useInstanceSettings,
+  useInstanceStatus,
   useSuspendOrganization,
   useUnsuspendOrganization,
   useUpdateSignUp,
@@ -51,6 +52,7 @@ import {
   useUpdateTelemetry,
 } from "./instance-api.ts";
 import type { SystemMailerToSave } from "./instance-api.ts";
+import { InstanceBillingAccountsSection } from "./instance-billing-accounts-section.tsx";
 import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
 
 const signUpErrorMessage = (error: Error) =>
@@ -783,7 +785,13 @@ const TelemetrySection = ({
   );
 };
 
-const Settings = ({ settings }: { settings: InstanceSettings }) => {
+const Settings = ({
+  hosted,
+  settings,
+}: {
+  hosted: boolean;
+  settings: InstanceSettings;
+}) => {
   const { state } = useLocation();
 
   return (
@@ -809,6 +817,7 @@ const Settings = ({ settings }: { settings: InstanceSettings }) => {
         <SystemMailerSection mailer={settings.systemMailer} />
         <TelemetrySection telemetry={settings.telemetry} />
         <InstanceOrganizationsSection />
+        {hosted ? <InstanceBillingAccountsSection /> : null}
       </div>
     </>
   );
@@ -821,8 +830,12 @@ const Settings = ({ settings }: { settings: InstanceSettings }) => {
  */
 export const InstanceSettingsPage = () => {
   const settings = useInstanceSettings();
+  const instanceStatus = useInstanceStatus();
 
-  if (loadingFirstTime(settings)) {
+  if (
+    loadingFirstTime(settings) ||
+    (settings.data !== undefined && loadingFirstTime(instanceStatus))
+  ) {
     return <PageAreaLoading label="Loading instance settings" />;
   }
 
@@ -860,18 +873,33 @@ export const InstanceSettingsPage = () => {
             ) : undefined
           }
         />
-        {failedWithoutRealData(settings) || settings.data === undefined ? (
+        {failedWithoutRealData(settings) ||
+        settings.data === undefined ||
+        failedWithoutRealData(instanceStatus) ? (
           <TableRegion label="Instance settings">
             <LoadFailed
               onRetry={() => {
-                void settings.refetch();
+                if (
+                  failedWithoutRealData(settings) ||
+                  settings.data === undefined
+                ) {
+                  void settings.refetch();
+                }
+
+                if (failedWithoutRealData(instanceStatus)) {
+                  void instanceStatus.refetch();
+                }
               }}
-              retrying={settings.isFetching}
+              retrying={settings.isFetching || instanceStatus.isFetching}
               title="Instance settings didn’t load"
             />
           </TableRegion>
-        ) : null}
-        {settings.data ? <Settings settings={settings.data} /> : null}
+        ) : (
+          <Settings
+            hosted={instanceStatus.data?.hosted === true}
+            settings={settings.data}
+          />
+        )}
       </div>
     </PageFrame>
   );

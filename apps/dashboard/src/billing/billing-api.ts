@@ -1,0 +1,105 @@
+import type {
+  BillingInterval,
+  OrganizationBilling,
+  OrganizationId,
+  Plan,
+} from "@repo/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { callApi, updateQueryData } from "../api.ts";
+
+const billingQueryKey = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "billing"] as const;
+
+/** Reads the hosted Billing Account attached to `organizationId`. */
+export const useOrganizationBilling = (
+  organizationId: OrganizationId | undefined,
+  options?: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly staleTime?: number;
+  }
+) =>
+  useQuery({
+    enabled: organizationId !== undefined && (options?.enabled ?? true),
+    queryFn: ({ signal }) => {
+      if (organizationId === undefined) {
+        throw new Error("Organization ID is required to fetch billing.");
+      }
+
+      return callApi(
+        (client) => client.billing.get({ params: { organizationId } }),
+        signal
+      );
+    },
+    queryKey:
+      organizationId === undefined
+        ? (["organizations", "none", "billing"] as const)
+        : billingQueryKey(organizationId),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus,
+    staleTime: options?.staleTime,
+  });
+
+/** Creates a Merchant of Record checkout session for subscribing or reactivating. */
+export const useCreateBillingCheckout = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: (payload: {
+      readonly billingInterval: BillingInterval;
+      readonly extraOrganizations?: number;
+      readonly extraVolumeBlocks?: number;
+      readonly plan: Plan;
+    }) =>
+      callApi((client) =>
+        client.billing.createCheckout({
+          params: { organizationId },
+          payload,
+        })
+      ),
+  });
+
+/** Creates a Merchant of Record customer billing portal URL. */
+export const useCreateBillingPortal = (organizationId: OrganizationId) =>
+  useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.billing.createPortal({
+          params: { organizationId },
+        })
+      ),
+  });
+
+/** Updates an active or past-due hosted Plan, interval, or add-on quantities. */
+export const useUpdateBillingPlan = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: {
+      readonly billingInterval: BillingInterval;
+      readonly extraOrganizations: number;
+      readonly extraVolumeBlocks: number;
+      readonly plan: Plan;
+    }) =>
+      callApi((client) =>
+        client.billing.updatePlan({
+          params: { organizationId },
+          payload,
+        })
+      ),
+    onSuccess: async (updated: OrganizationBilling) => {
+      await updateQueryData<OrganizationBilling>(
+        queryClient,
+        billingQueryKey(organizationId),
+        () => updated
+      );
+
+      // WARNING: Agency Billing Accounts span multiple Organizations; invalidate sibling caches so switching Organizations never displays stale plan or add-on counts.
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey.length === 3 &&
+          query.queryKey[0] === "organizations" &&
+          query.queryKey[1] !== organizationId &&
+          query.queryKey[2] === "billing",
+      });
+    },
+  });
+};
