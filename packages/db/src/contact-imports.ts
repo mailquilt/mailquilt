@@ -646,8 +646,6 @@ const validateBatchRows = (
     [...fieldDefinitionsByKey.entries()].map(([key, def]) => [key, def.type])
   );
 
-  let validContactRowCount = 0;
-
   for (const row of rows) {
     const disposition = decodeRowDisposition(row.disposition);
     const cells = decodeStringArray(row.values);
@@ -734,7 +732,6 @@ const validateBatchRows = (
         ? []
         : parsePlatformTagsCell(cells[mapping.tagsColumn] ?? "");
 
-    validContactRowCount += 1;
     mergeValidatedContactRow(mergedByLowerEmail, suppressionsByLowerEmail, {
       addressFlags,
       disposition,
@@ -750,7 +747,6 @@ const validateBatchRows = (
     mergedByLowerEmail,
     skipped,
     suppressionsByLowerEmail,
-    validContactRowCount,
   };
 };
 
@@ -3014,7 +3010,6 @@ export const ContactImportsLive = Layer.effect(
                     mergedByLowerEmail,
                     skipped,
                     suppressionsByLowerEmail,
-                    validContactRowCount,
                   } = validateBatchRows(
                     stagedRows,
                     mapping,
@@ -3047,7 +3042,7 @@ export const ContactImportsLive = Layer.effect(
                       );
 
                     batchCreated = created;
-                    batchUpdated = validContactRowCount - batchCreated;
+                    batchUpdated = mergedByLowerEmail.size - batchCreated;
 
                     yield* upsertBatchFieldValues(
                       organization,

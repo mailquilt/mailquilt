@@ -102,18 +102,27 @@ export const SuppressAddressesDialog = ({
     },
   });
 
-  const count = useStore(
-    form.store,
-    (state) => typedIn(state.values.addresses).filter(isAddress).length
-  );
+  const summary = useStore(form.store, (state) => {
+    const typed = typedIn(state.values.addresses);
+    const invalid = typed.filter((address) => !isAddress(address)).length;
+
+    return {
+      invalid,
+      total: typed.length,
+      valid: typed.length - invalid,
+    };
+  });
+
+  const overLimit = summary.total > MAX_SUPPRESSIONS_ADDED_AT_ONCE;
+
+  const actionLabel =
+    summary.total === 0 || summary.invalid > 0 || overLimit
+      ? "Suppress addresses"
+      : `Suppress ${countOfAddresses(summary.valid)}`;
 
   return (
     <ActionDialog
-      actionLabel={
-        count === 0
-          ? "Suppress addresses"
-          : `Suppress ${countOfAddresses(count)}`
-      }
+      actionLabel={actionLabel}
       busy={suppress.isPending}
       description="No campaign will reach them from now on, even one that’s already sending."
       finalFocus={finalFocus}
@@ -155,16 +164,40 @@ export const SuppressAddressesDialog = ({
           }}
         >
           {(addressField) => (
-            <FormField
-              areaRef={field}
-              autoComplete="off"
-              className="w-full"
-              description={`One per line, or separated by commas. Up to ${MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time.`}
-              field={addressField}
-              label="Email addresses"
-              placeholder={"name@example.com\nanother@example.com"}
-              rows={5}
-            />
+            <div className="flex flex-col gap-1.5">
+              <FormField
+                areaRef={field}
+                autoComplete="off"
+                className="w-full"
+                description={`One per line, or separated by commas. Up to ${MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time.`}
+                field={addressField}
+                label="Email addresses"
+                placeholder={"name@example.com\nanother@example.com"}
+                rows={5}
+              />
+              {summary.invalid > 0 ? (
+                <p
+                  aria-live="polite"
+                  className="text-sm text-kumo-subtle tabular-nums"
+                >
+                  {summary.valid > 0
+                    ? `${formatCount(summary.valid)} valid, `
+                    : ""}
+                  {formatCount(summary.invalid)} invalid — fix invalid entries
+                  before suppressing.
+                </p>
+              ) : null}
+              {summary.invalid === 0 && overLimit ? (
+                <p
+                  aria-live="polite"
+                  className="text-sm text-kumo-subtle tabular-nums"
+                >
+                  {formatCount(summary.total)} addresses entered — suppress up
+                  to {MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time, or import them
+                  from a CSV.
+                </p>
+              ) : null}
+            </div>
           )}
         </form.Field>
       </form>

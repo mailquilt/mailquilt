@@ -15,6 +15,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { countOfAddresses, suppressedMessage } from "./addresses.ts";
 import { useRefreshSuppressions, useSuppressBatch } from "./audience-api.ts";
 import {
@@ -25,6 +26,8 @@ import {
 import type { ColumnAddresses, CsvFile } from "./csv-addresses.ts";
 import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
+
+const DESKTOP = "(min-width: 640px)";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -307,9 +310,11 @@ export const ImportSuppressionsDialog = ({
   const refresh = useRefreshSuppressions(organization.id);
   const sendBatch = useSuppressBatch(organization.id);
   const toasts = useConfirmationToast();
+  const isDesktop = useMediaQuery(DESKTOP);
   const formId = useId();
   const columnLabelId = useId();
   const columnTriggerId = useId();
+  const dropzoneLabelId = useId();
   const dropzoneHintId = useId();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -489,13 +494,21 @@ export const ImportSuppressionsDialog = ({
   const body = () => {
     switch (step.kind) {
       case "choose": {
+        const dropzoneLabel = isDesktop
+          ? "Drop a CSV file here"
+          : "Tap to choose a CSV file";
+
+        const dropzoneHint = isDesktop
+          ? "or click to choose. Up to 10 MB."
+          : "Up to 10 MB.";
+
         return (
           <>
             {step.refused === undefined ? null : (
               <Banner role="alert" title={step.refused} variant="error" />
             )}
             <div
-              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:hidden"
+              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:py-6"
               data-dragging={dragging ? "" : undefined}
               data-invalid={step.refused === undefined ? undefined : ""}
               onDragLeave={(event) => {
@@ -526,27 +539,26 @@ export const ImportSuppressionsDialog = ({
                 aria-hidden="true"
                 className="pointer-events-none size-7 text-kumo-subtle"
               />
-              <p className="pointer-events-none mt-3 text-base font-medium text-kumo-strong">
-                Drop a CSV file here
+              <p
+                className="pointer-events-none mt-3 text-base font-medium text-kumo-strong"
+                id={dropzoneLabelId}
+              >
+                {dropzoneLabel}
               </p>
               <p
                 className="pointer-events-none text-sm text-kumo-subtle"
                 id={dropzoneHintId}
               >
-                or click to choose. Up to 10 MB.
+                {dropzoneHint}
               </p>
               <button
                 aria-describedby={dropzoneHintId}
-                aria-label="Drop a CSV file here"
+                aria-labelledby={dropzoneLabelId}
                 className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus"
                 onClick={() => picker.current?.click()}
                 type="button"
               />
             </div>
-            <p className="text-base text-pretty text-kumo-default sm:hidden">
-              Choose the CSV file exported from the tool you used before, up to
-              10 MB.
-            </p>
             <p className="text-sm text-pretty text-kumo-subtle">
               Mailquilt uses the column named {EMAIL_HEADER_EXAMPLES}, or else
               the first column of addresses. You can change it once the file is

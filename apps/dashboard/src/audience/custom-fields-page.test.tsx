@@ -551,4 +551,39 @@ describe("Custom fields page", () => {
       within(errorDialog).findByText(/Couldn’t check whether any segments/u)
     ).resolves.toBeTruthy();
   });
+
+  it("shows constraint hints for text and date custom fields in the add dialog", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(
+      within(dialog).getByText("Text values can be up to 500 characters.")
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(dialog).getByRole("combobox", { name: "Field type" })
+    );
+    const dateOption = await screen.findByRole("option", { name: "Date" });
+
+    fireEvent.pointerDown(dateOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(dateOption, { pointerType: "mouse" });
+    fireEvent.click(dateOption);
+
+    await expect(
+      within(dialog).findByText("Dates must use YYYY-MM-DD format.")
+    ).resolves.toBeTruthy();
+  });
 });

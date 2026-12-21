@@ -166,7 +166,11 @@ describe("Segment builder pages", () => {
     await expect(
       screen.findByText("ada@lovelace.example")
     ).resolves.toBeDefined();
-    expect(screen.getByText("1 emailable (subscribed)")).toBeDefined();
+    expect(
+      screen.getByText(
+        "1 emailable (subscribed to at least one list; excludes suppressed and opted-out)"
+      )
+    ).toBeDefined();
     expect(screen.getByText("1 of 25 rules (max depth 2)")).toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -819,5 +823,184 @@ describe("Segment builder pages", () => {
     await screen.findByLabelText("Event name");
 
     expect(webhookRequests).toBe(0);
+  });
+
+  it("focuses the segment name input when saving without a name", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    const nameInput = screen.getByLabelText("Name");
+
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it("focuses the first invalid event input when saving with invalid event rules", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Event check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const eventNameInput = screen.getByLabelText("Event name");
+
+    fireEvent.change(eventNameInput, { target: { value: "Bad Event!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(eventNameInput);
+    });
+  });
+
+  it("focuses a non-empty invalid days rule when saving", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Invalid days check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Last opened" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Last opened" }));
+
+    const daysInput = screen.getByLabelText("Days");
+
+    fireEvent.change(daysInput, { target: { value: "4000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(daysInput.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(daysInput);
+    });
+  });
+
+  it("focuses an empty tag picker rule when saving", async () => {
+    server.use(...mockBuilderEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Empty tag check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Tag" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Tag" }));
+
+    const tagPicker = screen.getByRole("button", { name: "Tag" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(tagPicker.dataset.invalid).toBe("");
+      expect(document.activeElement).toBe(tagPicker);
+    });
+  });
+
+  it("focuses an earlier invalid non-event rule before a later invalid event rule", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "DOM order check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Last opened" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Last opened" }));
+
+    const daysInput = screen.getByLabelText("Days");
+
+    fireEvent.change(daysInput, { target: { value: "4000" } });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("combobox", { name: "Search attribute" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+
+    const attributeButtons = screen.getAllByRole("button", {
+      name: "Attribute",
+    });
+
+    fireEvent.click(attributeButtons[1] ?? document.body);
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const eventNameInput = screen.getByLabelText("Event name");
+
+    fireEvent.change(eventNameInput, { target: { value: "Bad Event!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(daysInput.getAttribute("aria-invalid")).toBe("true");
+      expect(eventNameInput.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(daysInput);
+    });
+  });
+
+  it("renders a single Save segment button at the bottom of the form on narrow viewports", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    try {
+      server.use(...mockBuilderEndpoints());
+
+      renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+      await screen.findByText("ada@lovelace.example");
+
+      const saveButtons = screen.getAllByRole("button", {
+        name: "Save segment",
+      });
+
+      expect(saveButtons).toHaveLength(1);
+      expect(saveButtons[0]?.closest(".mq-form-end")).not.toBeNull();
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
   });
 });

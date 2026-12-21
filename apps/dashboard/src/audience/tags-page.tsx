@@ -38,12 +38,42 @@ import {
   useUpdateTag,
 } from "./audience-api.ts";
 import { formatCount, formatDay } from "./format.ts";
+import { LabeledSelect } from "./labeled-select.tsx";
 import { SegmentImpactNotice } from "./segment-impact-notice.tsx";
 
 const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 48;
 const PHONE_ROW_HEIGHT = 68;
 const TAGS_LIST_MAX_HEIGHT = 560;
+
+type TagSort = "name" | "count";
+
+const TAG_SORT_OPTIONS: readonly TagSort[] = ["name", "count"];
+
+const TAG_SORT_LABELS: Record<TagSort, string> = {
+  count: "Most contacts",
+  name: "Name (A–Z)",
+};
+
+const compareTags = (left: Tag, right: Tag, sort: TagSort) => {
+  if (sort === "count" && left.contactCount !== right.contactCount) {
+    return right.contactCount - left.contactCount;
+  }
+
+  const nameOrder = left.name.localeCompare(right.name, undefined, {
+    sensitivity: "base",
+  });
+
+  if (nameOrder !== 0) {
+    return nameOrder;
+  }
+
+  if (left.id < right.id) {
+    return -1;
+  }
+
+  return left.id > right.id ? 1 : 0;
+};
 
 const TagNameForm = Schema.Struct({ name: TagName });
 
@@ -562,6 +592,8 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
   const renaming = useDialog();
   const deleting = useDialog();
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<TagSort>("name");
+  const [unusedOnly, setUnusedOnly] = useState(false);
   const [activeTag, setActiveTag] = useState<Tag | undefined>();
   const newTagButton = useRef<HTMLButtonElement>(null);
   const rowTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -570,18 +602,32 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
   const tagLimitToast = useProblemToast("tags-limit", tags.data?.length ?? 0);
 
   const normalizedSearch = search.trim().toLowerCase();
+  const hasFilters = normalizedSearch !== "" || unusedOnly;
+
+  const unusedCount = useMemo(
+    () => (tags.data ?? []).filter((tag) => tag.contactCount === 0).length,
+    [tags.data]
+  );
 
   const filteredTags = useMemo(() => {
     const all = tags.data ?? [];
 
-    if (normalizedSearch === "") {
-      return all;
-    }
+    const visible = all.filter((tag) => {
+      if (unusedOnly && tag.contactCount !== 0) {
+        return false;
+      }
 
-    return all.filter((tag) =>
-      tag.name.toLowerCase().includes(normalizedSearch)
-    );
-  }, [normalizedSearch, tags.data]);
+      if (normalizedSearch === "") {
+        return true;
+      }
+
+      return tag.name.toLowerCase().includes(normalizedSearch);
+    });
+
+    visible.sort((left, right) => compareTags(left, right, sort));
+
+    return visible;
+  }, [normalizedSearch, sort, tags.data, unusedOnly]);
 
   if (loadingFirstTime(tags)) {
     return <PageAreaLoading label="Loading tags" />;
@@ -646,6 +692,20 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
       );
     }
 
+    const clearFiltersLabel = () => {
+      if (unusedOnly && normalizedSearch !== "") {
+        return "Clear filters";
+      }
+
+      return unusedOnly ? "Show all tags" : "Clear search";
+    };
+
+    const clearFilters = () => {
+      setSearch("");
+      setUnusedOnly(false);
+      searchInputRef.current?.focus();
+    };
+
     return (
       <>
         <Toolbar>
@@ -679,22 +739,54 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
               )}
             </div>
           </search>
+          <LabeledSelect
+            aria-label="Sort tags"
+            className="max-sm:flex-1 sm:min-w-44"
+            onValueChange={(value) => {
+              const nextSort = TAG_SORT_OPTIONS.find((item) => item === value);
+
+              if (nextSort !== undefined) {
+                setSort(nextSort);
+              }
+            }}
+            renderValue={() => (
+              <span>
+                <span className="text-kumo-subtle">Sort </span>
+                {TAG_SORT_LABELS[sort]}
+              </span>
+            )}
+            value={sort}
+          >
+            {TAG_SORT_OPTIONS.map((option) => (
+              <LabeledSelect.Option key={option} value={option}>
+                {TAG_SORT_LABELS[option]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+          <Button
+            aria-pressed={unusedOnly}
+            onClick={() => setUnusedOnly((current) => !current)}
+            type="button"
+            variant={unusedOnly ? "primary" : "secondary"}
+          >
+            Unused ({formatCount(unusedCount)})
+          </Button>
         </Toolbar>
         <TableRegion bordered label="Tags">
           {filteredTags.length === 0 ? (
             <EmptyState
               actions={
-                <Button
-                  onClick={() => {
-                    setSearch("");
-                    searchInputRef.current?.focus();
-                  }}
-                  variant="secondary"
-                >
-                  Clear search
-                </Button>
+                hasFilters ? (
+                  <Button onClick={clearFilters} variant="secondary">
+                    {clearFiltersLabel()}
+                  </Button>
+                ) : undefined
               }
-              description="Try a different search term or clear the filter."
+              description={
+                unusedOnly && normalizedSearch === ""
+                  ? "Every tag is currently used by at least one contact."
+                  : "Try a different search term or clear the filter."
+              }
               title="No matching tags"
             />
           ) : (
@@ -714,7 +806,11 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
       actions={
         tags.data === undefined || tags.data.length === 0 ? undefined : newTag
       }
-      description="Group contacts by what you know about them. Tags don’t affect list subscriptions."
+      description={
+        tags.data === undefined
+          ? "Group contacts by what you know about them. Tags don’t affect list subscriptions."
+          : `Group contacts by what you know about them. Tags don’t affect list subscriptions. ${formatCount(tags.data.length)} of ${formatCount(MAX_TAGS_PER_ORGANIZATION)} used.`
+      }
       title="Tags"
       titleDetail={
         tags.data === undefined || tags.data.length === 0

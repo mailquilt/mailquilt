@@ -310,4 +310,83 @@ describe("tags page", () => {
         .getAttribute("href")
     ).toBe(`/segments/${segment.id}`);
   });
+
+  it("shows the tag usage count, sorts by most contacts, and filters to unused tags", async () => {
+    const unused = makeTag(2, { contactCount: 0, name: "Alpha unused" });
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP, WHOLESALE, unused])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    const table = await screen.findByRole("table", { name: "Tags" });
+
+    expect(screen.getByText(/3 of 500 used/u)).toBeTruthy();
+    expect(
+      within(table)
+        .getAllByRole("link")
+        .map((node) => node.textContent)
+    ).toStrictEqual(["Alpha unused", "VIP customer", "Wholesale"]);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Sort tags" }));
+
+    const mostContacts = await screen.findByRole("option", {
+      name: "Most contacts",
+    });
+
+    fireEvent.pointerDown(mostContacts, { pointerType: "mouse" });
+    fireEvent.pointerUp(mostContacts, { pointerType: "mouse" });
+    fireEvent.click(mostContacts);
+
+    await waitFor(() => {
+      expect(
+        within(table)
+          .getAllByRole("link")
+          .map((node) => node.textContent)
+      ).toStrictEqual(["VIP customer", "Wholesale", "Alpha unused"]);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Unused (1)" }));
+
+    await waitFor(() => {
+      expect(
+        within(table)
+          .getAllByRole("link")
+          .map((node) => node.textContent)
+      ).toStrictEqual(["Alpha unused"]);
+    });
+  });
+
+  it("shows an empty state when filtering to unused tags and every tag is used", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP, WHOLESALE])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    await screen.findByRole("table", { name: "Tags" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Unused (0)" }));
+
+    await expect(screen.findByText("No matching tags")).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all tags" }));
+
+    await expect(
+      screen.findByRole("table", { name: "Tags" })
+    ).resolves.toBeTruthy();
+  });
 });

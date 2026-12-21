@@ -2162,6 +2162,7 @@ aside.mq-frame {
   margin-right: 0.375rem;
   font-size: 0.875rem;
   font-weight: 600;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2222,10 +2223,16 @@ aside.mq-frame {
 }
 
 @media (max-width: 639px) {
+  :root[data-theme="mailquilt"] {
+    --mq-selbar-reach: 7rem;
+  }
+
   .mq-selbar {
     right: 0.75rem;
     bottom: max(0.75rem, env(safe-area-inset-bottom));
     left: 0.75rem;
+    flex-wrap: wrap;
+    row-gap: 0.375rem;
     transform: none;
   }
 
@@ -2240,7 +2247,8 @@ aside.mq-frame {
   }
 
   .mq-selbar-count {
-    flex: 1;
+    flex-basis: 100%;
+    padding-top: 0.125rem;
   }
 
   .mq-selbar-button {

@@ -42,6 +42,7 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
 import { hasOrgRole } from "../organizations/roles.ts";
 import {
@@ -59,6 +60,7 @@ import { formatCount, formatDay } from "./format.ts";
 import {
   buildAttributeOptions,
   compileDraftDefinition,
+  compileDraftRule,
   countDraftRules,
   defaultRuleForAttribute,
   definitionToDraft,
@@ -81,6 +83,8 @@ import type {
 } from "./segment-summary.ts";
 
 const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
+
+const DESKTOP = "(min-width: 640px)";
 
 const BUILDER_SUBTITLE =
   "Evaluated live whenever you browse this segment or start a campaign.";
@@ -206,11 +210,13 @@ const saveSegmentFailureMessage = (error: Error) =>
 
 const PickerRuleValueControl = ({
   context,
+  invalid,
   kind,
   onChange,
   value,
 }: {
   context: SegmentContextData;
+  invalid: boolean;
   kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
   onChange: (value: string) => void;
   value: string;
@@ -241,6 +247,7 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         emptyMessage="No matching lists"
+        invalid={invalid}
         itemPlural="lists"
         itemSingular="list"
         label="List"
@@ -262,6 +269,7 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         emptyMessage="No matching tags"
+        invalid={invalid}
         itemPlural="tags"
         itemSingular="tag"
         label="Tag"
@@ -284,6 +292,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        invalid={invalid}
         label="Opt-out value"
         mode="single"
         onSelect={onChange}
@@ -303,6 +312,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        invalid={invalid}
         label="Address flag value"
         mode="single"
         onSelect={onChange}
@@ -321,6 +331,7 @@ const PickerRuleValueControl = ({
 
   return (
     <SearchablePicker
+      invalid={invalid}
       label="Boolean value"
       mode="single"
       onSelect={onChange}
@@ -335,10 +346,12 @@ const PickerRuleValueControl = ({
 
 const RuleValueControl = ({
   context,
+  invalid,
   onChange,
   rule,
 }: {
   context: SegmentContextData;
+  invalid: boolean;
   onChange: (value: string) => void;
   rule: DraftRule;
 }) => {
@@ -358,6 +371,7 @@ const RuleValueControl = ({
     return (
       <PickerRuleValueControl
         context={context}
+        invalid={invalid}
         kind={kind}
         onChange={onChange}
         value={rule.value}
@@ -365,12 +379,16 @@ const RuleValueControl = ({
     );
   }
 
+  const ariaInvalid = invalid || undefined;
+  const invalidRing = invalid ? " !ring-kumo-danger" : "";
+
   if (kind === "days") {
     return (
       <div className="flex items-center gap-2">
         <Input
+          aria-invalid={ariaInvalid}
           aria-label="Days"
-          className="h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+          className={`h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
           max={MAX_SEGMENT_RELATIVE_DAYS}
           min={1}
           onChange={(event) => onChange(event.target.value)}
@@ -388,8 +406,9 @@ const RuleValueControl = ({
   if (kind === "count" || kind === "number") {
     return (
       <Input
+        aria-invalid={ariaInvalid}
         aria-label="Value"
-        className="h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        className={`h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         min={kind === "count" ? 0 : undefined}
         onChange={(event) => onChange(event.target.value)}
         placeholder={kind === "count" ? "1" : "0"}
@@ -403,8 +422,9 @@ const RuleValueControl = ({
   if (kind === "date") {
     return (
       <Input
+        aria-invalid={ariaInvalid}
         aria-label="Date"
-        className="h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        className={`h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         onChange={(event) => onChange(event.target.value)}
         type="date"
         value={rule.value}
@@ -414,8 +434,9 @@ const RuleValueControl = ({
 
   return (
     <Input
+      aria-invalid={ariaInvalid}
       aria-label="Value"
-      className="h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg"
+      className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
       onChange={(event) => onChange(event.target.value)}
       placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
       type="text"
@@ -1105,10 +1126,23 @@ const RuleRow = ({
     );
   }
 
+  const ruleInvalid = showValidation && !compileDraftRule(rule, context).ok;
+
+  const isUnknownAttribute = rule.attribute.startsWith("field:")
+    ? !context.fields.some((field) => `field:${field.key}` === rule.attribute)
+    : !attributeOptions.some((option) => option.id === rule.attribute);
+
+  const hasValueControl =
+    valueInputKind(rule.attribute, rule.operator, context.fields) !== "none";
+
+  const attributeInvalid =
+    ruleInvalid && (isUnknownAttribute || !hasValueControl);
+
   return (
     <div className="relative flex flex-col items-stretch gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
       <SearchablePicker
         emptyMessage="No matching attributes"
+        invalid={attributeInvalid}
         itemPlural="attributes"
         itemSingular="attribute"
         label="Attribute"
@@ -1141,6 +1175,7 @@ const RuleRow = ({
 
       <RuleValueControl
         context={context}
+        invalid={ruleInvalid && !isUnknownAttribute}
         onChange={(value) => onChange({ ...rule, value })}
         rule={rule}
       />
@@ -1324,7 +1359,7 @@ const MatchingContactsCard = ({
   } else if (preview.isFetching && preview.data === undefined) {
     subtitle = "Evaluating…";
   } else if (preview.data !== undefined) {
-    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed)`;
+    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
   }
 
   const body = () => {
@@ -1445,6 +1480,14 @@ const MatchingContactsCard = ({
   );
 };
 
+const focusFirstInvalidControl = (form: HTMLFormElement) => {
+  const firstInvalid = form.querySelector<HTMLElement>(
+    '[aria-invalid="true"]:not(:disabled), [data-invalid]:not(:disabled)'
+  );
+
+  firstInvalid?.focus();
+};
+
 const SegmentBuilderView = ({
   context,
   eventNameSuggestions,
@@ -1459,6 +1502,7 @@ const SegmentBuilderView = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const create = useCreateSegment(organization.id);
+  const isDesktop = useMediaQuery(DESKTOP);
 
   const update = useUpdateSegment(
     organization.id,
@@ -1467,6 +1511,8 @@ const SegmentBuilderView = ({
 
   const deleting = useDialog();
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const nameInputId = useId();
   const formId = useId();
 
@@ -1479,7 +1525,17 @@ const SegmentBuilderView = ({
   );
 
   const [validationError, setValidationError] = useState<string | undefined>();
+  const [nameInvalid, setNameInvalid] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
+  const [invalidSubmitCount, setInvalidSubmitCount] = useState(0);
+
+  useEffect(() => {
+    if (invalidSubmitCount === 0 || formRef.current === null) {
+      return;
+    }
+
+    focusFirstInvalidControl(formRef.current);
+  }, [invalidSubmitCount]);
 
   const totalRules = countDraftRules(draft);
   const canAddMore = totalRules < MAX_SEGMENT_PREDICATES;
@@ -1659,14 +1715,18 @@ const SegmentBuilderView = ({
     const parsedName = decodeSegmentName(name);
 
     if (parsedName._tag === "None") {
+      setNameInvalid(true);
       setValidationError(
         name.trim() === ""
           ? "Enter a segment name."
           : `Use at most ${MAX_SEGMENT_NAME_LENGTH} characters for the segment name.`
       );
+      nameInputRef.current?.focus();
 
       return;
     }
+
+    setNameInvalid(false);
 
     if (!compiled.ok) {
       setShowValidation(true);
@@ -1675,6 +1735,7 @@ const SegmentBuilderView = ({
           ? "Fix the highlighted event rules before saving this segment."
           : compiled.error
       );
+      setInvalidSubmitCount((count) => count + 1);
 
       return;
     }
@@ -1713,40 +1774,42 @@ const SegmentBuilderView = ({
     validationError ??
     (apiError === null ? undefined : saveSegmentFailureMessage(apiError));
 
+  const saveButton = (
+    <Button aria-busy={busy} form={formId} type="submit" variant="primary">
+      {busy ? "Saving…" : "Save segment"}
+    </Button>
+  );
+
+  const headerActions =
+    segment === undefined && !isDesktop ? undefined : (
+      <>
+        {segment === undefined ? null : (
+          <>
+            <LinkButton
+              href={`/campaigns/new?segmentId=${segment.id}`}
+              variant="secondary"
+            >
+              Use in campaign
+            </LinkButton>
+            <Button
+              onClick={() => deleting.setOpen(true)}
+              ref={deleteButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              Delete
+            </Button>
+          </>
+        )}
+        {isDesktop ? saveButton : null}
+      </>
+    );
+
   return (
     <PageFrame>
       <div className="mq-capped flex flex-col gap-5">
         <PageHeader
-          actions={
-            <>
-              {segment === undefined ? null : (
-                <>
-                  <LinkButton
-                    href={`/campaigns/new?segmentId=${segment.id}`}
-                    variant="secondary"
-                  >
-                    Use in campaign
-                  </LinkButton>
-                  <Button
-                    onClick={() => deleting.setOpen(true)}
-                    ref={deleteButtonRef}
-                    type="button"
-                    variant="secondary"
-                  >
-                    Delete
-                  </Button>
-                </>
-              )}
-              <Button
-                aria-busy={busy}
-                form={formId}
-                type="submit"
-                variant="primary"
-              >
-                {busy ? "Saving…" : "Save segment"}
-              </Button>
-            </>
-          }
+          actions={headerActions}
           crumbs={CRUMBS}
           description={BUILDER_SUBTITLE}
           title={headingTitle}
@@ -1758,6 +1821,7 @@ const SegmentBuilderView = ({
           id={formId}
           noValidate
           onSubmit={handleSave}
+          ref={formRef}
         >
           {errorBanner === undefined ? null : (
             <Banner role="alert" title={errorBanner} variant="error" />
@@ -1774,6 +1838,7 @@ const SegmentBuilderView = ({
                   Name
                 </label>
                 <Input
+                  aria-invalid={nameInvalid || undefined}
                   aria-labelledby={`${nameInputId}-label`}
                   autoComplete="off"
                   className="h-9 max-w-xs flex-1 text-sm max-sm:text-lg pointer-coarse:text-lg"
@@ -1781,9 +1846,11 @@ const SegmentBuilderView = ({
                   maxLength={MAX_SEGMENT_NAME_LENGTH}
                   onChange={(event) => {
                     setName(event.target.value);
+                    setNameInvalid(false);
                     setValidationError(undefined);
                   }}
                   placeholder="Active wholesale readers"
+                  ref={nameInputRef}
                   type="text"
                   value={name}
                 />
@@ -1880,6 +1947,7 @@ const SegmentBuilderView = ({
               </div>
             </LayerCard.Primary>
           </LayerCard>
+          {isDesktop ? null : <div className="mq-form-end">{saveButton}</div>}
         </form>
 
         <MatchingContactsCard
