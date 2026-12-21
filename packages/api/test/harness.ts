@@ -37,7 +37,6 @@ import type {
   Captcha,
   DeploymentMode,
   MailgunProvider,
-  MailtrapProvider,
   PasswordBreachChecker,
   PostmarkProvider,
   Queue,
@@ -60,7 +59,6 @@ import type {
   CloudflareDnsOutbox,
   InMemoryStorage,
   MailgunOutbox,
-  MailtrapOutbox,
   PostmarkOutbox,
   SendGridOutbox,
   SesOutbox,
@@ -76,7 +74,6 @@ import {
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
   RecordingMailgunProviderLive,
-  RecordingMailtrapProviderLive,
   RecordingPostmarkProviderLive,
   RecordingSendGridProviderLive,
   RecordingSesProviderLive,
@@ -154,8 +151,6 @@ type Fakes =
   | SesOutbox
   | MailgunProvider
   | MailgunOutbox
-  | MailtrapProvider
-  | MailtrapOutbox
   | PostmarkProvider
   | PostmarkOutbox
   | SendGridProvider
@@ -499,7 +494,6 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
-          RecordingMailtrapProviderLive,
           RecordingPostmarkProviderLive,
           RecordingSendGridProviderLive,
           RecordingCloudflareDnsLive,

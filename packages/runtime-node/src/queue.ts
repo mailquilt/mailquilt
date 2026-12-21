@@ -16,7 +16,6 @@ import type {
   IncomingWebhooks,
   Integrations,
   MailgunProvider,
-  MailtrapProvider,
   Organizations,
   PostmarkProvider,
   ProviderConnections,
@@ -737,7 +736,6 @@ type WorkerPorts =
   | IncomingWebhooks
   | Integrations
   | MailgunProvider
-  | MailtrapProvider
   | Organizations
   | PostmarkProvider
   | ProviderConnections

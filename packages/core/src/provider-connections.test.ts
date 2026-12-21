@@ -11,7 +11,6 @@ import { DateTime, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
-import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { Organizations } from "./organizations.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
 import {
@@ -134,7 +133,6 @@ const makeCorePorts = (
       takeSendSlot: () => Effect.die("unused"),
       update: () => Effect.die("unused"),
       updateMailgunWebhookConfig: () => Effect.die("unused"),
-      updateMailtrapWebhookConfig: () => Effect.die("unused"),
       updatePostmarkWebhookConfig: () => Effect.die("unused"),
       updateSendGridWebhookConfig: () => Effect.die("unused"),
       withCredentials: () => Effect.die("unused"),
@@ -145,12 +143,6 @@ const makeCorePorts = (
       verify: () => Effect.die("unused"),
     }),
     Layer.succeed(MailgunProvider, {
-      configureWebhooks: () => Effect.die("unused"),
-      inspect: () => Effect.die("unused"),
-      send: () => Effect.die("unused"),
-      verifyWebhook: () => Effect.die("unused"),
-    }),
-    Layer.succeed(MailtrapProvider, {
       configureWebhooks: () => Effect.die("unused"),
       inspect: () => Effect.die("unused"),
       send: () => Effect.die("unused"),

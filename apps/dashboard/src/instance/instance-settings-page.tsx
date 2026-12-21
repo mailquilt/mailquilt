@@ -226,7 +226,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
 
 const mailerFailureMessage = (
   failure: Error | null,
-  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark" | "sendgrid"
+  provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid"
 ) =>
   serverFailureMessage(
     failure,
@@ -247,7 +247,6 @@ const mailerFailureMessage = (
 const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
   if (
     result.provider === "mailgun" ||
-    result.provider === "mailtrap" ||
     result.provider === "postmark" ||
     result.provider === "sendgrid"
   ) {

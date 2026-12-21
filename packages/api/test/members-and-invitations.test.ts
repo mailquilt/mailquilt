@@ -1077,31 +1077,6 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-notifications-url":
-    {
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.mailtrapNotificationsUrl({
-          params: { organizationId, providerConnectionId },
-        }),
-      role: "admin",
-    },
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/setup":
-    {
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.configureMailtrapWebhooks({
-          params: { organizationId, providerConnectionId },
-        }),
-      role: "admin",
-    },
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/signing-secret":
-    {
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.saveMailtrapSigningSecret({
-          params: { organizationId, providerConnectionId },
-          payload: { webhookSigningSecret: Redacted.make("test-sign-aaaa") },
-        }),
-      role: "admin",
-    },
   "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
     {
       call: (client, { organizationId }) =>

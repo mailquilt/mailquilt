@@ -57,12 +57,6 @@ const MAILGUN_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/mailgun-webhooks
 
 const MAILGUN_SIGNING_KEY_URL = `${CONNECTIONS}/:providerConnectionId/mailgun-webhooks/signing-key`;
 
-const MAILTRAP_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/mailtrap-notifications-url`;
-
-const MAILTRAP_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/mailtrap-webhooks/setup`;
-
-const MAILTRAP_SIGNING_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/mailtrap-webhooks/signing-secret`;
-
 const POSTMARK_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/postmark-notifications-url`;
 
 const POSTMARK_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/setup`;
@@ -134,36 +128,6 @@ const MAILGUN_MANUAL = {
 
 const MAILGUN_ADDRESS =
   "https://mail.acme.example/api/webhooks/mailgun?token=1.mg.sig";
-
-const MAILTRAP_CONFIGURED = {
-  createdAt: "2026-12-20T09:00:00.000Z",
-  defaultForCampaigns: true,
-  defaultForTransactional: true,
-  emailsPerMinute: null,
-  from: { email: "news@mt.acme.example", name: "Acme News" },
-  id: "pcn_01h455vb4pex5vsknk084sn02z",
-  mailtrap: {
-    domainId: 42,
-    stream: "bulk",
-    webhookConfigured: true,
-  },
-  name: "Mailtrap Bulk",
-  provider: "mailtrap",
-};
-
-const MAILTRAP_MANUAL = {
-  ...MAILTRAP_CONFIGURED,
-  id: "pcn_01h455vb4pex5vsknk084sn02y",
-  mailtrap: {
-    domainId: null,
-    stream: "transactional",
-    webhookConfigured: false,
-  },
-  name: "Mailtrap SendOnly",
-};
-
-const MAILTRAP_ADDRESS =
-  "https://mail.acme.example/api/webhooks/mailtrap?token=1.mt.sig";
 
 const SENDGRID_CONFIGURED = {
   createdAt: "2026-12-20T09:00:00.000Z",
@@ -314,7 +278,7 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     renderBounces(POSTMARK.id);
 
     await screen.findByRole("heading", {
-      name: "This page is for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid connections",
+      name: "This page is for Amazon SES, Mailgun, Postmark, and SendGrid connections",
     });
 
     expect(asked).toBeFalsy();
@@ -460,85 +424,6 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     await screen.findByText("Saved Mailgun HTTP webhook signing key");
     expect(savedPayload).toStrictEqual({
       httpSigningKey: "test-sign-aaaa",
-    });
-  });
-
-  it("shows configured Mailtrap webhook status without fetching URL and re-creates webhook on demand", async () => {
-    let urlCalls = 0;
-    let setupCalls = 0;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([MAILTRAP_CONFIGURED])),
-      http.get(MAILTRAP_ADDRESS_URL, () => {
-        urlCalls += 1;
-
-        return HttpResponse.json({ url: MAILTRAP_ADDRESS });
-      }),
-      http.post(MAILTRAP_SETUP_URL, () => {
-        setupCalls += 1;
-
-        return HttpResponse.json({
-          eventsConfigured: ["bounce", "soft_bounce", "spam_complaint"],
-          reason: null,
-          webhookConfigured: true,
-        });
-      })
-    );
-
-    renderBounces(MAILTRAP_CONFIGURED.id);
-
-    await screen.findByText("Webhook configured (Bulk stream)");
-    expect(screen.getByText("HMAC-SHA256 verified")).toBeTruthy();
-    expect(urlCalls).toBe(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Re-create webhook" }));
-
-    await screen.findByText("Mailtrap webhooks configured (Bulk stream)");
-    expect(setupCalls).toBe(1);
-  });
-
-  it("shows manual Mailtrap webhook setup, reveals masked URL, and saves signing secret", async () => {
-    let savedPayload: unknown;
-
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([MAILTRAP_MANUAL])),
-      http.get(MAILTRAP_ADDRESS_URL, () =>
-        HttpResponse.json({ url: MAILTRAP_ADDRESS })
-      ),
-      http.put(MAILTRAP_SIGNING_SECRET_URL, async ({ request }) => {
-        savedPayload = await request.json();
-
-        return HttpResponse.json({
-          ...MAILTRAP_MANUAL,
-          mailtrap: { ...MAILTRAP_MANUAL.mailtrap, webhookConfigured: true },
-        });
-      })
-    );
-
-    renderBounces(MAILTRAP_MANUAL.id);
-
-    await screen.findByRole("heading", { name: "Manual webhook setup" });
-    expect(screen.getByText("Send-only token")).toBeTruthy();
-    expect(document.body.textContent).not.toContain(MAILTRAP_ADDRESS);
-
-    fireEvent.click(screen.getByRole("button", { name: "Show the address" }));
-    await expect(screen.findByText(MAILTRAP_ADDRESS)).resolves.toBeTruthy();
-
-    fireEvent.change(
-      screen.getByLabelText("Mailtrap webhook signing secret", {
-        selector: "input",
-      }),
-      { target: { value: "test-sign-aaaa" } }
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save signing secret" })
-    );
-
-    await screen.findByText("Saved Mailtrap webhook signing secret");
-    expect(savedPayload).toStrictEqual({
-      webhookSigningSecret: "test-sign-aaaa",
     });
   });
 

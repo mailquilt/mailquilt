@@ -67,7 +67,6 @@ import { DeploymentMode } from "./deployment-mode.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { verifySignupAddress } from "./integrations.ts";
 import type { MailgunProvider } from "./mailgun-provider.ts";
-import type { MailtrapProvider } from "./mailtrap-provider.ts";
 import {
   Organizations,
   requireOrganizationNotSuspended,
@@ -1548,7 +1547,6 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           | SmtpProvider
           | SesProvider
           | MailgunProvider
-          | MailtrapProvider
           | PostmarkProvider
           | SendGridProvider
         > = Option.match(currentConnection, {

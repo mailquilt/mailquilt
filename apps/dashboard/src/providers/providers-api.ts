@@ -1,8 +1,6 @@
 import type {
   MailgunCredentials,
   MailgunRegion,
-  MailtrapCredentials,
-  MailtrapStream,
   OrganizationId,
   PostmarkCredentials,
   PostmarkStreamType,
@@ -43,11 +41,6 @@ interface MailgunAccountPayload {
   readonly region: MailgunRegion;
 }
 
-interface MailtrapAccountPayload {
-  readonly domainId?: number | null;
-  readonly stream: MailtrapStream;
-}
-
 interface PostmarkAccountPayload {
   readonly messageStream: string;
   readonly streamType: PostmarkStreamType;
@@ -84,12 +77,6 @@ export type ConnectionToSave =
       readonly provider: "mailgun";
       readonly mailgun: MailgunAccountPayload;
       readonly credentials?: typeof MailgunCredentials.Type;
-      readonly autoConfigureWebhook?: boolean;
-    })
-  | (ConnectionBasics & {
-      readonly provider: "mailtrap";
-      readonly mailtrap: MailtrapAccountPayload;
-      readonly credentials?: typeof MailtrapCredentials.Type;
       readonly autoConfigureWebhook?: boolean;
     })
   | (ConnectionBasics & {
@@ -239,25 +226,6 @@ const newConnectionPayload = (connection: ConnectionToSave) => {
       : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
   }
 
-  if (connection.provider === "mailtrap") {
-    if (connection.credentials === undefined) {
-      return;
-    }
-
-    const base = {
-      credentials: connection.credentials,
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      mailtrap: connection.mailtrap,
-      name: connection.name,
-      provider: "mailtrap" as const,
-    };
-
-    return connection.autoConfigureWebhook === undefined
-      ? base
-      : { ...base, autoConfigureWebhook: connection.autoConfigureWebhook };
-  }
-
   if (connection.provider === "postmark") {
     if (connection.credentials === undefined) {
       return;
@@ -310,20 +278,6 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
       mailgun: connection.mailgun,
       name: connection.name,
       provider: "mailgun" as const,
-    };
-
-    return connection.credentials === undefined
-      ? base
-      : { ...base, credentials: connection.credentials };
-  }
-
-  if (connection.provider === "mailtrap") {
-    const base = {
-      emailsPerMinute: connection.emailsPerMinute,
-      from: connection.from,
-      mailtrap: connection.mailtrap,
-      name: connection.name,
-      provider: "mailtrap" as const,
     };
 
     return connection.credentials === undefined
@@ -499,13 +453,6 @@ export type InspectConnectionInput =
         readonly region: MailgunRegion;
       };
       readonly provider: "mailgun";
-    }
-  | {
-      readonly credentials: typeof MailtrapCredentials.Type;
-      readonly mailtrap: {
-        readonly stream: MailtrapStream;
-      };
-      readonly provider: "mailtrap";
     }
   | {
       readonly credentials: typeof PostmarkCredentials.Type;
@@ -688,79 +635,6 @@ export const useSaveMailgunSigningKey = (
         client.providerConnections.saveMailgunSigningKey({
           params: { organizationId, providerConnectionId },
           payload: { httpSigningKey },
-        })
-      ),
-    onSuccess: (saved) =>
-      changeConnections((connections) =>
-        connections.map((connection) =>
-          connection.id === saved.id ? saved : connection
-        )
-      ),
-  });
-};
-
-/** The permanent signed webhook URL for a Mailtrap Provider Connection. */
-export const useMailtrapNotificationsUrl = (
-  organizationId: OrganizationId,
-  providerConnectionId: ProviderConnectionId,
-  { enabled = true }: { readonly enabled?: boolean } = {}
-) =>
-  useQuery({
-    enabled,
-    queryFn: ({ signal }) =>
-      callApi(
-        (client) =>
-          client.providerConnections.mailtrapNotificationsUrl({
-            params: { organizationId, providerConnectionId },
-          }),
-        signal
-      ),
-    queryKey: [
-      ...connectionsKey(organizationId),
-      providerConnectionId,
-      "mailtrap-notifications-url",
-    ],
-    retry: retryUnlessSignedOut,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-
-/** Automatically configures Mailtrap bounce and complaint webhooks. */
-export const useConfigureMailtrapWebhooks = (
-  organizationId: OrganizationId,
-  providerConnectionId: ProviderConnectionId
-) => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: () =>
-      callApi((client) =>
-        client.providerConnections.configureMailtrapWebhooks({
-          params: { organizationId, providerConnectionId },
-        })
-      ),
-    onSuccess: (result) => {
-      if (result.webhookConfigured) {
-        void queryClient.invalidateQueries({
-          queryKey: connectionsKey(organizationId),
-        });
-      }
-    },
-  });
-};
-
-/** Manually saves a Mailtrap webhook signing secret for a send-only API token. */
-export const useSaveMailtrapSigningSecret = (
-  organizationId: OrganizationId,
-  providerConnectionId: ProviderConnectionId
-) => {
-  const changeConnections = useChangeConnections(organizationId);
-
-  return useMutation({
-    mutationFn: (webhookSigningSecret: Redacted.Redacted<string>) =>
-      callApi((client) =>
-        client.providerConnections.saveMailtrapSigningSecret({
-          params: { organizationId, providerConnectionId },
-          payload: { webhookSigningSecret },
         })
       ),
     onSuccess: (saved) =>

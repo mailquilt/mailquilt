@@ -41,12 +41,6 @@ export {
 } from "./mailgun-outbox.ts";
 
 export {
-  RECORDING_MAILTRAP_SIGNING_SECRET,
-  RecordingMailtrapProviderLive,
-  MailtrapOutbox,
-} from "./mailtrap-outbox.ts";
-
-export {
   PostmarkOutbox,
   RecordingPostmarkProviderLive,
 } from "./postmark-outbox.ts";

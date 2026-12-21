@@ -525,14 +525,6 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
-  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-notifications-url":
-    {
-      access: "session-only",
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.mailtrapNotificationsUrl({
-          params: { organizationId, providerConnectionId },
-        }),
-    },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-notifications-url":
     {
       access: "session-only",
@@ -942,14 +934,6 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
-  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/setup":
-    {
-      access: "session-only",
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.configureMailtrapWebhooks({
-          params: { organizationId, providerConnectionId },
-        }),
-    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/setup":
     {
       access: "session-only",
@@ -1245,15 +1229,6 @@ const ENDPOINT_AUTH_MATRIX = {
         client.providerConnections.saveMailgunSigningKey({
           params: { organizationId, providerConnectionId },
           payload: { httpSigningKey: Redacted.make("test-sign-aaaa") },
-        }),
-    },
-  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/signing-secret":
-    {
-      access: "session-only",
-      call: (client, { organizationId, providerConnectionId }) =>
-        client.providerConnections.saveMailtrapSigningSecret({
-          params: { organizationId, providerConnectionId },
-          payload: { webhookSigningSecret: Redacted.make("test-sign-aaaa") },
         }),
     },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":

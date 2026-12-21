@@ -66,11 +66,10 @@ const ONE_HUNDRED = 100;
  * complaints.
  */
 export const isFeedbackCapableProvider = (
-  provider: "smtp" | "ses" | "mailgun" | "mailtrap" | "postmark" | "sendgrid"
+  provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid"
 ) =>
   provider === "ses" ||
   provider === "mailgun" ||
-  provider === "mailtrap" ||
   provider === "postmark" ||
   provider === "sendgrid";
 
