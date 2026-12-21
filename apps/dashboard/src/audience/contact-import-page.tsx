@@ -8,6 +8,8 @@ import {
   Switch,
 } from "@cloudflare/kumo";
 import {
+  buildPlatformDispositionIndex,
+  classifyMailchimpFileName,
   detectPlatformColumnRoles,
   MAX_CSV_IMPORT_BYTES,
   MAX_CSV_IMPORT_LISTS,
@@ -357,28 +359,146 @@ const dispositionChipFor = (disposition: ContactImportRowDisposition) => {
   return { label: "Non-subscribed", tone: "muted" } satisfies StatusChipSpec;
 };
 
-const mailchimpFileDescription = (
-  disposition: ContactImportRowDisposition,
+const statusColumnIndicesFor = (job: ContactImport) => {
+  const result = new Set<number>();
+
+  if (job.sourcePlatform === "csv") {
+    return result;
+  }
+
+  const index = buildPlatformDispositionIndex(job.headers);
+
+  if (job.sourcePlatform === "mailchimp") {
+    if (
+      job.sourceFiles.length === 0 &&
+      (job.filename === null ||
+        classifyMailchimpFileName(job.filename) === null) &&
+      index.statusCol >= 0
+    ) {
+      result.add(index.statusCol);
+    }
+
+    return result;
+  }
+
+  if (job.sourcePlatform === "substack") {
+    if (index.emailDisabledCol >= 0) {
+      result.add(index.emailDisabledCol);
+    } else if (index.activeSubscriptionCol >= 0) {
+      result.add(index.activeSubscriptionCol);
+    }
+
+    return result;
+  }
+
+  if (job.sourcePlatform === "sendy") {
+    for (const column of [
+      index.statusCol,
+      index.complainedCol,
+      index.bouncedCol,
+      index.unsubscribedCol,
+    ]) {
+      if (column >= 0) {
+        result.add(column);
+      }
+    }
+
+    return result;
+  }
+
+  if (index.statusCol >= 0) {
+    result.add(index.statusCol);
+  }
+
+  return result;
+};
+
+const subscribedCopyFor = (
   rowCount: number,
-  detectedTagCount: number
+  selectedListCount: number,
+  detectedTagCount = 0
 ) => {
   const rows = formatRows(rowCount);
 
+  const tagSuffix =
+    detectedTagCount > 0
+      ? ` and attach ${formatCount(detectedTagCount)} ${detectedTagCount === 1 ? "tag" : "tags"} from TAGS`
+      : "";
+
+  if (selectedListCount > 0) {
+    const listWord = selectedListCount === 1 ? "list" : "lists";
+
+    return {
+      chip: { label: "Subscribed", tone: "ok" } satisfies StatusChipSpec,
+      description: `${rows} will subscribe to your selected ${listWord}${tagSuffix}.`,
+    };
+  }
+
+  return {
+    chip: { label: "Contacts only", tone: "muted" } satisfies StatusChipSpec,
+    description: `${rows} will be imported as contacts without subscribing to a list${tagSuffix}.`,
+  };
+};
+
+const unsubscribedCopyFor = (
+  rowCount: number,
+  selectedListCount: number,
+  optOutUnsubscribed: boolean
+) => {
+  const rows = formatRows(rowCount);
+
+  if (selectedListCount > 0) {
+    const listWord = selectedListCount === 1 ? "list" : "lists";
+
+    return {
+      chip: { label: "Unsubscribed", tone: "muted" } satisfies StatusChipSpec,
+      description: optOutUnsubscribed
+        ? `${rows} will be recorded as unsubscribed on your selected ${listWord} and opted out across the organization so they are never emailed.`
+        : `${rows} will be recorded as unsubscribed on your selected ${listWord} so they are never emailed.`,
+    };
+  }
+
+  if (optOutUnsubscribed) {
+    return {
+      chip: { label: "Opted out", tone: "muted" } satisfies StatusChipSpec,
+      description: `${rows} will be recorded with an organization-wide opt-out so they are never emailed.`,
+    };
+  }
+
+  return {
+    chip: { label: "Not preserved", tone: "warn" } satisfies StatusChipSpec,
+    description: `${rows} will be imported as contacts without recording an unsubscribe or opt-out.`,
+  };
+};
+
+const mailchimpFileRowCopy = (
+  disposition: ContactImportRowDisposition,
+  rowCount: number,
+  detectedTagCount: number,
+  selectedListCount: number,
+  optOutUnsubscribed: boolean
+) => {
   if (disposition === "subscribed") {
-    return detectedTagCount > 0
-      ? `${rows} will subscribe to your selected list and attach ${formatCount(detectedTagCount)} ${detectedTagCount === 1 ? "tag" : "tags"} from TAGS.`
-      : `${rows} will subscribe to your selected list.`;
+    return subscribedCopyFor(rowCount, selectedListCount, detectedTagCount);
   }
 
   if (disposition === "unsubscribed") {
-    return `${rows} will be recorded as unsubscribed so they are never accidentally emailed.`;
+    return unsubscribedCopyFor(rowCount, selectedListCount, optOutUnsubscribed);
   }
+
+  const rows = formatRows(rowCount);
 
   if (disposition === "hard_bounce") {
-    return `${rows} will be added as permanent hard-bounce suppressions.`;
+    return {
+      chip: dispositionChipFor(disposition),
+      description: `${rows} will be added as permanent hard-bounce suppressions.`,
+    };
   }
 
-  return `${rows} will be imported as contacts without subscribing them to marketing lists.`;
+  return {
+    chip: dispositionChipFor(disposition),
+    description: `${rows} will be imported as contacts without subscribing them to marketing lists.`,
+  };
 };
 
 const StepUpload = ({
@@ -627,62 +747,110 @@ const StepUpload = ({
 const OptOutUnsubscribedRow = ({
   checked,
   disabled,
+  hasLists,
   onChange,
+  selectedListCount,
   unsubscribedCount,
 }: {
   readonly checked: boolean;
   readonly disabled: boolean;
+  readonly hasLists: boolean;
   readonly onChange: (next: boolean) => void;
+  readonly selectedListCount: number;
   readonly unsubscribedCount: number;
 }) => {
   const switchId = useId();
   const labelId = useId();
   const descId = useId();
 
+  const needsListWarning = selectedListCount === 0 && !checked;
+  const usingOptOutFallback = selectedListCount === 0 && checked;
+
+  const warningDescription = hasLists
+    ? "Without a target list, unsubscribed rows are imported as regular contacts unless organization-wide opt-out stays on or you select a target list below."
+    : "Without a target list, unsubscribed rows are imported as regular contacts unless organization-wide opt-out stays on.";
+
+  const fallbackDescription = hasLists
+    ? "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to record list-level unsubscribes instead."
+    : "No target list is available yet, so unsubscribed rows will be recorded as organization-wide opt-outs.";
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3">
-      <div className="min-w-48 flex-1">
-        <label
-          className="block text-sm font-semibold text-kumo-strong"
-          htmlFor={switchId}
-          id={labelId}
-        >
-          Also mark unsubscribed rows as organization-wide opt-out
-        </label>
-        <p className="mt-0.5 text-sm text-kumo-subtle" id={descId}>
-          Prevents these {formatCount(unsubscribedCount)}{" "}
-          {unsubscribedCount === 1 ? "address" : "addresses"} from receiving any
-          marketing campaign across all lists.
-        </p>
+    <div className="flex flex-col gap-3 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="min-w-48 flex-1">
+          <label
+            className="block text-sm font-semibold text-kumo-strong"
+            htmlFor={switchId}
+            id={labelId}
+          >
+            Also mark unsubscribed rows as organization-wide opt-out
+          </label>
+          <p className="mt-0.5 text-sm text-kumo-subtle" id={descId}>
+            Prevents these {formatCount(unsubscribedCount)}{" "}
+            {unsubscribedCount === 1 ? "address" : "addresses"} from receiving
+            any marketing campaign across all lists.
+          </p>
+        </div>
+        <Switch
+          aria-describedby={descId}
+          aria-labelledby={labelId}
+          checked={checked}
+          disabled={disabled}
+          id={switchId}
+          onCheckedChange={onChange}
+        />
       </div>
-      <Switch
-        aria-describedby={descId}
-        aria-labelledby={labelId}
-        checked={checked}
-        disabled={disabled}
-        id={switchId}
-        onCheckedChange={onChange}
-      />
+
+      {needsListWarning ? (
+        <Banner
+          description={warningDescription}
+          role="alert"
+          title="Unsubscribed rows won’t be recorded"
+          variant="alert"
+        />
+      ) : null}
+
+      {usingOptOutFallback ? (
+        <Banner
+          description={fallbackDescription}
+          title="Preserving unsubscribed rows via opt-out"
+        />
+      ) : null}
     </div>
   );
 };
 
 const PlatformFidelityCard = ({
   disabled,
+  hasLists,
   headingRef,
   job,
   onOptOutChange,
   optOutUnsubscribed,
+  selectedListCount,
 }: {
   readonly disabled: boolean;
+  readonly hasLists: boolean;
   readonly headingRef: React.Ref<HTMLHeadingElement>;
   readonly job: ContactImport;
   readonly onOptOutChange: (next: boolean) => void;
   readonly optOutUnsubscribed: boolean;
+  readonly selectedListCount: number;
 }) => {
   const platform = platformOptionFor(job.sourcePlatform);
   const summary = job.previewSummary;
   const suppressedTotal = summary.hardBounce + summary.complaint;
+
+  const subscribedCopy = subscribedCopyFor(
+    summary.subscribed,
+    selectedListCount
+  );
+
+  const unsubscribedCopy = unsubscribedCopyFor(
+    summary.unsubscribed,
+    selectedListCount,
+    optOutUnsubscribed
+  );
 
   if (job.sourcePlatform === "mailchimp" && job.sourceFiles.length > 0) {
     return (
@@ -702,7 +870,13 @@ const PlatformFidelityCard = ({
         <LayerCard.Primary className="gap-0 overflow-hidden p-0">
           <div className="divide-y divide-kumo-hairline">
             {job.sourceFiles.map((file) => {
-              const chip = dispositionChipFor(file.disposition);
+              const rowCopy = mailchimpFileRowCopy(
+                file.disposition,
+                file.rowCount,
+                summary.detectedTagCount,
+                selectedListCount,
+                optOutUnsubscribed
+              );
 
               return (
                 <div
@@ -714,14 +888,13 @@ const PlatformFidelityCard = ({
                       {file.name}
                     </p>
                     <p className="mt-0.5 text-sm text-kumo-subtle">
-                      {mailchimpFileDescription(
-                        file.disposition,
-                        file.rowCount,
-                        summary.detectedTagCount
-                      )}
+                      {rowCopy.description}
                     </p>
                   </div>
-                  <StatusChip label={chip.label} tone={chip.tone} />
+                  <StatusChip
+                    label={rowCopy.chip.label}
+                    tone={rowCopy.chip.tone}
+                  />
                 </div>
               );
             })}
@@ -730,7 +903,9 @@ const PlatformFidelityCard = ({
               <OptOutUnsubscribedRow
                 checked={optOutUnsubscribed}
                 disabled={disabled}
+                hasLists={hasLists}
                 onChange={onOptOutChange}
+                selectedListCount={selectedListCount}
                 unsubscribedCount={summary.unsubscribed}
               />
             ) : null}
@@ -763,11 +938,13 @@ const PlatformFidelityCard = ({
                   Active subscribers
                 </p>
                 <p className="mt-0.5 text-sm text-kumo-subtle">
-                  {formatRows(summary.subscribed)} will subscribe to your
-                  selected list.
+                  {subscribedCopy.description}
                 </p>
               </div>
-              <StatusChip label="Subscribed" tone="ok" />
+              <StatusChip
+                label={subscribedCopy.chip.label}
+                tone={subscribedCopy.chip.tone}
+              />
             </div>
           ) : null}
 
@@ -778,11 +955,13 @@ const PlatformFidelityCard = ({
                   Unsubscribed or disabled rows
                 </p>
                 <p className="mt-0.5 text-sm text-kumo-subtle">
-                  {formatRows(summary.unsubscribed)} keep their unsubscribed
-                  status so they are never emailed.
+                  {unsubscribedCopy.description}
                 </p>
               </div>
-              <StatusChip label="Unsubscribed" tone="muted" />
+              <StatusChip
+                label={unsubscribedCopy.chip.label}
+                tone={unsubscribedCopy.chip.tone}
+              />
             </div>
           ) : null}
 
@@ -836,7 +1015,9 @@ const PlatformFidelityCard = ({
             <OptOutUnsubscribedRow
               checked={optOutUnsubscribed}
               disabled={disabled}
+              hasLists={hasLists}
               onChange={onOptOutChange}
+              selectedListCount={selectedListCount}
               unsubscribedCount={summary.unsubscribed}
             />
           ) : null}
@@ -1024,8 +1205,7 @@ const StepMapping = ({
   const [selectedLists, setSelectedLists] = useState<readonly ListId[]>([]);
 
   const [optOutUnsubscribed, setOptOutUnsubscribed] = useState(
-    () =>
-      job.sourcePlatform === "mailchimp" && job.previewSummary.unsubscribed > 0
+    () => job.previewSummary.unsubscribed > 0
   );
 
   const [skipAddressVerification, setSkipAddressVerification] = useState(false);
@@ -1033,12 +1213,17 @@ const StepMapping = ({
   const listHeadingId = useId();
 
   const hasPlatformFidelityCard = job.sourcePlatform !== "csv";
+  const hasLists = lists.length > 0;
+  const statusColumns = useMemo(() => statusColumnIndicesFor(job), [job]);
 
   const matchedColumnCount = useMemo(
     () =>
-      Object.values(columnTargets).filter((target) => target !== SKIP_COLUMN)
-        .length,
-    [columnTargets]
+      job.headers.filter(
+        (_, index) =>
+          (columnTargets[index] ?? SKIP_COLUMN) !== SKIP_COLUMN ||
+          statusColumns.has(index)
+      ).length,
+    [columnTargets, job.headers, statusColumns]
   );
 
   const mappedEmailColumn = useMemo(() => {
@@ -1231,6 +1416,7 @@ const StepMapping = ({
       {hasPlatformFidelityCard ? (
         <PlatformFidelityCard
           disabled={start.isPending}
+          hasLists={hasLists}
           headingRef={headingRef}
           job={job}
           onOptOutChange={(next) => {
@@ -1238,6 +1424,7 @@ const StepMapping = ({
             setOptOutUnsubscribed(next);
           }}
           optOutUnsubscribed={optOutUnsubscribed}
+          selectedListCount={selectedLists.length}
         />
       ) : null}
 
@@ -1248,7 +1435,9 @@ const StepMapping = ({
             ref={hasPlatformFidelityCard ? undefined : headingRef}
             tabIndex={hasPlatformFidelityCard ? undefined : -1}
           >
-            Target list &amp; pre-mapped columns
+            {hasLists
+              ? "Target list & pre-mapped columns"
+              : "Pre-mapped columns"}
           </h2>
           <span className="text-sm font-normal text-kumo-subtle">
             {formatCount(matchedColumnCount)}{" "}
@@ -1257,7 +1446,12 @@ const StepMapping = ({
           </span>
         </LayerCard.Secondary>
         <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-          {lists.length === 0 ? null : (
+          {lists.length === 0 ? (
+            <div className="border-b border-kumo-hairline px-4 py-3 text-sm text-kumo-subtle">
+              No lists in this organization yet. Rows will be imported without
+              list subscriptions.
+            </div>
+          ) : (
             <fieldset
               aria-labelledby={listHeadingId}
               className="flex flex-col gap-2 border-b border-kumo-hairline p-4"
@@ -1341,28 +1535,34 @@ const StepMapping = ({
                       {helperText}
                     </p>
                   </div>
-                  <SearchablePicker
-                    align="end"
-                    emptyMessage="No matching fields"
-                    itemPlural="fields"
-                    itemSingular="field"
-                    label={`Map ${columnLabel}`}
-                    mode="single"
-                    onSelect={(next) => {
-                      setColumnTargets((current) => ({
-                        ...current,
-                        [index]: next,
-                      }));
-                      clearStartError();
-                    }}
-                    options={mappingOptions}
-                    searchPlaceholder="Search fields"
-                    triggerClassName="w-full"
-                    triggerValue={
-                      targetLabels.get(currentTarget) ?? "Skip column"
-                    }
-                    value={currentTarget}
-                  />
+                  {statusColumns.has(index) && currentTarget === SKIP_COLUMN ? (
+                    <div className="flex sm:justify-end">
+                      <StatusChip label="Mapped as status" tone="ink" />
+                    </div>
+                  ) : (
+                    <SearchablePicker
+                      align="end"
+                      emptyMessage="No matching fields"
+                      itemPlural="fields"
+                      itemSingular="field"
+                      label={`Map ${columnLabel}`}
+                      mode="single"
+                      onSelect={(next) => {
+                        setColumnTargets((current) => ({
+                          ...current,
+                          [index]: next,
+                        }));
+                        clearStartError();
+                      }}
+                      options={mappingOptions}
+                      searchPlaceholder="Search fields"
+                      triggerClassName="w-full"
+                      triggerValue={
+                        targetLabels.get(currentTarget) ?? "Skip column"
+                      }
+                      value={currentTarget}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -1438,7 +1638,10 @@ const progressToneFor = (isDone: boolean, isFailed: boolean) => {
 
 const consentSubnoteFor = (
   unsubscribedCount: number,
-  optedOutCount: number
+  optedOutCount: number,
+  previewUnsubscribed: number,
+  listCount: number,
+  optOutUnsubscribed: boolean
 ) => {
   if (unsubscribedCount > 0 && optedOutCount > 0) {
     return `${formatCount(unsubscribedCount)} unsubscribed, ${formatCount(optedOutCount)} opted out`;
@@ -1450,6 +1653,12 @@ const consentSubnoteFor = (
 
   if (unsubscribedCount > 0) {
     return `${formatCount(unsubscribedCount)} unsubscribed`;
+  }
+
+  if (previewUnsubscribed > 0) {
+    return listCount === 0 && !optOutUnsubscribed
+      ? "Not recorded (no list selected)"
+      : "None newly recorded";
   }
 
   return "Consent preserved";
@@ -1639,7 +1848,10 @@ const StepProgress = ({
 
   const consentSubnote = consentSubnoteFor(
     job.unsubscribedCount,
-    job.optedOutCount
+    job.optedOutCount,
+    job.previewSummary.unsubscribed,
+    job.listIds.length,
+    job.optOutUnsubscribed
   );
 
   return (
