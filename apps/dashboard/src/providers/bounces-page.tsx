@@ -69,7 +69,10 @@ import {
   useSmtpNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
-import { SmtpBouncesSection } from "./smtp-bounces-section.tsx";
+import {
+  GenerateSecretAction,
+  SmtpBouncesSection,
+} from "./smtp-bounces-section.tsx";
 
 const BODY = "text-base text-pretty text-(--mq-body)";
 
@@ -875,13 +878,19 @@ const PostmarkBounces = ({
           }}
         >
           {(field) => (
-            <PasswordField
-              autoComplete="new-password"
-              className={SIGNING_KEY_FIELD}
-              field={field}
-              label="Postmark webhook secret"
-              size="base"
-            />
+            <div className="flex flex-col gap-2">
+              <PasswordField
+                autoComplete="new-password"
+                className={SIGNING_KEY_FIELD}
+                field={field}
+                label="Postmark webhook secret"
+                size="base"
+              />
+              <GenerateSecretAction
+                onGenerate={(secret) => field.handleChange(secret)}
+                value={String(field.state.value ?? "")}
+              />
+            </div>
           )}
         </form.Field>
         <RecentSignInDisclosure action="Saving webhook settings" />

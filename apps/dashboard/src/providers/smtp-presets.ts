@@ -7,6 +7,8 @@ export interface SmtpPreset {
   readonly host: string;
   readonly id: string;
   readonly label: string;
+  /** Native Mailquilt provider ID when this service also has a direct API integration. */
+  readonly nativeProvider?: "mailgun" | "postmark" | "sendgrid";
   readonly note?: string;
   readonly port: string;
   readonly recommendedRate?: string;
@@ -24,6 +26,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.postmarkapp.com",
     id: "postmark",
     label: "Postmark",
+    nativeProvider: "postmark",
     note: "Prefer the native Postmark provider for Broadcast stream discovery and automatic bounce and spam complaint webhooks. For SMTP, use your Server API token for both username and password.",
     port: "587",
     security: "starttls",
@@ -34,6 +37,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.mailgun.org",
     id: "mailgun",
     label: "Mailgun",
+    nativeProvider: "mailgun",
     note: "Prefer the native Mailgun provider for automatic bounce and complaint webhooks. For EU SMTP, change the host to smtp.eu.mailgun.org.",
     port: "587",
     security: "starttls",
@@ -63,6 +67,7 @@ export const SMTP_PRESETS: readonly SmtpPreset[] = [
     host: "smtp.sendgrid.net",
     id: "sendgrid",
     label: "SendGrid",
+    nativeProvider: "sendgrid",
     note: "Prefer the native SendGrid provider for scope discovery and automatic ECDSA-signed bounce and complaint webhooks. For SMTP, username is always apikey and password is your SendGrid API key.",
     port: "587",
     security: "starttls",

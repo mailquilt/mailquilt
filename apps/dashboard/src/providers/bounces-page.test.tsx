@@ -1,7 +1,13 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -1366,6 +1372,108 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     );
     expect(document.body.textContent).not.toContain(
       "If you used 1-click AWS CloudFormation setup"
+    );
+  });
+
+  it("generates a random secret for Postmark and SMTP manual webhooks, but not for Mailgun or SendGrid", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
+      http.get(POSTMARK_ADDRESS_URL, () =>
+        HttpResponse.json({ url: POSTMARK_ADDRESS })
+      )
+    );
+
+    renderBounces(POSTMARK_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    fireEvent.click(screen.getByRole("button", { name: "Generate secret" }));
+
+    const secretInput = screen.getByLabelText("Postmark webhook secret", {
+      selector: "input",
+    });
+
+    expect(secretInput).toHaveProperty(
+      "value",
+      expect.stringMatching(/^[0-9a-f]{48}$/u)
+    );
+    expect(screen.getByRole("button", { name: "Copy secret" })).toBeTruthy();
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
+    );
+
+    renderBounces(POSTMARK.id);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Set up webhook" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Generate secret" }));
+
+    expect(
+      screen.getByLabelText("Signing secret", { selector: "input" })
+    ).toHaveProperty("value", expect.stringMatching(/^[0-9a-f]{48}$/u));
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([MAILGUN_MANUAL])),
+      http.get(MAILGUN_ADDRESS_URL, () =>
+        HttpResponse.json({ url: MAILGUN_ADDRESS })
+      )
+    );
+
+    renderBounces(MAILGUN_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    expect(
+      screen.queryByRole("button", { name: "Generate secret" })
+    ).toBeNull();
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SENDGRID_MANUAL])),
+      http.get(SENDGRID_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SENDGRID_ADDRESS })
+      )
+    );
+
+    renderBounces(SENDGRID_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    expect(
+      screen.queryByRole("button", { name: "Generate secret" })
+    ).toBeNull();
+  });
+
+  it("copies the generated webhook signing secret to the clipboard with confirmation", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
+      http.get(POSTMARK_ADDRESS_URL, () =>
+        HttpResponse.json({ url: POSTMARK_ADDRESS })
+      )
+    );
+
+    renderBounces(POSTMARK_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    fireEvent.click(screen.getByRole("button", { name: "Generate secret" }));
+
+    const secretInput = screen.getByLabelText("Postmark webhook secret", {
+      selector: "input",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    await screen.findByText("Copied the webhook signing secret");
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      secretInput.getAttribute("value") ?? ""
     );
   });
 });

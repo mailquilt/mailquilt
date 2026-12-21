@@ -9,7 +9,7 @@ import { Redacted } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
-import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, EyeIcon, EyeSlashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -70,6 +70,7 @@ export const CloudflareDnsDialog = ({
   const formId = useId();
   const tokenInput = useRef<HTMLInputElement>(null);
   const [token, setToken] = useState("");
+  const [tokenVisible, setTokenVisible] = useState(false);
   const [tokenError, setTokenError] = useState<string>();
   const [submitCount, setSubmitCount] = useState(0);
   const [preview, setPreview] = useState<typeof CloudflareDnsPreview.Type>();
@@ -137,6 +138,7 @@ export const CloudflareDnsDialog = ({
         onSuccess: (result) => {
           if (result.mode === "apply") {
             setToken("");
+            setTokenVisible(false);
             setPreview(undefined);
             onOpenChange(false);
             toasts.add(
@@ -154,6 +156,14 @@ export const CloudflareDnsDialog = ({
         },
       }
     );
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setTokenVisible(false);
+    }
+
+    onOpenChange(nextOpen);
   };
 
   let actionLabel = "Preview changes";
@@ -179,7 +189,7 @@ export const CloudflareDnsDialog = ({
       formId={formId}
       initialFocus={tokenInput}
       onExited={onExited}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       title="Add records to Cloudflare"
     >
@@ -237,31 +247,47 @@ export const CloudflareDnsDialog = ({
           >
             One-time Cloudflare API token
           </label>
-          <input
-            aria-describedby={
-              tokenError === undefined ? undefined : `${formId}-token-error`
-            }
-            aria-invalid={tokenError === undefined ? undefined : true}
-            autoComplete="off"
-            className="h-9 w-full rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-            id={`${formId}-token`}
-            onChange={(event) => {
-              setToken(event.target.value);
-              setTokenError(undefined);
-
-              if (!publish.isPending && publish.error !== null) {
-                publish.reset();
+          <div className="flex items-center gap-2">
+            <input
+              aria-describedby={
+                tokenError === undefined ? undefined : `${formId}-token-error`
               }
+              aria-invalid={tokenError === undefined ? undefined : true}
+              autoComplete="off"
+              className="h-9 min-w-0 flex-1 rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+              id={`${formId}-token`}
+              onChange={(event) => {
+                setToken(event.target.value);
+                setTokenError(undefined);
 
-              if (preview !== undefined) {
-                setPreview(undefined);
-              }
-            }}
-            placeholder="Paste token"
-            ref={tokenInput}
-            type="password"
-            value={token}
-          />
+                if (!publish.isPending && publish.error !== null) {
+                  publish.reset();
+                }
+
+                if (preview !== undefined) {
+                  setPreview(undefined);
+                }
+              }}
+              placeholder="Paste token"
+              ref={tokenInput}
+              type={tokenVisible ? "text" : "password"}
+              value={token}
+            />
+            <Button
+              aria-label={tokenVisible ? "Hide token" : "Show token"}
+              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+              onClick={() => setTokenVisible((shown) => !shown)}
+              type="button"
+              variant="secondary"
+            >
+              {tokenVisible ? (
+                <EyeSlashIcon aria-hidden="true" className="size-4" />
+              ) : (
+                <EyeIcon aria-hidden="true" className="size-4" />
+              )}
+              <span>{tokenVisible ? "Hide" : "Show"}</span>
+            </Button>
+          </div>
           {tokenError === undefined ? null : (
             <p
               className="text-sm text-kumo-danger"

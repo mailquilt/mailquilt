@@ -12,6 +12,7 @@ import { submitForm } from "../forms/submit-form.ts";
 import { PlusIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { DKIM_SELECTOR_EXAMPLES } from "./dns-records.ts";
 import { ICON_BUTTON } from "./domain-status.tsx";
 import {
   useCheckSendingDomain,
@@ -217,7 +218,7 @@ export const EditDomainDialog = ({
                           className={`${FIELD} font-mono`}
                           description={
                             index === 0
-                              ? "Only the part before ._domainkey."
+                              ? `Only the part before ._domainkey. ${DKIM_SELECTOR_EXAMPLES}`
                               : undefined
                           }
                           field={field}

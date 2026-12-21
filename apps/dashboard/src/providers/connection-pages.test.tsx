@@ -804,6 +804,15 @@ describe("connecting and editing an SMTP server", () => {
     );
 
     await screen.findByDisplayValue("Mailgun US");
+
+    const sendingDomainInput = screen.getByLabelText("Sending domain");
+    const savedApiKeyLegend = screen.getByText("Saved API key");
+
+    expect(sendingDomainInput.compareDocumentPosition(savedApiKeyLegend)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    expect(document.body.textContent).not.toContain("discovered domain above");
+
     type("Sending domain", "other.acme.example");
     fireEvent.click(screen.getByRole("radio", { name: "Keep the saved one" }));
     submit();

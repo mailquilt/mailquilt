@@ -147,11 +147,16 @@ export const DoneLine = ({ children }: { children: React.ReactNode }) => (
 export const SmtpPresetStrip = ({
   activePresetId,
   onSelect,
+  onSwitchToNative,
 }: {
   activePresetId?: string | undefined;
   onSelect: (preset: SmtpPreset) => void;
+  onSwitchToNative?:
+    | ((provider: NonNullable<SmtpPreset["nativeProvider"]>) => void)
+    | undefined;
 }) => {
   const active = SMTP_PRESETS.find((preset) => preset.id === activePresetId);
+  const nativeProvider = active?.nativeProvider;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -171,11 +176,34 @@ export const SmtpPresetStrip = ({
         ))}
       </fieldset>
       {active === undefined ? null : (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-kumo-subtle">
-          {active.note === undefined ? null : <span>{active.note}</span>}
-          <ExternalLink href={active.docsUrl}>
-            {active.label} SMTP guide
-          </ExternalLink>
+        <div className="flex flex-col gap-2.5 text-sm text-kumo-subtle">
+          {nativeProvider !== undefined && onSwitchToNative !== undefined ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-3.5 py-2.5 ring ring-kumo-hairline">
+              <span className="min-w-0 text-pretty text-kumo-default">
+                {active.note}
+              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  onClick={() => onSwitchToNative(nativeProvider)}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Switch to native {active.label}
+                </Button>
+                <ExternalLink href={active.docsUrl}>
+                  {active.label} SMTP guide
+                </ExternalLink>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {active.note === undefined ? null : <span>{active.note}</span>}
+              <ExternalLink href={active.docsUrl}>
+                {active.label} SMTP guide
+              </ExternalLink>
+            </div>
+          )}
         </div>
       )}
     </div>

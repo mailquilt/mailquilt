@@ -22,6 +22,7 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+import { DKIM_SELECTOR_EXAMPLES } from "./dns-records.ts";
 import { ICON_BUTTON } from "./domain-status.tsx";
 import { useAddSendingDomain } from "./domains-api.ts";
 
@@ -303,7 +304,7 @@ export const AddDomainPage = ({
                             className={`${FIELD} font-mono`}
                             description={
                               index === 0
-                                ? "Only the part before ._domainkey."
+                                ? `Only the part before ._domainkey. ${DKIM_SELECTOR_EXAMPLES}`
                                 : undefined
                             }
                             field={field}
