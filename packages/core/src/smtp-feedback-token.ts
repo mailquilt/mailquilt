@@ -197,17 +197,22 @@ export const verifySmtpFeedbackToken = (token: string) =>
     return yield* new InvalidToken();
   });
 
-const LEADING_ANGLE_BRACKETS = /^<+/u;
-
-const TRAILING_ANGLE_BRACKETS = />+$/u;
-
 /** Trims whitespace and strips one or more leading `<` / trailing `>` brackets from a `Message-ID`. */
-export const normalizeMessageId = (raw: string) =>
-  raw
-    .trim()
-    .replace(LEADING_ANGLE_BRACKETS, "")
-    .replace(TRAILING_ANGLE_BRACKETS, "")
-    .trim();
+export const normalizeMessageId = (raw: string) => {
+  const trimmed = raw.trim();
+  let start = 0;
+  let end = trimmed.length;
+
+  while (start < end && trimmed[start] === "<") {
+    start += 1;
+  }
+
+  while (end > start && trimmed[end - 1] === ">") {
+    end -= 1;
+  }
+
+  return trimmed.slice(start, end).trim();
+};
 
 /**
  * Returns deduplicated bare and angle-bracketed lookup candidates for a raw
