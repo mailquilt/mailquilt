@@ -36,7 +36,7 @@ Mailquilt validates every environment variable on startup before running databas
 | `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
 | `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
 | `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |
-| `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml` and `compose.coolify.yaml`. Pin a release tag such as `0.5.0` in production (or `0.5.0-aot` for the experimental low-RAM Bun AOT image). |
+| `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml` and `compose.coolify.yaml`. Pin a release tag such as `0.6.0` in production (or `0.6.0-aot` for the experimental low-RAM Bun AOT image). |
 
 ## Networking, DNS, and security
 

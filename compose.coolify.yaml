@@ -15,8 +15,8 @@
 #   SERVICE_PASSWORD_POSTGRES       generates an alphanumeric Postgres password
 #
 # Optional settings you can set in Coolify's Environment Variables tab:
-#   MAILQUILT_VERSION       pin a release tag such as 0.5.0 (latest by default;
-#                           append -aot such as 0.5.0-aot / latest-aot for the
+#   MAILQUILT_VERSION       pin a release tag such as 0.6.0 (latest by default;
+#                           append -aot such as 0.6.0-aot / latest-aot for the
 #                           experimental single-binary Bun AOT image on low-RAM servers)
 #   CLIENT_IP_HEADER        set to X-Real-IP behind Coolify's Traefik proxy, or
 #                           CF-Connecting-IP if Cloudflare proxies in front. Leave

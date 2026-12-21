@@ -37,7 +37,7 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL (and optional 
 
     ```bash
     cat <<EOF > .env
-    # Pin a specific release tag (for example 0.5.0, or 0.5.0-aot for experimental AOT) in production
+    # Pin a specific release tag (for example 0.6.0, or 0.6.0-aot for experimental AOT) in production
     MAILQUILT_VERSION=latest
 
     # Public origin people open Mailquilt at (use https:// on a server)
@@ -135,13 +135,13 @@ Every release publishes two interchangeable multi-arch (`linux/amd64`, `linux/ar
 
 | Variant | Tags | Runtime & base image | Typical RAM (idle → heavy load) | Image size | Best for |
 | --- | --- | --- | --- | --- | --- |
-| **Bun JIT (default)** | `latest`, `0.5.0`, `0.5` | Standard Bun 1.5 JIT on `oven/bun:1.5.0-alpine` | ~100 MB → ~270–300 MB | ~248 MB | Most self-hosted installs (`≥ 1 GB` RAM), standard JS stack traces, most conservative default |
-| **Bun AOT (experimental)** | `latest-aot`, `0.5.0-aot`, `0.5-aot` | Ahead-of-time compiled native binary (`bun compile`) on bare `alpine:3.21` | ~37 MB → ~70–80 MB | ~165 MB | Tight `256–512 MB` containers, maximum density on a 1 vCPU VPS (~3× single-core HTTP throughput, ~209 ms boot) |
+| **Bun JIT (default)** | `latest`, `0.6.0`, `0.6` | Standard Bun 1.5 JIT on `oven/bun:1.5.0-alpine` | ~100 MB → ~270–300 MB | ~248 MB | Most self-hosted installs (`≥ 1 GB` RAM), standard JS stack traces, most conservative default |
+| **Bun AOT (experimental)** | `latest-aot`, `0.6.0-aot`, `0.6-aot` | Ahead-of-time compiled native binary (`bun compile`) on bare `alpine:3.21` | ~37 MB → ~70–80 MB | ~165 MB | Tight `256–512 MB` containers, maximum density on a 1 vCPU VPS (~3× single-core HTTP throughput, ~209 ms boot) |
 
 <Callout type="info" title="Switching variants takes one tag change">
   Both variants share the exact same PostgreSQL schema, environment variables,
   and `compose.yaml` file. To switch between them at any time, change
-  `MAILQUILT_VERSION` in `.env` (for example `0.5.0` ↔ `0.5.0-aot`) and run
+  `MAILQUILT_VERSION` in `.env` (for example `0.6.0` ↔ `0.6.0-aot`) and run
   `docker compose pull app && docker compose up -d app`.
 </Callout>
 

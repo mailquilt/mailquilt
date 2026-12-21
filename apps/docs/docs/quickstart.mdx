@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Set up an Organization, connect Amazon SES or SMTP, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
+description: Set up an Organization, connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, verify your Sending Domain DNS, import Contacts, and send your first Campaign in Mailquilt.
 sidebar:
   icon: rocket
   order: 2
@@ -26,8 +26,9 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
   <Step title="Connect a sending Provider">
     Open **Deliverability → Providers → Connect a provider** and add your own sending service:
 
-    - **[Amazon SES](/providers/amazon-ses)** — recommended for marketing Campaigns: 1-click AWS CloudFormation setup, automatic `MaxSendRate` throttling, and automatic SNS bounce and complaint Suppressions.
-    - **[SMTP](/providers/smtp)** — one-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, and Microsoft 365, or any custom SMTP relay.
+    - **[Amazon SES](/providers/amazon-ses)** — 1-click AWS CloudFormation setup, automatic `MaxSendRate` throttling, and automatic SNS bounce and complaint Suppressions.
+    - **[Mailgun](/providers/mailgun)**, **[Postmark](/providers/postmark)**, and **[SendGrid](/providers/sendgrid)** — native API connections with 1-click domain/stream discovery and signed bounce and complaint webhooks.
+    - **[SMTP](/providers/smtp)** — one-click presets for Cloudflare Email, Resend, Brevo, Microsoft 365, and more, or any custom SMTP relay with immediate `5xx` bounce classification and optional IMAP bounce polling or signed feedback webhooks.
 
     Your first Provider Connection automatically becomes the Organization's **default for Campaigns**. Click **Send test** from **Providers** to confirm credentials work before continuing.
 
@@ -94,7 +95,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
     Suppressions work.
   </Card>
   <Card title="API Endpoints Reference" href="/reference" icon="code">
-    Browse all 163 OpenAPI 3.1 endpoints with request/response schemas and cURL,
+    Browse all 180 OpenAPI 3.1 endpoints with request/response schemas and cURL,
     JavaScript, and Python samples.
   </Card>
 </CardGroup>

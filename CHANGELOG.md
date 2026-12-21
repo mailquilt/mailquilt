@@ -4,6 +4,47 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-21
+
+Native **Mailgun**, **Postmark**, and **SendGrid** sending providers, three-channel SMTP delivery feedback and honest reporting ([ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md)), MillionVerifier and Bouncer BYO address verification, split self-host and hosted Compose overlays, and pinned workspace dependency upgrades.
+
+### Added
+
+- **Native Mailgun, Postmark, and SendGrid sending providers (#557, #559, #560, #562)**
+  - Generalized `DeliveryFeedback` beyond Amazon SES and added direct-REST (zero vendor SDK) Provider Connections alongside Amazon SES and SMTP:
+    - **Mailgun:** US (`api.mailgun.net`) and EU (`api.eu.mailgun.net`) regions, 1-click verified domain and DKIM discovery, automatic additive HMAC-SHA-256 webhook registration, and graceful fallback for narrow Domain Sending Keys.
+    - **Postmark:** Broadcast and Transactional Message Streams (`api.postmarkapp.com`), 1-click Message Stream discovery with `UnsubscribeHandlingType` detection, 1-click Broadcast stream creation, and secret-header (`X-Mailquilt-Webhook-Secret`) bounce, spam-complaint, and `SubscriptionChange` unsubscribe sync webhooks.
+    - **SendGrid:** Email API v3 (`api.sendgrid.com`), 1-click API key scope and authenticated-domain/DKIM selector discovery, dedicated ECDSA P-256 signed Event Webhooks without overwriting unrelated SendGrid webhooks, and graceful fallback for narrow `mail.send` keys.
+  - Wired all four native API providers (Amazon SES, Mailgun, Postmark, and SendGrid) into automatic hard-bounce/complaint Suppressions, Sample-first sending, automatic Campaign pause, the unified dashboard `<Select>` provider picker, and dedicated setup guides in `apps/docs/docs/providers/`.
+
+- **SMTP delivery feedback, IMAP bounce polling & signed feedback webhook ([ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md); #563, #564, #565, #566)**
+  - **Synchronous `5xx` bounce classification (`SendBounced`):** Classifies RFC 3463 recipient status codes (`5.1.1`/`5.1.2`/`5.1.3`/`5.1.6`/`5.1.10` hard; `5.2.2`/`5.3.1` soft) and explicit `RCPT TO` recipient-error phrases while keeping `5.7.x` policy, auth, and relay refusals as plain `SendFailed`. Tracks `campaign_totals.sync_bounced` so synchronous bounces feed Suppressions, bounce rates, and auto-pause without inflating `sent`, double-subtracting `delivered` (`max(0, sent - (bounced - syncBounced))`), or counting toward hosted billing.
+  - **Optional IMAP bounce & ARF complaint mailbox polling (`smtp_bounce_mailboxes`):** Zero-dependency, Bun AOT-safe RFC 3501 IMAP client over `OutboundGuard` (read-only `EXAMINE` + bounded `BODY.PEEK`, TLS/STARTTLS/plain, `UIDVALIDITY` reset + UID watermark tracking, exponential failure backoff, 2-minute `pg-boss` `poll-smtp-bounces` schedule) parsing RFC 3464 DSN and RFC 5965 ARF reports with three-tier correlation—opt-in HKDF-signed VERP (`<local>+<token>@<domain>`), automatic IDs-only `X-Mailquilt-Feedback` header, and bracket-normalized `Message-ID` fallback—plus mandatory case-insensitive `Final-Recipient` verification.
+  - **Optional signed inbound SMTP feedback webhook (`POST /api/webhooks/smtp`):** Signed-token URL (`smtp-notifications`), write-only row-bound AES-256-GCM signing secret (works even on unauthenticated SMTP relays), 256 KiB payload cap, constant-time HMAC-SHA-256 verification over `${timestamp}.${rawBody}` (`X-Mailquilt-Timestamp` ±15 min + `X-Mailquilt-Signature`), 1–100 events per request, and 24-hour replay deduplication.
+  - **Connection-level guardrails, dashboard UI & honest reporting:** Gated Sample-first sending per Provider Connection (`isFeedbackCapableConnection`: SES, Mailgun, Postmark, SendGrid, or SMTP with an IMAP bounce mailbox or feedback webhook), added `failed` and `feedbackTracked` to `CampaignReport` with honest notices when plain SMTP lacks async bounce tracking, added the SMTP bounce-mailbox and webhook setup UI under **Bounces and complaints**, and verified parity across a 5-Provider × 4-Surface metrics test matrix.
+
+- **MillionVerifier & Bouncer BYO address verification (#555)**
+  - Added **MillionVerifier** (`api.millionverifier.com`) and **Bouncer** (`api.usebouncer.com`, EU) alongside **ZeroBounce** behind the vendor-neutral `AddressVerifier` port (shared `OutboundGuard` requester with `redirect: "manual"`, 64 KiB cap, and 10-second timeout), with generalized Organization Settings UI, pre-import credit estimates, Contact detail flags, and Segment labels.
+
+- **Public API**
+  - OpenAPI 3.1 contract and interactive docs expanded to **180 operations** (`GET /api/openapi.json`).
+
+### Changed
+
+- **Split Docker Compose self-host and hosted overlays (#567)**
+  - Streamlined `compose.yaml` (21 core self-host variables) and `compose.coolify.yaml` (22 including `SERVICE_URL_MAILQUILT_3000`), moving multi-tenant hosted and operator variables (`MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, `ABUSE_EMAIL`, `POSTHOG_*`, `HOSTED_AWS_*`, `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, and `OTEL_*`) into a dedicated `compose.hosted.yaml` overlay (`docker compose -f compose.yaml -f compose.hosted.yaml up -d`).
+  - Removed the redundant `SYSTEM_MAILER_PROVIDER` environment variable; `SYSTEM_MAILER_*` now infers `smtp` or `ses` automatically from the provider variables set (leaving `SYSTEM_MAILER_PROVIDER` in an existing `.env` is harmlessly ignored).
+
+- **Workspace dependency upgrades (#568)**
+  - Upgraded 31 pinned packages in `workspaces.catalog` (including `effect` / `@effect/*` `4.2.1`, `better-auth` `1.7.30`, `pg-boss` `12.42.0`, `nodemailer` `10.6.7`, `redis` `6.4.0`, `@cloudflare/kumo` `2.20.0`, `@tanstack/react-*`, `blume` `2.3.0`, `vite` `8.4.2`, `vitest` `5.1.2`, `turbo` `2.11.14`, and `@playwright/test` `1.66.0`).
+
+### Removed
+
+- **Breaking: Retired native beta Cloudflare Email sending provider (#556)**
+  - Removed the beta native `provider: "cloudflare"` adapter from Organization Provider Connections and System Mailer and replaced it with a one-click **Cloudflare Email** SMTP preset (`smtp.mx.cloudflare.net`, port `465`, implicit TLS, username `api_token`). On upgrade, migration `20261220161910_remove_cloudflare_email_provider` deletes legacy `provider = 'cloudflare'` rows from `provider_connections` and clears `system_mailer_*` if set to `cloudflare`; reconnect via the Cloudflare Email SMTP preset after upgrading. Cloudflare DNS 1-click record publishing, Cloudflare Turnstile, and Cloudflare R2 storage are unchanged.
+- **Breaking (`-aot` image): Removed temporary `/usr/local/bin/node` healthcheck shim from `runtime-aot` (#567)**
+  - Removed the one-release compatibility shim shipped in `v0.5.0` from the experimental `-aot` Docker image ([ADR 0029](docs/adr/0029-mailquilt-runs-on-bun-1-5-aot.md)). Custom compose files targeting `-aot` must use `wget -qO /dev/null http://127.0.0.1:3000/health` (the default in `compose.yaml` and `compose.coolify.yaml` since `v0.5.0`).
+
 ## [0.5.0] - 2026-12-20
 
 Bun 1.5 runtime, dual JIT/AOT container images, native Bun S3/PostgreSQL adapters, and unified Bun developer toolchain ([ADR 0029](docs/adr/0029-mailquilt-runs-on-bun-1-5-aot.md)).

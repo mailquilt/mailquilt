@@ -32,7 +32,7 @@ Every Mailquilt deployment serves its machine-readable OpenAPI 3.1 schema at:
 GET /api/openapi.json
 ```
 
-Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 163 operations directly in the [API Endpoints Reference](/reference).
+Use this document with OpenAPI code generators, SDK tooling, Postman, or Insomnia to inspect all request payloads, response schemas, and error types, or browse all 180 operations directly in the [API Endpoints Reference](/reference).
 
 ## Authentication
 
@@ -84,7 +84,7 @@ The following endpoints require a signed-in browser session and reject API keys 
 - **Contacts and Campaigns**: Exporting Contacts (`contacts.export`) and sending Campaign test emails (`campaigns.testSend`).
 - **Organizations**: Listing, creating, and reading Organizations, updating postal address or tracking domain, reading or updating built-in address check settings, and deleting an Organization.
 - **Billing**: Reading Organization billing status and monthly usage (`billing.get`), creating Creem checkout or customer portal sessions, updating active Plans/add-ons, and requesting `>10M/month` high-volume verification.
-- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign or Transactional default, fetching the SES notifications URL, creating SES domain identities, creating and reading SES setup sessions, and sending provider test emails.
+- **Provider Connections**: Listing Provider Connections, creating, updating, or deleting connections, inspecting connection credentials (`POST /api/organizations/:organizationId/provider-connections/inspect`), setting the Campaign or Transactional default, configuring native provider webhooks and SMTP bounce mailboxes or feedback webhook secrets, creating SES domain identities and Postmark Broadcast streams, creating and reading SES setup sessions, and sending provider test emails.
 - **Integrations**: Reading, connecting, updating, rotating API keys for, and disconnecting optional customer-owned third-party integrations (ZeroBounce, MillionVerifier, and Bouncer address verification).
 - **Incoming Webhooks**: Listing, reading, creating, updating, rotating signing secrets for, deleting, and listing captured samples for Incoming Webhooks.
 - **Sending Domains**: Listing, reading, adding, updating DKIM selectors or return path, checking, previewing or applying Cloudflare DNS records, and removing Sending Domains.

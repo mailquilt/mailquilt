@@ -111,11 +111,11 @@ The policy P1 ships with.
 
 1. **End of P1 (`v0.1.0`, shipped 2026-12-18):** open-source release, plus a **free hosted beta** deployed on Hetzner Cloud in parallel with P2 engineering.
 2. **P2 Core (`v0.2.0` – `v0.4.0`, shipped 2026-12-20):** incremental minor releases culminating in the **paid hosted launch (`v0.4.0`)**, once Mailquilt can genuinely replace Sendy, listmonk or Kit: Contact/List management, Tags, Segments, file-export importers, address checks, and deliverability guardrails (`v0.2.0`, shipped 2026-12-19), per-link click reporting, guided Tracking Domains, Events, Incoming Webhooks, Transactional Messages, and Core Automations (`v0.3.0`, shipped 2026-12-19), and priority sending queues, fair Campaign dispatch, Creem billing via Billing Accounts, monthly send-volume metering, and GDPR legal pages (`v0.4.0`, shipped 2026-12-20).
-3. **P2b:** post-launch expansion (native Provider adapters, SMTP bounce-mailbox polling, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins).
+3. **P2b:** post-launch expansion—Bun 1.5 runtime and dual JIT/AOT Docker images (`v0.5.0`, shipped 2026-12-20), native Mailgun/Postmark/SendGrid providers, three-channel SMTP bounce/complaint feedback, and MillionVerifier/Bouncer address verification (`v0.6.0`, shipped 2026-12-21), followed by remaining native Provider adapters, content polish, public archive, outbound webhooks, SDK, and ecosystem plugins.
 4. **P3:** Commerce (Shopify and WooCommerce), deliverability tooling and more Integrations.
 5. **P4:** `ee/` features and the self-host Business license.
 
 ## Hosted infrastructure
 
-- **Mailquilt Cloud runs on Hetzner Cloud** using Docker (Node.js 24), PostgreSQL, Cloudflare R2 for object storage, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [docs/pricing-research.md](pricing-research.md)).
+- **Mailquilt Cloud runs on Hetzner Cloud** using Docker (Bun 1.5), PostgreSQL, Cloudflare R2 for object storage, and Caddy with `on_demand_tls` gated by Mailquilt's internal `/api/internal/tls-allow` endpoint for verified Organization Tracking Domains ([ADR 0022](adr/0022-mailquilt-runs-on-docker-and-postgres-only.md), [ADR 0029](adr/0029-mailquilt-runs-on-bun-1-5-aot.md), [docs/pricing-research.md](pricing-research.md)).
 - **Automation and billing vocabulary** (`Automation`, `Trigger`, `Step`, `Automation Run`, `Event`, `Incoming Webhook`, `Tracking Domain`, `Billing Account`, `Plan`) is settled in [GLOSSARY.md](../GLOSSARY.md) and [ADRs 0025–0028](adr/).
