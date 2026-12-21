@@ -427,5 +427,19 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
         "Use a valid property name (at most 128 characters, not a reserved name)."
       )
     ).toBeNull();
+
+    const guideLink = screen.getByRole("link", {
+      name: "Read the guide (opens in a new tab)",
+    });
+
+    expect({
+      href: guideLink.getAttribute("href"),
+      rel: guideLink.getAttribute("rel"),
+      target: guideLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "https://mailquilt.com/docs/guides/events-and-incoming-webhooks",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
   });
 });

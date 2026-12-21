@@ -241,6 +241,11 @@ describe("setup steps", () => {
     });
 
     expect(connect.getAttribute("href")).toBe("/providers/new");
+    expect(
+      screen.getByText(
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+      )
+    ).toBeDefined();
     cleanup();
 
     connections = [POSTMARK];

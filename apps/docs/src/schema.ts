@@ -89,15 +89,15 @@ export const buildMarketingJsonLd = (
       "@type": "SoftwareApplication",
       applicationCategory: "BusinessApplication",
       description:
-        "Flat-price email marketing platform that sends through your own Amazon SES or SMTP Provider with unlimited Contacts, live DKIM and DMARC verification, visual/MJML/HTML Templates, and isolated Organizations.",
+        "Flat-price email marketing platform that sends through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider with unlimited Contacts, live DKIM and DMARC verification, visual/MJML/HTML Templates, Tags, Segments, Core Automations, Transactional Messages, and isolated Organizations.",
       license: LICENSE_URL,
       name: "Mailquilt",
       offers: {
         "@type": "Offer",
         availability: "https://schema.org/LimitedAvailability",
         description:
-          "Invite-only hosted beta at $0 while Phase 2 Automations and migration importers are completed. Hosted Pro ($39/mo up to 1M emails), Scale ($149/mo up to 10M emails, +$150/mo per extra 10M block), and Agency ($99/mo for 5 Organizations + $15/extra Org) subscriptions launch after core Automations ship.",
-        name: "Mailquilt Hosted Beta (Invite-only)",
+          "Mailquilt Cloud offers a cardless 14-day trial (plus invite-only $0 beta accounts). Pro ($39/mo up to 1M emails), Scale ($149/mo up to 10M emails, +$150/mo per extra 10M block), and Agency ($99/mo for 5 Organizations + $15/extra Org). The AGPL-3.0 core is free to self-host on Docker and PostgreSQL.",
+        name: "Mailquilt Cloud",
         price: String(PRICING.betaMonthlyPrice),
         priceCurrency: "USD",
         url: `${cleanBase}/pricing`,

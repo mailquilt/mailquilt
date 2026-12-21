@@ -7,7 +7,7 @@ export default defineConfig({
   agents: {
     llmsTxt: {
       details:
-        "Mailquilt is a flat-price email marketing platform that sends through your own Amazon SES or SMTP Provider Connection. Hosted Cloud plans are Pro ($39/month for 1 Organization up to 1M emails/month), Scale ($149/month up to 10M emails/month, +$150/month per additional 10M emails/month), and Agency ($99/month for 5 isolated Organizations + $15/month per additional Organization), free at $0 during invite-only hosted beta with no per-Contact fees and no markup on sending volume. See [Pricing](https://mailquilt.com/pricing.md) for full plan details and data retention policies, [Agencies](https://mailquilt.com/agencies.md) for multi-Organization isolation, and [Roadmap](https://mailquilt.com/roadmap.md) for shipped vs. planned capabilities. The AGPL-3.0 core can also be self-hosted on Docker and PostgreSQL.",
+        "Mailquilt is an open-source, flat-price email marketing platform that sends through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connection. v0.6.0 ships with Visual/MJML/HTML Templates, Sending Domain DNS checks, custom Tracking Domains with on-demand TLS, Tags, dynamic Segments, switcher importers (Mailchimp, Kit, Substack, Sendy, listmonk), built-in and BYO address verification (ZeroBounce, MillionVerifier, Bouncer), Sample-first and Auto-pause guardrails, Events API, Incoming Webhooks, Transactional Messages API, Core Automations, Cloud Billing, DPA, and Subprocessors. Hosted Cloud plans are Pro ($39/month for 1 Organization up to 1M emails/month), Scale ($149/month up to 10M emails/month, +$150/month per additional 10M emails/month), and Agency ($99/month for 5 isolated Organizations + $15/month per additional Organization) with a 14-day trial and no per-Contact fees or markup on sending volume. See [Pricing](https://mailquilt.com/pricing.md) for full plan details and Cloud vs. Self-Hosted comparison, [Agencies](https://mailquilt.com/agencies.md) for multi-Organization isolation, and [Roadmap](https://mailquilt.com/roadmap.md) for shipped v0.6.0 vs. planned capabilities. The AGPL-3.0 core can be self-hosted free on Docker and PostgreSQL.",
       enabled: true,
     },
   },
@@ -16,7 +16,7 @@ export default defineConfig({
     site: SITE_URL,
   },
   description:
-    "Flat-price email marketing on your own Provider. Write Campaigns, verify Sending Domains, and send through Amazon SES or SMTP.",
+    "Flat-price email marketing on your own Provider. Write Campaigns, verify Sending Domains, and send through Amazon SES, Mailgun, Postmark, SendGrid, or SMTP.",
   footer: {
     copyright: "© Mailquilt",
     links: [
@@ -66,7 +66,7 @@ export default defineConfig({
   seo: {
     og: {
       description:
-        "Flat-price email marketing on your own Amazon SES or SMTP Provider. Zero per-Contact tiers.",
+        "Flat-price email marketing on your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider. Zero per-Contact tiers.",
       enabled: true,
       fonts: [
         {

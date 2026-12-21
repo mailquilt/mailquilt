@@ -40,6 +40,7 @@ import {
 } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import {
+  ArrowSquareOutIcon,
   CheckIcon,
   CopyIcon,
   PlusIcon,
@@ -2475,7 +2476,25 @@ export const IncomingWebhookDetailPage = ({
               label: "Incoming webhooks",
             },
           ]}
-          description="Configure signature verification and map JSON paths from captured requests."
+          description={
+            <>
+              Configure signature verification and map JSON paths from captured
+              requests.{" "}
+              <a
+                className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                href="https://mailquilt.com/docs/guides/events-and-incoming-webhooks"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Read the guide
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
+          }
           title={webhook.name}
         />
 

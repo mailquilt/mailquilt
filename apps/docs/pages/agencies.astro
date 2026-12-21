@@ -9,6 +9,7 @@ import {
   AGENCY_AVG_SLIDER,
   AGENCY_ORGS_SLIDER,
   PRICING,
+  SUPPORTED_PROVIDERS,
   calculateAgencyMargin,
 } from "../src/facts.ts";
 
@@ -255,55 +256,70 @@ const initialMargin = calculateAgencyMargin({
           </article>
         </div>
 
-        <article class="mq-panel mq-panel-light">
-          <div class="ag-wide-row">
-            <div class="mq-panel-head ag-wide-head">
-              <h3>Connect each Organization to its own sending Provider.</h3>
-              <p>
-                Attach each Organization directly to its own Amazon SES IAM
-                role or SMTP Provider Connection. Reputation stays isolated, and
-                each customer pays its own sending bill directly.
-              </p>
-              <div class="mq-crop-hint">
-                Swipe horizontally to inspect full view
+          <article class="mq-panel mq-panel-light">
+            <div class="ag-wide-row">
+              <div class="mq-panel-head ag-wide-head">
+                <h3>Connect each Organization to its own sending Provider.</h3>
+                <p>
+                  Attach each Organization directly to its own Amazon SES,
+                  Mailgun, Postmark, SendGrid, or SMTP Provider Connection.
+                  Reputation stays isolated, and each customer pays its own
+                  sending bill directly.
+                </p>
+              </div>
+              <div class="ag-wide-media">
+                <ul
+                  aria-label="Supported sending providers"
+                  class="mq-prov-list is-compact"
+                >
+                  {SUPPORTED_PROVIDERS.map((provider) => (
+                    <li class="mq-prov-row">
+                      <div class="mq-prov-row-main">
+                        <a class="mq-prov-name" href={provider.href}>
+                          {provider.name}
+                        </a>
+                        <span class="mq-prov-setup">{provider.setup}</span>
+                      </div>
+                      <span class="mq-prov-feedback">{provider.feedback}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
-            <div class="ag-wide-media">
-              <div
-                class="mq-crop-prov-well"
-                data-scroll-crop="Scrollable Providers table screenshot"
-              >
-                <div class="mq-crop-prov-inner">
-                  <ThemeShot
-                    alt="1:1 Mailquilt Providers table showing Amazon SES Production, Postmark SMTP, and Cloudflare Email Beta"
-                    asset="cropProviders"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
+          </article>
       </div>
     </div>
   </section>
 
   <section class="mq-band-soft-sec">
     <div class="mq-wrap">
-      <h2 class="mq-h2">What’s built in Phase 1 vs. what’s coming next.</h2>
+      <h2 class="mq-h2">What’s shipped in v0.6.0 vs. what’s coming next.</h2>
       <div class="ag-honest-grid">
         <div class="ag-honest-col">
           <div class="ag-state-row">
             <StepBlock state="done" />
-            <h3>Built in Phase 1 for hosted beta</h3>
+            <h3>Shipped in v0.6.0 (Phases 1 &amp; 2)</h3>
           </div>
           <ul class="pr-check-list" style="margin-top:18px;">
             <li>Isolated Organizations under one sign-in</li>
             <li>Owner, Admin &amp; Member roles with email invitations</li>
             <li>
-              Per-Organization Contacts, Lists, Suppressions &amp; Templates
+              Per-Organization Contacts, Lists, Suppressions, Tags &amp;
+              Segments
             </li>
-            <li>Per-Organization Provider Connections &amp; Sending Domains</li>
-            <li>Zero per-Member fees and CSV Contact export</li>
+            <li>
+              Switcher importers (Mailchimp, Kit, Substack, Sendy &amp;
+              listmonk)
+            </li>
+            <li>
+              Per-Organization Providers (SES, Mailgun, Postmark, SendGrid,
+              SMTP) &amp; Tracking Domains
+            </li>
+            <li>
+              Core Automations, Events API, Incoming Webhooks &amp;
+              Transactional Messages
+            </li>
+            <li>Zero per-Member fees and CSV / GDPR JSON export</li>
           </ul>
         </div>
 
@@ -314,8 +330,9 @@ const initialMargin = calculateAgencyMargin({
           </div>
           <ul class="ag-planned-list">
             <li>
-              <strong>Phase 2:</strong> Importers from Mailchimp, Kit, Substack,
-              Sendy &amp; listmonk; Tags, Segments &amp; core Automations
+              <strong>Phase 2b:</strong> Unified Contact timelines, outbound
+              webhooks, Zapier/Make/n8n/Activepieces, EmDash/WordPress/Stripe
+              Integrations &amp; TypeScript SDK
             </li>
             <li>
               <strong>Phase 3:</strong> Draft comments for stakeholder review,
@@ -337,8 +354,8 @@ const initialMargin = calculateAgencyMargin({
   </section>
 
   <BetaFinale
-    deck="Request invite-only Agency beta access at $0. Once invited, connect each Organization’s Amazon SES or SMTP Provider."
-    headline="Bring your first customer Organization over at $0."
+    deck="Start a cardless 14-day Cloud trial (or request $0 beta access), then connect each Organization’s Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider."
+    headline="Bring your first customer Organization over today."
     id="ag-beta"
   />
 </MarketingLayout>

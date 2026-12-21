@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CLOUD_VS_SELF_HOST_ROWS,
+  DASHBOARD_ASSETS,
   PRICING,
+  ROADMAP_PHASES,
+  SUPPORTED_PROVIDERS,
   calculateAgencyMargin,
   calculateHeroCampaignCost,
   calculateSingleOrgBill,
@@ -338,5 +342,32 @@ describe("marketing JSON-LD schema graph", () => {
         },
       ],
     });
+  });
+});
+
+describe("v0.6.0 marketing and roadmap facts", () => {
+  it("lists all five supported Providers and omits the retired Cloudflare Email Beta screenshot asset", () => {
+    expect(SUPPORTED_PROVIDERS.map((provider) => provider.name)).toStrictEqual([
+      "Amazon SES",
+      "Mailgun",
+      "Postmark",
+      "SendGrid",
+      "SMTP",
+    ]);
+
+    expect("cropProviders" in DASHBOARD_ASSETS).toBeFalsy();
+    expect(CLOUD_VS_SELF_HOST_ROWS.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it("marks Phases 1 and 2 shipped and Phase 2b as building next", () => {
+    expect(
+      ROADMAP_PHASES.map((phase) => ({ id: phase.id, state: phase.state }))
+    ).toStrictEqual([
+      { id: "p1", state: "done" },
+      { id: "p2", state: "done" },
+      { id: "p2b", state: "next" },
+      { id: "p3", state: "planned" },
+      { id: "p4", state: "planned" },
+    ]);
   });
 });

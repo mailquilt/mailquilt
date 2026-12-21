@@ -57,12 +57,13 @@ Keep these two sending paths distinct:
 - **Provider Connections** belong to an **Organization** (configured under **Deliverability → Providers** by an Organization **admin** or **owner**). They send Campaigns, double opt-in confirmation emails, and Provider/Campaign test emails.
 - **System Mailer** belongs to the **instance** (configured under **Instance settings → Account emails** or `SYSTEM_MAILER_*` by the Instance admin). It sends Mailquilt's own account emails: email verification, magic links, password resets, security alerts, and Organization invitations.
 
-## Multiple connections and Campaign defaults
+## Multiple connections and defaults
 
-An Organization can hold several Provider Connections at once:
+An Organization can hold several Provider Connections at once, with separate defaults for marketing **Campaigns** and **Transactional Messages**:
 
-- The first connection created automatically becomes the **default for Campaigns**.
-- An admin or owner can move the default to another connection from **Providers** without changing existing drafts—every Campaign keeps the specific Provider Connection selected on it as its override.
+- The first connection created automatically becomes the **default for Campaigns** (`Campaigns default` badge).
+- An admin or owner can move either default from a connection's **`⋯` menu** on **Deliverability → Providers** — choose **Make default for new Campaigns** (`Campaigns default` badge) or **Make default for Transactional** (`Transactional default` badge).
+- Moving a default never changes existing Campaign drafts — every Campaign keeps the specific Provider Connection selected on it as its override.
 - Each double opt-in List can also override the Organization's default Provider Connection for its confirmation emails.
 - Deleting a Provider Connection leaves its draft Campaigns without one (they cannot be sent until another connection is chosen) and records remaining unsent recipients on any actively sending Campaign as failed.
 

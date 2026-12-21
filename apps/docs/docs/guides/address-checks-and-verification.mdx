@@ -1,0 +1,43 @@
+---
+title: Address Checks & Verification
+description: Protect sender reputation with built-in MX, disposable-domain, and role-address policies plus optional BYO ZeroBounce, MillionVerifier, and Bouncer verification.
+---
+
+Mailquilt checks email addresses before bad records hurt your bounce rate, using two independent layers:
+
+1. **Built-in checks (free, no third-party account):** syntax validation, DNS MX lookup, bundled disposable-domain list, and role-address detection.
+2. **Optional BYO address verification:** connect your own **ZeroBounce**, **MillionVerifier**, or **Bouncer** API key to verify addresses during CSV imports and after public signups.
+
+Mailquilt never probes recipient SMTP servers on port 25 directly.
+
+## Built-in address check policies
+
+Manage built-in checks under **Organization settings → Address checks** (Organization **admin** or **owner**). Each check can be set to **Block**, **Flag**, or **Off**:
+
+| Check | Default | What it does |
+| --- | --- | --- |
+| **Domain MX check** (`mx`) | `block` | Verifies the email domain publishes MX (or A/AAAA fallback) records. Fails open on DNS timeouts so transient resolver issues do not reject valid subscribers. |
+| **Throwaway domains on signup forms** (`disposableSignup`) | `block` | Checks public signup submissions (`/subscribe/<slug>`) against Mailquilt's bundled disposable-domain list (including subdomains). |
+| **Throwaway domains on imports and API** (`disposableImport`) | `flag` | Checks CSV imports and API Contact writes against the bundled disposable-domain list. Flagging still imports the Contact and records the `disposable` flag. |
+| **Role addresses** (`role`) | `flag` | Detects shared inboxes such as `info@`, `sales@`, `support@`, `billing@`, and `admin@`. |
+
+Email syntax is always enforced. Built-in flags (`disposable`, `no_mx`, `role`) are stored on the Contact and can be filtered with `address_flag` predicates in [Segments](/guides/segments-and-tags).
+
+## Optional BYO verification (ZeroBounce, MillionVerifier, Bouncer)
+
+Under **Organization settings → Address checks**, connect your own API key from **ZeroBounce**, **MillionVerifier**, or **Bouncer**. API keys are write-only, sealed with row-bound AES-256-GCM encryption, and verified directly against the vendor's API (rate-limited to 20 verification checks per 10 minutes per user).
+
+Mailquilt normalizes every vendor verdict into one of four statuses: `valid`, `invalid`, `catch-all`, or `unknown`, and attaches `vendor-invalid`, `vendor-catch-all`, or `vendor-unknown` address flags accordingly.
+
+### Verification settings and caching
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| **Run on imports** (`runOnImports`) | On | Verifies eligible addresses during Contact CSV imports. |
+| **Run on signups** (`runOnSignups`) | On | Verifies new public signup addresses asynchronously in the background after accepting the form. |
+| **Only unmailed Contacts** (`onlyUnmailed`) | On | Skips Contacts who already received a sent email (`sent_count > 0`) without bouncing, saving verification credits. |
+| **Action on invalid** (`actionOnInvalid`) | `block` | `block` skips invalid rows during import; `flag` imports them with the `vendor-invalid` flag. |
+| **Action on catch-all** (`actionOnCatchAll`) | `flag` | `flag` attaches `vendor-catch-all`; `allow` leaves the Contact unflagged. |
+
+- **90-day cache:** Verified results are reused for **90 days** so re-importing the same audience does not spend credits twice.
+- **No Mailquilt markup:** Verification credits are billed directly by your chosen vendor. Because you connect your own account, ZeroBounce, MillionVerifier, and Bouncer are customer-connected services rather than Mailquilt subprocessors (see [Subprocessors](/legal/subprocessors)).

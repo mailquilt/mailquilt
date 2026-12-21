@@ -15,14 +15,14 @@ The Transactional Messages API lets your application send single-recipient email
    - Checks `hard-bounce`, `soft-bounce`, and `complaint` Suppressions (`409 RecipientSuppressed`)
    - Verifies the `From` address’s Sending Domain DKIM and DMARC using a **15-minute cached check** (falling back to live DNS lookup on cache miss or expiry)
 3. Mailquilt persists the `trx_…` record and enqueues it onto the dedicated high-priority `send-transactional` queue in one transaction, returning **`202 Accepted`**.
-4. Workers deliver the email through your Provider Connection (honoring its sending rate) and record the `providerMessageId`. Amazon SES SNS bounces and complaints automatically match `transactional_messages` and update both the message timestamps and Organization Suppressions.
+4. Workers deliver the email through your Provider Connection (honoring its sending rate) and record the `providerMessageId`. Provider bounces and complaints (Amazon SES SNS, Mailgun/Postmark/SendGrid webhooks, and SMTP bounce polling or feedback webhooks) automatically match `transactional_messages` and update both the message timestamps and Organization Suppressions.
 
 ## Choose a default Transactional Provider Connection
 
 An Organization can keep separate default Provider Connections for marketing Campaigns and Transactional Messages:
 
-- Under **Deliverability → Providers**, set a connection as the **default for Transactional Messages** (`defaultForTransactional`), or
-- Pass `providerConnectionId` explicitly on each API request.
+- Under **Deliverability → Providers**, open a connection's **`⋯` menu** and click **Make default for Transactional**. The row shows a **`Transactional default`** badge (separate from **`Campaigns default`**), and one connection can hold both defaults at once.
+- Or pass `providerConnectionId` explicitly on each API request.
 
 ## Send a Transactional Message
 

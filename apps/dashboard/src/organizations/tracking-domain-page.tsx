@@ -24,7 +24,7 @@ import {
 } from "../domains/registrar-format.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { CheckIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -1386,7 +1386,24 @@ export const TrackingDomainPage = ({
       <div className="mq-capped">
         <PageHeader
           crumbs={CRUMBS}
-          description={headerDescription}
+          description={
+            <>
+              {headerDescription}{" "}
+              <a
+                className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                href="https://mailquilt.com/docs/deliverability/tracking-domains"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Read the guide
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
+          }
           title={headerTitle}
         />
         {canManage ? (

@@ -10,6 +10,7 @@ import { useState } from "react";
 import { isApiErrorTag } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useAddSendingDomain } from "../domains/domains-api.ts";
+import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -62,7 +63,24 @@ const FormPage = ({
     <div className="mq-capped">
       <PageHeader
         crumbs={[{ href: "/providers", label: "Providers" }]}
-        description={description}
+        description={
+          <>
+            {description}{" "}
+            <a
+              className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              href="https://mailquilt.com/docs/providers"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Read the guide
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </>
+        }
         title={title}
       />
     </div>

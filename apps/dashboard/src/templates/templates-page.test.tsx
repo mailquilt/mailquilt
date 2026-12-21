@@ -2148,5 +2148,19 @@ describe("templates dashboard UI", () => {
       title:
         "MJML source size (60 KB limit; compiled HTML and plain text excluded until MJML compiles).",
     });
+
+    const guideLink = screen.getByRole("link", {
+      name: "Read the guide (opens in a new tab)",
+    });
+
+    expect({
+      href: guideLink.getAttribute("href"),
+      rel: guideLink.getAttribute("rel"),
+      target: guideLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
   });
 });

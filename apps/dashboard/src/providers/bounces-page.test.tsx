@@ -1329,5 +1329,19 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     expect(savedPayload).toStrictEqual({
       webhookPublicKey: spkiBase64,
     });
+
+    const guideLink = screen.getByRole("link", {
+      name: "Read the guide (opens in a new tab)",
+    });
+
+    expect({
+      href: guideLink.getAttribute("href"),
+      rel: guideLink.getAttribute("rel"),
+      target: guideLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "https://mailquilt.com/docs/providers/sendgrid",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
   });
 });

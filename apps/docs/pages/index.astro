@@ -9,6 +9,7 @@ import {
   GITHUB_REPO_URL,
   HERO_CAMPAIGN_SIZES,
   PRICING,
+  SUPPORTED_PROVIDERS,
   calculateHeroCampaignCost,
   calculateSingleOrgBill,
 } from "../src/facts.ts";
@@ -36,7 +37,7 @@ const initialCombinedFrac = Math.max(
 <MarketingLayout
   activePage="product"
   betaAnchor="beta"
-  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES or SMTP Provider — for one flat monthly fee."
+  description="Write Campaigns, verify your Sending Domain, and dispatch through your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider — for one flat monthly fee."
   idPrefix="home"
   includeSoftwareSchema
   route="/"
@@ -48,20 +49,22 @@ const initialCombinedFrac = Math.max(
         <h1 class="mq-h1">Email marketing at your Provider’s price.</h1>
         <p class="mq-hero-deck">
           Write Campaigns, verify your Sending Domain, and dispatch through your
-          own Amazon SES or SMTP Provider — for one flat monthly fee.
+          own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider — for
+          one flat monthly fee.
         </p>
         <div class="mq-hero-actions">
           <a class="mq-btn mq-btn-primary" href="#beta">
             Join hosted beta
           </a>
-          <a class="mq-btn mq-btn-secondary" href="#economics">
-            Compare monthly cost
+          <a class="mq-btn mq-btn-secondary" href="/docs/self-hosting/docker">
+            Self-host with Docker
           </a>
         </div>
         <p class="mq-hero-note">
-          <strong>$0 during hosted beta.</strong> Pro starts at $
-          {PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}) with
-          unlimited Contacts.
+          <strong>14-day Cloud trial ($0 in invite-only beta).</strong> Pro
+          starts at ${PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}
+          ) with unlimited Contacts. Or{" "}
+          <a href="#economics">compare monthly cost</a>.
         </p>
       </div>
 
@@ -306,10 +309,10 @@ const initialCombinedFrac = Math.max(
             <div class="mq-panel-head">
               <h3>Honest Campaign reports, not vanity opens.</h3>
               <p>
-                Delivered totals, clicks, unsubscribes, and Amazon SES hard and
-                soft bounces and complaints — plus an explicit notice right
-                under Opens reminding you that Apple Mail Privacy Protection
-                pre-fetches inflate open counts.
+                Delivered totals, clicks, unsubscribes, and hard/soft bounces
+                and complaints across your Providers — plus an explicit notice
+                right under Opens reminding you that Apple Mail Privacy
+                Protection pre-fetches inflate open counts.
               </p>
             </div>
             <div class="mq-crop-b-stage">
@@ -322,7 +325,7 @@ const initialCombinedFrac = Math.max(
               </div>
               <div class="mq-b-foot">
                 <span>
-                  <strong>SES auto-suppression</strong> on hard bounces, 3 soft
+                  <strong>Auto-suppression</strong> on hard bounces, 3 soft
                   bounces &amp; complaints
                 </span>
                 <span>Totals kept after raw events expire</span>
@@ -332,29 +335,28 @@ const initialCombinedFrac = Math.max(
 
           <article class="mq-panel mq-panel-light">
             <div class="mq-panel-head">
-              <h3>Amazon SES or any SMTP server.</h3>
+              <h3>Five supported Providers. Zero markup.</h3>
               <p>
-                Connect Amazon SES with a guided AWS CloudFormation IAM role on
-                hosted (or a least-privilege access key on self-hosted), or
-                bring Postmark, Mailgun, Cloudflare Email, or your own SMTP
-                server.
+                Connect native Amazon SES, Mailgun, Postmark, or SendGrid with
+                bounce and complaint webhooks, or bring any SMTP relay (with
+                presets for Cloudflare Email, Resend, Brevo, and Microsoft
+                365).
               </p>
-              <div class="mq-crop-hint">
-                Swipe horizontally to inspect full view
-              </div>
             </div>
             <div class="mq-crop-b-stage">
-              <div
-                class="mq-crop-prov-well"
-                data-scroll-crop="Scrollable Providers table screenshot"
-              >
-                <div class="mq-crop-prov-inner">
-                  <ThemeShot
-                    alt="1:1 Mailquilt Providers table showing Amazon SES Production Default, Postmark SMTP, and Cloudflare Email Beta"
-                    asset="cropProviders"
-                  />
-                </div>
-              </div>
+              <ul aria-label="Supported sending providers" class="mq-prov-list">
+                {SUPPORTED_PROVIDERS.map((provider) => (
+                  <li class="mq-prov-row">
+                    <div class="mq-prov-row-main">
+                      <a class="mq-prov-name" href={provider.href}>
+                        {provider.name}
+                      </a>
+                      <span class="mq-prov-setup">{provider.setup}</span>
+                    </div>
+                    <span class="mq-prov-feedback">{provider.feedback}</span>
+                  </li>
+                ))}
+              </ul>
               <div class="mq-b-foot">
                 <span>
                   <strong>Per-connection rate limits</strong> enforced
@@ -523,7 +525,7 @@ const initialCombinedFrac = Math.max(
               <li>Unlimited Contacts &amp; Lists</li>
               <li>Up to {PRICING.proMaxMonthlyLabel}</li>
               <li>Visual, MJML &amp; HTML Templates</li>
-              <li>Amazon SES &amp; SMTP</li>
+              <li>Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP</li>
             </ul>
           </div>
           <div class="mq-tier-foot">
@@ -604,7 +606,7 @@ const initialCombinedFrac = Math.max(
   </section>
 
   <BetaFinale
-    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES or SMTP and send your first verified Campaign."
+    deck="Start a cardless 14-day Cloud trial (or request $0 beta access), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
     headline="Keep your audience."
     headlineSecondLine="Keep your margin."
     id="beta"

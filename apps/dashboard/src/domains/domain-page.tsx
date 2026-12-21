@@ -14,6 +14,7 @@ import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { isTerminalClientError, loadingFirstTime } from "../api.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
+import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -685,7 +686,22 @@ const DomainView = ({
                   warnings={warningsIn(records)}
                 />
               </span>
-              <span className="text-kumo-subtle">{checkedLine}</span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle">
+                <span>{checkedLine}</span>
+                <a
+                  className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                  href="https://mailquilt.com/docs/deliverability/sending-domains"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  Read the guide
+                  <ArrowSquareOutIcon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  />
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </span>
             </span>
           }
           title={domain.domain}

@@ -1,0 +1,50 @@
+---
+title: Accounts, Roles & Instance Admin
+description: Manage Organization roles (Owner, Admin, Member), email invitations, recent sign-in protection, System Mailer account emails, and self-hosted Instance settings.
+---
+
+Mailquilt separates **Organization roles** (which control access inside one tenant) from the **Instance admin** (who operates a self-hosted deployment and has no automatic access to any Organization's data).
+
+## Organization roles
+
+Every Organization **Member** holds one of three roles:
+
+| Action | Member | Admin | Owner |
+| --- | --- | --- | --- |
+| Contacts, Lists, Tags, Segments, Suppressions, Templates, Campaigns & Automations | Yes | Yes | Yes |
+| Provider Connections, Sending Domains, Tracking Domain & Postal address | Read-only | Yes | Yes |
+| Address checks & BYO verification | Read-only | Yes | Yes |
+| Incoming Webhooks & API keys | No | Yes | Yes |
+| Organization security log | No | No | Yes |
+| Invite Members, revoke invitations, change roles & remove Members | No | No | Yes |
+| Delete Organization or manage Cloud Billing checkout / Plan changes | No | No | Yes |
+
+- **Last-owner protection:** Mailquilt refuses removing or demoting an Organization's last **Owner** (`409 LastOwnerRequired`).
+- **Non-members see `404`:** Organization-scoped endpoints return `404 OrganizationNotFound` to users outside that Organization and `403 InsufficientRole` to Members below the required role.
+
+## Invitations
+
+Owners invite teammates under **Organization settings → Members**. Every invitation carries a signed, single-use token expiring after **7 days** and is emailed exclusively through the **System Mailer** (the raw token is never displayed to the inviter).
+
+- **New users:** Accepting the emailed link creates a verified account bound to the invited email address and joins the Organization in one step.
+- **Existing users:** Signed-in users accept via the link (must match the invited email) or directly from their in-app pending invitations list.
+- **Invite-only sign-up:** On self-hosted installs with invite-only enabled (the default), only email addresses with a pending, unexpired invitation can create an account.
+
+## Recent sign-in protection and security log
+
+Sensitive actions—managing Provider Connections and SMTP bounce mailboxes, creating API keys, exporting Contacts, managing Members or invitations, and deleting an Organization—require a sign-in within the last **10 minutes** (`403 RecentSignInRequired`). Security events (role changes, invitations, Provider edits, exports, and key changes) are recorded in the **90-day Organization security log**, visible to **Owners**.
+
+## Instance settings & System Mailer (self-hosted)
+
+The user who completes first-run setup becomes the **Instance admin** and can open **Instance settings** in the dashboard:
+
+- **Who can sign up:** Toggle between **Invite-only** (default) and open registration.
+- **Account emails (System Mailer):** Configure the instance-level sender (SMTP or Amazon SES) used exclusively for Mailquilt's own account emails—verification, magic links, password resets, invitations, security alerts, and auto-pause notices. Setting `SYSTEM_MAILER_*` environment variables overrides the dashboard and locks edits (`409 SystemMailerFromEnvironment`). See [Configuration Reference](/self-hosting/configuration#system-mailer) for exact variables.
+- **Organizations:** View instance Organizations and suspend or unsuspend an Organization when needed.
+- **Usage telemetry:** Enable or disable anonymous, non-PII server-side usage telemetry (also controlled by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`).
+
+<Callout type="note" title="Provider Connections vs. System Mailer">
+  Never use an Organization's Provider Connection for account emails or the
+  System Mailer for marketing Campaigns. Keeping them separate isolates
+  transactional sign-in deliverability from Campaign reputation.
+</Callout>
