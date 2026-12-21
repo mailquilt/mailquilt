@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -742,5 +748,86 @@ describe("Instance settings", () => {
     await expect(
       section.findByText(/Fix \d+ fields? to save provider\./u)
     ).resolves.toBeDefined();
+  });
+
+  it("warns when open sign-up is selected or active without Account emails, and clears the warning once configured", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, () =>
+        HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: SAVED,
+          telemetry: TELEMETRY,
+        })
+      )
+    );
+    renderPage();
+
+    const signUpSection = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    expect(
+      signUpSection.queryByText("Account emails aren’t configured yet.")
+    ).toBeNull();
+
+    fireEvent.click(signUpSection.getByRole("radio", { name: /^Anyone/u }));
+
+    expect({
+      description: signUpSection.queryByText(
+        "People who sign up can’t verify their email address until Account emails is configured below."
+      ),
+      title: signUpSection.queryByText("Account emails aren’t configured yet."),
+    }).toStrictEqual({
+      description: expect.anything(),
+      title: expect.anything(),
+    });
+
+    type("Host", "smtp.example.com");
+    type("Username", "user");
+    type("Password", "secret");
+    type("From email", "accounts@example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
+    await expect(
+      screen.findByText("Saved account-email settings")
+    ).resolves.toBeDefined();
+
+    cleanup();
+    answerSettings({ signUp: "open", systemMailer: null });
+    renderPage();
+
+    const activeOpenSection = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    const activeOpenWarning = activeOpenSection.queryByText(
+      "Account emails aren’t configured yet."
+    );
+
+    cleanup();
+    answerSettings({
+      signUp: "open",
+      systemMailer: { ...SAVED, source: "environment" },
+    });
+    renderPage();
+
+    const envMailerSection = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    expect({
+      activeOpenWarning: activeOpenWarning !== null,
+      afterSaveWarning: signUpSection.queryByText(
+        "Account emails aren’t configured yet."
+      ),
+      envMailerWarning: envMailerSection.queryByText(
+        "Account emails aren’t configured yet."
+      ),
+    }).toStrictEqual({
+      activeOpenWarning: true,
+      afterSaveWarning: null,
+      envMailerWarning: null,
+    });
   });
 });

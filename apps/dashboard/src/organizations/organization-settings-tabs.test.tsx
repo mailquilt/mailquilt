@@ -1,13 +1,27 @@
+import { Sidebar } from "@cloudflare/kumo";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
+import { AccountContext } from "../layout/session-gates.tsx";
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "./organization-settings-page.tsx";
 import { useOrganizations } from "./organizations.tsx";
-import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
+import {
+  BOLT,
+  renderInAppRouter,
+  renderWithOrganizations,
+  TestOrganizationsProvider,
+} from "./test-organizations.tsx";
+
+const INSTANCE_ADMIN = {
+  email: "ada@example.com",
+  id: "u",
+  instanceAdmin: true,
+  name: "Ada",
+} as const;
 
 const Page = ({
   initialTab = "general",
@@ -22,6 +36,22 @@ const Page = ({
 };
 
 describe("Organization settings tabs (Direction A)", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          magicLinkEnabled: true,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      )
+    );
+  });
+
   it("lists members and invitations, invites a member, and revokes an invitation", async () => {
     let invited: unknown;
     let revokedId: string | undefined;
@@ -83,6 +113,11 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect(
       screen.findByText("alex@fernhillcoffee.com")
     ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+      )
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
     fireEvent.change(await screen.findByLabelText("Email address"), {
@@ -1101,5 +1136,223 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect(
       screen.findByText("Revoked API key “Second page key”.")
     ).resolves.toBeDefined();
+  });
+
+  it("warns instance admins, links to /instance, and gates sending and resending invitations when account emails are unconfigured", async () => {
+    const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
+    let resendCalls = 0;
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-02T10:00:00.000Z",
+            email: "alex@fernhillcoffee.com",
+            expiresAt: "2026-12-09T10:00:00.000Z",
+            id: invitationId,
+            role: "member",
+          },
+        ])
+      ),
+      http.post(
+        `*/api/organizations/${BOLT.id}/invitations/${invitationId}/resend`,
+        () => {
+          resendCalls += 1;
+
+          return HttpResponse.json({}, { status: 201 });
+        }
+      )
+    );
+
+    renderInAppRouter(
+      <AccountContext value={INSTANCE_ADMIN}>
+        <TestOrganizationsProvider>
+          <Sidebar.Provider>
+            <Page initialTab="members" />
+          </Sidebar.Provider>
+        </TestOrganizationsProvider>
+      </AccountContext>
+    );
+
+    await expect(
+      screen.findByText(
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+      )
+    ).resolves.toBeDefined();
+
+    const configureLink = screen.getByRole("link", {
+      name: "Configure account emails",
+    });
+
+    const resendButton = await screen.findByRole("button", {
+      name: "Resend invitation to alex@fernhillcoffee.com",
+    });
+
+    fireEvent.click(resendButton);
+
+    const revokeButton = screen.getByRole("button", {
+      name: "Revoke invite for alex@fernhillcoffee.com",
+    });
+
+    expect({
+      configureHref: configureLink.getAttribute("href"),
+      resendCalls,
+      resendDisabled: resendButton.hasAttribute("disabled"),
+      revokeDisabled: revokeButton.hasAttribute("disabled"),
+    }).toStrictEqual({
+      configureHref: "/instance",
+      resendCalls: 0,
+      resendDisabled: true,
+      revokeDisabled: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+
+    const dialog = within(await screen.findByRole("dialog"));
+
+    expect({
+      bannerShown:
+        dialog.queryByText(
+          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        ) !== null,
+      closeShown: dialog.queryByRole("button", { name: "Close" }) !== null,
+      configureHref: dialog
+        .getByRole("link", { name: "Configure account emails" })
+        .getAttribute("href"),
+      sendButton: dialog.queryByRole("button", { name: "Send invitation" }),
+    }).toStrictEqual({
+      bannerShown: true,
+      closeShown: true,
+      configureHref: "/instance",
+      sendButton: null,
+    });
+  });
+
+  it("waits for instance status before warning non-admin owners to ask an instance administrator", async () => {
+    const releaseStatus = Effect.runSync(Deferred.make<undefined>());
+
+    try {
+      server.use(
+        http.get("*/api/instance", async () => {
+          await Effect.runPromise(Deferred.await(releaseStatus));
+
+          return HttpResponse.json({
+            hosted: false,
+            magicLinkEnabled: false,
+            setUp: true,
+            signUp: "invite-only",
+            socialProviders: { github: false, google: false },
+            trackingCnameTarget: null,
+            turnstileSiteKey: null,
+          });
+        }),
+        http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+        http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+          HttpResponse.json([
+            {
+              createdAt: "2026-12-01T10:00:00.000Z",
+              email: "ada@example.com",
+              id: "mem_01h455vb4pex5vsknk084sn02q",
+              name: "Ada Lovelace",
+              role: "owner",
+            },
+          ])
+        ),
+        http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+          HttpResponse.json([
+            {
+              createdAt: "2026-12-02T10:00:00.000Z",
+              email: "alex@fernhillcoffee.com",
+              expiresAt: "2026-12-09T10:00:00.000Z",
+              id: "inv_01h455vb4pex5vsknk084sn02q",
+              role: "member",
+            },
+          ])
+        )
+      );
+
+      renderWithOrganizations(<Page initialTab="members" />);
+
+      const resendBeforeStatus = await screen.findByRole("button", {
+        name: "Resend invitation to alex@fernhillcoffee.com",
+      });
+
+      expect({
+        bannerWhileLoading: screen.queryByText(
+          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        ),
+        resendDisabledWhileLoading: resendBeforeStatus.hasAttribute("disabled"),
+      }).toStrictEqual({
+        bannerWhileLoading: null,
+        resendDisabledWhileLoading: false,
+      });
+
+      Effect.runSync(Deferred.succeed(releaseStatus, undefined));
+
+      await expect(
+        screen.findByText(
+          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        )
+      ).resolves.toBeDefined();
+
+      expect({
+        askAdminShown:
+          screen.queryByText(
+            "Ask an instance administrator to configure Account emails before sending or resending invitations."
+          ) !== null,
+        configureLink: screen.queryByRole("link", {
+          name: "Configure account emails",
+        }),
+        resendDisabled: resendBeforeStatus.hasAttribute("disabled"),
+      }).toStrictEqual({
+        askAdminShown: true,
+        configureLink: null,
+        resendDisabled: true,
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Invite member" }));
+
+      const dialog = within(await screen.findByRole("dialog"));
+
+      expect({
+        askAdminShown:
+          dialog.queryByText(
+            "Ask an instance administrator to configure Account emails before sending or resending invitations."
+          ) !== null,
+        configureLink: dialog.queryByRole("link", {
+          name: "Configure account emails",
+        }),
+        sendButton: dialog.queryByRole("button", { name: "Send invitation" }),
+      }).toStrictEqual({
+        askAdminShown: true,
+        configureLink: null,
+        sendButton: null,
+      });
+    } finally {
+      Deferred.doneUnsafe(releaseStatus, Effect.succeed(undefined));
+    }
   });
 });
