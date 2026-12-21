@@ -1119,6 +1119,19 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
   smtp: "Immediate SMTP rejections are already recorded. Add a bounce mailbox or feedback webhook so delayed bounces and spam complaints suppress addresses and enable sample-first sending.",
 };
 
+const PROVIDER_DOCS_SLUGS: Record<ProviderConnection["provider"], string> = {
+  mailgun: "mailgun",
+  postmark: "postmark",
+  sendgrid: "sendgrid",
+  ses: "amazon-ses",
+  smtp: "smtp",
+};
+
+const bouncesDocsUrl = (connection: ProviderConnection | undefined) =>
+  connection === undefined
+    ? "https://mailquilt.com/docs/deliverability/consent-and-suppressions"
+    : `https://mailquilt.com/docs/providers/${PROVIDER_DOCS_SLUGS[connection.provider]}`;
+
 const bouncesHeaderDescription = (
   connection: ProviderConnection | undefined,
   canManage: boolean
@@ -1397,7 +1410,24 @@ export const BouncesPage = ({
       <div className="mq-capped">
         <PageHeader
           crumbs={crumbs}
-          description={description}
+          description={
+            <>
+              {description}{" "}
+              <a
+                className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                href={bouncesDocsUrl(connection)}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Read the guide
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
+          }
           title="Bounces and complaints"
         />
         <BouncesBody

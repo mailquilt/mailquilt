@@ -1155,6 +1155,20 @@ describe("Sending Domains in the dashboard", () => {
           "",
         ].join("\n")
       );
+
+      const guideLink = screen.getByRole("link", {
+        name: "Read the guide (opens in a new tab)",
+      });
+
+      expect({
+        href: guideLink.getAttribute("href"),
+        rel: guideLink.getAttribute("rel"),
+        target: guideLink.getAttribute("target"),
+      }).toStrictEqual({
+        href: "https://mailquilt.com/docs/deliverability/sending-domains",
+        rel: "noopener noreferrer",
+        target: "_blank",
+      });
     } finally {
       createObjectURL.mockRestore();
     }

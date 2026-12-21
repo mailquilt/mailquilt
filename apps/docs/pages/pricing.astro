@@ -4,6 +4,7 @@ import KumoSlider from "../src/components/kumo-slider.astro";
 import MarketingLayout from "../src/components/marketing-layout.astro";
 import {
   CAMPAIGNS_SLIDER,
+  CLOUD_VS_SELF_HOST_ROWS,
   CONTACTS_SLIDER,
   PRICING,
   PRICING_FAQS,
@@ -40,8 +41,8 @@ const initialBill = calculateSingleOrgBill({
           </h1>
           <p class="mq-sub-deck">
             Unlimited Contacts, zero feature gates, and zero markup on email
-            volume. Invite-only hosted beta is $0; paid plans launch after core
-            Automations ship.
+            volume. Cloud plans include a cardless 14-day trial ($0 in
+            invite-only beta), or self-host the AGPL-3.0 core free on Docker.
           </p>
         </div>
         <div
@@ -101,12 +102,10 @@ const initialBill = calculateSingleOrgBill({
               <li>Up to {PRICING.proMaxMonthlyLabel} on shared cloud</li>
               <li>Visual, MJML &amp; raw HTML Templates</li>
               <li>
-                Amazon SES (IAM role on hosted, access key on self-hosted) &amp;
-                SMTP
+                Amazon SES, Mailgun, Postmark, SendGrid &amp; SMTP
               </li>
               <li>
-                Live DKIM &amp; DMARC send gate, return-path checks &amp;
-                Suppressions
+                Tags, Segments, Automations, Events &amp; Transactional API
               </li>
               <li>Hosted signup pages, embeddable forms &amp; REST API</li>
             </ul>
@@ -216,9 +215,42 @@ const initialBill = calculateSingleOrgBill({
       <p class="pr-guarantee">
         Every core feature is included on every Cloud plan, and email delivery
         cost is paid directly to your Provider. Need to run inside your own AWS
-        VPC? Self-host the AGPL-3.0 stack free, or add an Enterprise VPC license
-        ($1,999–$4,999/yr in Phase 4).
+        VPC?{" "}
+        <a class="pr-inline-link" href="/docs/self-hosting/docker">
+          Self-host the AGPL-3.0 stack free
+        </a>
+        , or add an Enterprise VPC license ($1,999–$4,999/yr in Phase 4).
       </p>
+    </div>
+  </section>
+
+  <section class="mq-band-paper-sec" id="cloud-vs-self-host">
+    <div class="mq-wrap">
+      <h2 class="mq-h2">Cloud vs. self-hosted.</h2>
+      <p class="mq-sub-p">
+        Same codebase, same PostgreSQL schema, and the same five Providers —
+        choose whether Mailquilt runs the infrastructure or you do.
+      </p>
+      <div class="pr-compare-wrap">
+        <table class="pr-compare-table">
+          <thead>
+            <tr>
+              <th scope="col">Area</th>
+              <th scope="col">Mailquilt Cloud</th>
+              <th scope="col">Self-Hosted (Docker + PostgreSQL)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {CLOUD_VS_SELF_HOST_ROWS.map((row) => (
+              <tr>
+                <th scope="row">{row.label}</th>
+                <td>{row.cloud}</td>
+                <td>{row.selfHosted}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -390,9 +422,9 @@ const initialBill = calculateSingleOrgBill({
           <h3>Raw delivery event retention</h3>
           <p>
             Per-Contact delivery, open, click, and bounce events are retained
-            for {PRICING.rawEventRetentionMonths} months (with per-Contact
-            timelines coming in Phase 2). Aggregate Campaign totals and Contact
-            engagement summaries remain as long as your plan is active.
+            for {PRICING.rawEventRetentionMonths} months. Aggregate Campaign
+            totals and Contact engagement summaries remain as long as your plan
+            is active.
           </p>
         </div>
         <div class="pr-policy-col">
@@ -451,8 +483,8 @@ const initialBill = calculateSingleOrgBill({
   </section>
 
   <BetaFinale
-    deck="Request invite-only hosted beta access at $0. Once invited, connect Amazon SES or SMTP and send your first verified Campaign."
-    headline="Request $0 hosted beta access."
+    deck="Start a cardless 14-day Cloud trial (or request $0 beta access), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
+    headline="Start free or self-host on Docker."
     id="pr-beta"
   />
 </MarketingLayout>

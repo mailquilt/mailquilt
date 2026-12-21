@@ -21,7 +21,7 @@ A **Contact** belongs to an **Organization** (unique per Organization, case-inse
 
 ## Public signup forms
 
-Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embeddable form snippet) from **Audience → Lists → `⋯` menu → Signup form**:
+Every List can publish a hosted signup page at `/subscribe/<slug>` (and an embeddable form snippet) from **Audience → Lists → `<list>` → Signup form**:
 
 - Protected by **Cloudflare Turnstile** when `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are configured, or a hidden honeypot field on self-hosted installs without Turnstile.
 - Rate-limited to **10 submissions per minute per client IP**.
@@ -53,11 +53,13 @@ A **Suppression** blocks an email address across the entire Organization (case-i
 
 | Reason | Created by | Removable by hand? |
 | --- | --- | --- |
-| `hard-bounce` | Immediate permanent bounce from Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
-| `soft-bounce` | 3rd soft bounce (`Transient` or `Undetermined`) within 7 days via Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
-| `complaint` | Immediate spam complaint from Amazon SES SNS | No (`409 SuppressionNotRemovable`) |
+| `hard-bounce` | Immediate permanent bounce from Amazon SES SNS, Mailgun/Postmark/SendGrid webhooks, SMTP synchronous `5xx` refusal, or SMTP IMAP bounce polling / feedback webhook | No (`409 SuppressionNotRemovable`) |
+| `soft-bounce` | 3rd soft bounce within 7 days from Amazon SES SNS (`Transient` or `Undetermined`), Mailgun/Postmark/SendGrid webhooks, or SMTP bounce feedback | No (`409 SuppressionNotRemovable`) |
+| `complaint` | Immediate spam complaint from Amazon SES SNS, Mailgun/Postmark/SendGrid webhooks, or SMTP ARF mailbox polling / feedback webhook | No (`409 SuppressionNotRemovable`) |
+| `unsubscribed` | Recorded when deleting an unsubscribed or opted-out Contact so future imports or sends cannot forget their consent refusal | No (`409 SuppressionNotRemovable`) |
 | `manual` | Added by a Member in **Suppressions**, client-side CSV import (up to 10 MB, sent 250 per request), or the API (`suppressions:write`) | Yes |
 
-- Bounce and complaint Suppressions upgrade an existing `manual` Suppression so an address that bounced or complained can no longer be removed by hand.
+- Bounce, complaint, and `unsubscribed` Suppressions upgrade an existing `manual` Suppression so those addresses can no longer be removed by hand.
+- **Provider feedback coverage:** Amazon SES reports bounces and complaints via SNS; Mailgun, Postmark, and SendGrid report via signed provider webhooks; SMTP classifies immediate `5xx` bounces synchronously and supports optional IMAP bounce-mailbox polling (RFC 3464 DSN + RFC 5965 ARF + opt-in VERP) plus signed feedback webhooks (`POST /api/webhooks/smtp`).
 - **Just-in-time send check:** Even after a Campaign starts sending, Mailquilt re-verifies each recipient's Subscription, Opt-out, and Suppression status immediately before handing that email to the Provider, so an unsubscribe or bounce recorded mid-Campaign stops the send.
 - **Campaign exclusion lists:** A Campaign can target up to 20 included Lists and up to 20 excluded Lists. Anyone with a Subscription to an excluded List—even an `unsubscribed` one—is left out of the Campaign.

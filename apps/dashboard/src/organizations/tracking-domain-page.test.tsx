@@ -1077,5 +1077,19 @@ describe(TrackingDomainPage, () => {
         "Copy the CNAME record below into your Amazon Route 53 DNS settings. If you manage DNS on Cloudflare, you can add it with a one-time token."
       )
     ).toBeDefined();
+
+    const guideLink = screen.getByRole("link", {
+      name: "Read the guide (opens in a new tab)",
+    });
+
+    expect({
+      href: guideLink.getAttribute("href"),
+      rel: guideLink.getAttribute("rel"),
+      target: guideLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "https://mailquilt.com/docs/deliverability/tracking-domains",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
   });
 });

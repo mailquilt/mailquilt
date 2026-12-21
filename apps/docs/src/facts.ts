@@ -7,7 +7,7 @@
 export const SITE_URL = "https://mailquilt.com";
 export const GITHUB_REPO_URL = "https://github.com/mailquilt/mailquilt";
 export const LICENSE_URL = "https://www.gnu.org/licenses/agpl-3.0.en.html";
-export const SITE_LAST_MODIFIED = "2026-12-18";
+export const SITE_LAST_MODIFIED = "2026-12-21";
 
 export const SITE_TAGLINE = "Flat-price email marketing on your own Provider.";
 
@@ -363,12 +363,6 @@ export const DASHBOARD_ASSETS = {
     light: "/images/dashboard/crop-dns-steps-light.png",
     width: 926,
   },
-  cropProviders: {
-    dark: "/images/dashboard/crop-providers-table-dark.png",
-    height: 244,
-    light: "/images/dashboard/crop-providers-table-light.png",
-    width: 888,
-  },
   cropReport: {
     dark: "/images/dashboard/crop-campaign-report-dark.png",
     height: 472,
@@ -412,12 +406,12 @@ export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
 export const PRICING_FAQS = [
   {
     answer:
-      "Mailquilt is preparing an invite-only hosted beta at $0 while we finish Phase 2 — including importers from Mailchimp and Kit, Tags, Segments, and core Automations. Paid billing launches only after core Automations ship, with advance notice and a 14-day trial.",
-    question: "Why is Mailquilt $0 today, and when does paid billing start?",
+      "Mailquilt Cloud plans start with a cardless 14-day trial (up to 10,000 sends in 1 Organization). Invite-only beta accounts are billed at $0 while enabled. Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
+    question: "How do trials and beta accounts work on Mailquilt Cloud?",
   },
   {
     answer:
-      "Never. You connect your own Amazon SES or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
+      "Never. You connect your own Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connection and pay your Provider directly at its published wholesale rate.",
     question: "Does email sending cost ever appear on my Mailquilt invoice?",
   },
   {
@@ -427,13 +421,104 @@ export const PRICING_FAQS = [
   },
   {
     answer:
-      "No. Pro ($39/mo) includes every core feature: visual, MJML, and raw HTML Templates, Sending Domain DNS checks, Suppressions, REST API, and unlimited Members. Scale adds higher sending capacity (up to 10M/mo, plus $150/mo per extra 10M block) and priority throughput, and Agency bundles multiple isolated Organizations ($99/mo for 5 Orgs + $15/mo per extra Org).",
+      "No. Pro ($39/mo) includes every core feature: visual, MJML, and raw HTML Templates, Sending Domain DNS checks, Suppressions, Tags, Segments, Automations, Transactional Messages, REST API, and unlimited Members. Scale adds higher sending capacity (up to 10M/mo, plus $150/mo per extra 10M block) and priority throughput, and Agency bundles multiple isolated Organizations ($99/mo for 5 Orgs + $15/mo per extra Org).",
     question: "Are deliverability or core features gated to higher plans?",
+  },
+  {
+    answer:
+      "Yes. The AGPL-3.0 core runs on Docker and PostgreSQL with no license key, no billing, and no send limits imposed by Mailquilt. Mailquilt Cloud is optional if you want managed hosting, automatic upgrades, backups, and on-demand Tracking Domain TLS.",
+    question: "Can I self-host Mailquilt for free instead of using Cloud?",
   },
   {
     answer:
       "No. Hosted PostgreSQL storage, queue workers, and ongoing deliverability work have recurring costs. Flat, transparent pricing — backed by clean data portability — keeps Mailquilt sustainable long term.",
     question: "Do you offer lifetime deals?",
+  },
+] as const;
+
+export interface SupportedProviderSummary {
+  readonly feedback: string;
+  readonly href: string;
+  readonly name: string;
+  readonly setup: string;
+}
+
+export const SUPPORTED_PROVIDERS: readonly SupportedProviderSummary[] = [
+  {
+    feedback: "Automatic SNS bounce & complaint webhooks",
+    href: "/docs/providers/amazon-ses",
+    name: "Amazon SES",
+    setup: "1-click CloudFormation or IAM key · auto MaxSendRate",
+  },
+  {
+    feedback: "HMAC-SHA256 bounce & complaint webhooks",
+    href: "/docs/providers/mailgun",
+    name: "Mailgun",
+    setup: "US & EU API · domain & DKIM discovery",
+  },
+  {
+    feedback: "Secret-header bounce, complaint & unsubscribe webhooks",
+    href: "/docs/providers/postmark",
+    name: "Postmark",
+    setup: "Broadcast & Transactional stream discovery",
+  },
+  {
+    feedback: "ECDSA-signed Event Webhook",
+    href: "/docs/providers/sendgrid",
+    name: "SendGrid",
+    setup: "Email API v3 · scope & domain discovery",
+  },
+  {
+    feedback: "Sync 5xx bounces + optional IMAP polling or signed webhook",
+    href: "/docs/providers/smtp",
+    name: "SMTP",
+    setup: "Presets for Cloudflare Email, Resend, Brevo, M365 & custom relays",
+  },
+] as const;
+
+export interface CloudVsSelfHostRow {
+  readonly cloud: string;
+  readonly label: string;
+  readonly selfHosted: string;
+}
+
+export const CLOUD_VS_SELF_HOST_ROWS: readonly CloudVsSelfHostRow[] = [
+  {
+    cloud: "Managed EU hosting (Hetzner Cloud + Cloudflare R2)",
+    label: "Hosting",
+    selfHosted: "Your own Linux server, VPS, or VPC (Docker + PostgreSQL)",
+  },
+  {
+    cloud:
+      "Pro $39/mo (1M), Scale $149/mo (10M, +$150/10M), Agency $99/mo (5 Orgs + $15/extra); 14-day trial",
+    label: "Pricing & send limits",
+    selfHosted: "$0 — no Mailquilt send caps or contact limits",
+  },
+  {
+    cloud: "Applied automatically by Mailquilt",
+    label: "Updates & migrations",
+    selfHosted: "You pull the Docker image; migrations run on boot",
+  },
+  {
+    cloud: "Managed PostgreSQL backups",
+    label: "Backups",
+    selfHosted: "Managed by your infrastructure (pg_dump / volume snapshots)",
+  },
+  {
+    cloud: "Required; automated via Caddy on_demand_tls",
+    label: "Tracking domain TLS",
+    selfHosted:
+      "Optional; configure your own reverse proxy or Caddy allow-list",
+  },
+  {
+    cloud: "Creem subscriptions, metering & multi-org Agency billing",
+    label: "Billing & agency multi-org",
+    selfHosted: "Bypassed (MAILQUILT_HOSTED=false); unlimited Organizations",
+  },
+  {
+    cloud: "Managed service (no license management needed)",
+    label: "License",
+    selfHosted: "AGPL-3.0 (optional commercial Business license in Phase 4)",
   },
 ] as const;
 
@@ -445,7 +530,7 @@ interface RoadmapColumn {
 interface RoadmapPhase {
   columns: readonly RoadmapColumn[];
   exitBar: string;
-  id: "p1" | "p2" | "p3" | "p4";
+  id: "p1" | "p2" | "p2b" | "p3" | "p4";
   number: string;
   state: "done" | "next" | "planned";
   statusLabel: string;
@@ -471,7 +556,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "Typed custom fields, CSV import & safe CSV export",
           "Lists, double opt-in & editable confirmation emails",
-          "Opt-out & automatic Amazon SES bounce/complaint Suppressions",
+          "Opt-out & automatic bounce/complaint Suppressions",
           "Hosted signup pages & embeddable forms",
         ],
       },
@@ -494,14 +579,14 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
     ],
-    exitBar: "Exit bar: Free hosted beta & open-source release",
+    exitBar: "Exit bar: Shipped in v0.1.0",
     id: "p1",
     number: "1",
     state: "done",
-    statusLabel: "Phase 1 · Built for hosted beta",
+    statusLabel: "Phase 1 · Shipped (v0.1.0)",
     summary:
-      "An Organization can import Contacts, build a Template, verify its Sending Domain, send a throttled Campaign through Amazon SES or SMTP, and read delivery, click, unsubscribe, and Amazon SES bounce/complaint reports.",
-    tabLabel: "Phase 1 · Beta",
+      "An Organization can import Contacts, build a Template, verify its Sending Domain, send a throttled Campaign through Amazon SES or SMTP, and read delivery, click, unsubscribe, bounce, and complaint reports.",
+    tabLabel: "Phase 1 · v0.1",
     title: "MVP — Real Campaigns on your own Provider",
   },
   {
@@ -510,48 +595,88 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         heading: "Migration & Hygiene",
         items: [
           "Importers from Mailchimp, Kit, Substack, Sendy & listmonk",
-          "Built-in syntax, MX, typo & throwaway checks",
-          "Sample-first sends & auto-pause on bounce spikes",
+          "Built-in syntax, MX, disposable & role-address checks",
+          "Sample-first sends & auto-pause on bounce/complaint spikes",
           "Optional BYO ZeroBounce, MillionVerifier & Bouncer verification",
         ],
       },
       {
         heading: "Targeting & Events",
         items: [
-          "Contact detail timelines & List detail pages",
-          "Tags & dynamic rule-based Segments",
-          "Events API & incoming webhooks (Typeform, Tally, Cal.com)",
-          "Transactional Messages API with idempotency keys",
+          "Contact & List detail pages, consent logs & GDPR JSON export",
+          "Tags & live SQL-evaluated Segments",
+          "Events API & signed Incoming Webhooks (JSON-path mapping)",
+          "Transactional Messages API with 24-hour idempotency",
         ],
       },
       {
         heading: "Core Automations",
         items: [
-          "Visual builder: send, wait, branch, Tag & update steps",
-          "Triggers: List join, Tag, Event, field, link click",
-          "Honest Apple Mail open warnings on triggers",
+          "Visual builder: send, wait, branch, Tag, update & exit steps",
+          "Triggers: List join, Tag, Event, field, link click & email open",
+          "Honest Apple Mail Privacy Protection open warnings",
           "Live Suppression & Opt-out check before every send",
         ],
       },
       {
         heading: "Providers & Launch",
         items: [
-          "SMTP bounce-mailbox polling + native adapters for Resend, Postmark, Mailgun, SendGrid & Brevo",
-          "Outbound webhooks + Zapier, Make, n8n & Activepieces",
-          "EmDash, WordPress & Stripe Integrations + TypeScript SDK",
-          "Paid hosted billing (global VAT/tax), DPA & 14-day trials",
+          "Native Amazon SES, Mailgun, Postmark & SendGrid with webhooks",
+          "SMTP sync 5xx bounces, IMAP DSN/ARF/VERP polling & feedback webhook",
+          "Separate Campaigns default & Transactional default badges",
+          "Cloud Billing (Creem, 14-day trial), DPA & Subprocessors",
         ],
       },
     ],
-    exitBar: "Exit bar: Paid hosted launch (after core Automations)",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.6.0",
     id: "p2",
     number: "2",
-    state: "next",
-    statusLabel: "Phase 2 · Building next",
+    state: "done",
+    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.6.0)",
     summary:
-      "Everything a switcher relies on — migration importers, Tags, Segments, Events, Transactional Messages, and a visual Automation builder — before paid hosted billing turns on.",
-    tabLabel: "Phase 2 · Next",
+      "Everything a switcher relies on is live in v0.6.0: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.6",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
+  },
+  {
+    columns: [
+      {
+        heading: "Audience & Content",
+        items: [
+          "Unified per-Contact activity timeline view",
+          "Optional live-API importers (Mailchimp, Kit, listmonk)",
+          "Markdown editor, saved blocks, brand kit & starter gallery",
+          "Public web archive with RSS feed & link/spam checks",
+        ],
+      },
+      {
+        heading: "Sending & Analytics",
+        items: [
+          "Additional native adapters (Resend, Brevo & more)",
+          "Custom domains for public pages & automatic UTM tagging",
+          "Resend to non-openers & sender-rule readiness check",
+          "Bot/scanner filtering & list-growth dashboards",
+        ],
+      },
+      {
+        heading: "Integrations & Platform",
+        items: [
+          "Signed outbound webhooks + Zapier, Make, n8n & Activepieces",
+          "EmDash, WordPress & Stripe Integrations + TypeScript SDK",
+          "hCaptcha alternative & org-required 2FA",
+          "Command palette, keyboard navigation & i18n",
+        ],
+      },
+    ],
+    exitBar: "Exit bar: Driven by hosted and self-hoster feedback",
+    id: "p2b",
+    number: "2b",
+    state: "next",
+    statusLabel: "Phase 2b · Building next",
+    summary:
+      "Post-launch expansion prioritized directly by teams running Mailquilt v0.6.0 — deeper ecosystem integrations, more native Provider adapters, public archives, and workflow polish.",
+    tabLabel: "Phase 2b · Next",
+    title: "Post-launch expansion & integrations",
   },
   {
     columns: [

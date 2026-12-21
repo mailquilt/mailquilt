@@ -1,0 +1,57 @@
+---
+title: Templates, Merge Tags & Campaigns
+description: Author reusable Templates in Visual, MJML, or raw HTML mode, use Liquid merge tags with safe fallbacks, and protect sends with Sample-first and Auto-pause guardrails.
+---
+
+A **Template** is a reusable email design. When you create or send a **Campaign**, Mailquilt copies the Template's content independently—editing a Template later never changes an already-created or sent Campaign.
+
+## Authoring modes
+
+Create a Template under **Send → Templates → New template** and choose one of three formats:
+
+| Mode | Best for | Notes |
+| --- | --- | --- |
+| **Visual** | Newsletters and everyday announcements | Drag-and-drop block editor with optional S3-backed image uploads (PNG, JPEG, GIF, WebP up to 5 MiB; SVG rejected). |
+| **MJML** | Responsive custom layouts | Compiled directly in the browser before saving. |
+| **HTML** | Existing hand-coded emails | Full raw HTML control. |
+
+Every Template and Campaign payload is kept within **60 KiB** UTF-8 JSON so requests stay inside the 64 KiB API body limit. The editor displays a live budget meter as you work, and Mailquilt generates the plain-text part automatically at send time.
+
+<Callout type="note" title="Format is locked after saving">
+  Choose Visual, MJML, or HTML before saving a new Template. To switch formats
+  later, create a new Template.
+</Callout>
+
+## Liquid merge tags and fallbacks
+
+Use the **Insert merge tag** popover in the Template subject line or body editor to insert `email` or any Organization custom field (`text`, `number`, `date`, or `boolean`):
+
+```liquid
+Hello {{ first_name | default: 'there' }},
+```
+
+- **Basic tag:** `{{ first_name }}` renders the Contact's field value (blank if unset).
+- **Fallback tag:** `{{ first_name | default: 'there' }}` substitutes the fallback string when a Contact's field is empty or null.
+- **Automatic escaping:** Merge-tag values are HTML-escaped inside the email body and stripped of CR/LF characters inside the subject line.
+- **Campaign preview:** On a Campaign draft, use **Preview** to inspect desktop, mobile, dark mode, the required postal-address and unsubscribe footer, and merge tags rendered for a real Contact.
+
+## Campaigns and safety guardrails
+
+Under **Send → Campaigns → New campaign**, choose your **Provider Connection**, `From` address (at a verified [Sending Domain](/deliverability/sending-domains)), target **Lists** and/or **Segments**, and any excluded Lists or Segments (up to 20 of each). Send immediately or **Schedule** with an explicit IANA time zone. While sending, you can **Pause**, **Resume**, or **Cancel** mid-flight.
+
+### Live Auto-pause on bounce or complaint spikes
+
+Once a sending Campaign has delivered at least **100** accepted emails (`sent >= 100`), Mailquilt checks incoming hard-bounce and complaint rates continuously:
+
+- **Complaint ceiling:** **`>= 0.2%`** (below Gmail and Yahoo's `0.3%` spam threshold)
+- **Hard-bounce ceiling:** **`>= 5%`**
+
+Crossing either threshold atomically pauses the Campaign, stops remaining batches before their next claim, and emails Organization **owners** via the System Mailer. If you explicitly **Resume** an auto-paused Campaign, Mailquilt records the override so the next single event does not immediately re-pause it.
+
+### Sample-first sending
+
+On feedback-capable Provider Connections (Amazon SES, Mailgun/Postmark/SendGrid with webhooks configured, or SMTP with an IMAP bounce mailbox or feedback webhook), you can enable **Sample-first sending** for Campaigns with **200 or more** recipients (defaulted on for newly imported Lists):
+
+1. Mailquilt randomly selects **5%** of recipients (clamped between **100 and 1,000**) and sends only that sample first.
+2. After the sample settles, Mailquilt waits **30 minutes** for delayed bounces and complaints to arrive.
+3. If the sample has at least one accepted send, complaints `< 0.2%`, and hard bounces `< 5%`, Mailquilt automatically dispatches the remaining **95%**. Otherwise, the Campaign pauses (`sample-failed`) and emails Organization owners.

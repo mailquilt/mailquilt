@@ -1112,5 +1112,19 @@ describe("connecting and editing an SMTP server", () => {
 
     expect(notice.textContent).toContain("Webhook registration will reset");
     expect(notice.textContent).toContain("Bounces and complaints");
+
+    const guideLink = screen.getByRole("link", {
+      name: "Read the guide (opens in a new tab)",
+    });
+
+    expect({
+      href: guideLink.getAttribute("href"),
+      rel: guideLink.getAttribute("rel"),
+      target: guideLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "https://mailquilt.com/docs/providers",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
   });
 });
