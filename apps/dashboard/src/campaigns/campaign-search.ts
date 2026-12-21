@@ -1,4 +1,4 @@
-import { CampaignIdSchema } from "@repo/domain";
+import { CampaignIdSchema, SegmentIdSchema } from "@repo/domain";
 import { flow, Schema } from "effect";
 
 import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
@@ -22,6 +22,14 @@ export const readCampaignSearch = flow(
   Schema.decodeUnknownSync(CampaignSearchInUrl),
   oneCursor
 );
+
+const SegmentSearchInUrl = Schema.Struct({
+  segmentId: Schema.optionalKey(droppedIfInvalid(SegmentIdSchema)),
+});
+
+/** Decodes the optional `segmentId` query parameter for `/campaigns/new`. */
+export const readNewCampaignSegmentSearch =
+  Schema.decodeUnknownSync(SegmentSearchInUrl);
 
 /** In place of a Campaigns page before the person has an Organization. */
 export const CAMPAIGNS_NEED_AN_ORGANIZATION =

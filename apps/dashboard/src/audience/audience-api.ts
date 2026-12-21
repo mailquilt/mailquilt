@@ -1,3 +1,4 @@
+import { MAX_CSV_IMPORT_ROWS, PAGE_SIZE } from "@repo/domain";
 import type {
   ConfirmationEmailInput,
   Contact,
@@ -8,6 +9,7 @@ import type {
   ContactId,
   ContactImportId,
   ContactImportMappingInput,
+  ContactImportSkippedRow,
   ContactImportSourcePlatform,
   ContactPage,
   List,
@@ -53,6 +55,9 @@ const contactFieldsKey = (organizationId: OrganizationId) =>
 
 const contactImportsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contact-imports"] as const;
+
+const contactImportListKey = (organizationId: OrganizationId) =>
+  [...contactImportsKey(organizationId), "list"] as const;
 
 const listsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "lists"] as const;
@@ -661,8 +666,10 @@ export const useDeleteContact = (organizationId: OrganizationId) => {
 };
 
 /** Uploads a CSV or Mailchimp ZIP file to start a Contact import job. */
-export const useUploadContactImport = (organizationId: OrganizationId) =>
-  useMutation({
+export const useUploadContactImport = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
     mutationFn: async ({
       file,
       sourcePlatform = "csv",
@@ -683,6 +690,53 @@ export const useUploadContactImport = (organizationId: OrganizationId) =>
               : { filename: trimmedName, sourcePlatform },
         })
       );
+    },
+    onSuccess: (uploaded) => {
+      void updateQueryData(
+        queryClient,
+        [...contactImportsKey(organizationId), uploaded.id],
+        uploaded
+      );
+      void queryClient.invalidateQueries({
+        queryKey: contactImportListKey(organizationId),
+      });
+    },
+  });
+};
+
+/** One page of the Organization's recent Contact import jobs, newest first. */
+export const useContactImports = (
+  organizationId: OrganizationId,
+  cursor: {
+    readonly after?: ContactImportId;
+    readonly before?: ContactImportId;
+  } = {}
+) =>
+  useQuery({
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.contactImports.list({
+            params: { organizationId },
+            query: cursor,
+          }),
+        signal
+      ),
+    queryKey: [...contactImportListKey(organizationId), cursor],
+    refetchInterval: (query) => {
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
+      const hasActive = query.state.data?.imports.some(
+        (item) => item.status === "queued" || item.status === "processing"
+      );
+
+      return hasActive === true ? IMPORT_POLL_INTERVAL_MS : false;
     },
   });
 
@@ -731,12 +785,17 @@ export const useStartContactImport = (organizationId: OrganizationId) => {
           payload,
         });
       }),
-    onSuccess: (started) =>
-      updateQueryData(
+    onSuccess: (started) => {
+      void queryClient.invalidateQueries({
+        queryKey: contactImportListKey(organizationId),
+      });
+
+      return updateQueryData(
         queryClient,
         [...contactImportsKey(organizationId), started.id],
         started
-      ),
+      );
+    },
   });
 };
 
@@ -817,6 +876,72 @@ export const contactImportSkippedRowsKey = (
   organizationId: OrganizationId,
   importId: ContactImportId
 ) => [...contactImportsKey(organizationId), importId, "skipped-rows"] as const;
+
+const MAX_SKIPPED_ROW_PAGES = Math.ceil(MAX_CSV_IMPORT_ROWS / PAGE_SIZE) + 1;
+
+const fetchSkippedRowsPage = (
+  organizationId: OrganizationId,
+  importId: ContactImportId,
+  after: number | undefined,
+  signal: AbortSignal | undefined
+) =>
+  callApi(
+    (client) =>
+      client.contactImports.skippedRows({
+        params: { importId, organizationId },
+        query: after === undefined ? {} : { after },
+      }),
+    signal
+  );
+
+const collectSkippedRowPages = async (
+  organizationId: OrganizationId,
+  importId: ContactImportId,
+  signal: AbortSignal | undefined
+) => {
+  const rows: ContactImportSkippedRow[] = [];
+  let after: number | undefined;
+  let pages = 0;
+
+  while (pages < MAX_SKIPPED_ROW_PAGES) {
+    if (signal?.aborted) {
+      throw new DOMException("Export aborted", "AbortError");
+    }
+
+    pages += 1;
+
+    // oxlint-disable-next-line no-await-in-loop -- cursor pagination requires each page's next cursor before requesting the following page.
+    const page = await fetchSkippedRowsPage(
+      organizationId,
+      importId,
+      after,
+      signal
+    );
+
+    for (const row of page.rows) {
+      rows.push(row);
+    }
+
+    if (
+      page.next === null ||
+      page.rows.length === 0 ||
+      (after !== undefined && page.next <= after)
+    ) {
+      break;
+    }
+
+    after = page.next;
+  }
+
+  return rows;
+};
+
+/** Fetches every skipped row across all pages for client-side CSV export. */
+export const fetchAllContactImportSkippedRows = (
+  organizationId: OrganizationId,
+  importId: ContactImportId,
+  signal?: AbortSignal
+) => collectSkippedRowPages(organizationId, importId, signal);
 
 /** One page of skipped rows for a Contact CSV import job. */
 export const useContactImportSkippedRows = (

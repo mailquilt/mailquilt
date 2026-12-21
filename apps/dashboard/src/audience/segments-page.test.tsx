@@ -210,4 +210,32 @@ describe(SegmentsPage, () => {
     ).resolves.toBeTruthy();
     await expect(screen.findByText("No segments yet")).resolves.toBeTruthy();
   });
+
+  it("navigates to /campaigns/new?segmentId=<id> from Use in campaign menu item", async () => {
+    server.use(
+      ...mockSupportEndpoints(),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([ACTIVE_SEGMENT])
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <SegmentsPage organization={organization} />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "More for Active wholesale readers",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Use in campaign" })
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.href).toBe(
+        `/campaigns/new?segmentId=${ACTIVE_SEGMENT.id}`
+      );
+    });
+  });
 });

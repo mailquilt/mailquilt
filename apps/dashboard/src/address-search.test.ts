@@ -10,6 +10,7 @@ const NEWER = "cmp_01h455vb4pex5vsknk084sn02q";
 const OLDER = "cmp_01h455vb4pex5vsknk084sn02p";
 const TEMPLATE = "tpl_01h455vb4pex5vsknk084sn02q";
 const OLDER_TEMPLATE = "tpl_01h455vb4pex5vsknk084sn02p";
+const SEGMENT = "seg_01h455vb4pex5vsknk084sn02q";
 const IMPORT_JOB = "imp_01h455vb4pex5vsknk084sn02q";
 const SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02q";
 const OLDER_SUPPRESSION = "sup_01h455vb4pex5vsknk084sn02p";
@@ -129,6 +130,18 @@ const SEARCH_CASES = [
     `/campaigns/new?templateId=${TEMPLATE}`,
     `/campaigns/new?templateId=${TEMPLATE}`,
     { templateId: TEMPLATE },
+  ],
+  [
+    "a new-campaign segmentId that doesn't parse",
+    "/campaigns/new?segmentId=foo",
+    "/campaigns/new",
+    {},
+  ],
+  [
+    "a valid new-campaign segmentId",
+    `/campaigns/new?segmentId=${SEGMENT}`,
+    `/campaigns/new?segmentId=${SEGMENT}`,
+    { segmentId: SEGMENT },
   ],
   [
     "a suppression cursor that doesn't parse",

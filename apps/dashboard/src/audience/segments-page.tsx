@@ -8,6 +8,7 @@ import { loadingFirstTime } from "../api.ts";
 import {
   DotsThreeIcon,
   MagnifyingGlassIcon,
+  PaperPlaneTiltIcon,
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
@@ -97,7 +98,18 @@ const SegmentRow = ({
               weight="bold"
             />
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+          <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+            <DropdownMenu.Item
+              icon={PaperPlaneTiltIcon}
+              onClick={() =>
+                navigate({
+                  search: { segmentId: segment.id },
+                  to: "/campaigns/new",
+                })
+              }
+            >
+              Use in campaign
+            </DropdownMenu.Item>
             <DropdownMenu.Item
               icon={PencilSimpleIcon}
               onClick={() =>

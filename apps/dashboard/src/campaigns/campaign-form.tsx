@@ -31,6 +31,7 @@ import type {
   Organization,
   ProviderConnection,
   Segment,
+  SegmentId,
   Template,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
@@ -268,12 +269,51 @@ const sampleFirstDescription = ({
   return sendSummary;
 };
 
+const newCampaignDefaults = (
+  lists: readonly List[],
+  connections: readonly ProviderConnection[],
+  template?: Template | null,
+  initialSegmentId?: SegmentId
+) => {
+  const connection =
+    connections.find((candidate) => candidate.defaultForCampaigns) ??
+    only(connections);
+
+  const list = only(lists);
+  const initialListIds = list === undefined ? [] : [list.id];
+  const resolvedListIds = initialSegmentId === undefined ? initialListIds : [];
+
+  const defaultSampleFirst =
+    connection !== undefined &&
+    isFeedbackCapableConnection(connection) &&
+    newlyImportedTargets(resolvedListIds, lists).length > 0;
+
+  const values: typeof CampaignFormValues.Encoded = {
+    excludedListIds: [],
+    excludedSegmentIds: [],
+    fromEmail: connection?.from.email ?? "",
+    fromName: connection?.from.name ?? "",
+    html: template?.html ?? "",
+    listIds: resolvedListIds,
+    providerConnectionId: connection?.id ?? "",
+    replyTo: "",
+    sampleFirst: defaultSampleFirst,
+    segmentIds: initialSegmentId === undefined ? [] : [initialSegmentId],
+    subject: template?.subject ?? "",
+    trackClicks: false,
+    trackOpens: false,
+  };
+
+  return values;
+};
+
 const defaultsFor = (
   lists: readonly List[],
   segments: readonly Segment[],
   connections: readonly ProviderConnection[],
   campaign?: Campaign,
-  template?: Template | null
+  template?: Template | null,
+  initialSegmentId?: SegmentId
 ) => {
   if (campaign !== undefined) {
     const knownLists = (ids: readonly string[]) =>
@@ -305,35 +345,7 @@ const defaultsFor = (
     return values;
   }
 
-  const connection =
-    connections.find((candidate) => candidate.defaultForCampaigns) ??
-    only(connections);
-
-  const list = only(lists);
-  const initialListIds = list === undefined ? [] : [list.id];
-
-  const defaultSampleFirst =
-    connection !== undefined &&
-    isFeedbackCapableConnection(connection) &&
-    newlyImportedTargets(initialListIds, lists).length > 0;
-
-  const values: typeof CampaignFormValues.Encoded = {
-    excludedListIds: [],
-    excludedSegmentIds: [],
-    fromEmail: connection?.from.email ?? "",
-    fromName: connection?.from.name ?? "",
-    html: template?.html ?? "",
-    listIds: initialListIds,
-    providerConnectionId: connection?.id ?? "",
-    replyTo: "",
-    sampleFirst: defaultSampleFirst,
-    segmentIds: [],
-    subject: template?.subject ?? "",
-    trackClicks: false,
-    trackOpens: false,
-  };
-
-  return values;
+  return newCampaignDefaults(lists, connections, template, initialSegmentId);
 };
 
 const draftFrom = (
@@ -663,6 +675,7 @@ export const CampaignForm = ({
   cancelHref,
   connections,
   failureMessage,
+  initialSegmentId,
   lists,
   onSubmit,
   organization,
@@ -679,6 +692,8 @@ export const CampaignForm = ({
   cancelHref: string;
   connections: readonly ProviderConnection[];
   failureMessage: string | undefined;
+  /** Optional Segment preselected for a new draft Campaign. */
+  initialSegmentId?: SegmentId;
   lists: readonly List[];
   onSubmit: (draft: typeof CampaignDraft.Type) => void;
   organization: Organization;
@@ -721,7 +736,8 @@ export const CampaignForm = ({
       segments,
       connections,
       campaign,
-      template
+      template,
+      initialSegmentId
     ),
     onSubmit: ({ value }) => {
       if (!busy) {

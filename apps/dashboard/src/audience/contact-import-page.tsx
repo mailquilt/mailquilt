@@ -10,9 +10,15 @@ import {
 import {
   buildPlatformDispositionIndex,
   classifyMailchimpFileName,
+  ContactFieldKey,
+  ContactFieldName,
+  ContactFieldTypeSchema,
   detectPlatformColumnRoles,
+  MAX_CONTACT_FIELD_KEY_LENGTH,
+  MAX_CONTACT_FIELDS,
   MAX_CSV_IMPORT_BYTES,
   MAX_CSV_IMPORT_LISTS,
+  MAX_TAGS_PER_ORGANIZATION,
   suggestPlatformFieldKey,
 } from "@repo/domain";
 import type {
@@ -26,13 +32,22 @@ import type {
   ListId,
   Organization,
 } from "@repo/domain";
+import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { FileArrowUpIcon } from "../icons/icons.tsx";
+import { notifySignInRequired } from "../auth/auth-client.ts";
+import { FormField } from "../forms/form-field.tsx";
+import { submitForm } from "../forms/submit-form.ts";
+import {
+  DownloadSimpleIcon,
+  FileArrowUpIcon,
+  PlusIcon,
+} from "../icons/icons.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -47,24 +62,201 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { addressVerificationVendorInfo } from "../organizations/address-verification-vendors.ts";
 import {
   contactImportSkippedRowsKey,
+  fetchAllContactImportSkippedRows,
   useContactFields,
   useContactImport,
+  useContactImports,
   useContactImportSkippedRows,
   useContactImportVerificationEstimate,
+  useCreateContactField,
   useLists,
   useStartContactImport,
+  useTags,
   useUploadContactImport,
 } from "./audience-api.ts";
-import { formatCount, formatRows, formatSize } from "./format.ts";
+import { downloadCsvFile } from "./csv-download.ts";
+import { formatCount, formatDay, formatRows, formatSize } from "./format.ts";
 import { addContactListsDescription } from "./list-copy.ts";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
 const TAGS_TARGET = "__tags__";
 const ATTRIBUTES_TARGET = "__attributes__";
+const CREATE_FIELD_TARGET = "__create_field__";
 const PROGRESS_SEGMENTS = 20;
 const CSV_EXTENSION = /\.csv$/iu;
 const ZIP_EXTENSION = /\.zip$/iu;
+const HEADER_NORMALIZE_PATTERN = /[^a-z0-9]+/gu;
+const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const NewInlineFieldSchema = Schema.Struct({
+  key: ContactFieldKey,
+  name: ContactFieldName,
+  type: ContactFieldTypeSchema,
+});
+
+const INLINE_FIELD_TYPE_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "text", label: "Text" },
+  { id: "number", label: "Number" },
+  { id: "date", label: "Date" },
+  { id: "boolean", label: "Boolean" },
+];
+
+const suggestInlineFieldKey = (name: string) => {
+  const cleaned = name
+    .trim()
+    .toLowerCase()
+    .replaceAll(HEADER_NORMALIZE_PATTERN, "_")
+    .replaceAll(/^_+|_+$/gu, "");
+
+  if (cleaned === "") {
+    return "";
+  }
+
+  const suggested = /^[a-z]/u.test(cleaned) ? cleaned : `f_${cleaned}`;
+
+  return suggested
+    .slice(0, MAX_CONTACT_FIELD_KEY_LENGTH)
+    .replaceAll(/_+$/gu, "");
+};
+
+const normalizeAttrKey = (raw: string) =>
+  raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(HEADER_NORMALIZE_PATTERN, "_")
+    .replaceAll(/^_+|_+$/gu, "");
+
+const createInlineFieldErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t add the field. Check your connection, then try again.",
+    overrides: {
+      ContactFieldLimitReached: `You’ve reached the limit of ${MAX_CONTACT_FIELDS} custom fields.`,
+      InsufficientScope:
+        "You don’t have permission to manage custom fields in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const importStatusChipFor = (status: ContactImport["status"]) => {
+  switch (status) {
+    case "pending_mapping": {
+      return { label: "Needs mapping", tone: "warn" as const };
+    }
+
+    case "queued": {
+      return { label: "Queued", tone: "ink" as const };
+    }
+
+    case "processing": {
+      return { label: "Processing", tone: "ink" as const };
+    }
+
+    case "completed": {
+      return { label: "Completed", tone: "ok" as const };
+    }
+
+    default: {
+      return { label: "Failed", tone: "danger" as const };
+    }
+  }
+};
+
+const importActionLabelFor = (status: ContactImport["status"]) => {
+  if (status === "pending_mapping") {
+    return "Continue mapping";
+  }
+
+  if (status === "queued" || status === "processing") {
+    return "View progress";
+  }
+
+  return "View summary";
+};
+
+const JsonObjectSchema = Schema.Record(Schema.String, Schema.Unknown);
+
+const decodeJsonObject = Schema.decodeUnknownOption(JsonObjectSchema);
+
+const collectUnmappedListmonkKeys = (
+  sampleRows: readonly (readonly string[])[],
+  attributesColumnIndex: number,
+  customFields: readonly ContactField[]
+) => {
+  const exactKeys = new Set(customFields.map((field) => field.key));
+
+  const lowerKeys = new Set(
+    customFields.map((field) => normalizeAttrKey(field.key))
+  );
+
+  const missing: string[] = [];
+  const seenMissing = new Set<string>();
+
+  for (const row of sampleRows) {
+    const raw = (row[attributesColumnIndex] ?? "").trim();
+
+    if (raw === "" || raw === "{}" || raw === "null") {
+      continue;
+    }
+
+    let parsed: unknown;
+
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+
+    const decoded = decodeJsonObject(parsed);
+
+    if (decoded._tag === "None") {
+      continue;
+    }
+
+    for (const key of Object.keys(decoded.value)) {
+      if (FORBIDDEN_JSON_KEYS.has(key)) {
+        continue;
+      }
+
+      const normalized = normalizeAttrKey(key);
+
+      if (
+        exactKeys.has(key) ||
+        lowerKeys.has(normalized) ||
+        seenMissing.has(key)
+      ) {
+        continue;
+      }
+
+      seenMissing.add(key);
+      missing.push(key);
+    }
+  }
+
+  return missing;
+};
+
+const tagCapWarningFor = (
+  tagsColumnMapped: boolean,
+  detectedTagCount: number,
+  existingTagCount: number | undefined
+) => {
+  if (!tagsColumnMapped || detectedTagCount === 0) {
+    return;
+  }
+
+  if (detectedTagCount > MAX_TAGS_PER_ORGANIZATION) {
+    return `This file has ${formatCount(detectedTagCount)} detected tags, which exceeds the ${formatCount(MAX_TAGS_PER_ORGANIZATION)}-tag organization limit. Any new tags beyond ${formatCount(MAX_TAGS_PER_ORGANIZATION)} won’t be created.`;
+  }
+
+  if (
+    existingTagCount !== undefined &&
+    existingTagCount + detectedTagCount > MAX_TAGS_PER_ORGANIZATION
+  ) {
+    return `This organization already has ${formatCount(existingTagCount)} tags and this file has ${formatCount(detectedTagCount)} detected tags. Any new tags beyond the ${formatCount(MAX_TAGS_PER_ORGANIZATION)}-tag organization limit won’t be created.`;
+  }
+};
 
 interface PlatformOption {
   readonly acceptsZip: boolean;
@@ -744,6 +936,139 @@ const StepUpload = ({
   );
 };
 
+const RecentImportsCard = ({
+  onOpenImport,
+  organization,
+}: {
+  readonly onOpenImport: (importId: ContactImportId) => void;
+  readonly organization: Organization;
+}) => {
+  const [cursor, setCursor] = useState<{
+    readonly after?: ContactImportId;
+    readonly before?: ContactImportId;
+  }>({});
+
+  const importsQuery = useContactImports(organization.id, cursor);
+
+  const countBadge =
+    importsQuery.data === undefined || importsQuery.data.total === 0 ? null : (
+      <span className="text-sm font-normal text-kumo-subtle tabular-nums">
+        {formatCount(importsQuery.data.total)}
+      </span>
+    );
+
+  const body = () => {
+    if (failedWithoutRealData(importsQuery)) {
+      return (
+        <LoadFailed
+          onRetry={() => importsQuery.refetch()}
+          retrying={importsQuery.isFetching}
+          title="Recent imports didn’t load"
+        />
+      );
+    }
+
+    if (importsQuery.data === undefined) {
+      return (
+        <output className="flex items-center gap-2 px-4 py-4 text-sm text-kumo-subtle">
+          <Loader size="sm" />
+          Loading recent imports…
+        </output>
+      );
+    }
+
+    if (importsQuery.data.imports.length === 0) {
+      return (
+        <p className="px-4 py-4 text-sm text-kumo-subtle">
+          No imports yet. Completed, active, and draft imports will appear here.
+        </p>
+      );
+    }
+
+    return (
+      <>
+        <ul
+          className={`divide-y divide-kumo-hairline ${importsQuery.isPlaceholderData ? "opacity-60" : ""}`}
+        >
+          {importsQuery.data.imports.map((item) => {
+            const chip = importStatusChipFor(item.status);
+            const platform = platformOptionFor(item.sourcePlatform);
+            const name = item.filename ?? "Uploaded file";
+
+            let rowSummary: string;
+
+            if (item.status === "completed" || item.status === "failed") {
+              rowSummary = `${formatRows(item.totalRows)} · ${formatCount(item.createdCount)} created · ${formatCount(item.updatedCount)} updated${item.skippedCount > 0 ? ` · ${formatCount(item.skippedCount)} skipped` : ""}`;
+            } else if (item.status === "pending_mapping") {
+              rowSummary = formatRows(item.totalRows);
+            } else {
+              rowSummary = `${formatCount(item.processedRows)} of ${formatRows(item.totalRows)}`;
+            }
+
+            return (
+              <li
+                className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+                key={item.id}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="mq-inline-mono truncate font-semibold text-kumo-strong">
+                      {name}
+                    </span>
+                    <StatusChip label={chip.label} tone={chip.tone} />
+                  </div>
+                  <p className="mt-0.5 text-xs text-kumo-subtle tabular-nums">
+                    {platform.name} · {formatDay(item.createdAt)} · {rowSummary}
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <Button
+                    onClick={() => onOpenImport(item.id)}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    {importActionLabelFor(item.status)}
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {importsQuery.data.next !== null ||
+        importsQuery.data.previous !== null ? (
+          <div className="border-t border-kumo-hairline px-4 py-2">
+            <CursorPager
+              label="Pages of recent imports"
+              loading={importsQuery.isPlaceholderData}
+              next={importsQuery.data.next}
+              onPage={setCursor}
+              previous={importsQuery.data.previous}
+              shown={importsQuery.data.imports.length}
+              start={importsQuery.data.start}
+              total={importsQuery.data.total}
+            />
+          </div>
+        ) : null}
+      </>
+    );
+  };
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <h2 className="text-sm font-semibold text-kumo-strong">
+          Recent imports
+        </h2>
+        {countBadge}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        {body()}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
+
 const OptOutUnsubscribedRow = ({
   checked,
   disabled,
@@ -1124,6 +1449,210 @@ const buildMappingDraft = (
   return { mapping, ok: true as const };
 };
 
+const InlineCreateFieldDialog = ({
+  finalFocus,
+  initialName,
+  mappedForColumn,
+  onCreated,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly initialName: string;
+  readonly mappedForColumn: boolean;
+  readonly onCreated: (field: ContactField) => void;
+  readonly onExited?: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+}) => {
+  const create = useCreateContactField(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+  const typeLabelId = useId();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const keyInput = useRef<HTMLInputElement>(null);
+  const [keyEdited, setKeyEdited] = useState(false);
+
+  const clearCreateError = () => {
+    if (create.isError) {
+      create.reset();
+    }
+  };
+
+  const defaultValues: typeof NewInlineFieldSchema.Encoded = {
+    key: suggestInlineFieldKey(initialName),
+    name: initialName,
+    type: "text",
+  };
+
+  const form = useForm({
+    defaultValues,
+    onSubmit: ({ value }) => {
+      if (create.isPending) {
+        return;
+      }
+
+      const decoded = Schema.decodeSync(NewInlineFieldSchema)(value);
+
+      create.mutate(decoded, {
+        onError: (error) => {
+          if (isApiErrorTag(error, "ContactFieldAlreadyExists")) {
+            form.setFieldMeta("key", (meta) => ({
+              ...meta,
+              errorMap: {
+                ...meta.errorMap,
+                onSubmit: {
+                  message: `${organization.name} already has a custom field with this key.`,
+                },
+              },
+            }));
+            keyInput.current?.focus();
+          }
+        },
+        onSuccess: (created) => {
+          onOpenChange(false);
+          onCreated(created);
+
+          if (mappedForColumn) {
+            toasts.add({
+              description: "Mapped for this import.",
+              title: `Added ${created.name}`,
+            });
+          } else {
+            toasts.add({
+              title: `Created custom field “${created.name}”.`,
+            });
+          }
+        },
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(NewInlineFieldSchema) },
+  });
+
+  const problem =
+    create.isError && !isApiErrorTag(create.error, "ContactFieldAlreadyExists")
+      ? createInlineFieldErrorMessage(create.error)
+      : undefined;
+
+  return (
+    <ActionDialog
+      actionLabel="Create field"
+      busy={create.isPending}
+      description="Key and type are fixed once created. You can rename the display name anytime."
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={nameInput}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Create custom field"
+    >
+      <form
+        className="flex flex-col gap-4"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        {problem === undefined ? null : (
+          <Banner role="alert" title={problem} variant="error" />
+        )}
+        <form.Field
+          listeners={{
+            onChange: ({ value }) => {
+              clearCreateError();
+
+              if (!keyEdited) {
+                form.setFieldValue("key", suggestInlineFieldKey(value), {
+                  dontRunListeners: true,
+                });
+              }
+            },
+          }}
+          name="name"
+        >
+          {(field) => (
+            <FormField
+              autoComplete="off"
+              className="w-full"
+              field={field}
+              label="Field name"
+              placeholder="First name"
+              ref={nameInput}
+            />
+          )}
+        </form.Field>
+        <form.Field
+          listeners={{
+            onChange: () => {
+              clearCreateError();
+              setKeyEdited(true);
+            },
+          }}
+          name="key"
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect="off"
+              className="w-full font-mono"
+              description="Lowercase letters, numbers, and underscores."
+              field={field}
+              label="Field key"
+              placeholder="first_name"
+              ref={keyInput}
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+        <form.Field name="type">
+          {(field) => {
+            const label =
+              INLINE_FIELD_TYPE_OPTIONS.find(
+                (option) => option.id === field.state.value
+              )?.label ?? "Text";
+
+            return (
+              <div className="flex flex-col gap-1">
+                <span
+                  className="text-sm font-medium text-kumo-strong"
+                  id={typeLabelId}
+                >
+                  Field type
+                </span>
+                <SearchablePicker
+                  aria-labelledby={typeLabelId}
+                  itemPlural="types"
+                  itemSingular="type"
+                  label="Field type"
+                  mode="single"
+                  onSelect={(next) => {
+                    const parsed = Schema.decodeUnknownOption(
+                      ContactFieldTypeSchema
+                    )(next);
+
+                    if (parsed._tag === "Some") {
+                      field.handleChange(parsed.value);
+                    }
+                  }}
+                  options={INLINE_FIELD_TYPE_OPTIONS}
+                  searchPlaceholder="Search types…"
+                  triggerClassName="w-full"
+                  triggerValue={label}
+                  value={field.state.value}
+                />
+              </div>
+            );
+          }}
+        </form.Field>
+      </form>
+    </ActionDialog>
+  );
+};
+
 const VerificationEstimateCard = ({
   estimate,
   onSkipChange,
@@ -1179,6 +1708,156 @@ const VerificationEstimateCard = ({
   );
 };
 
+const VerificationEstimateSection = ({
+  mappedEmailColumn,
+  onSkipChange,
+  skipAddressVerification,
+  verificationEstimate,
+}: {
+  readonly mappedEmailColumn: number | undefined;
+  readonly onSkipChange: (skip: boolean) => void;
+  readonly skipAddressVerification: boolean;
+  readonly verificationEstimate: ReturnType<
+    typeof useContactImportVerificationEstimate
+  >;
+}) => {
+  if (mappedEmailColumn === undefined) {
+    return null;
+  }
+
+  if (verificationEstimate.isError) {
+    return (
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <span className="text-sm font-semibold text-kumo-strong">
+            Address verification estimate
+          </span>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="flex flex-col gap-3 p-4">
+          <Banner
+            description="Mailquilt couldn’t check whether an address verification integration will bill credits for this import. Retry before starting so you don’t spend credits unexpectedly."
+            role="alert"
+            title="Couldn’t load verification estimate"
+            variant="error"
+          />
+          <div>
+            <Button
+              aria-busy={verificationEstimate.isFetching}
+              onClick={() => {
+                if (!verificationEstimate.isFetching) {
+                  verificationEstimate.refetch();
+                }
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {verificationEstimate.isFetching ? "Retrying…" : "Try again"}
+            </Button>
+          </div>
+        </LayerCard.Primary>
+      </LayerCard>
+    );
+  }
+
+  if (verificationEstimate.isPending) {
+    return (
+      <LayerCard>
+        <LayerCard.Primary className="p-4">
+          <output className="flex items-center gap-2 text-sm text-kumo-subtle">
+            <Loader size="sm" />
+            Checking address verification estimate…
+          </output>
+        </LayerCard.Primary>
+      </LayerCard>
+    );
+  }
+
+  if (verificationEstimate.data?.enabled) {
+    return (
+      <VerificationEstimateCard
+        estimate={verificationEstimate.data}
+        onSkipChange={onSkipChange}
+        skipAddressVerification={skipAddressVerification}
+      />
+    );
+  }
+
+  return null;
+};
+
+const MappingWarnings = ({
+  atFieldLimit,
+  onCreateField,
+  skippedListmonkAttributesColumn,
+  tagCapWarning,
+  unmappedListmonkKeys,
+}: {
+  readonly atFieldLimit: boolean;
+  readonly onCreateField: (
+    initialName: string,
+    triggerElement: HTMLElement | null
+  ) => void;
+  readonly skippedListmonkAttributesColumn: string | undefined;
+  readonly tagCapWarning: string | undefined;
+  readonly unmappedListmonkKeys: readonly string[];
+}) => (
+  <>
+    {tagCapWarning === undefined ? null : (
+      <Banner
+        description={tagCapWarning}
+        role="alert"
+        title="Tag limit may be reached"
+        variant="alert"
+      />
+    )}
+
+    {skippedListmonkAttributesColumn === undefined ? null : (
+      <Banner
+        description={`Your listmonk “${skippedListmonkAttributesColumn}” column is currently set to Skip column. Map it to “Map JSON attributes” to import matching custom fields.`}
+        title="listmonk attributes are unmapped"
+        variant="alert"
+      />
+    )}
+
+    {unmappedListmonkKeys.length === 0 ? null : (
+      <Banner
+        description={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Sample rows contain JSON attributes without matching custom fields
+              ({unmappedListmonkKeys.slice(0, 6).join(", ")}
+              {unmappedListmonkKeys.length > 6
+                ? `, and ${formatCount(unmappedListmonkKeys.length - 6)} more`
+                : ""}
+              ). Create matching custom fields before importing or those
+              attributes will be skipped.
+            </span>
+            {atFieldLimit ? null : (
+              <Button
+                icon={PlusIcon}
+                onClick={(event) =>
+                  onCreateField(
+                    unmappedListmonkKeys[0] ?? "",
+                    event.currentTarget
+                  )
+                }
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Create custom field
+              </Button>
+            )}
+          </div>
+        }
+        title="Unmapped listmonk attributes detected"
+        variant="alert"
+      />
+    )}
+  </>
+);
+
 const StepMapping = ({
   customFields,
   headingRef,
@@ -1197,6 +1876,34 @@ const StepMapping = ({
   readonly organization: Organization;
 }) => {
   const start = useStartContactImport(organization.id);
+  const tagsQuery = useTags(organization.id);
+  const createFieldDialog = useDialog();
+  const createFieldButtonRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const columnPickerRefs = useRef(new Map<number, HTMLButtonElement | null>());
+
+  const [createFieldTarget, setCreateFieldTarget] = useState<{
+    readonly columnIndex: number | undefined;
+    readonly initialName: string;
+  }>({ columnIndex: undefined, initialName: "" });
+
+  const [createdFields, setCreatedFields] = useState<readonly ContactField[]>(
+    []
+  );
+
+  const allCustomFields = useMemo(() => {
+    const merged = [...customFields];
+    const existingKeys = new Set(customFields.map((field) => field.key));
+
+    for (const field of createdFields) {
+      if (!existingKeys.has(field.key)) {
+        merged.push(field);
+        existingKeys.add(field.key);
+      }
+    }
+
+    return merged;
+  }, [createdFields, customFields]);
 
   const [columnTargets, setColumnTargets] = useState<Record<number, string>>(
     () => initialMappingFor(job.sourcePlatform, job.headers, customFields)
@@ -1260,7 +1967,7 @@ const StepMapping = ({
     const mappingResult = buildMappingDraft(
       job.headers,
       columnTargets,
-      customFields
+      allCustomFields
     );
 
     if (!mappingResult.ok) {
@@ -1312,6 +2019,8 @@ const StepMapping = ({
     validationError ??
     (start.isError ? startImportErrorMessage(start.error) : undefined);
 
+  const atFieldLimit = allCustomFields.length >= MAX_CONTACT_FIELDS;
+
   const mappingOptions = useMemo<readonly SearchablePickerOption[]>(() => {
     const specialOptions: SearchablePickerOption[] = [
       {
@@ -1344,21 +2053,38 @@ const StepMapping = ({
       });
     }
 
+    const createOption: readonly SearchablePickerOption[] = atFieldLimit
+      ? []
+      : [
+          {
+            detail: "New field",
+            id: CREATE_FIELD_TARGET,
+            label: "+ Create custom field",
+            searchText: "create add new custom field",
+          },
+        ];
+
     return [
       ...specialOptions,
-      ...customFields.map((field) => ({
+      ...allCustomFields.map((field) => ({
         detail: field.type,
         id: field.key,
         label: `${field.name} (${field.type})`,
         searchText: `${field.name} ${field.key} ${field.type}`,
       })),
+      ...createOption,
       {
         id: SKIP_COLUMN,
         label: "Skip column",
         searchText: "skip ignore none",
       },
     ];
-  }, [customFields, job.previewSummary.detectedTagCount, job.sourcePlatform]);
+  }, [
+    allCustomFields,
+    atFieldLimit,
+    job.previewSummary.detectedTagCount,
+    job.sourcePlatform,
+  ]);
 
   const statusMappingOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -1424,217 +2150,373 @@ const StepMapping = ({
     });
   };
 
+  const openCreateField = (
+    columnIndex: number | undefined,
+    initialName: string,
+    triggerElement?: HTMLElement | null
+  ) => {
+    returnFocusRef.current =
+      triggerElement ??
+      (columnIndex === undefined
+        ? createFieldButtonRef.current
+        : (columnPickerRefs.current.get(columnIndex) ??
+          createFieldButtonRef.current));
+    setCreateFieldTarget({ columnIndex, initialName });
+    createFieldDialog.setOpen(true);
+  };
+
+  const tagsColumnMapped = Object.values(columnTargets).includes(TAGS_TARGET);
+
+  const { detectedTagCount } = job.previewSummary;
+
+  const tagCapWarning = tagCapWarningFor(
+    tagsColumnMapped,
+    detectedTagCount,
+    tagsQuery.data?.length
+  );
+
+  const mappedAttributesEntry = Object.entries(columnTargets).find(
+    ([, target]) => target === ATTRIBUTES_TARGET
+  );
+
+  const unmappedListmonkKeys = useMemo(() => {
+    if (
+      job.sourcePlatform !== "listmonk" ||
+      mappedAttributesEntry === undefined
+    ) {
+      return [];
+    }
+
+    return collectUnmappedListmonkKeys(
+      job.sampleRows,
+      Number(mappedAttributesEntry[0]),
+      allCustomFields
+    );
+  }, [
+    allCustomFields,
+    job.sampleRows,
+    job.sourcePlatform,
+    mappedAttributesEntry,
+  ]);
+
+  const skippedListmonkAttributesColumn = useMemo(() => {
+    if (job.sourcePlatform !== "listmonk") {
+      return;
+    }
+
+    const index = job.headers.findIndex(
+      (header) => normalizeAttrKey(header) === "attributes"
+    );
+
+    if (index === -1) {
+      return;
+    }
+
+    const target = columnTargets[index] ?? SKIP_COLUMN;
+
+    return target === SKIP_COLUMN
+      ? job.headers[index] || "attributes"
+      : undefined;
+  }, [columnTargets, job.headers, job.sourcePlatform]);
+
   return (
-    <form className="flex flex-col gap-4" noValidate onSubmit={handleStart}>
-      {error === undefined ? null : (
-        <Banner role="alert" title={error} variant="error" />
-      )}
+    <>
+      <form className="flex flex-col gap-4" noValidate onSubmit={handleStart}>
+        {error === undefined ? null : (
+          <Banner role="alert" title={error} variant="error" />
+        )}
 
-      {hasPlatformFidelityCard ? (
-        <PlatformFidelityCard
-          disabled={start.isPending}
-          hasLists={hasLists}
-          headingRef={headingRef}
-          job={job}
-          onOptOutChange={(next) => {
-            clearStartError();
-            setOptOutUnsubscribed(next);
-          }}
-          optOutUnsubscribed={optOutUnsubscribed}
-          selectedListCount={selectedLists.length}
+        <MappingWarnings
+          atFieldLimit={atFieldLimit}
+          onCreateField={(initialName, triggerElement) =>
+            openCreateField(undefined, initialName, triggerElement)
+          }
+          skippedListmonkAttributesColumn={skippedListmonkAttributesColumn}
+          tagCapWarning={tagCapWarning}
+          unmappedListmonkKeys={unmappedListmonkKeys}
         />
-      ) : null}
 
-      <LayerCard>
-        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-          <h2
-            className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
-            ref={hasPlatformFidelityCard ? undefined : headingRef}
-            tabIndex={hasPlatformFidelityCard ? undefined : -1}
-          >
-            {hasLists
-              ? "Target list & pre-mapped columns"
-              : "Pre-mapped columns"}
-          </h2>
-          <span className="text-sm font-normal text-kumo-subtle">
-            {formatCount(matchedColumnCount)}{" "}
-            {matchedColumnCount === 1 ? "column" : "columns"} matched
-            automatically
-          </span>
-        </LayerCard.Secondary>
-        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-          {lists.length === 0 ? (
-            <div className="border-b border-kumo-hairline px-4 py-3 text-sm text-kumo-subtle">
-              No lists in this organization yet. Rows will be imported without
-              list subscriptions.
-            </div>
-          ) : (
-            <fieldset
-              aria-labelledby={listHeadingId}
-              className="flex flex-col gap-2 border-b border-kumo-hairline p-4"
+        {hasPlatformFidelityCard ? (
+          <PlatformFidelityCard
+            disabled={start.isPending}
+            hasLists={hasLists}
+            headingRef={headingRef}
+            job={job}
+            onOptOutChange={(next) => {
+              clearStartError();
+              setOptOutUnsubscribed(next);
+            }}
+            optOutUnsubscribed={optOutUnsubscribed}
+            selectedListCount={selectedLists.length}
+          />
+        ) : null}
+
+        <LayerCard>
+          <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+            <h2
+              className="text-sm font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              ref={hasPlatformFidelityCard ? undefined : headingRef}
+              tabIndex={hasPlatformFidelityCard ? undefined : -1}
             >
-              <legend
-                className="text-sm font-semibold text-kumo-strong"
-                id={listHeadingId}
-              >
-                Add subscribed contacts to lists
-              </legend>
-              <p className="text-sm text-kumo-subtle">
-                {addContactListsDescription(lists)} Already-unsubscribed
-                contacts stay unsubscribed.
-                {lists.length > MAX_CSV_IMPORT_LISTS
-                  ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
-                  : ""}
-              </p>
-              <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-canvas p-2.5">
-                <SearchablePickerList
-                  emptyMessage="No matching lists"
-                  itemPlural="lists"
-                  itemSingular="list"
-                  label="Lists"
-                  maxHeight={220}
-                  mode="multiple"
-                  onSelect={toggleList}
-                  options={listOptions}
-                  searchPlaceholder="Search lists"
-                  values={selectedLists}
-                />
-                {selectedLists.length === 0 ? null : (
-                  <div className="flex items-center justify-between text-xs text-kumo-subtle">
-                    <span className="tabular-nums">
-                      {formatCount(selectedLists.length)}{" "}
-                      {selectedLists.length === 1 ? "list" : "lists"} selected
-                    </span>
-                    <button
-                      className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                      onClick={() => {
-                        clearStartError();
-                        setSelectedLists([]);
-                      }}
-                      type="button"
-                    >
-                      Clear selection
-                    </button>
-                  </div>
-                )}
-              </div>
-            </fieldset>
-          )}
-
-          <div className="divide-y divide-kumo-hairline">
-            {job.headers.map((header, index) => {
-              const currentTarget = columnTargets[index] ?? SKIP_COLUMN;
-              const columnLabel = header || `Column ${index + 1}`;
-
-              let helperText: string;
-
-              if (currentTarget === TAGS_TARGET) {
-                helperText = formatTagPreview(
-                  job.previewSummary.detectedTagCount,
-                  job.previewSummary.sampleTags
-                );
-              } else if (currentTarget === ATTRIBUTES_TARGET) {
-                helperText = "Parsed into matching organization custom fields";
-              } else {
-                helperText = sampleValuesFor(job.sampleRows, index);
-              }
-
-              const isStatusColumn = statusColumns.has(index);
-
-              const emptyTargetLabel = isStatusColumn
-                ? "Mapped as status"
-                : "Skip column";
-
-              const triggerLabel =
-                currentTarget === SKIP_COLUMN
-                  ? emptyTargetLabel
-                  : (targetLabels.get(currentTarget) ?? emptyTargetLabel);
-
-              return (
-                <div
-                  className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center sm:gap-4"
-                  key={`${index}-${header}`}
+              {hasLists
+                ? "Target list & pre-mapped columns"
+                : "Pre-mapped columns"}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm font-normal text-kumo-subtle">
+                {formatCount(matchedColumnCount)}{" "}
+                {matchedColumnCount === 1 ? "column" : "columns"} matched
+                automatically
+              </span>
+              {allCustomFields.length > 0 ? (
+                <Button
+                  disabled={start.isPending || atFieldLimit}
+                  icon={PlusIcon}
+                  onClick={(event) =>
+                    openCreateField(undefined, "", event.currentTarget)
+                  }
+                  ref={createFieldButtonRef}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
                 >
-                  <div className="min-w-0">
-                    <p className="mq-inline-mono font-semibold text-kumo-strong">
-                      {columnLabel}
-                    </p>
-                    <p className="mt-0.5 truncate text-sm text-kumo-subtle">
-                      {helperText}
-                    </p>
-                  </div>
-                  <SearchablePicker
-                    align="end"
-                    emptyMessage="No matching fields"
-                    itemPlural="fields"
-                    itemSingular="field"
-                    label={`Map ${columnLabel}`}
-                    mode="single"
-                    onSelect={(next) => {
-                      setColumnTargets((current) => ({
-                        ...current,
-                        [index]: next,
-                      }));
-                      clearStartError();
-                    }}
-                    options={
-                      isStatusColumn ? statusMappingOptions : mappingOptions
-                    }
-                    searchPlaceholder="Search fields"
-                    triggerClassName="w-full"
-                    triggerValue={triggerLabel}
-                    value={currentTarget}
+                  Create custom field
+                </Button>
+              ) : null}
+            </div>
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+            {allCustomFields.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-canvas px-4 py-3 text-sm">
+                <span className="text-kumo-subtle">
+                  No custom fields defined yet. Create one right here to map
+                  extra columns without leaving this import.
+                </span>
+                <Button
+                  disabled={start.isPending}
+                  icon={PlusIcon}
+                  onClick={(event) =>
+                    openCreateField(undefined, "", event.currentTarget)
+                  }
+                  ref={createFieldButtonRef}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Create custom field
+                </Button>
+              </div>
+            ) : null}
+            {lists.length === 0 ? (
+              <div className="border-b border-kumo-hairline px-4 py-3 text-sm text-kumo-subtle">
+                No lists in this organization yet. Rows will be imported without
+                list subscriptions.
+              </div>
+            ) : (
+              <fieldset
+                aria-labelledby={listHeadingId}
+                className="flex flex-col gap-2 border-b border-kumo-hairline p-4"
+              >
+                <legend
+                  className="text-sm font-semibold text-kumo-strong"
+                  id={listHeadingId}
+                >
+                  Add subscribed contacts to lists
+                </legend>
+                <p className="text-sm text-kumo-subtle">
+                  {addContactListsDescription(lists)} Already-unsubscribed
+                  contacts stay unsubscribed.
+                  {lists.length > MAX_CSV_IMPORT_LISTS
+                    ? ` Choose up to ${formatCount(MAX_CSV_IMPORT_LISTS)} lists.`
+                    : ""}
+                </p>
+                <div className="flex flex-col gap-2 rounded-lg border border-kumo-hairline bg-kumo-canvas p-2.5">
+                  <SearchablePickerList
+                    emptyMessage="No matching lists"
+                    itemPlural="lists"
+                    itemSingular="list"
+                    label="Lists"
+                    maxHeight={220}
+                    mode="multiple"
+                    onSelect={toggleList}
+                    options={listOptions}
+                    searchPlaceholder="Search lists"
+                    values={selectedLists}
                   />
+                  {selectedLists.length === 0 ? null : (
+                    <div className="flex items-center justify-between text-xs text-kumo-subtle">
+                      <span className="tabular-nums">
+                        {formatCount(selectedLists.length)}{" "}
+                        {selectedLists.length === 1 ? "list" : "lists"} selected
+                      </span>
+                      <button
+                        className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                        onClick={() => {
+                          clearStartError();
+                          setSelectedLists([]);
+                        }}
+                        type="button"
+                      >
+                        Clear selection
+                      </button>
+                    </div>
+                  )}
                 </div>
-              );
-            })}
-          </div>
-        </LayerCard.Primary>
-      </LayerCard>
+              </fieldset>
+            )}
 
-      {verificationEstimate.data?.enabled ? (
-        <VerificationEstimateCard
-          estimate={verificationEstimate.data}
+            <div className="divide-y divide-kumo-hairline">
+              {job.headers.map((header, index) => {
+                const currentTarget = columnTargets[index] ?? SKIP_COLUMN;
+                const columnLabel = header || `Column ${index + 1}`;
+
+                let helperText: string;
+
+                if (currentTarget === TAGS_TARGET) {
+                  helperText = formatTagPreview(
+                    job.previewSummary.detectedTagCount,
+                    job.previewSummary.sampleTags
+                  );
+                } else if (currentTarget === ATTRIBUTES_TARGET) {
+                  helperText =
+                    "Parsed into matching organization custom fields";
+                } else {
+                  helperText = sampleValuesFor(job.sampleRows, index);
+                }
+
+                const isStatusColumn = statusColumns.has(index);
+
+                const emptyTargetLabel = isStatusColumn
+                  ? "Mapped as status"
+                  : "Skip column";
+
+                const triggerLabel =
+                  currentTarget === SKIP_COLUMN
+                    ? emptyTargetLabel
+                    : (targetLabels.get(currentTarget) ?? emptyTargetLabel);
+
+                return (
+                  <div
+                    className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center sm:gap-4"
+                    key={`${index}-${header}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="mq-inline-mono font-semibold text-kumo-strong">
+                        {columnLabel}
+                      </p>
+                      <p className="mt-0.5 truncate text-sm text-kumo-subtle">
+                        {helperText}
+                      </p>
+                    </div>
+                    <SearchablePicker
+                      align="end"
+                      emptyMessage="No matching fields"
+                      itemPlural="fields"
+                      itemSingular="field"
+                      label={`Map ${columnLabel}`}
+                      mode="single"
+                      onSelect={(next) => {
+                        if (next === CREATE_FIELD_TARGET) {
+                          openCreateField(index, header);
+
+                          return;
+                        }
+
+                        setColumnTargets((current) => ({
+                          ...current,
+                          [index]: next,
+                        }));
+                        clearStartError();
+                      }}
+                      options={
+                        isStatusColumn ? statusMappingOptions : mappingOptions
+                      }
+                      searchPlaceholder="Search fields"
+                      triggerClassName="w-full"
+                      triggerRef={(node) => {
+                        if (node === null) {
+                          columnPickerRefs.current.delete(index);
+                        } else {
+                          columnPickerRefs.current.set(index, node);
+                        }
+                      }}
+                      triggerValue={triggerLabel}
+                      value={currentTarget}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </LayerCard.Primary>
+        </LayerCard>
+
+        <VerificationEstimateSection
+          mappedEmailColumn={mappedEmailColumn}
           onSkipChange={(skip) => {
             setSkipAddressVerification(skip);
             clearStartError();
           }}
           skipAddressVerification={skipAddressVerification}
+          verificationEstimate={verificationEstimate}
         />
-      ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">
-        <span className="text-sm text-kumo-subtle">
-          Runs in background batches of 500 rows. You can leave this page once
-          started.
-        </span>
-        <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
-          <Button
-            disabled={start.isPending}
-            onClick={() => {
-              if (!start.isPending) {
-                onCancel();
-              }
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Cancel
-          </Button>
-          <Button
-            aria-busy={start.isPending}
-            size="sm"
-            type="submit"
-            variant="primary"
-          >
-            {start.isPending
-              ? "Starting import…"
-              : `Start import (${formatRows(job.totalRows)})`}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">
+          <span className="text-sm text-kumo-subtle">
+            Runs in background batches of 500 rows. You can leave this page once
+            started.
+          </span>
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:flex-1">
+            <Button
+              disabled={start.isPending}
+              onClick={() => {
+                if (!start.isPending) {
+                  onCancel();
+                }
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Cancel
+            </Button>
+            <Button
+              aria-busy={start.isPending}
+              size="sm"
+              type="submit"
+              variant="primary"
+            >
+              {start.isPending
+                ? "Starting import…"
+                : `Start import (${formatRows(job.totalRows)})`}
+            </Button>
+          </div>
         </div>
-      </div>
-    </form>
+      </form>
+
+      <InlineCreateFieldDialog
+        finalFocus={returnFocusRef}
+        initialName={createFieldTarget.initialName}
+        key={createFieldDialog.key}
+        mappedForColumn={createFieldTarget.columnIndex !== undefined}
+        onCreated={(created) => {
+          setCreatedFields((current) => [...current, created]);
+
+          if (createFieldTarget.columnIndex !== undefined) {
+            const targetIndex = createFieldTarget.columnIndex;
+            setColumnTargets((current) => ({
+              ...current,
+              [targetIndex]: created.key,
+            }));
+          }
+
+          clearStartError();
+        }}
+        onExited={createFieldDialog.handleExited}
+        onOpenChange={createFieldDialog.handleOpenChange}
+        open={createFieldDialog.open}
+        organization={organization}
+      />
+    </>
   );
 };
 
@@ -1711,6 +2593,7 @@ const progressFooterSummary = (skippedCount: number) =>
 const SkippedRowsCard = ({
   job,
   onPage,
+  organizationId,
   skippedQuery,
 }: {
   readonly job: ContactImport;
@@ -1718,11 +2601,100 @@ const SkippedRowsCard = ({
     readonly after?: number;
     readonly before?: number;
   }) => void;
+  readonly organizationId: Organization["id"];
   readonly skippedQuery: ReturnType<typeof useContactImportSkippedRows>;
 }) => {
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | undefined>();
+  const exportAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      exportAbortRef.current?.abort();
+      exportAbortRef.current = null;
+    },
+    []
+  );
+
   if (job.skippedCount === 0) {
     return null;
   }
+
+  const handleDownloadCsv = async () => {
+    if (exporting) {
+      return;
+    }
+
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
+    setExporting(true);
+    setExportError(undefined);
+
+    try {
+      const current = skippedQuery.data;
+
+      const allRows =
+        !skippedQuery.isFetching &&
+        current !== undefined &&
+        current.previous === null &&
+        current.next === null &&
+        current.total === job.skippedCount
+          ? current.rows
+          : await fetchAllContactImportSkippedRows(
+              organizationId,
+              job.id,
+              controller.signal
+            );
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const safeBase = (job.filename ?? job.id).replaceAll(
+        /[^a-zA-Z0-9._-]+/gu,
+        "-"
+      );
+
+      downloadCsvFile(
+        `skipped-${safeBase.replace(/\.csv$/iu, "")}.csv`,
+        ["row_number", "email", "reason"],
+        allRows.map((item) => [
+          String(item.rowNumber),
+          item.email ?? "",
+          item.reason,
+        ])
+      );
+
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null;
+        setExporting(false);
+      }
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        if (exportAbortRef.current === controller) {
+          exportAbortRef.current = null;
+        }
+
+        return;
+      }
+
+      const failure = error instanceof Error ? error : new Error(String(error));
+
+      if (isApiErrorTag(failure, "SignInRequired")) {
+        notifySignInRequired();
+      }
+
+      setExportError(skippedRowsErrorMessage(failure));
+
+      if (exportAbortRef.current === controller) {
+        exportAbortRef.current = null;
+        setExporting(false);
+      }
+    }
+  };
 
   if (failedWithoutRealData(skippedQuery)) {
     return (
@@ -1750,7 +2722,21 @@ const SkippedRowsCard = ({
   }
 
   if (skippedQuery.data === undefined) {
-    return null;
+    return (
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h3 className="text-sm font-semibold text-kumo-strong">
+            Skipped rows ({formatCount(job.skippedCount)})
+          </h3>
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="p-4">
+          <output className="flex items-center gap-2 text-sm text-kumo-subtle">
+            <Loader size="sm" />
+            Loading skipped rows…
+          </output>
+        </LayerCard.Primary>
+      </LayerCard>
+    );
   }
 
   return (
@@ -1759,8 +2745,25 @@ const SkippedRowsCard = ({
         <h3 className="text-sm font-semibold text-kumo-strong">
           Skipped rows ({formatCount(job.skippedCount)})
         </h3>
+        <Button
+          aria-busy={exporting}
+          icon={DownloadSimpleIcon}
+          onClick={() => {
+            void handleDownloadCsv();
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {exporting ? "Preparing CSV…" : "Download skipped rows CSV"}
+        </Button>
       </LayerCard.Secondary>
       <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        {exportError === undefined ? null : (
+          <div className="border-b border-kumo-hairline p-3">
+            <Banner role="alert" title={exportError} variant="error" />
+          </div>
+        )}
         <ul className="divide-y divide-kumo-hairline">
           {skippedQuery.data.rows.map((item) => (
             <li
@@ -1817,7 +2820,7 @@ const StepProgress = ({
   }>({});
 
   const invalidatedAudience = useRef(false);
-  const notifiedComplete = useRef(false);
+  const notifiedComplete = useRef(initialJob.status === "completed");
 
   const lastSkippedSnapshot = useRef({
     count: job.skippedCount,
@@ -2031,7 +3034,9 @@ const StepProgress = ({
 
       <SkippedRowsCard
         job={job}
+        key={job.id}
         onPage={(cursor) => setSkippedCursor(cursor)}
+        organizationId={organization.id}
         skippedQuery={skippedQuery}
       />
     </div>
@@ -2289,16 +3294,27 @@ export const ContactImportPage = ({
     }
   };
 
+  const handleOpenRecentImport = (importId: ContactImportId) => {
+    setLocalJob(undefined);
+    setActiveImportId(importId);
+  };
+
   const body = () => {
     if (activeImportId === undefined) {
       return (
-        <StepUpload
-          headingRef={stepHeadingRef}
-          onSelectPlatform={setSelectedPlatform}
-          onUploaded={handleUploaded}
-          organization={organization}
-          selectedPlatform={selectedPlatform}
-        />
+        <div className="flex flex-col gap-4">
+          <StepUpload
+            headingRef={stepHeadingRef}
+            onSelectPlatform={setSelectedPlatform}
+            onUploaded={handleUploaded}
+            organization={organization}
+            selectedPlatform={selectedPlatform}
+          />
+          <RecentImportsCard
+            onOpenImport={handleOpenRecentImport}
+            organization={organization}
+          />
+        </div>
       );
     }
 

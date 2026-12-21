@@ -10,6 +10,8 @@ import type {
   Campaign,
   CampaignId,
   Organization,
+  Segment,
+  SegmentId,
   Template,
   TemplateId,
 } from "@repo/domain";
@@ -219,40 +221,138 @@ const TemplateUnavailable = ({
   </FormPage>
 );
 
+const SegmentUnavailable = () => (
+  <FormPage
+    description="Write the email, choose who gets it, and save it as a draft."
+    title="New campaign"
+  >
+    <InPlaceOfForm>
+      <EmptyState
+        actions={
+          <div className="flex flex-wrap justify-center gap-2">
+            <LinkButton href="/segments" variant="primary">
+              Go to Segments
+            </LinkButton>
+            <LinkButton href="/campaigns/new" variant="secondary">
+              Start blank campaign
+            </LinkButton>
+          </div>
+        }
+        description="This segment may have been deleted. Choose another segment or start a blank campaign."
+        title="Segment not found"
+      />
+    </InPlaceOfForm>
+  </FormPage>
+);
+
+const NewCampaignBanners = ({
+  copiedTemplate,
+  selectedSegment,
+}: {
+  readonly copiedTemplate: Template | null;
+  readonly selectedSegment: Segment | null;
+}) => (
+  <>
+    {copiedTemplate === null ? null : (
+      <div className="mq-capped mb-5">
+        <Banner
+          description="Mailquilt copied this template’s rendered HTML into the draft below. Editing or deleting the template later won’t change this campaign."
+          title={`Starting from “${copiedTemplate.name}”`}
+          variant="default"
+        />
+      </div>
+    )}
+    {selectedSegment === null ? null : (
+      <div className="mq-capped mb-5">
+        <Banner
+          description="This saved segment is preselected as your audience. You can add more lists or segments below."
+          title={`Starting with segment “${selectedSegment.name}”`}
+          variant="default"
+        />
+      </div>
+    )}
+  </>
+);
+
+const templateUnavailableState = (
+  templateId: TemplateId | undefined,
+  copiedTemplate: Template | null,
+  template: ReturnType<typeof useTemplate>
+) => {
+  if (templateId === undefined || copiedTemplate !== null) {
+    return;
+  }
+
+  if (failedWithoutRealData(template)) {
+    return "failed" as const;
+  }
+
+  if (template.data === null) {
+    return "missing" as const;
+  }
+};
+
+const resolveLockedSegment = (
+  segmentId: SegmentId | undefined,
+  lockedSegment: Segment | null,
+  segments: readonly Segment[]
+) => {
+  if (segmentId === undefined) {
+    return { segmentToLock: undefined, selectedSegment: null };
+  }
+
+  if (lockedSegment?.id === segmentId) {
+    return { segmentToLock: undefined, selectedSegment: lockedSegment };
+  }
+
+  const matched = segments.find((candidate) => candidate.id === segmentId);
+
+  return { segmentToLock: matched, selectedSegment: matched ?? null };
+};
+
+const shouldLockTemplate = (
+  templateId: TemplateId | undefined,
+  lockedTemplate: Template | null,
+  data: Template | null | undefined
+): data is Template =>
+  templateId !== undefined &&
+  lockedTemplate === null &&
+  data !== undefined &&
+  data !== null;
+
 /** Writes a new Campaign and saves it as a draft, then opens its page to check and send it. */
 export const NewCampaignPage = ({
   organization,
+  segmentId,
   templateId,
 }: {
   organization: Organization;
+  segmentId?: SegmentId | undefined;
   templateId?: TemplateId | undefined;
 }) => {
   const choices = useChoices(organization);
   const instanceStatus = useInstanceStatus();
   const template = useTemplate(organization.id, templateId);
   const [lockedTemplate, setLockedTemplate] = useState<Template | null>(null);
+  const [lockedSegment, setLockedSegment] = useState<Segment | null>(null);
   const create = useCreateCampaign(organization.id);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
 
-  if (
-    templateId !== undefined &&
-    lockedTemplate === null &&
-    template.data !== undefined &&
-    template.data !== null
-  ) {
+  if (shouldLockTemplate(templateId, lockedTemplate, template.data)) {
     setLockedTemplate(template.data);
   }
 
   const copiedTemplate = templateId === undefined ? null : lockedTemplate;
 
-  if (
+  const isLoading =
     choices.loading ||
     loadingFirstTime(instanceStatus) ||
     (templateId !== undefined &&
       copiedTemplate === null &&
-      loadingFirstTime(template))
-  ) {
+      loadingFirstTime(template));
+
+  if (isLoading) {
     return <PageAreaLoading label="Loading the form" />;
   }
 
@@ -269,26 +369,34 @@ export const NewCampaignPage = ({
     );
   }
 
-  if (templateId !== undefined && copiedTemplate === null) {
-    if (failedWithoutRealData(template)) {
-      return (
-        <TemplateUnavailable
-          isFetching={template.isFetching}
-          onRetry={() => template.refetch()}
-          state="failed"
-        />
-      );
-    }
+  const missingTemplate = templateUnavailableState(
+    templateId,
+    copiedTemplate,
+    template
+  );
 
-    if (template.data === null) {
-      return (
-        <TemplateUnavailable
-          isFetching={template.isFetching}
-          onRetry={() => template.refetch()}
-          state="missing"
-        />
-      );
-    }
+  if (missingTemplate !== undefined) {
+    return (
+      <TemplateUnavailable
+        isFetching={template.isFetching}
+        onRetry={() => template.refetch()}
+        state={missingTemplate}
+      />
+    );
+  }
+
+  const { segmentToLock, selectedSegment } = resolveLockedSegment(
+    segmentId,
+    lockedSegment,
+    choices.segments
+  );
+
+  if (segmentToLock !== undefined) {
+    setLockedSegment(segmentToLock);
+  }
+
+  if (segmentId !== undefined && selectedSegment === null) {
+    return <SegmentUnavailable />;
   }
 
   return (
@@ -296,22 +404,18 @@ export const NewCampaignPage = ({
       description="Save it as a draft. You’ll check it and send it from the next page."
       title="New campaign"
     >
-      {copiedTemplate === null ? null : (
-        <div className="mq-capped mb-5">
-          <Banner
-            description="Mailquilt copied this template’s rendered HTML into the draft below. Editing or deleting the template later won’t change this campaign."
-            title={`Starting from “${copiedTemplate.name}”`}
-            variant="default"
-          />
-        </div>
-      )}
+      <NewCampaignBanners
+        copiedTemplate={copiedTemplate}
+        selectedSegment={selectedSegment}
+      />
       <CampaignForm
         busy={create.isPending}
         busyLabel="Saving draft…"
         cancelHref="/campaigns"
         connections={choices.connections}
         failureMessage={saveFailureMessage(create.error, "the draft")}
-        key={templateId ?? "blank"}
+        initialSegmentId={selectedSegment?.id}
+        key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
         lists={choices.lists}
         onSubmit={(draft) =>
           create.mutate(draft, {

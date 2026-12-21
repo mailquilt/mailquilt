@@ -46,6 +46,7 @@ describe("segment-summary event predicates", () => {
       eventDays: "30",
       eventPropertyEnabled: false,
       eventPropertyKey: "",
+      eventPropertyType: "string",
       eventPropertyValue: "",
       eventWindow: "any_time",
       id: "rule_event",
@@ -139,7 +140,8 @@ describe("segment-summary event predicates", () => {
         eventDays: "3651",
         eventPropertyEnabled: true,
         eventPropertyKey: "__proto__",
-        eventPropertyValue: "ok",
+        eventPropertyType: "number",
+        eventPropertyValue: "abc",
         eventWindow: "within_last",
         id: "rule_2",
         operator: "not_occurred",
@@ -149,7 +151,7 @@ describe("segment-summary event predicates", () => {
       days: "Enter between 1 and 3650 days.",
       eventName: "Enter an event name.",
       propertyKey: "That property name is reserved.",
-      propertyValue: undefined,
+      propertyValue: "Enter a valid number for the property filter.",
     });
   });
 
@@ -197,7 +199,8 @@ describe("segment-summary event predicates", () => {
         attribute: "event",
         eventPropertyEnabled: true,
         eventPropertyKey: "note",
-        eventPropertyValue: String.raw`"x\u0000y"`,
+        eventPropertyType: "string",
+        eventPropertyValue: "x\0y",
         eventWindow: "any_time",
         id: "rule_nul",
         operator: "occurred",

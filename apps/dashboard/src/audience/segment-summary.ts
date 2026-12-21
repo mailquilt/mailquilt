@@ -41,11 +41,19 @@ export type AttributeId =
   | "engagement:last_clicked_at"
   | `field:${string}`;
 
+export type EventPropertyValueType =
+  | "boolean"
+  | "empty"
+  | "null"
+  | "number"
+  | "string";
+
 export interface DraftRule {
   readonly attribute: AttributeId;
   readonly eventDays?: string;
   readonly eventPropertyEnabled?: boolean;
   readonly eventPropertyKey?: string;
+  readonly eventPropertyType?: EventPropertyValueType;
   readonly eventPropertyValue?: string;
   readonly eventWindow?: "any_time" | "within_last";
   readonly id: string;
@@ -79,9 +87,6 @@ const decodeEventName = Schema.decodeUnknownOption(EventName);
 const MAX_EVENT_NAME_LENGTH = 64;
 
 const MAX_EVENT_PROPERTY_KEY_LENGTH = 128;
-
-const NUMERIC_LITERAL_PATTERN =
-  /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/u;
 
 const RESERVED_EVENT_PROPERTY_KEYS = new Set([
   "__proto__",
@@ -504,6 +509,7 @@ export const defaultRuleForAttribute = (
       eventDays: "30",
       eventPropertyEnabled: false,
       eventPropertyKey: "",
+      eventPropertyType: "string",
       eventPropertyValue: "",
       eventWindow: "any_time",
       id,
@@ -543,66 +549,71 @@ export const initialDraftDefinition = (context: SegmentContextData) => {
   } satisfies DraftDefinition;
 };
 
-const formatEventPropertyValue = (value: string | number | boolean | null) => {
+const eventPropertyDraftFromValue = (
+  value: string | number | boolean | null
+) => {
   if (value === null) {
-    return "null";
+    return {
+      eventPropertyType: "null" as const,
+      eventPropertyValue: "null",
+    };
   }
 
-  if (Predicate.isBoolean(value) || Predicate.isNumber(value)) {
-    return String(value);
+  if (Predicate.isBoolean(value)) {
+    return {
+      eventPropertyType: "boolean" as const,
+      eventPropertyValue: value ? "true" : "false",
+    };
   }
 
-  if (
-    value === "" ||
-    value === "true" ||
-    value === "false" ||
-    value === "null" ||
-    NUMERIC_LITERAL_PATTERN.test(value) ||
-    (value.startsWith('"') && value.endsWith('"')) ||
-    value !== value.trim()
-  ) {
-    return JSON.stringify(value);
+  if (Predicate.isNumber(value)) {
+    return {
+      eventPropertyType: "number" as const,
+      eventPropertyValue: String(value),
+    };
   }
 
-  return value;
+  if (value === "") {
+    return {
+      eventPropertyType: "empty" as const,
+      eventPropertyValue: "",
+    };
+  }
+
+  return {
+    eventPropertyType: "string" as const,
+    eventPropertyValue: value,
+  };
 };
 
-const parseEventPropertyValue = (raw: string) => {
-  const trimmed = raw.trim();
-
-  if (trimmed === "true") {
-    return true;
-  }
-
-  if (trimmed === "false") {
-    return false;
-  }
-
-  if (trimmed === "null") {
+const parseTypedEventPropertyValue = (
+  type: EventPropertyValueType,
+  raw: string
+) => {
+  if (type === "null") {
     return null;
   }
 
-  if (NUMERIC_LITERAL_PATTERN.test(trimmed)) {
+  if (type === "empty") {
+    return "";
+  }
+
+  if (type === "boolean") {
+    return raw === "true";
+  }
+
+  if (type === "number") {
+    const trimmed = raw.trim();
     const parsedNumber = Number(trimmed);
 
-    if (Number.isFinite(parsedNumber)) {
-      return parsedNumber;
+    if (trimmed === "" || !Number.isFinite(parsedNumber)) {
+      return;
     }
+
+    return parsedNumber;
   }
 
-  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-
-      if (Predicate.isString(parsed)) {
-        return parsed;
-      }
-    } catch {
-      return trimmed;
-    }
-  }
-
-  return trimmed;
+  return raw;
 };
 
 const predicateToDraftRule = (predicate: SegmentPredicate) => {
@@ -663,6 +674,11 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
   }
 
   if (predicate.kind === "event") {
+    const propertyDraft =
+      predicate.property === undefined
+        ? { eventPropertyType: "string" as const, eventPropertyValue: "" }
+        : eventPropertyDraftFromValue(predicate.property.value);
+
     return {
       attribute: "event",
       eventDays:
@@ -671,10 +687,8 @@ const predicateToDraftRule = (predicate: SegmentPredicate) => {
           : String(predicate.withinDays),
       eventPropertyEnabled: predicate.property !== undefined,
       eventPropertyKey: predicate.property?.key ?? "",
-      eventPropertyValue:
-        predicate.property === undefined
-          ? ""
-          : formatEventPropertyValue(predicate.property.value),
+      eventPropertyType: propertyDraft.eventPropertyType,
+      eventPropertyValue: propertyDraft.eventPropertyValue,
       eventWindow:
         predicate.withinDays === undefined ? "any_time" : "within_last",
       id,
@@ -1060,16 +1074,29 @@ const validateEventPropertyValueField = (rule: DraftRule) => {
     return;
   }
 
-  const trimmed = (rule.eventPropertyValue ?? "").trim();
+  const type = rule.eventPropertyType ?? "string";
+  const raw = rule.eventPropertyValue ?? "";
 
-  if (trimmed === "") {
-    return "Enter a value for the property filter, or remove the property filter.";
+  if (type === "null" || type === "empty" || type === "boolean") {
+    return;
   }
 
-  const parsed = parseEventPropertyValue(trimmed);
+  if (type === "number") {
+    const trimmed = raw.trim();
 
-  if (Predicate.isString(parsed) && parsed.includes("\0")) {
+    if (trimmed === "" || !Number.isFinite(Number(trimmed))) {
+      return "Enter a valid number for the property filter.";
+    }
+
+    return;
+  }
+
+  if (raw.includes("\0")) {
     return "Property values cannot contain null characters.";
+  }
+
+  if (raw.trim() === "") {
+    return "Enter a value for the property filter, or remove the property filter.";
   }
 };
 
@@ -1120,12 +1147,20 @@ const compileEventRule = (rule: DraftRule) => {
       ? Number((rule.eventDays ?? "").trim())
       : undefined;
 
-  const property = rule.eventPropertyEnabled
-    ? {
-        key: (rule.eventPropertyKey ?? "").trim(),
-        value: parseEventPropertyValue(rule.eventPropertyValue ?? ""),
-      }
+  const parsedPropertyValue = rule.eventPropertyEnabled
+    ? parseTypedEventPropertyValue(
+        rule.eventPropertyType ?? "string",
+        rule.eventPropertyValue ?? ""
+      )
     : undefined;
+
+  const property =
+    rule.eventPropertyEnabled && parsedPropertyValue !== undefined
+      ? {
+          key: (rule.eventPropertyKey ?? "").trim(),
+          value: parsedPropertyValue,
+        }
+      : undefined;
 
   const eventName = rule.value.trim();
 

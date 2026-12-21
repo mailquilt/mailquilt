@@ -304,4 +304,40 @@ describe(ActionDialog, () => {
 
     await expect.poll(() => document.activeElement).toBe(trigger);
   });
+
+  it("restores focus to #main when finalFocus trigger is disabled on desktop", async () => {
+    setViewport(true);
+
+    const triggerRef: React.RefObject<HTMLButtonElement | null> = {
+      current: null,
+    };
+
+    const view = render(
+      <>
+        <main id="main" tabIndex={-1}>
+          <button ref={triggerRef} type="button">
+            Open dialog
+          </button>
+        </main>
+        <TestDialog finalFocus={triggerRef} open />
+      </>
+    );
+
+    const trigger = triggerRef.current;
+
+    expect(trigger).not.toBeNull();
+
+    view.rerender(
+      <>
+        <main id="main" tabIndex={-1}>
+          <button disabled ref={triggerRef} type="button">
+            Open dialog
+          </button>
+        </main>
+        <TestDialog finalFocus={triggerRef} open={false} />
+      </>
+    );
+
+    await expect.poll(() => document.activeElement?.id).toBe("main");
+  });
 });

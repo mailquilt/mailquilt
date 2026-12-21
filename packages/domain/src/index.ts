@@ -241,7 +241,10 @@ export { ContactImportVerificationEstimate } from "./contact-import-verification
 
 export { ContactImportPage } from "./contact-import-page.ts";
 
-export { ContactImportRowNumber } from "./contact-import-skipped-row.ts";
+export {
+  ContactImportRowNumber,
+  ContactImportSkippedRow,
+} from "./contact-import-skipped-row.ts";
 
 export { ContactImportSkippedRowPage } from "./contact-import-skipped-row-page.ts";
 
@@ -266,7 +269,11 @@ export {
   suggestPlatformFieldKey,
 } from "./platform-import.ts";
 
-export { formatContactCsvHeader, formatContactCsvRows } from "./csv-export.ts";
+export {
+  formatContactCsvHeader,
+  formatContactCsvRows,
+  formatCsvRow,
+} from "./csv-export.ts";
 
 export type { ContactCsvRow } from "./csv-export.ts";
 

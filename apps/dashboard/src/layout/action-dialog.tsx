@@ -38,7 +38,10 @@ const actionOf = (formId: string) =>
 const isReachableFocusTarget = (
   target: HTMLElement | null
 ): target is HTMLElement =>
-  target !== null && target.isConnected && target.closest("[inert]") === null;
+  target !== null &&
+  target.isConnected &&
+  target.closest("[inert]") === null &&
+  !target.matches(":disabled");
 
 const resolveFinalFocus = (target: HTMLElement | null) =>
   isReachableFocusTarget(target)
