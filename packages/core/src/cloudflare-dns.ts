@@ -247,7 +247,8 @@ const domainOfEmail = (email: string) =>
 
 const defaultRecordsFor = (
   domain: SendingDomain,
-  connections: readonly ProviderConnection[]
+  connections: readonly ProviderConnection[],
+  dmarcPolicy: "none" | "quarantine" = "none"
 ) => {
   const ses = connections.find(
     (connection) =>
@@ -268,7 +269,7 @@ const defaultRecordsFor = (
   }
 
   records.push({
-    content: "v=DMARC1; p=quarantine",
+    content: `v=DMARC1; p=${dmarcPolicy}`,
     name: `_dmarc.${domain.domain}`,
     type: "TXT",
   });
@@ -310,6 +311,7 @@ export const publishSendingDomainToCloudflare = (
   sendingDomainId: SendingDomainId,
   input: {
     readonly apiToken: Redacted.Redacted<string>;
+    readonly dmarcPolicy?: "none" | "quarantine" | undefined;
     readonly mode: "preview" | "apply";
     readonly records?:
       | readonly (typeof CloudflareDnsRecordInput.Type)[]
@@ -334,7 +336,11 @@ export const publishSendingDomainToCloudflare = (
     const desiredRecords =
       input.records !== undefined && input.records.length > 0
         ? input.records
-        : defaultRecordsFor(domain, allConnections);
+        : defaultRecordsFor(
+            domain,
+            allConnections,
+            input.dmarcPolicy ?? "none"
+          );
 
     for (const record of desiredRecords) {
       if (!belongsToSendingDomain(record.name, domain.domain)) {

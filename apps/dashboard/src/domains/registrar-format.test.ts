@@ -32,6 +32,7 @@ const SES_CONNECTION = decodeConnection({
     configurationSetName: null,
     region: "eu-west-1",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 });
 
@@ -280,7 +281,7 @@ describe("registrar-aware DNS formatting and BIND zone export", () => {
         "$ORIGIN acme.example.",
         "$TTL 300",
         "",
-        '_dmarc.acme.example. 300 IN TXT "v=DMARC1; p=quarantine"',
+        '_dmarc.acme.example. 300 IN TXT "v=DMARC1; p=none"',
         'acme.example. 300 IN TXT "v=spf1 include:amazonses.com ~all"',
         "",
       ].join("\n")

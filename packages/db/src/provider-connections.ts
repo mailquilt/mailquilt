@@ -112,6 +112,9 @@ const StoredSesAccountJson = Schema.toCodecJson(
     roleArn: SesAccount.fields.roleArn.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
+    snsConfirmedAt: SesAccount.fields.snsConfirmedAt.pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed(null))
+    ),
   })
 );
 
@@ -215,7 +218,10 @@ const enteredCredentials = (changes: ProviderConnectionChanges) => {
 const settingsOf = (target: Target) =>
   Effect.gen(function* settingsOfTarget() {
     if (target.provider === "ses") {
-      return yield* encodeAccount(target.ses);
+      return yield* encodeAccount({
+        ...target.ses,
+        snsConfirmedAt: target.ses.snsConfirmedAt ?? null,
+      });
     }
 
     if (target.provider === "mailgun") {
@@ -528,6 +534,46 @@ export const ProviderConnectionsLive = Layer.effect(
           credentials: sealed.value,
           credentialsKeyVersion: sealed.keyVersion,
         } satisfies SealedColumns;
+      });
+
+    const preserveSesSnsOnUpdate = (
+      organization: OrganizationId,
+      id: string,
+      changes: Extract<ProviderConnectionChanges, { readonly provider: "ses" }>
+    ) =>
+      Effect.gen(function* preserveSesSnsState() {
+        const [existing] = yield* db
+          .select({
+            provider: providerConnections.provider,
+            settings: providerConnections.settings,
+          })
+          .from(providerConnections)
+          .where(inOrganization(organization, id))
+          .for("update")
+          .pipe(Effect.orDie);
+
+        let snsConfirmedAt: DateTime.Utc | null =
+          changes.ses.snsConfirmedAt ?? null;
+
+        if (existing?.provider === "ses") {
+          const existingAccount = yield* decodeStoredSesAccountJson(
+            existing.settings
+          ).pipe(Effect.orDie);
+
+          const sameTarget =
+            existingAccount.region === changes.ses.region &&
+            existingAccount.authMode === changes.ses.authMode &&
+            existingAccount.roleArn === changes.ses.roleArn;
+
+          if (sameTarget && changes.ses.snsConfirmedAt === undefined) {
+            ({ snsConfirmedAt } = existingAccount);
+          }
+        }
+
+        return yield* encodeAccount({
+          ...changes.ses,
+          snsConfirmedAt,
+        }).pipe(Effect.orDie);
       });
 
     const preserveMailgunWebhookOnUpdate = (
@@ -1108,6 +1154,29 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      markSesSnsConfirmed: (id, at) =>
+        Effect.gen(function* markConfirmed() {
+          const organization = yield* currentOrganizationId;
+
+          yield* db
+            .update(providerConnections)
+            .set({
+              settings: sql`jsonb_set(
+                ${providerConnections.settings},
+                '{snsConfirmedAt}',
+                to_jsonb(coalesce(${providerConnections.settings}->>'snsConfirmedAt', ${DateTime.formatIso(at)}::text))
+              )`,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(providerConnections.provider, "ses")
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
+
       // WARNING: a concurrent take of the same slot waits for this one's row lock and then moves on from the slot this one left, so no two emails share a slot. `for key share` makes a delete committing meanwhile leave nothing to insert, rather than fail the foreign key.
       takeSendSlot: (id, interval, now) =>
         Effect.gen(function* takeSendSlot() {
@@ -1150,6 +1219,16 @@ export const ProviderConnectionsLive = Layer.effect(
                 const initialEntered = enteredCredentials(changes);
 
                 const resolveUpdatePayload = () => {
+                  if (changes.provider === "ses") {
+                    return Effect.map(
+                      preserveSesSnsOnUpdate(organization, id, changes),
+                      (settings) => ({
+                        entered: initialEntered,
+                        settings,
+                      })
+                    );
+                  }
+
                   if (changes.provider === "mailgun") {
                     return Effect.flatMap(
                       encodeMailgunAccount({

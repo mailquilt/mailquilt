@@ -217,7 +217,7 @@ describe(TrackingDomainPage, () => {
     ).resolves.toBeDefined();
     expect(screen.getByText("Verified")).toBeDefined();
     expect(document.body.textContent).toContain(
-      "HTTPS is ready for track.fernhillcoffee.com."
+      "CNAME verified — HTTPS certificates issue on first request."
     );
     expect(document.body.textContent).not.toContain("proxied: false");
     expect(document.body.textContent).not.toContain("on-demand TLS");
@@ -585,6 +585,12 @@ describe(TrackingDomainPage, () => {
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Clear domain" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear domain" })
     );
 
     await expect(
@@ -1092,5 +1098,68 @@ describe(TrackingDomainPage, () => {
       rel: "noopener noreferrer",
       target: "_blank",
     });
+  });
+
+  it("shows reverse-proxy TLS copy on self-hosted installs when the CNAME is verified", async () => {
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({ ...INSTANCE_STATUS, hosted: false })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByText("Verified");
+    expect(document.body.textContent).toContain(
+      "CNAME verified — configure TLS in your reverse proxy for HTTPS."
+    );
+    expect(document.body.textContent).not.toContain(
+      "HTTPS certificates issue on first request."
+    );
+  });
+
+  it("cancelling the clear domain confirmation leaves the domain untouched and keeps focus on Clear domain", async () => {
+    let putCalls = 0;
+
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg])),
+      http.put(TRACKING_DOMAIN, () => {
+        putCalls += 1;
+
+        return HttpResponse.json(verifiedOrg);
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const clearButton = await screen.findByRole("button", {
+      name: "Clear domain",
+    });
+
+    fireEvent.click(clearButton);
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
+    expect(putCalls).toBe(0);
+    await expect.poll(() => document.activeElement).toBe(clearButton);
   });
 });

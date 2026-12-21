@@ -543,6 +543,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
             configurationSetName: null,
             region: "eu-west-1",
             roleArn: null,
+            snsConfirmedAt: null,
           }
         );
         assert.isNull(created.emailsPerMinute);
@@ -584,6 +585,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
             configurationSetName: null,
             region: "eu-west-1",
             roleArn: null,
+            snsConfirmedAt: null,
           }
         );
         assert.isTrue("accessKeyId" in settings.credentials);
@@ -1137,11 +1139,13 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           assert.isTrue(Object.hasOwn(item.ses, "configurationSetName"));
           assert.isTrue(Object.hasOwn(item.ses, "region"));
           assert.isTrue(Object.hasOwn(item.ses, "roleArn"));
+          assert.isTrue(Object.hasOwn(item.ses, "snsConfirmedAt"));
           assert.deepStrictEqual(item.ses, {
             authMode: "access-key",
             configurationSetName: null,
             region: "eu-west-1",
             roleArn: null,
+            snsConfirmedAt: null,
           });
         }
       })

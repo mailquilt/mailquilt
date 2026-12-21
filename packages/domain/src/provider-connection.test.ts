@@ -280,12 +280,13 @@ describe("Postmark schemas", () => {
 });
 
 describe("SesAccount response schema", () => {
-  it("requires explicit authMode, configurationSetName, region, and roleArn keys", () => {
+  it("requires explicit authMode, configurationSetName, region, roleArn, and snsConfirmedAt keys", () => {
     const complete = {
       authMode: "access-key",
       configurationSetName: null,
       region: "eu-west-1",
       roleArn: null,
+      snsConfirmedAt: null,
     };
 
     assert.isTrue(Option.isSome(decodeSesAccount(complete)));
@@ -297,9 +298,12 @@ describe("SesAccount response schema", () => {
 
     const { roleArn: _omittedRole, ...withoutRoleArn } = complete;
 
+    const { snsConfirmedAt: _omittedSns, ...withoutSnsConfirmedAt } = complete;
+
     assert.isTrue(Option.isNone(decodeSesAccount(withoutAuthMode)));
     assert.isTrue(Option.isNone(decodeSesAccount(withoutConfigSet)));
     assert.isTrue(Option.isNone(decodeSesAccount(withoutRoleArn)));
+    assert.isTrue(Option.isNone(decodeSesAccount(withoutSnsConfirmedAt)));
   });
 });
 

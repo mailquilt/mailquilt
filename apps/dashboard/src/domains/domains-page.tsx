@@ -1,5 +1,5 @@
 import { LinkButton } from "@cloudflare/kumo";
-import type { Organization, SendingDomain } from "@repo/domain";
+import type { CampaignId, Organization, SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import {
   createColumnHelper,
@@ -29,6 +29,7 @@ import {
 } from "./dns-records.ts";
 import { DomainStatusLabel } from "./domain-status.tsx";
 import { useSendingDomains } from "./domains-api.ts";
+import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import { DomainMenu, RemoveDomainDialog } from "./remove-domain-dialog.tsx";
 
 const DOMAINS_ABOUT =
@@ -57,6 +58,7 @@ interface DomainRow {
 }
 
 const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
+  const editing = useDialog();
   const removing = useDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
   const canManage = hasOrgRole(organization.role, "admin");
@@ -67,11 +69,21 @@ const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
         <span className="flex items-center justify-end">
           <DomainMenu
             domain={domain}
+            onEdit={() => editing.setOpen(true)}
             onRemove={() => removing.setOpen(true)}
             triggerRef={menuButton}
           />
         </span>
       ) : null}
+      <EditDomainDialog
+        domain={domain}
+        finalFocus={menuButton}
+        key={editing.key}
+        onExited={editing.handleExited}
+        onOpenChange={editing.handleOpenChange}
+        open={editing.open}
+        organization={organization}
+      />
       <RemoveDomainDialog
         domain={domain}
         finalFocus={menuButton}
@@ -197,8 +209,10 @@ const DomainsTable = ({
 /** The Organization's Sending Domains, each with its status from its last check. */
 export const DomainsPage = ({
   organization,
+  returnToCampaign,
 }: {
   organization: Organization;
+  returnToCampaign?: CampaignId;
 }) => {
   const domains = useSendingDomains(organization.id);
 
@@ -267,7 +281,22 @@ export const DomainsPage = ({
 
   return (
     <TablePage
-      actions={canManage && loaded && !empty ? <AddButton /> : undefined}
+      actions={
+        returnToCampaign === undefined &&
+        !(canManage && loaded && !empty) ? undefined : (
+          <>
+            {returnToCampaign === undefined ? null : (
+              <LinkButton
+                href={`/campaigns/${returnToCampaign}`}
+                variant="secondary"
+              >
+                Back to campaign
+              </LinkButton>
+            )}
+            {canManage && loaded && !empty ? <AddButton /> : null}
+          </>
+        )
+      }
       description={DOMAINS_ABOUT}
       title="Domains"
       titleDetail={

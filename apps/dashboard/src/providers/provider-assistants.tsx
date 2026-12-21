@@ -464,24 +464,132 @@ const SesGuidedSetupBody = ({
     );
   }
 
+  const outputLabel =
+    setupSession.authMode === "iam-role"
+      ? "the IAM role ARN"
+      : "the access key ID and secret access key";
+
   return (
-    <>
-      <ExternalLink
-        href={setupSession.cloudFormationQuickCreateUrl}
-        ref={launchLinkRef}
-      >
-        Launch CloudFormation in {setupSession.region}
-      </ExternalLink>
-      {snsConfirmedAt === null ? (
-        <span aria-live="polite" className="text-sm text-kumo-subtle">
-          Waiting for SNS confirmation…
-        </span>
-      ) : (
-        <DoneLine>SNS bounce notifications confirmed</DoneLine>
-      )}
-    </>
+    <div className="flex w-full flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <ExternalLink
+          href={setupSession.cloudFormationQuickCreateUrl}
+          ref={launchLinkRef}
+        >
+          Launch CloudFormation in {setupSession.region}
+        </ExternalLink>
+        {snsConfirmedAt === null ? (
+          <span aria-live="polite" className="text-sm text-kumo-subtle">
+            Waiting for SNS confirmation…
+          </span>
+        ) : (
+          <DoneLine>SNS bounce notifications confirmed</DoneLine>
+        )}
+      </div>
+      <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-pretty text-kumo-default">
+        <li>
+          Open the CloudFormation link above and click{" "}
+          <strong className="font-medium text-kumo-strong">Create stack</strong>
+          .
+        </li>
+        <li>
+          Wait until the stack reaches{" "}
+          <span className="font-mono text-kumo-strong">CREATE_COMPLETE</span> —
+          Mailquilt confirms the SNS subscription automatically.
+        </li>
+        <li>
+          Open the stack’s{" "}
+          <strong className="font-medium text-kumo-strong">Outputs</strong> tab
+          and copy {outputLabel} into the fields below.
+        </li>
+      </ol>
+    </div>
   );
 };
+
+const SesGuidedDomainField = ({
+  id,
+  onChange,
+  value,
+}: {
+  id: string;
+  onChange: (domain: string) => void;
+  value: string;
+}) => (
+  <div className="flex flex-col gap-1.5">
+    <label className="text-sm font-medium text-kumo-strong" htmlFor={id}>
+      Sending domain (optional)
+    </label>
+    <input
+      autoCapitalize="none"
+      autoComplete="off"
+      className="h-9 w-full rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+      id={id}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="example.com"
+      spellCheck={false}
+      type="text"
+      value={value}
+    />
+    <p className="text-sm text-pretty text-kumo-subtle">
+      Included in the CloudFormation launch URL and synced with From email
+      below.
+    </p>
+  </div>
+);
+
+const SesGuidedSetupFeedback = ({
+  localError,
+  onRefetch,
+  sessionFailure,
+  setupSession,
+  startError,
+  transientPollError,
+}: {
+  localError: string | undefined;
+  onRefetch: () => void;
+  sessionFailure: SesSetupSessionFailure | undefined;
+  setupSession: SesSetupSession | undefined;
+  startError: Error | null;
+  transientPollError: Error | null;
+}) => (
+  <>
+    {setupSession === undefined && sessionFailure !== undefined ? (
+      <Banner
+        description={sessionFailure.description}
+        role="alert"
+        title={sessionFailure.title}
+        variant="error"
+      />
+    ) : null}
+
+    {localError === undefined ? null : (
+      <p className="text-sm text-kumo-danger" role="alert">
+        {localError}
+      </p>
+    )}
+
+    {startError === null ? null : (
+      <Banner
+        description={inspectErrorText(startError)}
+        role="alert"
+        title="Couldn’t start AWS setup"
+        variant="error"
+      />
+    )}
+
+    {transientPollError === null ? null : (
+      <div className="flex flex-wrap items-center gap-3" role="alert">
+        <span className="text-sm text-kumo-danger">
+          {inspectErrorText(transientPollError)}
+        </span>
+        <Button onClick={onRefetch} size="sm" type="button" variant="secondary">
+          Check again
+        </Button>
+      </div>
+    )}
+  </>
+);
 
 /**
  * 1-click AWS CloudFormation setup card rendered above the Amazon SES
@@ -491,11 +599,13 @@ const SesGuidedSetupBody = ({
 export const SesGuidedSetupCard = ({
   focusStartRequest = 0,
   getValues,
+  onSendingDomainChange,
   onSessionExpired,
   onSessionReady,
   onSessionReset,
   onStartSession,
   organizationId,
+  sendingDomain,
   sessionFailure,
   setupSession,
 }: {
@@ -505,6 +615,7 @@ export const SesGuidedSetupCard = ({
     readonly fromEmail: string;
     readonly region: string;
   };
+  onSendingDomainChange?: ((domain: string) => void) | undefined;
   onSessionExpired?: (
     sessionId: ProviderSetupSessionId,
     failure: SesSetupSessionFailure
@@ -513,6 +624,7 @@ export const SesGuidedSetupCard = ({
   onSessionReset?: () => void;
   onStartSession?: () => void;
   organizationId: OrganizationId;
+  sendingDomain?: string | undefined;
   sessionFailure?: SesSetupSessionFailure | undefined;
   setupSession?: SesSetupSession | undefined;
 }) => {
@@ -524,6 +636,7 @@ export const SesGuidedSetupCard = ({
   const shouldFocusStart = useRef(false);
   const handledFocusStartRequest = useRef(focusStartRequest);
   const [localError, setLocalError] = useState<string>();
+  const domainFieldId = `ses-guided-domain-${organizationId}`;
 
   const polled = useSesSetupSession(organizationId, setupSession?.id, {
     poll: setupSession !== undefined,
@@ -643,6 +756,13 @@ export const SesGuidedSetupCard = ({
         bounce topic, confirmed notifications subscription, and SES
         configuration set in one AWS stack.
       </p>
+      {setupSession === undefined && onSendingDomainChange !== undefined ? (
+        <SesGuidedDomainField
+          id={domainFieldId}
+          onChange={onSendingDomainChange}
+          value={sendingDomain ?? ""}
+        />
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <SesGuidedSetupBody
           isPending={startSession.isPending}
@@ -654,47 +774,16 @@ export const SesGuidedSetupCard = ({
         />
       </div>
 
-      {setupSession === undefined && sessionFailure !== undefined ? (
-        <Banner
-          description={sessionFailure.description}
-          role="alert"
-          title={sessionFailure.title}
-          variant="error"
-        />
-      ) : null}
-
-      {localError === undefined ? null : (
-        <p className="text-sm text-kumo-danger" role="alert">
-          {localError}
-        </p>
-      )}
-
-      {startSession.error === null ? null : (
-        <Banner
-          description={inspectErrorText(startSession.error)}
-          role="alert"
-          title="Couldn’t start AWS setup"
-          variant="error"
-        />
-      )}
-
-      {transientPollError === null ? null : (
-        <div className="flex flex-wrap items-center gap-3" role="alert">
-          <span className="text-sm text-kumo-danger">
-            {inspectErrorText(transientPollError)}
-          </span>
-          <Button
-            onClick={() => {
-              void polled.refetch();
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            Check again
-          </Button>
-        </div>
-      )}
+      <SesGuidedSetupFeedback
+        localError={localError}
+        onRefetch={() => {
+          void polled.refetch();
+        }}
+        sessionFailure={sessionFailure}
+        setupSession={setupSession}
+        startError={startSession.error}
+        transientPollError={transientPollError}
+      />
     </div>
   );
 };

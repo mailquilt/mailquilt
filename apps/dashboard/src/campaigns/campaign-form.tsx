@@ -36,7 +36,6 @@ import type {
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { Link } from "@tanstack/react-router";
 import { DateTime, Schema } from "effect";
 import type { Types } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -619,12 +618,19 @@ const HostedTrackingBanner = ({
             Hosted installs require your organization’s own verified tracking
             domain before open or click tracking can be turned on.{" "}
             {canManage ? (
-              <Link
-                className="font-medium underline"
-                to="/settings/tracking-domain"
+              <a
+                className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                href="/settings/tracking-domain"
+                rel="noopener noreferrer"
+                target="_blank"
               >
                 Set up a tracking domain
-              </Link>
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
             ) : (
               "Ask an organization admin or owner to set one up in Organization settings."
             )}
@@ -644,12 +650,19 @@ const HostedTrackingBanner = ({
           its CNAME record is not verified yet. Open and click tracking stay off
           until DNS verification completes.{" "}
           {canManage ? (
-            <Link
-              className="font-medium underline"
-              to="/settings/tracking-domain"
+            <a
+              className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              href="/settings/tracking-domain"
+              rel="noopener noreferrer"
+              target="_blank"
             >
               Verify tracking domain
-            </Link>
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
           ) : (
             "Ask an organization admin or owner to verify it in Organization settings."
           )}

@@ -48,6 +48,7 @@ const SES = {
     configurationSetName: null,
     region: "eu-west-1",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 };
 
@@ -65,6 +66,7 @@ const SES_IAM_ROLE = {
     configurationSetName: "mailquilt-feedback",
     region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
+    snsConfirmedAt: null,
   },
 };
 

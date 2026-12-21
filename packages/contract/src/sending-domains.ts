@@ -142,6 +142,9 @@ export class SendingDomainsApi extends HttpApiGroup.make("sendingDomains")
         params: sendingDomainParams,
         payload: Schema.Struct({
           apiToken: CloudflareDnsApiToken,
+          dmarcPolicy: Schema.optionalKey(
+            Schema.Literals(["none", "quarantine"])
+          ),
           mode: Schema.Literals(["preview", "apply"]),
           records: Schema.optionalKey(
             Schema.Array(CloudflareDnsRecordInput).check(

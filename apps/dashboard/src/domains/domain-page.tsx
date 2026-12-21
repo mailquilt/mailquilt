@@ -1,5 +1,6 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
 import type {
+  CampaignId,
   Organization,
   ProviderConnection,
   SendingDomain,
@@ -26,7 +27,7 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { CloudflareDnsDialog } from "./cloudflare-dns-dialog.tsx";
-import type { DnsRecordRow, RecordGroup } from "./dns-records.ts";
+import type { DmarcPolicy, DnsRecordRow, RecordGroup } from "./dns-records.ts";
 import {
   checkedWhen,
   recordsOf,
@@ -43,6 +44,7 @@ import {
   MarkBlock,
 } from "./domain-status.tsx";
 import { useCheckSendingDomain, useSendingDomains } from "./domains-api.ts";
+import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import {
   buildBindZoneFile,
   dnsHostMeta,
@@ -214,13 +216,55 @@ const ToDo = ({
   );
 };
 
-const Steps = ({
+const DmarcPolicyPicker = ({
   domain,
+  onChange,
+  policy,
+}: {
+  domain: string;
+  onChange: (policy: DmarcPolicy) => void;
+  policy: DmarcPolicy;
+}) => (
+  <div className="flex flex-col gap-3">
+    <Radio.Group
+      appearance="card"
+      legend="DMARC policy"
+      name={`dmarc-policy-${domain}`}
+      onValueChange={(value) =>
+        onChange(value === "quarantine" ? "quarantine" : "none")
+      }
+      value={policy}
+    >
+      <Radio.Item
+        description="v=DMARC1; p=none — watches mail without quarantining other senders on your domain."
+        label="Monitor only (recommended safe start)"
+        value="none"
+      />
+      <Radio.Item
+        description="v=DMARC1; p=quarantine — asks inboxes to send failing mail to spam."
+        label="Quarantine failing mail"
+        value="quarantine"
+      />
+    </Radio.Group>
+    <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
+      Optional: add{" "}
+      <span className="mq-inline-mono">; rua=mailto:dmarc@{domain}</span> to
+      receive daily aggregate DMARC reports.
+    </p>
+  </div>
+);
+
+const Steps = ({
+  dmarcPolicy,
+  domain,
+  onDmarcPolicyChange,
   records,
   ses,
   showFullNames,
 }: {
+  dmarcPolicy: DmarcPolicy;
   domain: SendingDomain;
+  onDmarcPolicyChange: (policy: DmarcPolicy) => void;
   records: readonly DnsRecordRow[];
   ses: ProviderConnection | undefined;
   showFullNames: boolean;
@@ -274,6 +318,16 @@ const Steps = ({
               <p className={`max-w-[42rem] ${BODY}`}>
                 {stepAbout(group, domain, ses)}
               </p>
+              {group === "dmarc" &&
+              records.some(
+                (record) => record.group === "dmarc" && record.mark !== "pass"
+              ) ? (
+                <DmarcPolicyPicker
+                  domain={domain.domain}
+                  onChange={onDmarcPolicyChange}
+                  policy={dmarcPolicy}
+                />
+              ) : null}
               {records
                 .filter((record) => record.group === group)
                 .map((record) =>
@@ -572,12 +626,15 @@ const DomainView = ({
   connections,
   domain,
   organization,
+  returnToCampaign,
 }: {
   connections: readonly ProviderConnection[];
   domain: SendingDomain;
   organization: Organization;
+  returnToCampaign?: CampaignId;
 }) => {
   const check = useCheckSendingDomain(organization.id, domain.id);
+  const editing = useDialog();
   const removing = useDialog();
   const cloudflareDns = useDialog();
   const cloudflareButton = useRef<HTMLButtonElement>(null);
@@ -586,11 +643,13 @@ const DomainView = ({
   const now = useNow();
   const toasts = useConfirmationToast();
   const [showFullNames, setShowFullNames] = useState(false);
+  const [dmarcPolicy, setDmarcPolicy] = useState<DmarcPolicy>("none");
 
-  const records = recordsOf(domain, connections);
+  const records = recordsOf(domain, connections, dmarcPolicy);
   const ses = sesConnectionFor(domain, connections);
   const status = statusOf(domain);
   const ready = status === "ready";
+  const readyToSend = status === "ready" || status === "warning";
   const canManage = hasOrgRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
@@ -645,36 +704,49 @@ const DomainView = ({
       <div className="mq-capped">
         <PageHeader
           actions={
-            canManage ? (
-              <>
-                <Button
-                  aria-disabled={checking || undefined}
-                  onClick={() => {
-                    if (!checking) {
-                      checkNow(undefined, {
-                        onSuccess: (checked) =>
-                          toasts.add({
-                            description: statusWords(
-                              statusOf(checked),
-                              warningsIn(recordsOf(checked, connections))
-                            ),
-                            title: `Checked ${checked.domain}`,
-                          }),
-                      });
-                    }
-                  }}
-                  variant="secondary"
+            <>
+              {returnToCampaign === undefined ? null : (
+                <LinkButton
+                  href={`/campaigns/${returnToCampaign}`}
+                  variant={readyToSend ? "primary" : "secondary"}
                 >
-                  {checking ? "Checking…" : "Check now"}
-                </Button>
-                <DomainMenu
-                  bordered
-                  domain={domain}
-                  onRemove={() => removing.setOpen(true)}
-                  triggerRef={menuButton}
-                />
-              </>
-            ) : undefined
+                  Back to campaign
+                </LinkButton>
+              )}
+              {canManage ? (
+                <>
+                  <Button
+                    aria-disabled={checking || undefined}
+                    onClick={() => {
+                      if (!checking) {
+                        checkNow(undefined, {
+                          onSuccess: (checked) =>
+                            toasts.add({
+                              description: statusWords(
+                                statusOf(checked),
+                                warningsIn(
+                                  recordsOf(checked, connections, dmarcPolicy)
+                                )
+                              ),
+                              title: `Checked ${checked.domain}`,
+                            }),
+                        });
+                      }
+                    }}
+                    variant="secondary"
+                  >
+                    {checking ? "Checking…" : "Check now"}
+                  </Button>
+                  <DomainMenu
+                    bordered
+                    domain={domain}
+                    onEdit={() => editing.setOpen(true)}
+                    onRemove={() => removing.setOpen(true)}
+                    triggerRef={menuButton}
+                  />
+                </>
+              ) : null}
+            </>
           }
           crumbs={CRUMBS}
           description={
@@ -737,7 +809,9 @@ const DomainView = ({
           />
         ) : null}
         <Steps
+          dmarcPolicy={dmarcPolicy}
           domain={domain}
+          onDmarcPolicyChange={setDmarcPolicy}
           records={records}
           ses={ses}
           showFullNames={showFullNames}
@@ -750,13 +824,24 @@ const DomainView = ({
         />
       </div>
       <CloudflareDnsDialog
+        dmarcPolicy={dmarcPolicy}
         domain={domain}
         finalFocus={ready ? menuButton : cloudflareButton}
         isSes={ses !== undefined}
         key={cloudflareDns.key}
+        onDmarcPolicyChange={setDmarcPolicy}
         onExited={cloudflareDns.handleExited}
         onOpenChange={cloudflareDns.handleOpenChange}
         open={cloudflareDns.open}
+        organization={organization}
+      />
+      <EditDomainDialog
+        domain={domain}
+        finalFocus={menuButton}
+        key={editing.key}
+        onExited={editing.handleExited}
+        onOpenChange={editing.handleOpenChange}
+        open={editing.open}
         organization={organization}
       />
       <RemoveDomainDialog
@@ -767,9 +852,10 @@ const DomainView = ({
         onOpenChange={removing.handleOpenChange}
         onRemoved={() =>
           // WARNING: the page, and the ⋯ button focus would go back to, leave with the domain, so focus moves to Domains' page area.
-          navigate({ to: "/domains" }).then(() =>
-            document.querySelector<HTMLElement>("#main")?.focus()
-          )
+          navigate({
+            search: returnToCampaign === undefined ? {} : { returnToCampaign },
+            to: "/domains",
+          }).then(() => document.querySelector<HTMLElement>("#main")?.focus())
         }
         open={removing.open}
         organization={organization}
@@ -786,9 +872,11 @@ const DomainView = ({
  */
 export const DomainPage = ({
   organization,
+  returnToCampaign,
   sendingDomainId,
 }: {
   organization: Organization;
+  returnToCampaign?: CampaignId;
   sendingDomainId: SendingDomainId;
 }) => {
   const domains = useSendingDomains(organization.id);
@@ -851,6 +939,7 @@ export const DomainPage = ({
       key={domain.id}
       domain={domain}
       organization={organization}
+      returnToCampaign={returnToCampaign}
     />
   );
 };

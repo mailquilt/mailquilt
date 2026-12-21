@@ -30,10 +30,14 @@ export interface DnsRecordRow {
   readonly found: string;
 }
 
+/** Supported DMARC policy presets offered during setup. */
+export type DmarcPolicy = "none" | "quarantine";
+
 /** What a Sending Domain's status is, as the dashboard shows it. */
 export type DomainStatus = "ready" | "warning" | "blocked" | "unchecked";
 
-const SUGGESTED_DMARC = "v=DMARC1; p=quarantine";
+const dmarcRecordValue = (policy: DmarcPolicy = "none") =>
+  `v=DMARC1; p=${policy}`;
 
 const DKIM_FOUND = {
   invalid: "The record here isn’t a DKIM key.",
@@ -114,7 +118,7 @@ const dkimRows = (domain: SendingDomain, ses: ProviderConnection | undefined) =>
     } satisfies DnsRecordRow;
   });
 
-const dmarcRow = (domain: SendingDomain) => {
+const dmarcRow = (domain: SendingDomain, dmarcPolicy: DmarcPolicy = "none") => {
   const { check } = domain;
   const own = `_dmarc.${domain.domain}`;
 
@@ -124,7 +128,7 @@ const dmarcRow = (domain: SendingDomain) => {
     label: "DMARC record",
     name: own,
     type: "TXT",
-    value: SUGGESTED_DMARC,
+    value: dmarcRecordValue(dmarcPolicy),
   } as const;
 
   if (check === null) {
@@ -275,11 +279,16 @@ const spfRows = (
 /** Every record a Sending Domain needs, in setup order, each with what its last check found. */
 export const recordsOf = (
   domain: SendingDomain,
-  connections: readonly ProviderConnection[]
+  connections: readonly ProviderConnection[],
+  dmarcPolicy: DmarcPolicy = "none"
 ) => {
   const ses = sesConnectionFor(domain, connections);
 
-  return [...dkimRows(domain, ses), dmarcRow(domain), ...spfRows(domain, ses)];
+  return [
+    ...dkimRows(domain, ses),
+    dmarcRow(domain, dmarcPolicy),
+    ...spfRows(domain, ses),
+  ];
 };
 
 /** A Sending Domain's status, from its last check. */

@@ -11,6 +11,7 @@ import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { cloudflareDnsTokenTemplateUrl } from "../providers/cloudflare-links.ts";
 import { usePublishTrackingDomainCloudflareDns } from "./organizations.tsx";
+import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 
 const ACTION_BADGE = {
   "already-present": { label: "Already set", variant: "outline" as const },
@@ -43,6 +44,7 @@ const errorDetailOf = (error: Error) => {
  */
 export const TrackingDomainCloudflareDialog = ({
   finalFocus,
+  hosted = false,
   onExited,
   onOpenChange,
   open,
@@ -50,6 +52,7 @@ export const TrackingDomainCloudflareDialog = ({
   trackingDomain,
 }: {
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly hosted?: boolean;
   readonly onExited?: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -119,7 +122,7 @@ export const TrackingDomainCloudflareDialog = ({
 
             if (result.organization.trackingDomainVerifiedAt !== null) {
               toasts.add({
-                description: `HTTPS is ready for ${trackingDomain}.`,
+                description: verifiedHttpsCopy(hosted),
                 title: "Tracking domain verified",
               });
             } else if (result.appliedCount === 0) {

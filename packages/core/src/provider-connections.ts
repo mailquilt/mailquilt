@@ -23,7 +23,6 @@ import type {
   SendGridConnection,
   SendGridCredentials,
   SendGridWebhookSetupResult,
-  SesAccount,
   SesCredentials,
   SmtpConnection,
   SmtpCredentials,
@@ -78,6 +77,7 @@ import type { SendDeferred } from "./send-deferred.ts";
 import { buildSendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
+import type { SesAccountInput } from "./ses-provider.ts";
 import { SesSetupConfig } from "./ses-setup-config.ts";
 import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
@@ -131,7 +131,7 @@ interface NewSmtpTarget {
 /** Which SES account a new SES Provider Connection sends through, and its credentials. */
 interface NewSesTarget {
   readonly provider: "ses";
-  readonly ses: typeof SesAccount.Type;
+  readonly ses: SesAccountInput;
   readonly credentials?: typeof StoredSesCredentials.Type | undefined;
   readonly reservedId?: ProviderConnectionId | undefined;
   readonly setupSessionId?: ProviderSetupSessionId | undefined;
@@ -171,7 +171,7 @@ export type StoredNewProviderConnection = (
   | NewSmtpTarget
   | {
       readonly provider: "ses";
-      readonly ses: typeof SesAccount.Type;
+      readonly ses: SesAccountInput;
       readonly credentials: typeof StoredSesCredentials.Type;
       readonly reservedId?: ProviderConnectionId;
     }
@@ -227,7 +227,7 @@ export type ProviderConnectionChanges = (
     })
   | {
       readonly provider: "ses";
-      readonly ses: typeof SesAccount.Type;
+      readonly ses: SesAccountInput;
       readonly credentials: "keep" | typeof StoredSesCredentials.Type;
     }
   | {
@@ -452,6 +452,14 @@ export class ProviderConnections extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Records the first time Mailquilt confirmed an SNS `SubscriptionConfirmation`
+     * for an Amazon SES connection (persisted in `settings.snsConfirmedAt`).
+     */
+    readonly markSesSnsConfirmed: (
+      id: ProviderConnectionId,
+      at: DateTime.Utc
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
      * Takes the connection's next free send slot, no earlier than `now`, and
      * moves it on by `interval`, in one statement, so emails through it are
      * at least `interval` apart however many batches send at once (ADR
@@ -514,7 +522,7 @@ const SENDGRID_WEBHOOK_SETUP_RULE = {
 export type ProviderInspectionInput =
   | {
       readonly provider: "ses";
-      readonly ses: typeof SesAccount.Type;
+      readonly ses: SesAccountInput;
       readonly credentials?: typeof SesCredentials.Type;
       readonly setupSessionId?: ProviderSetupSessionId;
     }
@@ -780,7 +788,10 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
               from: connection.from,
               name: connection.name,
               provider: "ses",
-              ses: connection.ses,
+              ses: {
+                ...connection.ses,
+                snsConfirmedAt: null,
+              },
             };
           } else {
             if (
@@ -827,6 +838,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
+                  snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
             } else {
@@ -847,6 +859,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
+                  snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
             }

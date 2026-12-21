@@ -3,6 +3,7 @@ import type {
   NewSendingDomain,
   OrganizationId,
   SendingDomain,
+  SendingDomainChanges,
   SendingDomainId,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -88,6 +89,28 @@ export const useAddSendingDomain = (organizationId: OrganizationId) => {
   });
 };
 
+/** Updates a Sending Domain's DKIM selectors and return path. */
+export const useUpdateSendingDomain = (
+  organizationId: OrganizationId,
+  sendingDomainId: SendingDomainId
+) => {
+  const changeDomains = useChangeDomains(organizationId);
+
+  return useMutation({
+    mutationFn: (changes: typeof SendingDomainChanges.Type) =>
+      callApi((client) =>
+        client.sendingDomains.update({
+          params: { organizationId, sendingDomainId },
+          payload: changes,
+        })
+      ),
+    onSuccess: (updated) =>
+      changeDomains((domains) =>
+        domains.map((domain) => (domain.id === updated.id ? updated : domain))
+      ),
+  });
+};
+
 /** Checks a Sending Domain's DNS now; what it found replaces the last check in the cached list. */
 export const useCheckSendingDomain = (
   organizationId: OrganizationId,
@@ -119,6 +142,7 @@ export const usePublishCloudflareDns = (
   return useMutation({
     mutationFn: (payload: {
       readonly apiToken: Redacted.Redacted<string>;
+      readonly dmarcPolicy?: "none" | "quarantine";
       readonly mode: "preview" | "apply";
       readonly records?: readonly (typeof CloudflareDnsRecordInput.Type)[];
     }) =>

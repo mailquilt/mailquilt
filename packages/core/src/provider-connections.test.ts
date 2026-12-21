@@ -122,13 +122,17 @@ const makeCorePorts = (
             id: connection.reservedId ?? CONNECTION_ID,
             name: connection.name,
             provider: "ses",
-            ses: connection.ses,
+            ses: {
+              ...connection.ses,
+              snsConfirmedAt: connection.ses.snsConfirmedAt ?? null,
+            },
           });
         }),
       defaultForTransactional: Effect.succeed(Option.none()),
       get: () => Effect.die("unused"),
       makeCampaignDefault: () => Effect.die("unused"),
       makeTransactionalDefault: () => Effect.die("unused"),
+      markSesSnsConfirmed: () => Effect.die("unused"),
       remove: () => Effect.die("unused"),
       removeSmtpWebhookSecret: () => Effect.die("unused"),
       saveSmtpWebhookSecret: () => Effect.die("unused"),

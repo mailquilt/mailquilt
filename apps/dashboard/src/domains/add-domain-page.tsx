@@ -1,5 +1,5 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import type { Organization } from "@repo/domain";
+import type { CampaignId, Organization } from "@repo/domain";
 import {
   DkimSelector,
   DomainName,
@@ -121,9 +121,11 @@ const failureOf = (failure: Error | null, domain: string) => {
 export const AddDomainPage = ({
   domain,
   organization,
+  returnToCampaign,
 }: {
   domain?: string;
   organization: Organization;
+  returnToCampaign?: CampaignId;
 }) => {
   const add = useAddSendingDomain(organization.id);
   const navigate = useNavigate();
@@ -168,6 +170,8 @@ export const AddDomainPage = ({
           onSuccess: (added) =>
             navigate({
               params: { sendingDomainId: added.id },
+              search:
+                returnToCampaign === undefined ? {} : { returnToCampaign },
               to: "/domains/$sendingDomainId",
             }),
         }
@@ -213,6 +217,16 @@ export const AddDomainPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
+          actions={
+            returnToCampaign === undefined ? undefined : (
+              <LinkButton
+                href={`/campaigns/${returnToCampaign}`}
+                variant="secondary"
+              >
+                Back to campaign
+              </LinkButton>
+            )
+          }
           crumbs={[{ href: "/domains", label: "Domains" }]}
           description={
             domain === undefined

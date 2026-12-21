@@ -908,16 +908,26 @@ describe("writing and editing a campaign", () => {
     ).resolves.toBeDefined();
 
     const setupLink = screen.getByRole("link", {
-      name: "Set up a tracking domain",
+      name: "Set up a tracking domain (opens in a new tab)",
     });
 
-    expect(setupLink.getAttribute("href")).toBe("/settings/tracking-domain");
+    expect({
+      href: setupLink.getAttribute("href"),
+      rel: setupLink.getAttribute("rel"),
+      target: setupLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "/settings/tracking-domain",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
 
     const openSwitch = screen.getByRole("switch", { name: "Track opens" });
     const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
 
-    expect(openSwitch.hasAttribute("disabled")).toBeTruthy();
-    expect(clickSwitch.hasAttribute("disabled")).toBeTruthy();
+    expect(
+      openSwitch.hasAttribute("disabled") &&
+        clickSwitch.hasAttribute("disabled")
+    ).toBeTruthy();
   });
 
   it("shows the verification banner and disables tracking on hosted installs when the tracking domain is saved but unverified", async () => {
@@ -941,16 +951,26 @@ describe("writing and editing a campaign", () => {
     ).resolves.toBeDefined();
 
     const verifyLink = screen.getByRole("link", {
-      name: "Verify tracking domain",
+      name: "Verify tracking domain (opens in a new tab)",
     });
 
-    expect(verifyLink.getAttribute("href")).toBe("/settings/tracking-domain");
+    expect({
+      href: verifyLink.getAttribute("href"),
+      rel: verifyLink.getAttribute("rel"),
+      target: verifyLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: "/settings/tracking-domain",
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
 
     const openSwitch = screen.getByRole("switch", { name: "Track opens" });
     const clickSwitch = screen.getByRole("switch", { name: "Track clicks" });
 
-    expect(openSwitch.hasAttribute("disabled")).toBeTruthy();
-    expect(clickSwitch.hasAttribute("disabled")).toBeTruthy();
+    expect(
+      openSwitch.hasAttribute("disabled") &&
+        clickSwitch.hasAttribute("disabled")
+    ).toBeTruthy();
   });
 
   it("enables open and click tracking without a banner on hosted installs once the tracking domain is verified", async () => {

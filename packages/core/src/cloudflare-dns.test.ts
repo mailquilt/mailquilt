@@ -109,6 +109,39 @@ describe(planCloudflareDnsChanges, () => {
       ]
     );
   });
+
+  it("plans creates for both p=none and p=quarantine DMARC policies when no record exists", () => {
+    const empty = new Map();
+
+    const noneActions = planCloudflareDnsChanges(
+      "acme.example",
+      [
+        {
+          content: "v=DMARC1; p=none",
+          name: "_dmarc.acme.example",
+          type: "TXT",
+        },
+      ],
+      empty
+    );
+
+    const quarantineActions = planCloudflareDnsChanges(
+      "acme.example",
+      [
+        {
+          content: "v=DMARC1; p=quarantine",
+          name: "_dmarc.acme.example",
+          type: "TXT",
+        },
+      ],
+      empty
+    );
+
+    assert.strictEqual(noneActions[0]?.action, "create");
+    assert.strictEqual(noneActions[0]?.content, "v=DMARC1; p=none");
+    assert.strictEqual(quarantineActions[0]?.action, "create");
+    assert.strictEqual(quarantineActions[0]?.content, "v=DMARC1; p=quarantine");
+  });
 });
 
 describe(classifyDnsHost, () => {

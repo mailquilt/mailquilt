@@ -184,7 +184,7 @@ layer(TestApp, { timeout: "2 minutes" })(
       "confirms the SNS subscription a notifications URL is given and ignores replayed confirmations",
       () =>
         Effect.gen(function* confirm() {
-          const { url } = yield* sesOrganization;
+          const { client, connectionId, params, url } = yield* sesOrganization;
           const signer = yield* SnsSigner;
 
           const subscribeUrl = `https://sns.eu-west-1.amazonaws.com/?Action=ConfirmSubscription&Token=${nextSnsMessageId()}`;
@@ -200,6 +200,8 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const firstStatus = yield* postSigned(url, confirmation);
           const replayStatus = yield* postSigned(url, confirmation);
+          const listed = yield* client.providerConnections.list({ params });
+          const connection = listed.find((item) => item.id === connectionId);
 
           assert.strictEqual(firstStatus, 200);
           assert.strictEqual(replayStatus, 200);
@@ -207,6 +209,11 @@ layer(TestApp, { timeout: "2 minutes" })(
             signer.fetched.filter((fetched) => fetched === subscribeUrl).length,
             1
           );
+          assert.strictEqual(connection?.provider, "ses");
+
+          if (connection?.provider === "ses") {
+            assert.isNotNull(connection.ses.snsConfirmedAt);
+          }
         })
     );
 

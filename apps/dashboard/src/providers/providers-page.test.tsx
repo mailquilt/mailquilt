@@ -51,6 +51,7 @@ const SES = {
     configurationSetName: null,
     region: "eu-west-1",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 };
 

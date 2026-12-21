@@ -957,11 +957,13 @@ const OptionalSmtpVerify = ({
 const OptionalSesGuidedSetup = ({
   focusStartRequest,
   getValues,
+  onSendingDomainChange,
   onSessionExpired,
   onSessionReady,
   onSessionReset,
   onStartSession,
   organizationId,
+  sendingDomain,
   sessionFailure,
   setupSession,
 }: Omit<Parameters<typeof SesGuidedSetupCard>[0], "organizationId"> & {
@@ -971,11 +973,13 @@ const OptionalSesGuidedSetup = ({
     <SesGuidedSetupCard
       focusStartRequest={focusStartRequest}
       getValues={getValues}
+      onSendingDomainChange={onSendingDomainChange}
       onSessionExpired={onSessionExpired}
       onSessionReady={onSessionReady}
       onSessionReset={onSessionReset}
       onStartSession={onStartSession}
       organizationId={organizationId}
+      sendingDomain={sendingDomain}
       sessionFailure={sessionFailure}
       setupSession={setupSession}
     />
@@ -2060,42 +2064,73 @@ export const ConnectionForm = ({
         title={sesCredentialCopy.title}
       >
         <div className="flex flex-col gap-5" ref={sesSetupAreaRef}>
-          <OptionalSesGuidedSetup
-            focusStartRequest={focusStartRequest}
-            getValues={() => ({
-              configurationSetName: form.getFieldValue("configurationSetName"),
-              fromEmail: form.getFieldValue("fromEmail"),
-              region: form.getFieldValue("region"),
-            })}
-            onSessionExpired={handleSesSessionExpired}
-            onSessionReady={(session) => {
-              const currentConfigSet = form.getFieldValue(
-                "configurationSetName"
-              );
+          <form.Subscribe selector={(state) => state.values.fromEmail}>
+            {(fromEmailValue) => {
+              const atIndex = fromEmailValue.lastIndexOf("@");
 
-              const hadManualConfigSet =
-                currentConfigSet.trim() !== "" &&
-                currentConfigSet !== sessionAppliedConfigSet.current;
+              const derivedDomain =
+                atIndex === -1 ? "" : fromEmailValue.slice(atIndex + 1).trim();
 
-              setupSessionIdRef.current = session.id;
-              setSetupSession(session);
-              setSessionFailure(undefined);
-              clearDiscoveredDomain();
-              onSesSessionChange?.();
-              sessionAppliedConfigSet.current = hadManualConfigSet
-                ? undefined
-                : session.configurationSetName;
-              form.setFieldValue(
-                "configurationSetName",
-                session.configurationSetName
+              return (
+                <OptionalSesGuidedSetup
+                  focusStartRequest={focusStartRequest}
+                  getValues={() => ({
+                    configurationSetName: form.getFieldValue(
+                      "configurationSetName"
+                    ),
+                    fromEmail: form.getFieldValue("fromEmail"),
+                    region: form.getFieldValue("region"),
+                  })}
+                  onSendingDomainChange={(nextDomain) => {
+                    const current = form.getFieldValue("fromEmail").trim();
+                    const trimmedDomain = nextDomain.trim();
+
+                    if (trimmedDomain === "") {
+                      return;
+                    }
+
+                    const currentLocal = current.includes("@")
+                      ? current.slice(0, current.lastIndexOf("@"))
+                      : "news";
+
+                    form.setFieldValue(
+                      "fromEmail",
+                      `${currentLocal || "news"}@${trimmedDomain.toLowerCase()}`
+                    );
+                  }}
+                  onSessionExpired={handleSesSessionExpired}
+                  onSessionReady={(session) => {
+                    const currentConfigSet = form.getFieldValue(
+                      "configurationSetName"
+                    );
+
+                    const hadManualConfigSet =
+                      currentConfigSet.trim() !== "" &&
+                      currentConfigSet !== sessionAppliedConfigSet.current;
+
+                    setupSessionIdRef.current = session.id;
+                    setSetupSession(session);
+                    setSessionFailure(undefined);
+                    clearDiscoveredDomain();
+                    onSesSessionChange?.();
+                    sessionAppliedConfigSet.current = hadManualConfigSet
+                      ? undefined
+                      : session.configurationSetName;
+                    form.setFieldValue(
+                      "configurationSetName",
+                      session.configurationSetName
+                    );
+                  }}
+                  onSessionReset={handleSesSessionReset}
+                  onStartSession={handleStartSesSession}
+                  organizationId={assistantOrgId}
+                  sendingDomain={derivedDomain}
+                  sessionFailure={sessionFailure}
+                  setupSession={setupSession}
+                />
               );
             }}
-            onSessionReset={handleSesSessionReset}
-            onStartSession={handleStartSesSession}
-            organizationId={assistantOrgId}
-            sessionFailure={sessionFailure}
-            setupSession={setupSession}
-          />
+          </form.Subscribe>
           {isSesRole ? (
             <form.Field
               listeners={sesCredentialListeners}

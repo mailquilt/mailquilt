@@ -64,6 +64,7 @@ const CREATED_SES = {
     configurationSetName: null,
     region: "eu-west-2",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 };
 
@@ -81,6 +82,7 @@ const CREATED_SES_ROLE = {
     configurationSetName: "mailquilt-events",
     region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses-two",
+    snsConfirmedAt: null,
   },
 };
 
@@ -1707,5 +1709,54 @@ describe("provider and domain onboarding assistants", () => {
     );
 
     await screen.findByText("API key cannot send email");
+  });
+
+  it("syncs the guided SES sending domain field into the CloudFormation session payload and shows 3-step Outputs instructions", async () => {
+    const payloads: unknown[] = [];
+
+    const session = makeSesSetupSession({
+      authMode: "access-key",
+      id: "pss_01h455vb4pex5vsknk084sn02z",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(SES_SESSIONS, async ({ request }) => {
+        payloads.push(await request.json());
+
+        return HttpResponse.json(session, { status: 201 });
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () =>
+        HttpResponse.json(session)
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES$/u);
+    await chooseRegion(/Ireland/u);
+
+    fireEvent.change(screen.getByLabelText("Sending domain (optional)"), {
+      target: { value: "fernhill.example" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByRole("link", {
+      name: /Launch CloudFormation in eu-west-1/iu,
+    });
+    expect(payloads).toStrictEqual([
+      {
+        domain: "fernhill.example",
+        region: "eu-west-1",
+      },
+    ]);
+    expect(document.body.textContent).toContain("CREATE_COMPLETE");
+    expect(document.body.textContent).toContain("Outputs");
+    expect(screen.getByLabelText("From email")).toHaveProperty(
+      "value",
+      "news@fernhill.example"
+    );
   });
 });

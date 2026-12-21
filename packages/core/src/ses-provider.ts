@@ -1,18 +1,30 @@
 import type {
+  AwsRoleArn,
   SendFailed,
-  SesAccount,
   SesAccountInspection,
+  SesAuthMode,
+  SesConfigurationSetName,
   SesCreatedIdentity,
+  SesRegion,
   StoredSesCredentials,
 } from "@repo/domain";
 import { Context } from "effect";
-import type { Effect, Option } from "effect";
+import type { DateTime, Effect, Option } from "effect";
 
 import type { Provider } from "./provider-port.ts";
 
+/** SES account fields supplied when calling or configuring SES (`snsConfirmedAt` is server-managed). */
+export interface SesAccountInput {
+  readonly authMode: SesAuthMode;
+  readonly configurationSetName: typeof SesConfigurationSetName.Type | null;
+  readonly region: typeof SesRegion.Type;
+  readonly roleArn: typeof AwsRoleArn.Type | null;
+  readonly snsConfirmedAt?: DateTime.Utc | null | undefined;
+}
+
 /** Which SES account an SES Provider Connection sends through, and its credentials. */
 export interface SesSettings {
-  readonly account: typeof SesAccount.Type;
+  readonly account: SesAccountInput;
   readonly credentials: typeof StoredSesCredentials.Type;
 }
 

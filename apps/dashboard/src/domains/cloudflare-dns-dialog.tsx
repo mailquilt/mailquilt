@@ -1,4 +1,4 @@
-import { Badge, Banner, Button } from "@cloudflare/kumo";
+import { Badge, Banner, Button, Radio } from "@cloudflare/kumo";
 import type {
   CloudflareDnsPreview,
   Organization,
@@ -14,6 +14,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { cloudflareDnsTokenTemplateUrl } from "../providers/cloudflare-links.ts";
+import type { DmarcPolicy } from "./dns-records.ts";
 import { usePublishCloudflareDns } from "./domains-api.ts";
 
 const ACTION_BADGE = {
@@ -44,17 +45,21 @@ const errorDetailOf = (error: Error) => {
  * without ever storing it.
  */
 export const CloudflareDnsDialog = ({
+  dmarcPolicy: controlledDmarcPolicy,
   domain,
   finalFocus,
   isSes = true,
+  onDmarcPolicyChange,
   onExited,
   onOpenChange,
   open,
   organization,
 }: {
+  dmarcPolicy?: DmarcPolicy;
   domain: SendingDomain;
   finalFocus: React.RefObject<HTMLElement | null>;
   isSes?: boolean;
+  onDmarcPolicyChange?: (policy: DmarcPolicy) => void;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
   open: boolean;
@@ -68,6 +73,18 @@ export const CloudflareDnsDialog = ({
   const [tokenError, setTokenError] = useState<string>();
   const [submitCount, setSubmitCount] = useState(0);
   const [preview, setPreview] = useState<typeof CloudflareDnsPreview.Type>();
+  const [localDmarcPolicy, setLocalDmarcPolicy] = useState<DmarcPolicy>("none");
+  const dmarcPolicy = controlledDmarcPolicy ?? localDmarcPolicy;
+
+  const setDmarcPolicy = (next: DmarcPolicy) => {
+    setLocalDmarcPolicy(next);
+    onDmarcPolicyChange?.(next);
+    setPreview(undefined);
+
+    if (!publish.isPending && publish.error !== null) {
+      publish.reset();
+    }
+  };
 
   const creatableCount =
     preview?.actions.filter((item) => item.action === "create").length ?? 0;
@@ -95,6 +112,7 @@ export const CloudflareDnsDialog = ({
       publish.mutate(
         {
           apiToken: Redacted.make(trimmed),
+          dmarcPolicy,
           mode: "preview",
         },
         {
@@ -112,6 +130,7 @@ export const CloudflareDnsDialog = ({
     publish.mutate(
       {
         apiToken: Redacted.make(trimmed),
+        dmarcPolicy,
         mode: "apply",
       },
       {
@@ -189,6 +208,27 @@ export const CloudflareDnsDialog = ({
             right after this step.
           </p>
         </div>
+
+        <Radio.Group
+          appearance="card"
+          legend="DMARC policy (when creating a new record)"
+          name={`${formId}-dmarc-policy`}
+          onValueChange={(value) =>
+            setDmarcPolicy(value === "quarantine" ? "quarantine" : "none")
+          }
+          value={dmarcPolicy}
+        >
+          <Radio.Item
+            description="v=DMARC1; p=none — safe start that won’t quarantine existing office mail."
+            label="Monitor only (recommended safe start)"
+            value="none"
+          />
+          <Radio.Item
+            description="v=DMARC1; p=quarantine — asks inboxes to send failing mail to spam."
+            label="Quarantine failing mail"
+            value="quarantine"
+          />
+        </Radio.Group>
 
         <div className="flex flex-col gap-1.5">
           <label

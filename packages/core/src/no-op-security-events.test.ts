@@ -316,6 +316,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
                 return { changed, connection: makeConnection() };
               }),
+            markSesSnsConfirmed: () => Effect.void,
             remove: () =>
               Effect.succeed({ name: "Primary SMTP", provider: "smtp" }),
             removeSmtpWebhookSecret: () => Effect.die("unused"),
