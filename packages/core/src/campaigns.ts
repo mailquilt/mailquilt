@@ -223,6 +223,14 @@ export class Campaigns extends Context.Service<
       | ProviderConnectionNotFound,
       CurrentOrganization
     >;
+    /** Deletes a draft Campaign. Non-draft Campaigns can't be deleted. */
+    readonly delete: (
+      id: CampaignId
+    ) => Effect.Effect<
+      void,
+      CampaignNotFound | CampaignNotDraft,
+      CurrentOrganization
+    >;
     /**
      * Copies any Campaign (regardless of status) into a new independent `draft`
      * in one transaction, appending `" (copy)"` to its subject within the
@@ -588,6 +596,14 @@ export const updateCampaign = (
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.update(id, draft);
+  });
+
+/** Deletes a draft Campaign in the Organization this request acts in. */
+export const deleteCampaign = (id: CampaignId) =>
+  Effect.gen(function* deleteOrganizationCampaign() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.delete(id);
   });
 
 /** Duplicates any Campaign in the Organization into a fresh independent draft. */

@@ -63,7 +63,7 @@ const SETUP_STEPS: readonly SetupStep[] = [
     about: "Write it, choose who gets it, and send it.",
     built: true,
     title: "Send your first campaign",
-    youllNeed: "a list with subscribed contacts, and your email as HTML.",
+    youllNeed: "a list with subscribed contacts, and a template or email HTML.",
   },
 ];
 

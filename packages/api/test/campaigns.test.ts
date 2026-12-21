@@ -3045,4 +3045,160 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         assert.strictEqual(missing._tag, "CampaignNotFound");
       })
   );
+
+  test.effect(
+    "deletes a draft Campaign and cascades its audience links, while refusing non-draft statuses and missing Campaigns",
+    () =>
+      Effect.gen(function* deleteDraftRules() {
+        const owner = yield* draftCampaign;
+        const { client, connection, list, params } = owner;
+        const worker = yield* QueueWorker;
+        const sql = yield* SqlClient.SqlClient;
+
+        const excludedList = yield* client.lists.create({
+          params,
+          payload: { name: "Excluded VIPs" },
+        });
+
+        const segment = yield* client.segments.create({
+          params,
+          payload: {
+            definition: {
+              match: "all",
+              rules: [
+                {
+                  kind: "email",
+                  operator: "contains",
+                  value: "example.com",
+                },
+              ],
+            },
+            name: "Example contacts",
+          },
+        });
+
+        yield* addContacts(owner, THREE_CONTACTS, [list.id]);
+
+        const deletable = yield* client.campaigns.create({
+          params,
+          payload: {
+            excludedListIds: [excludedList.id],
+            excludedSegmentIds: [],
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Delete me</p>",
+            listIds: [list.id],
+            providerConnectionId: connection.id,
+            segmentIds: [segment.id],
+            subject: "Temporary draft",
+          },
+        });
+
+        yield* sql`
+          update campaigns
+          set scheduled_at = ${DateTime.toDateUtc(NINE_IN_NEW_YORK_UTC)},
+              schedule_time_zone = 'America/New_York',
+              schedule_missed = 'no-subscribed-contacts'
+          where id = ${deletable.id}
+        `;
+
+        yield* client.campaigns.delete({
+          params: { ...params, campaignId: deletable.id },
+        });
+
+        const getAfterDelete = yield* client.campaigns
+          .get({ params: { ...params, campaignId: deletable.id } })
+          .pipe(Effect.flip);
+
+        const deleteAgain = yield* client.campaigns
+          .delete({ params: { ...params, campaignId: deletable.id } })
+          .pipe(Effect.flip);
+
+        const missingDelete = yield* client.campaigns
+          .delete({ params: { ...params, campaignId: NO_SUCH_CAMPAIGN } })
+          .pipe(Effect.flip);
+
+        const remainingListRows = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from campaign_lists
+          where campaign_id = ${deletable.id}
+        `;
+
+        const remainingSegmentRows = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from campaign_segments
+          where campaign_id = ${deletable.id}
+        `;
+
+        assert.strictEqual(getAfterDelete._tag, "CampaignNotFound");
+        assert.strictEqual(deleteAgain._tag, "CampaignNotFound");
+        assert.strictEqual(missingDelete._tag, "CampaignNotFound");
+        assert.strictEqual(remainingListRows[0]?.count, 0);
+        assert.strictEqual(remainingSegmentRows[0]?.count, 0);
+
+        const createWithSubject = (subject: string) =>
+          client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example", name: "Acme" },
+              html: "<p>Keep me</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              subject,
+            },
+          });
+
+        const sent = yield* createWithSubject("Sent keep");
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: sent.id },
+        });
+        yield* worker.deliverAll;
+
+        const scheduled = yield* createWithSubject("Scheduled keep");
+        yield* client.campaigns.schedule({
+          params: { ...params, campaignId: scheduled.id },
+          payload: NINE_IN_NEW_YORK,
+        });
+
+        const sending = yield* createWithSubject("Sending keep");
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: sending.id },
+        });
+
+        const paused = yield* createWithSubject("Paused keep");
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: paused.id },
+        });
+        yield* client.campaigns.pause({
+          params: { ...params, campaignId: paused.id },
+        });
+
+        const cancelled = yield* createWithSubject("Cancelled keep");
+        yield* client.campaigns.send({
+          params: { ...params, campaignId: cancelled.id },
+        });
+        yield* client.campaigns.cancel({
+          params: { ...params, campaignId: cancelled.id },
+        });
+
+        for (const [status, target] of [
+          ["scheduled", scheduled],
+          ["sending", sending],
+          ["paused", paused],
+          ["cancelled", cancelled],
+          ["sent", sent],
+        ] as const) {
+          const refused = yield* client.campaigns
+            .delete({ params: { ...params, campaignId: target.id } })
+            .pipe(Effect.flip);
+
+          const stillThere = yield* client.campaigns.get({
+            params: { ...params, campaignId: target.id },
+          });
+
+          assert.strictEqual(refused._tag, "CampaignNotDraft");
+          assert.strictEqual(stillThere.status, status);
+        }
+      })
+  );
 });

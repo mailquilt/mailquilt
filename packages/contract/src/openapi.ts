@@ -57,6 +57,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.cancelSchedule", requireScope("campaigns:write")],
   ["campaigns.countRecipients", requireScope("campaigns:read")],
   ["campaigns.create", requireScope("campaigns:write")],
+  ["campaigns.delete", requireScope("campaigns:write")],
   ["campaigns.duplicate", requireScope("campaigns:write")],
   ["campaigns.get", requireScope("campaigns:read")],
   ["campaigns.list", requireScope("campaigns:read")],
@@ -1430,6 +1431,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Updates a draft Campaign. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be edited.",
       summary: "Update a Campaign",
+    },
+  ],
+  [
+    "campaigns.delete",
+    {
+      description:
+        "Deletes a draft Campaign permanently, cascading its audience links. Campaigns that are scheduled, sending, paused, sent, or cancelled cannot be deleted (`CampaignNotDraft`).",
+      summary: "Delete a draft Campaign",
     },
   ],
   [

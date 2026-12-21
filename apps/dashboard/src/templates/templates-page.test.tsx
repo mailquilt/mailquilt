@@ -48,6 +48,7 @@ const decodeDraft = Schema.decodeUnknownSync(TemplateDraft);
 
 const TEMPLATES_URL = `*/api/organizations/${ACME.id}/templates`;
 const BOLT_TEMPLATES_URL = `*/api/organizations/${BOLT.id}/templates`;
+const CONTACTS_URL = `*/api/organizations/${ACME.id}/contacts`;
 const IMAGES_URL = `*/api/organizations/${ACME.id}/images`;
 const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
 
@@ -355,6 +356,15 @@ describe("templates dashboard UI", () => {
     server.use(
       organizationsHandler,
       ...ready(),
+      http.get(CONTACTS_URL, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
         HttpResponse.json(HTML_TEMPLATE)
       )
@@ -370,6 +380,14 @@ describe("templates dashboard UI", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Subject").value).toBe(
       "Spring roast is here"
     );
+    expect(
+      screen.getByRole("tab", { name: "Preview" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByTitle("Preview of the email").getAttribute("srcdoc")
+    ).toContain("<p>Copied template HTML</p>");
+
+    fireEvent.click(screen.getByRole("tab", { name: "HTML" }));
     expect(
       screen.getByPlaceholderText<HTMLTextAreaElement>("<!doctype html>").value
     ).toBe("<p>Copied template HTML</p>");
@@ -952,6 +970,15 @@ describe("templates dashboard UI", () => {
 
     server.use(
       ...ready(),
+      http.get(CONTACTS_URL, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async () => {
         calls += 1;
 

@@ -1,5 +1,5 @@
-import { LinkProvider, Toasty } from "@cloudflare/kumo";
-import { Organization } from "@repo/domain";
+import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
+import { CampaignIdSchema, Organization } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -29,6 +35,7 @@ import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { readCampaignSearch } from "./campaign-search.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
+import { campaignKey } from "./campaigns-api.ts";
 import { CampaignsPage } from "./campaigns-page.tsx";
 import {
   CAMPAIGNS,
@@ -106,7 +113,7 @@ describe("campaigns page", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "Paste the HTML from your email editor, choose a list, and send it through Postmark."
+        "Pick a template or paste HTML, choose a list, and send it through Postmark."
       )
     ).toBeDefined();
     expect(
@@ -500,5 +507,164 @@ describe("campaigns page", () => {
       notifications.findByText("Couldn’t duplicate campaign")
     ).resolves.toBeDefined();
     expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("shows Delete draft only on draft row menus, confirms via AlertDialog, deletes in-place with a toast, and focuses #main", async () => {
+    let deletedIds: string[] = [];
+    let campaignsList = [DRAFT, NOVEMBER];
+
+    server.use(
+      ...ready({ lists: [ROAST, OFFERS] }),
+      http.get(CAMPAIGNS, () => HttpResponse.json(page(campaignsList))),
+      http.delete(`${CAMPAIGNS}/:campaignId`, ({ params }) => {
+        const id = String(params.campaignId);
+        deletedIds = [...deletedIds, id];
+        campaignsList = campaignsList.filter((item) => item.id !== id);
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    renderWithOrganizations(
+      <Sidebar.Provider>
+        <main id="main" tabIndex={-1}>
+          <CampaignsPage
+            onSearch={() => {}}
+            organization={organization}
+            search={{}}
+          />
+        </main>
+      </Sidebar.Provider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `More for ${NOVEMBER.subject}`,
+      })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    const draftMenuTrigger = screen.getByRole("button", {
+      name: `More for ${DRAFT.subject}`,
+    });
+
+    fireEvent.click(draftMenuTrigger);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" })
+    );
+
+    await waitFor(() => expect(deletedIds).toStrictEqual([DRAFT.id]));
+    await expect(
+      screen.findByText(`Deleted draft “${DRAFT.subject}”`)
+    ).resolves.toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /December roast/u })).toBeNull()
+    );
+    expect(screen.getByRole("row", { name: /November roast/u })).toBeDefined();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
+  });
+
+  it("restores focus to the row menu trigger when dismissing Delete draft with Keep draft", async () => {
+    server.use(...ready(), withCampaigns(page([DRAFT])));
+    renderPage();
+
+    const trigger = await screen.findByRole("button", {
+      name: `More for ${DRAFT.subject}`,
+    });
+
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep draft" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await expect.poll(() => document.activeElement).toBe(trigger);
+  });
+
+  it("keeps the Delete draft dialog open with an error banner and invalidates stale cache on CampaignNotDraft", async () => {
+    let listRequests = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGNS, () => {
+        listRequests += 1;
+
+        return HttpResponse.json(page([DRAFT]));
+      }),
+      http.delete(`${CAMPAIGNS}/:campaignId`, () =>
+        HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 })
+      )
+    );
+
+    const queryClient = createTestQueryClient();
+
+    const detailKey = campaignKey(
+      organization.id,
+      CampaignIdSchema.make(DRAFT.id)
+    );
+
+    queryClient.setQueryData(detailKey, DRAFT);
+
+    renderWithOrganizations(
+      <CampaignsPage
+        onSearch={() => {}}
+        organization={organization}
+        search={{}}
+      />,
+      { queryClient }
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: `More for ${DRAFT.subject}` })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const initialListRequests = listRequests;
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" })
+    );
+
+    await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This campaign was scheduled or has started sending, so it can’t be deleted now."
+    );
+    await waitFor(() =>
+      expect(listRequests).toBeGreaterThan(initialListRequests)
+    );
+    expect({
+      detailInvalidated: queryClient.getQueryState(detailKey)?.isInvalidated,
+      dialogStillOpen: screen.queryByRole("alertdialog") !== null,
+    }).toStrictEqual({
+      detailInvalidated: true,
+      dialogStillOpen: true,
+    });
   });
 });

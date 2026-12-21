@@ -352,7 +352,16 @@ describe("setup steps", () => {
       name: "Create a campaign",
     });
 
-    expect(campaignLink.getAttribute("href")).toBe("/campaigns/new");
+    expect({
+      href: campaignLink.getAttribute("href"),
+      mentionsTemplate:
+        screen.queryByText(/a template or email HTML/u) !== null,
+      oldCopyGone: screen.queryByText(/and your email as HTML/u) === null,
+    }).toStrictEqual({
+      href: "/campaigns/new",
+      mentionsTemplate: true,
+      oldCopyGone: true,
+    });
     cleanup();
 
     hasActiveCampaign = true;

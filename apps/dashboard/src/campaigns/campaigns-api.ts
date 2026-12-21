@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-query";
 import { Array as Arr, DateTime, Effect, Order } from "effect";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import type { CampaignSearch } from "./campaign-search.ts";
 
@@ -33,8 +34,11 @@ const pagesKey = (organizationId: OrganizationId) =>
 const overviewKey = (organizationId: OrganizationId) =>
   [...campaignsKey(organizationId), "overview"] as const;
 
-const campaignKey = (organizationId: OrganizationId, campaignId: CampaignId) =>
-  [...campaignsKey(organizationId), "one", campaignId] as const;
+/** Query key for one Campaign and its nested preview and report queries. */
+export const campaignKey = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId
+) => [...campaignsKey(organizationId), "one", campaignId] as const;
 
 /**
  * One page of the Organization's Campaigns, newest first. While another page
@@ -314,6 +318,53 @@ export const useDuplicateCampaign = (organizationId: OrganizationId) => {
         })
       ),
     onSuccess: keep,
+  });
+};
+
+/** Deletes a draft Campaign and clears it from cached lists and overview. */
+export const useDeleteCampaign = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (campaignId: CampaignId) =>
+      callApi((client) =>
+        client.campaigns.delete({
+          params: { campaignId, organizationId },
+        })
+      ),
+    onError: (error, campaignId) => {
+      const isNotDraft = isApiErrorTag(error, "CampaignNotDraft");
+      const isNotFound = isApiErrorTag(error, "CampaignNotFound");
+
+      if (!isNotDraft && !isNotFound) {
+        return;
+      }
+
+      if (isNotDraft) {
+        void queryClient.invalidateQueries({
+          queryKey: campaignKey(organizationId, campaignId),
+        });
+      }
+
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: overviewKey(organizationId),
+      });
+    },
+    onSuccess: (_data, campaignId) => {
+      queryClient.removeQueries({
+        queryKey: campaignKey(organizationId, campaignId),
+        type: "inactive",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: overviewKey(organizationId),
+      });
+    },
   });
 };
 

@@ -4,6 +4,7 @@ import {
   cancelCampaignSchedule,
   countRecipients,
   createCampaign,
+  deleteCampaign,
   duplicateCampaign,
   getCampaign,
   getCampaignOverview,
@@ -85,6 +86,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("update", ({ params, payload }) =>
         updateCampaign(params.campaignId, payload).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "campaigns:write",
+          })
+        )
+      )
+      .handle("delete", ({ params }) =>
+        deleteCampaign(params.campaignId).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "campaigns:write",

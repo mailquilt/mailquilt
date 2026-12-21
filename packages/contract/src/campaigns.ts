@@ -56,7 +56,9 @@ const RecipientCount = Schema.Struct({ recipients: Count });
  * the Campaign
  * `sending`, which becomes `sent` once every one of them was sent it or the
  * Provider refused it. A draft can be changed; a Campaign that started
- * sending can't be changed or sent again (`CampaignNotDraft`). `send` fails
+ * sending can't be changed or sent again (`CampaignNotDraft`). A draft can be
+ * deleted (`delete`), which removes its audience links; non-draft Campaigns
+ * can't be deleted (`CampaignNotDraft`). `send` fails
  * with `NoSubscribedContacts` when there's no one to send it to, and with
  * `ProviderConnectionNotFound` when its Provider Connection was deleted.
  * `countRecipients` counts who a Campaign to some Lists would go to now,
@@ -201,6 +203,25 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         params: campaignParams,
         payload: CampaignDraft,
         success: Campaign,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "delete",
+      "/organizations/:organizationId/campaigns/:campaignId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          CampaignNotFoundError,
+          CampaignNotDraftError,
+        ],
+        params: campaignParams,
+        success: HttpApiSchema.NoContent,
       }
     )
   )

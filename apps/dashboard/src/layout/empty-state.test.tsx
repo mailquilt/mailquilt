@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NeedsOrganization } from "../audience/needs-organization.tsx";
@@ -21,6 +22,27 @@ const Page = ({ loaded }: { loaded: boolean }) => (
     </main>
   </>
 );
+
+const DialogWithRetry = ({ loaded }: { loaded: boolean }) => {
+  const containerRef = useRef<HTMLDialogElement>(null);
+
+  return (
+    <main id="main" tabIndex={-1}>
+      <dialog open ref={containerRef} tabIndex={-1}>
+        {loaded ? (
+          <p>Loaded templates</p>
+        ) : (
+          <LoadFailed
+            onRetry={() => null}
+            restoreFocusTo={containerRef}
+            retrying={false}
+            title="Templates didn’t load"
+          />
+        )}
+      </dialog>
+    </main>
+  );
+};
 
 describe(LoadFailed, () => {
   afterEach(cleanup);
@@ -75,6 +97,15 @@ describe(LoadFailed, () => {
     page.rerender(<Page loaded />);
 
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("restores focus to restoreFocusTo instead of #main when provided", () => {
+    const view = render(<DialogWithRetry loaded={false} />);
+    screen.getByRole("button", { name: "Try again" }).focus();
+
+    view.rerender(<DialogWithRetry loaded />);
+
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
   });
 });
 

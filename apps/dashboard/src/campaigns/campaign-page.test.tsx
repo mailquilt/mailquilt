@@ -1,9 +1,19 @@
+import { LinkProvider, Sidebar, Toasty } from "@cloudflare/kumo";
 import { CampaignIdSchema, Organization, withFooterHtml } from "@repo/domain";
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import {
   act,
   cleanup,
   fireEvent,
+  render,
   screen,
   within,
 } from "@testing-library/react";
@@ -13,15 +23,19 @@ import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
+import { RouterLink } from "../layout/router-link.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
 import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
   renderWithOrganizations,
+  TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import { appendPreviewFooter } from "./campaign-preview.tsx";
-import { SENDING_POLL_MS } from "./campaigns-api.ts";
+import { campaignKey, SENDING_POLL_MS } from "./campaigns-api.ts";
 import {
   CAMPAIGN,
   CAMPAIGNS,
@@ -1170,5 +1184,223 @@ describe("one campaign's page", () => {
       )
     ).toBeDefined();
     expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("shows Delete draft in the More menu for ready and blocked drafts, confirms via AlertDialog, replaces history to /campaigns, skips post-delete refetches, focuses #main, and toasts", async () => {
+    const releaseDelete = Effect.runSync(Deferred.make<undefined>());
+    let deleteCalls = 0;
+    let deleted = false;
+    let getCallsAfterDelete = 0;
+    let previewCallsAfterDelete = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => {
+        if (deleted) {
+          getCallsAfterDelete += 1;
+
+          return HttpResponse.json(
+            { _tag: "CampaignNotFound" },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json(DRAFT);
+      }),
+      http.post(`${CAMPAIGN}/preview`, () => {
+        if (deleted) {
+          previewCallsAfterDelete += 1;
+
+          return HttpResponse.json(
+            { _tag: "CampaignNotFound" },
+            { status: 404 }
+          );
+        }
+
+        return HttpResponse.json({
+          html: DRAFT.html,
+          subject: DRAFT.subject,
+          text: "Hello",
+        });
+      }),
+      http.delete(CAMPAIGN, async () => {
+        deleteCalls += 1;
+        await Effect.runPromise(Deferred.await(releaseDelete));
+        deleted = true;
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    const queryClient = createTestQueryClient();
+
+    const history = createMemoryHistory({
+      initialEntries: ["/home", `/campaigns/${DRAFT.id}`],
+    });
+
+    const rootRoute = createRootRoute({
+      component: () => (
+        <LinkProvider component={RouterLink}>
+          <Toasty>
+            <AccountContext
+              value={{
+                email: "ada@example.com",
+                id: "u",
+                instanceAdmin: false,
+                name: "Ada",
+              }}
+            >
+              <TestOrganizationsProvider>
+                <Sidebar.Provider>
+                  <main id="main" tabIndex={-1}>
+                    <Outlet />
+                  </main>
+                </Sidebar.Provider>
+              </TestOrganizationsProvider>
+            </AccountContext>
+          </Toasty>
+        </LinkProvider>
+      ),
+    });
+
+    const detailRoute = createRoute({
+      component: () => (
+        <CampaignPage
+          campaignId={CampaignIdSchema.make(DRAFT.id)}
+          organization={organization}
+        />
+      ),
+      getParentRoute: () => rootRoute,
+      path: "/campaigns/$campaignId",
+    });
+
+    const listRoute = createRoute({
+      component: () => <p>Campaigns list</p>,
+      getParentRoute: () => rootRoute,
+      path: "/campaigns",
+    });
+
+    const router = createRouter({
+      history,
+      routeTree: rootRoute.addChildren([detailRoute, listRoute]),
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Delete draft",
+    });
+
+    fireEvent.click(confirmButton);
+    await expect.poll(() => deleteCalls).toBe(1);
+    fireEvent.click(confirmButton);
+
+    Effect.runSync(Deferred.succeed(releaseDelete, undefined));
+
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+    await screen.findByText("Campaigns list");
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText(`Deleted draft “${DRAFT.subject}”`)
+    ).resolves.toBeDefined();
+    expect({
+      cacheRemoved:
+        queryClient.getQueryState(
+          campaignKey(organization.id, CampaignIdSchema.make(DRAFT.id))
+        ) === undefined,
+      deleteCalls,
+      getCallsAfterDelete,
+      historyLength: history.length,
+      previewCallsAfterDelete,
+    }).toStrictEqual({
+      cacheRemoved: true,
+      deleteCalls: 1,
+      getCallsAfterDelete: 0,
+      historyLength: 2,
+      previewCallsAfterDelete: 0,
+    });
+  });
+
+  it("shows Delete draft in the More menu for blocked drafts", async () => {
+    server.use(
+      ...ready({ recipients: 0 }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    await expect(
+      screen.findByRole("menuitem", { name: "Delete draft" })
+    ).resolves.toBeDefined();
+  });
+
+  it.each([
+    {
+      fixture: {
+        ...DRAFT,
+        schedule: {
+          at: "2099-12-01T14:00:00.000Z",
+          missed: null,
+          timeZone: "America/New_York",
+        },
+        status: "scheduled",
+      },
+      label: "scheduled",
+    },
+    { fixture: SENDING, label: "sending" },
+    { fixture: { ...SENDING, status: "paused" }, label: "paused" },
+  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
+  });
+
+  it.each([
+    { fixture: { ...SENDING, status: "cancelled" }, label: "cancelled" },
+    { fixture: SENT, label: "sent" },
+  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+    );
+    renderPage();
+
+    await screen.findByRole("button", { name: "Duplicate" });
+    expect(screen.queryByRole("button", { name: "Delete draft" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More campaign actions" })
+    ).toBeNull();
   });
 });

@@ -45,13 +45,16 @@ import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, LayoutIcon } from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
+import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.tsx";
 import { useRecipientCount } from "./campaigns-api.ts";
 import { AudienceCard, failedToCount } from "./list-choice.tsx";
 
@@ -450,18 +453,22 @@ const ContentField = ({
   field,
   fromEmail,
   fromName,
+  onOpenTemplatePicker,
   onTab,
   organization,
   subject,
   tab,
+  templatePickerButtonRef,
 }: {
   field: AnyFieldApi;
   fromEmail: string;
   fromName: string | null;
+  onOpenTemplatePicker: () => void;
   onTab: (tab: Tab) => void;
   organization: Organization;
   subject: string;
   tab: Tab;
+  templatePickerButtonRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const { message, submissions } = useFieldError(field);
   const id = useId();
@@ -474,7 +481,7 @@ const ContentField = ({
 
   const hint =
     tab === "html"
-      ? "Paste the whole email from your editor. Mailquilt sends it exactly as it is."
+      ? "Start from a template or paste complete email HTML. Mailquilt sends it as it is."
       : "As the email arrives. Links in the preview don’t open.";
 
   let content = (
@@ -510,14 +517,14 @@ const ContentField = ({
   } else if (html.trim() === "") {
     content = (
       <div className="flex h-[22rem] items-center justify-center rounded-xl bg-kumo-recessed p-6 text-center text-sm text-pretty text-kumo-subtle ring ring-kumo-hairline max-sm:h-[18rem]">
-        Paste the email’s HTML on the HTML tab to see it here.
+        Start from a template or paste HTML on the HTML tab to preview it here.
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {tab === "html" ? (
           <label
             className="text-base font-medium text-kumo-default"
@@ -530,19 +537,31 @@ const ContentField = ({
             Content
           </span>
         )}
-        <Tabs
-          indicatorClassName="mq-tabs-indicator"
-          onValueChange={(value) =>
-            onTab(value === "preview" ? "preview" : "html")
-          }
-          size="sm"
-          tabs={[
-            { label: "HTML", value: "html" },
-            { label: "Preview", value: "preview" },
-          ]}
-          value={tab}
-          variant="segmented"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            icon={LayoutIcon}
+            onClick={onOpenTemplatePicker}
+            ref={templatePickerButtonRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Start from template
+          </Button>
+          <Tabs
+            indicatorClassName="mq-tabs-indicator"
+            onValueChange={(value) =>
+              onTab(value === "preview" ? "preview" : "html")
+            }
+            size="sm"
+            tabs={[
+              { label: "HTML", value: "html" },
+              { label: "Preview", value: "preview" },
+            ]}
+            value={tab}
+            variant="segmented"
+          />
+        </div>
       </div>
       {content}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -670,7 +689,13 @@ export const CampaignForm = ({
   /** True on hosted installs when the Organization has not set a tracking domain. */
   trackingDomainRequired?: boolean;
 }) => {
-  const [tab, setTab] = useState<Tab>("html");
+  const [tab, setTab] = useState<Tab>(
+    template !== undefined && template !== null ? "preview" : "html"
+  );
+
+  const templatePicker = useDialog();
+  const templatePickerButton = useRef<HTMLButtonElement>(null);
+  const toasts = useConfirmationToast();
   const sampleFirstTouched = useRef(campaign !== undefined);
   const sampleFirstId = useId();
   const sampleFirstLabelId = useId();
@@ -742,6 +767,7 @@ export const CampaignForm = ({
   );
 
   const subject = useStore(form.store, (state) => state.values.subject);
+  const htmlValue = useStore(form.store, (state) => state.values.html);
 
   const connection = connections.find(
     (candidate) => candidate.id === connectionId
@@ -1129,7 +1155,7 @@ export const CampaignForm = ({
         </div>
       </SettingsSection>
       <SettingsSection
-        about="The subject line, and the HTML from the editor you design in."
+        about="The subject line and email content. Start from a saved template or paste HTML directly."
         title="Email"
       >
         <form.Field name="subject" validators={CHECKS.subject}>
@@ -1149,10 +1175,12 @@ export const CampaignForm = ({
               field={field}
               fromEmail={fromEmail}
               fromName={fromName}
+              onOpenTemplatePicker={() => templatePicker.setOpen(true)}
               onTab={setTab}
               organization={organization}
               subject={subject}
               tab={tab}
+              templatePickerButtonRef={templatePickerButton}
             />
           )}
         </form.Field>
@@ -1184,6 +1212,32 @@ export const CampaignForm = ({
           </Button>
         </div>
       </SettingsSection>
+      <CampaignTemplatePickerDialog
+        finalFocus={templatePickerButton}
+        hasExistingHtml={htmlValue.trim() !== ""}
+        key={templatePicker.key}
+        onExited={templatePicker.handleExited}
+        onOpenChange={templatePicker.handleOpenChange}
+        onPicked={(picked) => {
+          form.setFieldValue("html", picked.html);
+
+          if (
+            form.getFieldValue("subject").trim() === "" &&
+            picked.subject !== null &&
+            picked.subject.trim() !== ""
+          ) {
+            form.setFieldValue("subject", picked.subject);
+          }
+
+          setTab("preview");
+          toasts.add({
+            description: `Copied “${picked.name}” into this draft.`,
+            title: "Template applied",
+          });
+        }}
+        open={templatePicker.open}
+        organization={organization}
+      />
     </form>
   );
 };

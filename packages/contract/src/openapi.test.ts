@@ -36,6 +36,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["campaigns.cancelSchedule", ["campaigns:write"]],
   ["campaigns.countRecipients", ["campaigns:read"]],
   ["campaigns.create", ["campaigns:write"]],
+  ["campaigns.delete", ["campaigns:write"]],
   ["campaigns.duplicate", ["campaigns:write"]],
   ["campaigns.get", ["campaigns:read"]],
   ["campaigns.list", ["campaigns:read"]],
