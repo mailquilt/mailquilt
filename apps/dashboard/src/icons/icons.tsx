@@ -15,6 +15,7 @@ import {
   Clock01Icon,
   ComputerIcon,
   Copy01Icon,
+  CreditCardIcon as HugeCreditCardIcon,
   Csv01Icon,
   Delete02Icon,
   Download01Icon,
@@ -27,6 +28,7 @@ import {
   Home03Icon,
   InformationCircleIcon,
   LeftToRightListBulletIcon,
+  Link02Icon,
   LinkSquare02Icon,
   Logout03Icon,
   MailBlock01Icon,
@@ -180,6 +182,7 @@ export const CaretUpIcon = hugeicon(ArrowUp01Icon, "CaretUpIcon");
 export const CheckIcon = hugeicon(Tick02Icon, "CheckIcon");
 export const CopyIcon = hugeicon(Copy01Icon, "CopyIcon");
 export const CopySimpleIcon = hugeicon(Copy01Icon, "CopySimpleIcon");
+export const CreditCardIcon = hugeicon(HugeCreditCardIcon, "CreditCardIcon");
 export const EyeIcon = hugeicon(ViewIcon, "EyeIcon");
 export const EyeSlashIcon = hugeicon(ViewOffIcon, "EyeSlashIcon");
 
@@ -219,6 +222,7 @@ export const GearSixIcon = hugeicon(Settings02Icon, "GearSixIcon");
 export const HardDrivesIcon = hugeicon(ServerStack01Icon, "HardDrivesIcon");
 export const HouseIcon = hugeicon(Home03Icon, "HouseIcon");
 export const LayoutIcon = hugeicon(WebDesign01Icon, "LayoutIcon");
+export const LinkIcon = hugeicon(Link02Icon, "LinkIcon");
 
 export const ListBulletsIcon = hugeicon(
   LeftToRightListBulletIcon,

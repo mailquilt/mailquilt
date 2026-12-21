@@ -9,7 +9,13 @@ import {
   RouterProvider,
   useLocation,
 } from "@tanstack/react-router";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -934,5 +940,45 @@ describe("signed-in app loading", () => {
 
     await expect(screen.findByText("Home ready")).resolves.toBeDefined();
     expect(navigateSpy).toHaveBeenCalledOnce();
+  });
+
+  it("clears remembered organization on sign-out so the next user sees no fallback toast", async () => {
+    let session: typeof ADA_SESSION | typeof GRACE_SESSION | null = ADA_SESSION;
+
+    localStorage.setItem("mailquilt.organization", ACME.id);
+    sessionStorage.setItem("mailquilt.organization", ACME.id);
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () => HttpResponse.json(session)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json(session === ADA_SESSION ? [ACME] : [BOLT])
+      )
+    );
+
+    renderAppAt("/");
+
+    await expect(
+      screen.findByText(`Signed in as Ada in ${ACME.name}`)
+    ).resolves.toBeDefined();
+
+    session = null;
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(screen.findByText("Sign in page")).resolves.toBeDefined();
+    expect({
+      local: localStorage.getItem("mailquilt.organization"),
+      session: sessionStorage.getItem("mailquilt.organization"),
+    }).toStrictEqual({ local: null, session: null });
+
+    session = GRACE_SESSION;
+    cleanup();
+    resetSessionAtom();
+    renderAppAt("/");
+
+    await expect(
+      screen.findByText(`Signed in as Grace in ${BOLT.name}`)
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/is no longer available\./u)).toBeNull();
   });
 });

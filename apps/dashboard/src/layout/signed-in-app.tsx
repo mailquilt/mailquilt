@@ -10,6 +10,7 @@ import {
   useRetryableSession,
 } from "../auth/auth-client.ts";
 import {
+  clearRemembered,
   OrganizationsContext,
   useOrganizationsController,
 } from "../organizations/organizations.tsx";
@@ -239,6 +240,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     if (signedOut) {
       setLastAuthenticatedUser(queryClient, null);
       abortBootFetch();
+      clearRemembered();
       queryClient.clear();
     } else if (sessionFailed && !sessionRetrying) {
       abortBootFetch();

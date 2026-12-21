@@ -603,6 +603,7 @@ aside.mq-frame {
  * page's fill, which can't be seen on the current page itself.
  */
 .mq-frame-button:focus-visible,
+.mq-frame-bar-switcher:focus-visible,
 .mq-frame-icon-button:focus-visible,
 .mq-frame [data-sidebar="menu-button"]:focus-visible,
 .mq-frame [data-sidebar="menu-sub-button"]:focus-visible,
@@ -844,6 +845,35 @@ aside.mq-frame {
   box-shadow: 0 0 0 0.75rem var(--mq-frame);
 }
 
+.mq-frame-bar-switcher {
+  display: flex;
+  min-width: 0;
+  min-height: 2.75rem;
+  max-width: 55vw;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  padding: 0 0.5rem;
+  color: var(--mq-frame-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mq-frame-bar-switcher:active {
+  transform: scale(0.98);
+}
+
+.mq-frame-bar-switcher[data-popup-open] {
+  background: var(--mq-frame-active);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mq-frame-bar-switcher:hover {
+    background: var(--mq-frame-hover);
+  }
+}
+
 .mq-frame-icon-button {
   display: flex;
   width: 2.75rem;
@@ -1009,6 +1039,7 @@ aside.mq-frame {
 }
 
 .mq-press,
+.mq-frame-bar-switcher,
 .mq-frame-icon-button {
   transition: transform var(--duration-press) var(--ease-out-strong);
 }
@@ -2258,6 +2289,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
       [data-kumo-component="Button"],
       [data-kumo-component="LinkButton"]
     ):active,
+  .mq-frame-bar-switcher:active,
   .mq-frame-button:active,
   .mq-frame-icon-button:active,
   .mq-press:active,

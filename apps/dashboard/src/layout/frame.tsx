@@ -12,6 +12,7 @@ import {
   HardDrivesIcon,
   HouseIcon,
   LayoutIcon,
+  LinkIcon,
   ListBulletsIcon,
   ListIcon,
   MegaphoneIcon,
@@ -148,6 +149,11 @@ const NAV: readonly {
         href: "/domains",
         icon: GlobeHemisphereWestIcon,
         label: "Domains",
+      },
+      {
+        href: "/settings/tracking-domain",
+        icon: LinkIcon,
+        label: "Tracking domain",
       },
     ],
     label: "Deliverability",
@@ -358,9 +364,11 @@ const FrameHeader = () => {
 
 const FrameBar = ({
   loading,
+  mobileSwitcher,
   organization,
 }: {
   loading: boolean;
+  mobileSwitcher: React.ReactNode;
   organization: Organization | null;
 }) => {
   const { isMobile, openMobile, toggleSidebar } = useSidebar();
@@ -400,23 +408,31 @@ const FrameBar = ({
     return null;
   }
 
+  let switcherNode: React.ReactNode = null;
+
+  if (mobileSwitcher !== null) {
+    switcherNode = mobileSwitcher;
+  } else if (organization !== null) {
+    switcherNode = (
+      <p className="ml-auto flex min-w-0 items-center gap-2 text-sm font-medium text-kumo-strong">
+        <OrganizationPatch
+          className="size-4.5"
+          organizationId={organization.id}
+        />
+        <span className="truncate">{organization.name}</span>
+      </p>
+    );
+  }
+
   return (
     <div className="mq-frame-bar" inert={loading}>
       <HomeLink className="h-5 w-auto" />
-      {organization ? (
-        <p className="ml-auto flex min-w-0 items-center gap-2 text-sm font-medium text-kumo-strong">
-          <OrganizationPatch
-            className="size-4.5"
-            organizationId={organization.id}
-          />
-          <span className="truncate">{organization.name}</span>
-        </p>
-      ) : null}
+      {switcherNode}
       <button
         aria-expanded={openMobile}
         aria-label="Open navigation"
         className={
-          organization ? "mq-frame-icon-button" : "mq-frame-icon-button ml-auto"
+          switcherNode ? "mq-frame-icon-button" : "mq-frame-icon-button ml-auto"
         }
         onClick={toggleSidebar}
         ref={menuButton}
@@ -488,7 +504,9 @@ const SkipLink = ({ loading }: { loading: boolean }) => {
 export const Frame = ({
   account = null,
   children,
+  footerNav = null,
   loading = false,
+  mobileSwitcher = null,
   navigation,
   notice = null,
   organization = null,
@@ -496,7 +514,9 @@ export const Frame = ({
 }: {
   account?: React.ReactNode;
   children: React.ReactNode;
+  footerNav?: React.ReactNode;
   loading?: boolean;
+  mobileSwitcher?: React.ReactNode;
   navigation: React.ReactNode;
   notice?: React.ReactNode;
   organization?: Organization | null;
@@ -517,12 +537,17 @@ export const Frame = ({
         {navigation}
       </Sidebar.Content>
       <Sidebar.Footer className="mq-frame-foot">
+        {footerNav}
         {notice}
         {account}
       </Sidebar.Footer>
     </Sidebar>
     <PageWrap>
-      <FrameBar loading={loading} organization={organization} />
+      <FrameBar
+        loading={loading}
+        mobileSwitcher={mobileSwitcher}
+        organization={organization}
+      />
       <main className="mq-page" id="main" tabIndex={-1}>
         {children}
       </main>

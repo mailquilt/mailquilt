@@ -5,7 +5,6 @@ import { flow, Schema } from "effect";
 import { useEffect, useRef } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../../api.ts";
-import { sentenceEnd } from "../../../audience/format.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useInstanceStatus } from "../../../instance/instance-api.ts";
 import { LoadFailed } from "../../../layout/empty-state.tsx";
@@ -147,9 +146,9 @@ const Settings = () => {
       <PageFrame>
         <div className="mq-capped">
           <PageHeader
-            description={`These apply to everyone in ${sentenceEnd(active.name)}`}
+            description="Plan, usage, and invoices for the billing account linked to this organization."
             title="Settings"
-            titleDetail={active.name}
+            titleDetail="Billing account"
           />
           <div className="mt-6">
             <TableRegion label="Billing">
