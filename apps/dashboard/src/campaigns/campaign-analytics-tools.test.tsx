@@ -521,23 +521,166 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     });
 
     await expect(
-      within(deletedReport).findByText("accepted by SMTP")
+      within(deletedReport).findByText("accepted by provider")
     ).resolves.toBeDefined();
     expect({
+      hasAcceptedRow:
+        within(deletedReport).queryByText("Accepted by provider") !== null,
       hasCouldntBeSent:
         within(deletedReport).queryByText("Couldn’t be sent") !== null,
       hasDeletedCopy:
         within(deletedReport).queryByText(
-          /Connect a bounce mailbox or feedback webhook on your SMTP provider/u
+          "Send-time failures and unsubscribes are recorded, along with opens and clicks when enabled. Set up bounce and complaint tracking on your provider connection so future sends track delayed bounces and complaints."
         ) !== null,
       hasSetupLink:
         within(deletedReport).queryByRole("link", {
           name: "Set up bounce tracking",
         }) !== null,
+      mentionsSmtp: /smtp/iu.test(deletedReport.textContent ?? ""),
     }).toStrictEqual({
+      hasAcceptedRow: true,
       hasCouldntBeSent: false,
       hasDeletedCopy: true,
       hasSetupLink: false,
+      mentionsSmtp: false,
+    });
+  });
+
+  it("uses webhook-only provider-neutral copy on untracked API provider reports", async () => {
+    const mailgunUnconfigured = {
+      createdAt: "2026-11-22T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: false,
+      },
+      name: "Mailgun",
+      provider: "mailgun",
+    };
+
+    const untrackedReport = {
+      bounced: 2,
+      clicked: 10,
+      complained: 0,
+      delivered: 98,
+      failed: 4,
+      feedbackTracked: false,
+      hardBounced: 2,
+      links: [],
+      opened: 40,
+      opensInflatedByPrivacyProtection: false,
+      sent: 98,
+      softBounced: 0,
+      unsubscribed: 1,
+    };
+
+    server.use(
+      ...ready({ connections: [mailgunUnconfigured] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: mailgunUnconfigured.id,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () => HttpResponse.json(untrackedReport))
+    );
+
+    renderCampaignPage();
+
+    const adminReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await within(adminReport).findByText(
+      "accepted by provider (4 couldn’t be sent)"
+    );
+    expect({
+      hasAcceptedRow:
+        within(adminReport).queryByText("Accepted by provider") !== null,
+      hasAdminCopy:
+        within(adminReport).queryByText(
+          "Send-time failures and unsubscribes are recorded, along with opens and clicks when enabled. Set up bounce and complaint webhooks on Mailgun so future sends track delayed bounces and complaints."
+        ) !== null,
+      mentionsSmtpOrMailbox: /smtp|bounce mailbox/iu.test(
+        adminReport.textContent ?? ""
+      ),
+      setupHref: within(adminReport)
+        .getByRole("link", { name: "Set up bounce tracking" })
+        .getAttribute("href"),
+    }).toStrictEqual({
+      hasAcceptedRow: true,
+      hasAdminCopy: true,
+      mentionsSmtpOrMailbox: false,
+      setupHref: `/providers/${mailgunUnconfigured.id}/bounces`,
+    });
+
+    cleanup();
+
+    renderCampaignPage(memberOrganization);
+
+    const memberReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await within(memberReport).findByText(
+      "Send-time failures and unsubscribes are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce and complaint webhooks on Mailgun for future sends."
+    );
+    expect({
+      hasSetupLink:
+        within(memberReport).queryByRole("link", {
+          name: "Set up bounce tracking",
+        }) !== null,
+      mentionsSmtpOrMailbox: /smtp|bounce mailbox/iu.test(
+        memberReport.textContent ?? ""
+      ),
+    }).toStrictEqual({
+      hasSetupLink: false,
+      mentionsSmtpOrMailbox: false,
+    });
+
+    cleanup();
+
+    server.use(
+      ...ready({
+        connections: [
+          {
+            ...mailgunUnconfigured,
+            mailgun: {
+              ...mailgunUnconfigured.mailgun,
+              webhookConfigured: true,
+            },
+          },
+        ],
+      })
+    );
+
+    renderCampaignPage();
+
+    const nowTrackedReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await within(nowTrackedReport).findByText(
+      "Send-time failures and unsubscribes were recorded, along with opens and clicks when enabled. Mailgun now has bounce tracking configured, so future sends will track delayed bounces and complaints."
+    );
+    expect({
+      hasSetupLink:
+        within(nowTrackedReport).queryByRole("link", {
+          name: "Set up bounce tracking",
+        }) !== null,
+      mentionsSmtpOrMailbox: /smtp|bounce mailbox/iu.test(
+        nowTrackedReport.textContent ?? ""
+      ),
+    }).toStrictEqual({
+      hasSetupLink: false,
+      mentionsSmtpOrMailbox: false,
     });
   });
 

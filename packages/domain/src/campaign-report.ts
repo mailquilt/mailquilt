@@ -12,8 +12,10 @@ import { Count } from "./count.ts";
  * `softBounced` keep each kind separate. `delivered` is derived as
  * `sent - (bounced - syncBounced)`, clamped at 0. `feedbackTracked` is true
  * when the Campaign's sending connection can report asynchronous bounces and
- * complaints (native API/SES connections, or SMTP with an IMAP bounce mailbox
- * or signed feedback webhook). `opened` and `clicked` count distinct recipients
+ * complaints (Amazon SES unconditionally, since no persisted SNS verification
+ * flag is stored on `SesAccount`; Mailgun, Postmark, and SendGrid only when
+ * `webhookConfigured` is `true`; or SMTP with an IMAP bounce mailbox or
+ * signed feedback webhook). `opened` and `clicked` count distinct recipients
  * who loaded the tracking pixel or clicked a tracked link.
  * `opensInflatedByPrivacyProtection` is true because Apple Mail Privacy
  * Protection and similar email proxies pre-fetch tracking pixels, inflating

@@ -402,6 +402,7 @@ const FeedbackStatus = ({
         to="/providers/$providerConnectionId/bounces"
       >
         {feedback.label}
+        <span className="sr-only"> for {connection.name}</span>
       </Link>
     );
   }

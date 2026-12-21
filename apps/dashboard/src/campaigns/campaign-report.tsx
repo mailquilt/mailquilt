@@ -472,15 +472,24 @@ const UntrackedFeedbackNotice = ({
   const nowTracked =
     connection !== undefined && isFeedbackCapableConnection(connection);
 
-  let body =
-    "Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Connect a bounce mailbox or feedback webhook on your SMTP provider so future sends track delayed bounces and complaints.";
+  const isSmtp = connection?.provider === "smtp";
+
+  const recordedLead = isSmtp
+    ? "Immediate SMTP rejections and unsubscribes"
+    : "Send-time failures and unsubscribes";
+
+  let body = `${recordedLead} are recorded, along with opens and clicks when enabled. Set up bounce and complaint tracking on your provider connection so future sends track delayed bounces and complaints.`;
 
   if (nowTracked) {
-    body = `Immediate SMTP rejections and unsubscribes were recorded, along with opens and clicks when enabled. ${connection.name} now has bounce tracking configured, so future sends will track delayed bounces and complaints.`;
+    body = `${recordedLead} were recorded, along with opens and clicks when enabled. ${connection.name} now has bounce tracking configured, so future sends will track delayed bounces and complaints.`;
   } else if (connection !== undefined && canManage) {
-    body = `Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Connect a bounce mailbox or feedback webhook on ${connection.name} so future sends track delayed bounces and complaints.`;
+    body = isSmtp
+      ? `${recordedLead} are recorded, along with opens and clicks when enabled. Connect a bounce mailbox or feedback webhook on ${connection.name} so future sends track delayed bounces and complaints.`
+      : `${recordedLead} are recorded, along with opens and clicks when enabled. Set up bounce and complaint webhooks on ${connection.name} so future sends track delayed bounces and complaints.`;
   } else if (connection !== undefined) {
-    body = `Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce tracking on ${connection.name} for future sends.`;
+    body = isSmtp
+      ? `${recordedLead} are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce tracking on ${connection.name} for future sends.`
+      : `${recordedLead} are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce and complaint webhooks on ${connection.name} for future sends.`;
   }
 
   return (
@@ -529,6 +538,9 @@ const ReportLedger = ({
       ? `Includes ${formatCount(report.bounced)} ${report.bounced === 1 ? "bounce" : "bounces"} rejected at send time`
       : "Rejected or unreachable before the mail server accepted them";
 
+  const isSmtp = connection?.provider === "smtp";
+  const acceptedBy = isSmtp ? "SMTP" : "provider";
+
   let heroValue = pct(report.delivered, report.sent);
 
   let heroSubtitle =
@@ -540,8 +552,8 @@ const ReportLedger = ({
     heroValue = formatCount(report.sent);
     heroSubtitle =
       report.failed > 0
-        ? `accepted by SMTP (${formatCount(report.failed)} couldn’t be sent)`
-        : "accepted by SMTP";
+        ? `accepted by ${acceptedBy} (${formatCount(report.failed)} couldn’t be sent)`
+        : `accepted by ${acceptedBy}`;
   }
 
   return (
@@ -605,7 +617,7 @@ const ReportLedger = ({
           ) : (
             <>
               <LedgerRow
-                label="Accepted by SMTP"
+                label={`Accepted by ${acceptedBy}`}
                 rate={pct(report.sent, attempted)}
                 tone="ink"
                 value={report.sent}

@@ -1148,12 +1148,16 @@ describe("providers page", () => {
 
     expect(
       within(mailgunRow)
-        .getByRole("link", { name: "Webhook not set up" })
+        .getByRole("link", {
+          name: "Webhook not set up for Mailgun Unconfigured",
+        })
         .getAttribute("href")
     ).toBe(`/providers/${mailgunUnconfigured.id}/bounces`);
     expect(
       within(sendgridRow)
-        .getByRole("link", { name: "Webhook not set up" })
+        .getByRole("link", {
+          name: "Webhook not set up for SendGrid Unconfigured",
+        })
         .getAttribute("href")
     ).toBe(`/providers/${sendgridUnconfigured.id}/bounces`);
     expect(postmarkRow.textContent).toContain("Webhook configured");
@@ -1196,7 +1200,7 @@ describe("providers page", () => {
 
     expect(row.textContent).toContain("Webhook not set up");
     expect(
-      within(row).queryByRole("link", { name: "Webhook not set up" })
+      within(row).queryByRole("link", { name: /Webhook not set up/u })
     ).toBeNull();
   });
 
