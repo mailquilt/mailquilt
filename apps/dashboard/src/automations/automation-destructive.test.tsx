@@ -629,6 +629,94 @@ describe("automation destructive step confirmations and Undo", () => {
     ).resolves.toBeTruthy();
   });
 
+  it("keeps the inspector closed and focuses the inserted Exit card after pruning insertion", async () => {
+    server.use(...commonHandlers());
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await pickMenuItem("Add step after Welcome to Fernhill Coffee", /Exit/u);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Insert Exit step",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Insert Exit" })
+    );
+
+    const exitCard = await screen.findByRole("button", {
+      name: /^Exit.*End automation run/u,
+    });
+
+    expect(
+      screen.queryByRole("complementary", { name: "Exit step inspector" })
+    ).toBeNull();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(exitCard);
+    });
+  });
+
+  it("keeps focus on Close inspector when Undo restores an already selected step", async () => {
+    server.use(...commonHandlers());
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const welcomeCard = await screen.findByRole("button", {
+      name: /^Send email.*Welcome to Fernhill Coffee/u,
+    });
+
+    fireEvent.click(welcomeCard);
+    await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    await pickMenuItem("Add step after Welcome to Fernhill Coffee", /Exit/u);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Insert Exit step",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Insert Exit" })
+    );
+    await screen.findByRole("button", { name: /^Exit.*End automation run/u });
+
+    fireEvent.click(welcomeCard);
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    const closeBtn = within(inspector).getByRole("button", {
+      name: "Close inspector",
+    });
+
+    const undoButton = await screen.findByRole("button", { name: "Undo" });
+    undoButton.focus();
+    fireEvent.click(undoButton);
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(closeBtn);
+    });
+    expect(
+      screen.getByRole("button", { name: /^Send email.*Checking back in/u })
+    ).toBeTruthy();
+  });
+
   it("confirms Exit insertion at the start of a Yes branch with existing steps and restores on Undo", async () => {
     server.use(...commonHandlers());
 
@@ -777,5 +865,143 @@ describe("automation destructive step confirmations and Undo", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     });
+  });
+
+  it("invalidates Undo when renaming after a deletion so the rename cannot be lost", async () => {
+    server.use(...commonHandlers());
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 2 days/u })
+    );
+
+    const waitInspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Delete step" })
+    );
+    await screen.findByRole("button", { name: "Undo" });
+
+    await pickMenuItem("More automation actions", /Rename/u);
+
+    const renameDialog = await screen.findByRole("dialog", {
+      name: "Rename automation",
+    });
+
+    const input = within(renameDialog).getByLabelText("Automation name");
+    fireEvent.change(input, { target: { value: "Welcome flow renamed" } });
+    fireEvent.click(
+      within(renameDialog).getByRole("button", { name: "Rename" })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    });
+    expect(
+      screen.getByRole("heading", { name: "Welcome flow renamed" })
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+  });
+
+  it("restores a clean draft state when undoing a deletion made from a clean draft", async () => {
+    server.use(...commonHandlers());
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const waitCard = await screen.findByRole("button", {
+      name: /^Wait.*Wait 2 days/u,
+    });
+
+    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+
+    fireEvent.click(waitCard);
+
+    const waitInspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Delete step" })
+    );
+
+    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", { name: /^Wait.*Wait 2 days/u })
+    ).toBeTruthy();
+  });
+
+  it("closes the first Undo toast when deleting a second step and only undoes the second step", async () => {
+    server.use(...commonHandlers());
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 2 days/u })
+    );
+
+    const waitInspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Delete step" })
+    );
+    await screen.findByText("Deleted Wait step");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Add tag.*Engaged/u })
+    );
+
+    const tagInspector = await screen.findByRole("complementary", {
+      name: "Add tag step inspector",
+    });
+
+    fireEvent.click(
+      within(tagInspector).getByRole("button", { name: "Delete step" })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Deleted Wait step")).toBeNull();
+    });
+    expect(screen.getByText("Deleted Add tag step")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await expect(
+      screen.findByRole("button", { name: /^Add tag.*Engaged/u })
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /^Wait.*Wait 2 days/u })
+    ).toBeNull();
   });
 });

@@ -139,6 +139,14 @@ const formatStepRemovalSummary = (
 const pathLabelFor = (branch: "no" | "yes") =>
   branch === "yes" ? "Yes" : "No";
 
+const inspectorTargetKey = (target: InspectorTarget | null) => {
+  if (target === null) {
+    return null;
+  }
+
+  return target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
+};
+
 const focusAfterDelete = (replacementStepId: StepId | null) => {
   const replacementEl =
     replacementStepId === null
@@ -891,6 +899,7 @@ const AutomationDetailWorkspace = ({
 
   const draftGenerationRef = useRef(0);
   const pendingUndoRef = useRef<PendingUndo | null>(null);
+  const selectedTargetRef = useRef<InspectorTarget | null>(null);
 
   const [pendingFocusEffect, setPendingFocusEffect] = useState<
     | { readonly kind: "delete"; readonly replacementStepId: StepId | null }
@@ -928,6 +937,10 @@ const AutomationDetailWorkspace = ({
   );
 
   useLayoutEffect(() => {
+    selectedTargetRef.current = selectedTarget;
+  }, [selectedTarget]);
+
+  useLayoutEffect(() => {
     if (pendingFocusEffect === null) {
       return;
     }
@@ -941,11 +954,9 @@ const AutomationDetailWorkspace = ({
         nodeTriggerRef.current = insertedButton;
       }
 
-      const closeInspectorBtn = document.querySelector<HTMLElement>(
-        '[aria-label="Close inspector"]'
-      );
-
-      insertExitFinalFocusRef.current = closeInspectorBtn ?? insertedButton;
+      insertExitFinalFocusRef.current =
+        insertedButton ??
+        document.querySelector<HTMLElement>("[data-trigger-node]");
 
       return;
     }
@@ -1043,6 +1054,11 @@ const AutomationDetailWorkspace = ({
       return;
     }
 
+    const sameTargetSelected =
+      previousTarget !== null &&
+      inspectorTargetKey(selectedTargetRef.current) ===
+        inspectorTargetKey(previousTarget);
+
     pendingUndoRef.current = null;
     draftDefinitionRef.current = previousDefinition;
     draftGenerationRef.current += 1;
@@ -1053,31 +1069,30 @@ const AutomationDetailWorkspace = ({
     setSelectedTarget(previousTarget);
 
     requestAnimationFrame(() => {
-      if (previousTarget?.kind === "step") {
-        const restoredButton = document.querySelector<HTMLElement>(
-          `[data-step-id="${previousTarget.stepId}"]`
-        );
+      const targetEl =
+        previousTarget?.kind === "step"
+          ? document.querySelector<HTMLElement>(
+              `[data-step-id="${previousTarget.stepId}"]`
+            )
+          : document.querySelector<HTMLElement>("[data-trigger-node]");
 
-        if (restoredButton !== null) {
-          nodeTriggerRef.current = restoredButton;
-        }
-
-        return;
-      }
-
-      if (previousTarget?.kind === "trigger") {
-        const triggerNode = document.querySelector<HTMLElement>(
-          "[data-trigger-node]"
-        );
-
-        if (triggerNode !== null) {
-          nodeTriggerRef.current = triggerNode;
-        }
+      if (previousTarget === null) {
+        targetEl?.focus();
 
         return;
       }
 
-      document.querySelector<HTMLElement>("[data-trigger-node]")?.focus();
+      if (targetEl !== null) {
+        nodeTriggerRef.current = targetEl;
+      }
+
+      if (sameTargetSelected) {
+        const closeBtn = document.querySelector<HTMLElement>(
+          '[aria-label="Close inspector"]'
+        );
+
+        (closeBtn ?? targetEl)?.focus();
+      }
     });
   };
 
@@ -1099,8 +1114,11 @@ const AutomationDetailWorkspace = ({
     );
 
     const nextGeneration = applyDraftChange(nextDefinition);
+    const prunedOnExit = kind === "exit" && prunedSteps.length > 0;
     setInspectorError(null);
-    setSelectedTarget({ kind: "step", stepId: newStep.id });
+    setSelectedTarget(
+      prunedOnExit ? null : { kind: "step", stepId: newStep.id }
+    );
 
     if (prunedSteps.length > 0) {
       const toastId = toasts.add({
@@ -1635,6 +1653,8 @@ const AutomationDetailWorkspace = ({
         onExited={renameDialog.handleExited}
         onOpenChange={renameDialog.handleOpenChange}
         onRename={(nextName) => {
+          draftGenerationRef.current += 1;
+          invalidatePendingUndo();
           setDraftName(nextName);
           setIsDirty(true);
         }}
