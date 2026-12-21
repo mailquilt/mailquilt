@@ -484,9 +484,11 @@ export {
   makeTransactionalDefault,
   listProviderConnections,
   ProviderConnections,
+  removeSmtpWebhookSigningSecret,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
+  saveSmtpWebhookSigningSecret,
   sendTestEmail,
   updateProviderConnection,
 } from "./provider-connections.ts";
@@ -600,6 +602,14 @@ export {
   sesNotificationsUrl,
   verifySesNotificationsToken,
 } from "./ses-notifications.ts";
+
+export {
+  receiveSmtpNotification,
+  SMTP_WEBHOOK_SIGNATURE_HEADER,
+  SMTP_WEBHOOK_TIMESTAMP_HEADER,
+  smtpNotificationsUrl,
+  verifySmtpNotificationsToken,
+} from "./smtp-notifications.ts";
 
 export type { SnsMessage } from "./ses-notifications.ts";
 

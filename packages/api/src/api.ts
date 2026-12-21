@@ -59,6 +59,7 @@ import { MailgunWebhookRoutes } from "./webhooks/mailgun.ts";
 import { PostmarkWebhookRoutes } from "./webhooks/postmark.ts";
 import { SendGridWebhookRoutes } from "./webhooks/sendgrid.ts";
 import { SesWebhookRoutes } from "./webhooks/ses.ts";
+import { SmtpWebhookRoutes } from "./webhooks/smtp.ts";
 
 const MAX_API_BODY_SIZE = ByteSize.kibibytes(64);
 
@@ -299,6 +300,7 @@ export const ApiLive = Layer.mergeAll(
     PostmarkWebhookRoutes,
     SendGridWebhookRoutes,
     SesWebhookRoutes,
+    SmtpWebhookRoutes,
     SignupRoutes,
     TlsAllowRoutes,
     TrackingRoutes,

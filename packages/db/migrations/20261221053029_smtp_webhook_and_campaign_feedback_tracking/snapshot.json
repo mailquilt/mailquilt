@@ -1,0 +1,151 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "343c63cf-ff6e-4aa5-a067-6775db159587",
+  "prevIds": ["2eab10aa-4ed0-4f27-92ce-f9a9a84a5276"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "campaigns", "feedback_tracked"],
+      "writes": [
+        "s|col|public.campaigns.feedback_tracked",
+        "n|col|public.campaigns.feedback_tracked",
+        "e|col|public.campaigns.feedback_tracked"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "smtp_webhook_secret"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.smtp_webhook_secret",
+        "n|col|public.provider_connections.smtp_webhook_secret",
+        "e|col|public.provider_connections.smtp_webhook_secret"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "smtp_webhook_secret_key_version"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.smtp_webhook_secret_key_version",
+        "n|col|public.provider_connections.smtp_webhook_secret_key_version",
+        "e|col|public.provider_connections.smtp_webhook_secret_key_version"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_smtp_webhook_secret_pair",
+        "n|ck|public.provider_connections.provider_connections_smtp_webhook_secret_pair",
+        "e|ck|public.provider_connections.provider_connections_smtp_webhook_secret_pair",
+        "n|con|public.provider_connections.provider_connections_smtp_webhook_secret_pair"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.smtp_webhook_secret",
+        "n|col|public.provider_connections.smtp_webhook_secret_key_version"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "provider_connections"],
+      "writes": [
+        "s|ck|public.provider_connections.provider_connections_smtp_webhook_provider",
+        "n|ck|public.provider_connections.provider_connections_smtp_webhook_provider",
+        "e|ck|public.provider_connections.provider_connections_smtp_webhook_provider",
+        "n|con|public.provider_connections.provider_connections_smtp_webhook_provider"
+      ],
+      "reads": [
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.provider_connections.provider",
+        "n|col|public.provider_connections.smtp_webhook_secret"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "feedback_tracked",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "smtp_webhook_secret",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "smtp_webhook_secret_key_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_smtp_webhook_secret_pair",
+        "value": "(\"smtp_webhook_secret\" is null) = (\"smtp_webhook_secret_key_version\" is null)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "provider_connections_smtp_webhook_provider",
+        "value": "\"provider\" = 'smtp' or \"smtp_webhook_secret\" is null",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

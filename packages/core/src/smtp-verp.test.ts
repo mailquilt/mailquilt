@@ -69,6 +69,7 @@ const makeConnection = (returnPath: string | null, useVerp: boolean) =>
     provider: "smtp",
     signsIn: false,
     smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+    webhookConfigured: false,
   });
 
 describe("smtp verp tokens", () => {

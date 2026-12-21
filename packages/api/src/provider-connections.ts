@@ -17,13 +17,16 @@ import {
   makeTransactionalDefault,
   postmarkNotificationsUrl,
   removeSmtpBounceMailbox,
+  removeSmtpWebhookSigningSecret,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
   saveSmtpBounceMailbox,
+  saveSmtpWebhookSigningSecret,
   sendGridNotificationsUrl,
   sendTestEmail,
   sesNotificationsUrl,
+  smtpNotificationsUrl,
   triggerSmtpBounceMailboxPoll,
   updateProviderConnection,
   verifySmtpBounceMailbox,
@@ -44,6 +47,7 @@ import {
   SesNotificationsUrl,
   SMTP_BOUNCE_MAILBOX_POLL_LIMIT,
   SMTP_BOUNCE_MAILBOX_VERIFY_LIMIT,
+  SmtpNotificationsUrl,
   TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import { Effect, Option } from "effect";
@@ -475,6 +479,25 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
               retryAfterSeconds,
             })
           ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("smtpNotificationsUrl", ({ params }) =>
+        smtpNotificationsUrl(params.providerConnectionId).pipe(
+          Effect.map((url) => new SmtpNotificationsUrl({ url })),
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveSmtpWebhookSecret", ({ params, payload }) =>
+        saveSmtpWebhookSigningSecret(
+          params.providerConnectionId,
+          payload.signingSecret
+        ).pipe(asWritableMemberOf(params.organizationId, "admin"), signedIn)
+      )
+      .handle("removeSmtpWebhookSecret", ({ params }) =>
+        removeSmtpWebhookSigningSecret(params.providerConnectionId).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

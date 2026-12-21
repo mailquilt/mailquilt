@@ -132,6 +132,8 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
     { access: "session-only" },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    { access: "session-only" },
   "DELETE /api/organizations/:organizationId/segments/:segmentId": {
     access: "api-key",
     scopes: ["segments:write"],
@@ -280,6 +282,8 @@ const API_ENDPOINT_AUTH = {
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-notifications-url":
     { access: "session-only" },
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-notifications-url":
+    { access: "session-only" },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url":
     { access: "session-only" },
   "GET /api/organizations/:organizationId/security-events": {
     access: "session-only",
@@ -572,6 +576,8 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
     { access: "session-only" },

@@ -16,4 +16,5 @@ export class SmtpConnection extends Schema.Class<SmtpConnection>(
   smtp: SmtpServer,
   signsIn: Schema.Boolean,
   bounceMailbox: Schema.NullOr(SmtpBounceMailbox),
+  webhookConfigured: Schema.Boolean,
 }) {}

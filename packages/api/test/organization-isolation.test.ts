@@ -974,6 +974,24 @@ const TENANT_ENDPOINTS = {
       client.providerConnections.pollSmtpBounceMailbox({
         params: { organizationId, providerConnectionId },
       }),
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.smtpNotificationsUrl({
+        params: { organizationId, providerConnectionId },
+      }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.saveSmtpWebhookSecret({
+        params: { organizationId, providerConnectionId },
+        payload: {
+          signingSecret: Redacted.make("test-bbbb-bbbb-bbbb"),
+        },
+      }),
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.removeSmtpWebhookSecret({
+        params: { organizationId, providerConnectionId },
+      }),
   "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
     (client: Client, { organizationId }: Target) =>
       client.providerConnections.createPostmarkBroadcastStream({
@@ -1649,6 +1667,25 @@ layer(TestApp, { timeout: "2 minutes" })(
             .pollSmtpBounceMailbox({ params: foreign })
             .pipe(Effect.flip);
 
+          const smtpNotificationsUrl = yield* outsider.providerConnections
+            .smtpNotificationsUrl({ params: foreign })
+            .pipe(Effect.flip);
+
+          const saveSmtpWebhookSecret = yield* outsider.providerConnections
+            .saveSmtpWebhookSecret({
+              params: foreign,
+              payload: {
+                signingSecret: Redacted.make(
+                  "smtp-webhook-intruder-secret-1234"
+                ),
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeSmtpWebhookSecret = yield* outsider.providerConnections
+            .removeSmtpWebhookSecret({ params: foreign })
+            .pipe(Effect.flip);
+
           const foreignSes = yield* owner.providerConnections.create({
             params: { organizationId: target.organizationId },
             payload: {
@@ -1765,6 +1802,18 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
           assert.strictEqual(
             pollBounceMailbox._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            smtpNotificationsUrl._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            saveSmtpWebhookSecret._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            removeSmtpWebhookSecret._tag,
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(

@@ -74,6 +74,27 @@ export const isFeedbackCapableProvider = (
   provider === "sendgrid";
 
 /**
+ * Whether a specific Provider Connection can report asynchronous bounce and
+ * complaint feedback. Native API/SES connections always qualify; SMTP
+ * connections qualify when either an IMAP bounce mailbox or a signed feedback
+ * webhook is configured.
+ */
+export const isFeedbackCapableConnection = (
+  connection:
+    | {
+        readonly provider: "ses" | "mailgun" | "postmark" | "sendgrid";
+      }
+    | {
+        readonly provider: "smtp";
+        readonly bounceMailbox: object | null;
+        readonly webhookConfigured: boolean;
+      }
+) =>
+  connection.provider !== "smtp" ||
+  connection.bounceMailbox !== null ||
+  connection.webhookConfigured;
+
+/**
  * Computes the Sample-first slice size for an audience of `recipientsTotal`
  * contacts: `null` below 200 recipients (skipped automatically), otherwise
  * 5% rounded to the nearest whole number and clamped to 100–1,000.

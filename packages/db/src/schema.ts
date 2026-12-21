@@ -1006,6 +1006,8 @@ export const providerConnections = pgTable(
     settings: jsonb("settings").notNull(),
     credentials: text("credentials"),
     credentialsKeyVersion: integer("credentials_key_version"),
+    smtpWebhookSecret: text("smtp_webhook_secret"),
+    smtpWebhookSecretKeyVersion: integer("smtp_webhook_secret_key_version"),
     emailsPerMinute: integer("emails_per_minute"),
     defaultForCampaigns: boolean("default_for_campaigns")
       .notNull()
@@ -1028,6 +1030,14 @@ export const providerConnections = pgTable(
     check(
       "provider_connections_credentials_check",
       sql`(${table.credentials} is null) = (${table.credentialsKeyVersion} is null) and (${table.provider} = 'smtp' or ${table.credentials} is not null)`
+    ),
+    check(
+      "provider_connections_smtp_webhook_secret_pair",
+      sql`(${table.smtpWebhookSecret} is null) = (${table.smtpWebhookSecretKeyVersion} is null)`
+    ),
+    check(
+      "provider_connections_smtp_webhook_provider",
+      sql`${table.provider} = 'smtp' or ${table.smtpWebhookSecret} is null`
     ),
     uniqueIndex("provider_connections_default_for_campaigns_key")
       .on(table.organizationId)
@@ -1213,6 +1223,7 @@ export const campaigns = pgTable(
     sampleEvaluatedAt: timestamp("sample_evaluated_at", { withTimezone: true }),
     trackOpens: boolean("track_opens").notNull().default(false),
     trackClicks: boolean("track_clicks").notNull().default(false),
+    feedbackTracked: boolean("feedback_tracked"),
     status: text("status").notNull().default("draft"),
     pauseReason: text("pause_reason"),
     pauseDetail: text("pause_detail"),

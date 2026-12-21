@@ -5,11 +5,16 @@ import { Count } from "./count.ts";
 
 /**
  * Delivery counts for one Campaign, stored separately from raw delivery
- * events so they survive event retention. `bounced` counts distinct
- * recipients whose email bounced (hard or soft); `hardBounced` and
+ * events so they survive event retention. `sent` counts emails accepted by the
+ * sending Provider; `failed` counts recipients whose send failed permanently
+ * before acceptance. `bounced` counts distinct recipients whose email bounced
+ * (hard or soft, including synchronous SMTP rejections); `hardBounced` and
  * `softBounced` keep each kind separate. `delivered` is derived as
- * `sent - bounced`, clamped at 0. `opened` and `clicked` count distinct
- * recipients who loaded the tracking pixel or clicked a tracked link.
+ * `sent - (bounced - syncBounced)`, clamped at 0. `feedbackTracked` is true
+ * when the Campaign's sending connection can report asynchronous bounces and
+ * complaints (native API/SES connections, or SMTP with an IMAP bounce mailbox
+ * or signed feedback webhook). `opened` and `clicked` count distinct recipients
+ * who loaded the tracking pixel or clicked a tracked link.
  * `opensInflatedByPrivacyProtection` is true because Apple Mail Privacy
  * Protection and similar email proxies pre-fetch tracking pixels, inflating
  * reported opens beyond confirmed human opens. `links` lists per-link click
@@ -20,6 +25,7 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   "CampaignReport"
 )({
   sent: Count,
+  failed: Count,
   delivered: Count,
   bounced: Count,
   hardBounced: Count,
@@ -28,6 +34,7 @@ export class CampaignReport extends Schema.Class<CampaignReport>(
   unsubscribed: Count,
   opened: Count,
   clicked: Count,
+  feedbackTracked: Schema.Boolean,
   opensInflatedByPrivacyProtection: Schema.Boolean,
   links: Schema.Array(CampaignLinkClick),
 }) {}

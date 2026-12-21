@@ -29,6 +29,7 @@ export type TokenPurpose =
   | "sendgrid-notifications"
   | "incoming-webhook"
   | "smtp-bounce"
+  | "smtp-notifications"
   | "smtp-verp"
   | "track-open"
   | "track-click";

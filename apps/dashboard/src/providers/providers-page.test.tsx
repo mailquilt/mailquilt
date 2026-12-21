@@ -30,6 +30,7 @@ const POSTMARK = {
   name: "Postmark",
   provider: "smtp",
   signsIn: true,
+  webhookConfigured: false,
   emailsPerMinute: null,
   defaultForCampaigns: false,
   defaultForTransactional: false,

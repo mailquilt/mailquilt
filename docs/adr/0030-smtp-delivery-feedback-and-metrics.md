@@ -10,7 +10,10 @@ All three channels emit the same `ProviderFeedback` values into `DeliveryFeedbac
    - RFC 3463 enhanced status codes anchored immediately after a 3-digit `5xx` code (so IPv4 addresses or numbers in free text never match): `5.1.1`, `5.1.2`, `5.1.3`, `5.1.6`, and `5.1.10` classify as `hard-bounce`; `5.2.2` and `5.3.1` (mailbox/system full) classify as `soft-bounce`; `5.7.x` policy, authentication, and relay refusals stay plain `SendFailed` so sender or relay misconfiguration is never blamed on the recipient address or turned into an unremovable bounce Suppression.
    - When no RFC 3463 enhanced status code is present on `RCPT TO`, only explicit allowlisted recipient-invalid phrases (e.g. `user unknown`, `mailbox unavailable`, `no such user`) on `550`/`551`/`553` classify as `hard-bounce` and explicit recipient-mailbox quota phrases on `550`/`552` classify as `soft-bounce`; any policy, sender, relay, message-size, or ambiguous refusal stays plain `SendFailed`.
 2. **IMAP bounce and ARF complaint mailbox polling.** _(Shipped in PR 2.)_ An optional per-connection IMAP mailbox is polled on a schedule for RFC 3464 Delivery Status Notifications (DSN) and RFC 5965 Abuse Feedback Reporting Format (ARF) messages. The client is zero-dependency and Bun 1.5 AOT-safe ([ADR 0029](0029-mailquilt-runs-on-bun-1-5-aot.md)), connects through `OutboundGuard` ([ADR 0010](0010-outbound-connections-go-to-the-address-the-guard-checked.md)) with explicit SNI and TLS 1.2 minimum, opens folders read-only via `EXAMINE`, and issues bounded `BODY.PEEK` fetches so mailboxes are never mutated destructively and oversized messages cannot exhaust memory.
-3. **Optional signed inbound SMTP feedback webhook (`POST /api/webhooks/smtp`).** _(Planned for PR 3.)_ Follows the signed-token URL pattern from [ADR 0019](0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md) so external MTAs (for example Postal, Stalwart, KumoMTA, Postfix, Exim, or Haraka bounce processors) or relay pipelines can push parsed bounce and complaint feedback directly into Mailquilt without polling.
+3. **Optional signed inbound SMTP feedback webhook (`POST /api/webhooks/smtp`).** _(Shipped in PR 3.)_ Follows the signed-token URL pattern from [ADR 0019](0019-a-provider-webhook-url-carries-a-signed-token-naming-its-connection.md) so external MTAs (for example Postal, Stalwart, KumoMTA, Postfix, Exim, or Haraka bounce processors) or relay pipelines can push parsed bounce and complaint feedback directly into Mailquilt without polling:
+   - The URL carries a signed token (`purpose: "smtp-notifications"`) naming `(organizationId, providerConnectionId)`.
+   - Each SMTP connection stores an optional write-only HMAC-SHA-256 signing secret sealed under row-bound AES-256-GCM with AAD `provider_connections_smtp_webhook:<orgId>:<connId>` (separate from SMTP login credentials, so unauthenticated SMTP relays with `credentials: null` can still enable feedback webhooks).
+   - Every request is capped at 256 KiB (`413` if exceeded), verified in constant time over `${timestamp}.${rawBody}` using `X-Mailquilt-Timestamp` (±15-minute skew window) and `X-Mailquilt-Signature` (`v1=` prefix optional, 64 hex chars), accepts 1–100 events (single event, top-level array, or `{ events: [...] }`), and deduplicates each event under `smtp-webhook:<providerConnectionId>:<eventId>` for 24 hours.
 
 ## Three-tier message correlation
 
@@ -39,6 +42,13 @@ A synchronous 5xx rejection happens before the SMTP server accepts the message, 
 
 Automations pass synchronous bounce metadata to `recordSendStepFailed`, Transactional Messages pass `syncBounce` to `recordFailed`, and double opt-in confirmations record synchronous bounces via `Confirmations.recordSyncBounce`.
 
+## Connection-level feedback capability and honest reporting
+
+_(Shipped in PR 3.)_
+
+- **Sample-first sending** is gated per Provider Connection (`isFeedbackCapableConnection`) rather than solely by provider name: Amazon SES, Mailgun, Postmark, and SendGrid always qualify, and SMTP connections qualify once either an IMAP bounce mailbox or a signed feedback webhook signing secret is configured. This gate is enforced in Campaign `create`, `update`, and `startSending`.
+- **`CampaignReport`** exposes `failed` (synchronous failure count) and `feedbackTracked` (stamped at `startSending`; stays `false` on plain SMTP even when synchronous 5xx failures occur, unless asynchronous feedback was configured or asynchronous bounces/complaints arrived).
+
 ## Considered Options
 
 - **Require a separate `BOUNCE_DOMAIN` and dedicated SMTP listener (ADR 0021 pattern):** works only when operators control DNS and inbound port 25 on a dedicated domain, which rules out most self-hosted Docker installs and conflicts with customer SPF alignment.
@@ -50,7 +60,7 @@ Automations pass synchronous bounce metadata to `recordSendStepFailed`, Transact
 ## Consequences
 
 - `Provider<Settings, ExtraError = never>.send` fails with `SendFailed | SendDeferred | ExtraError`; only `SmtpProvider` specializes `ExtraError = SendBounced`, and `sendThrough` unifies the error union. Non-batch paths (test emails, System Mailer) unwrap `SendBounced` to its inner `SendFailed`.
-- Adding `"smtp-bounce"` and `"smtp-verp"` to `TokenPurpose` keeps SMTP feedback header and VERP tokens cryptographically isolated from unsubscribe, tracking, and webhook URL tokens ([ADR 0016](0016-links-in-emails-carry-tokens-signed-with-keys-derived-from-encryption-keys.md)).
+- Adding `"smtp-bounce"`, `"smtp-notifications"`, and `"smtp-verp"` to `TokenPurpose` keeps SMTP feedback header, webhook URL, and VERP tokens cryptographically isolated from unsubscribe, tracking, and other webhook URL tokens ([ADR 0016](0016-links-in-emails-carry-tokens-signed-with-keys-derived-from-encryption-keys.md)).
 - Removing a key version from `ENCRYPTION_KEYS` invalidates `X-Mailquilt-Feedback` and VERP tokens signed with that version, falling back to `Message-ID` correlation for still-stored messages.
 - **Honest limitations:**
   - Hosted ESPs and managed SMTP relays frequently rewrite `Return-Path`, stripping VERP addresses. Native API adapters (SES, Mailgun, Postmark, SendGrid) remain first-class for those providers.

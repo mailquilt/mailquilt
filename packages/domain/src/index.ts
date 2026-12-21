@@ -120,6 +120,7 @@ export {
   formatComplaintRate,
   formatHardBounceRate,
   isAutoPauseReason,
+  isFeedbackCapableConnection,
   isFeedbackCapableProvider,
   SAMPLE_FIRST_MAX_SIZE,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -721,6 +722,10 @@ export type { ProviderConnection } from "./provider-connection-schema.ts";
 export { SesConnection } from "./ses-connection.ts";
 
 export { SmtpConnection } from "./smtp-connection.ts";
+
+export { SmtpNotificationsUrl } from "./smtp-notifications-url.ts";
+
+export { SmtpWebhookSigningSecretInput } from "./smtp-webhook.ts";
 
 export {
   DEFAULT_IMAP_FOLDER,

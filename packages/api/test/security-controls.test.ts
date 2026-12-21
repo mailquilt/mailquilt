@@ -173,6 +173,39 @@ layer(TestApp, { timeout: "2 minutes" })(
             "RecentSignInRequired"
           );
 
+          const saveSmtpWebhookSecretErr =
+            yield* twoFactor.client.providerConnections
+              .saveSmtpWebhookSecret({
+                params: {
+                  organizationId: organization.id,
+                  providerConnectionId: connection.id,
+                },
+                payload: {
+                  signingSecret: Redacted.make("smtp-webhook-test-secret-1234"),
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(
+            saveSmtpWebhookSecretErr._tag,
+            "RecentSignInRequired"
+          );
+
+          const removeSmtpWebhookSecretErr =
+            yield* twoFactor.client.providerConnections
+              .removeSmtpWebhookSecret({
+                params: {
+                  organizationId: organization.id,
+                  providerConnectionId: connection.id,
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(
+            removeSmtpWebhookSecretErr._tag,
+            "RecentSignInRequired"
+          );
+
           const inviteErr = yield* twoFactor.client.invitations
             .create({
               params: { organizationId: organization.id },

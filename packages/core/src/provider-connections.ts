@@ -25,6 +25,7 @@ import type {
   SendGridWebhookSetupResult,
   SesAccount,
   SesCredentials,
+  SmtpConnection,
   SmtpCredentials,
   SmtpServer,
   StoredMailgunCredentials,
@@ -411,6 +412,42 @@ export class ProviderConnections extends Context.Service<
       id: ProviderConnectionId
     ) => Effect.Effect<
       ProviderConnectionWithCredentials,
+      ProviderConnectionNotFound | CredentialsUnreadable,
+      CurrentOrganization
+    >;
+    /**
+     * Saves (or replaces) an SMTP connection's sealed webhook signing secret
+     * and marks its signed feedback webhook as configured, rechecking acting
+     * admin/owner under lock.
+     */
+    readonly saveSmtpWebhookSecret: (
+      id: ProviderConnectionId,
+      signingSecret: Redacted.Redacted<string>
+    ) => Effect.Effect<
+      SmtpConnection,
+      ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Removes an SMTP connection's sealed webhook signing secret and marks its
+     * signed feedback webhook as unconfigured, rechecking acting admin/owner
+     * under lock.
+     */
+    readonly removeSmtpWebhookSecret: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<
+      SmtpConnection,
+      ProviderConnectionNotFound | OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /**
+     * Opens an SMTP connection's sealed webhook signing secret in the current
+     * Organization, returning `None` if no webhook secret is configured.
+     */
+    readonly withSmtpWebhookSecret: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<
+      Option.Option<Redacted.Redacted<string>>,
       ProviderConnectionNotFound | CredentialsUnreadable,
       CurrentOrganization
     >;
@@ -1823,6 +1860,68 @@ export const saveSendGridWebhookPublicKey = (
           );
 
         const summary = `Saved SendGrid Event Webhook verification key for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+/**
+ * Saves (or rotates) an SMTP Provider Connection's signed feedback webhook
+ * signing secret and marks its feedback webhook as configured.
+ */
+export const saveSmtpWebhookSigningSecret = (
+  id: ProviderConnectionId,
+  signingSecret: Redacted.Redacted<string>
+) =>
+  Effect.gen(function* saveSmtpSecret() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* saveSecretAndRecord() {
+        const saved = yield* connections.saveSmtpWebhookSecret(
+          id,
+          signingSecret
+        );
+
+        const summary = `Saved SMTP feedback webhook signing secret for "${saved.name}".`;
+        yield* recordSecurityEvent("provider_connection_updated", summary);
+
+        return { detail: summary, updated: saved };
+      })
+    );
+
+    yield* notifyOrganizationOwners({
+      action: "Provider connection updated",
+      detail,
+    });
+
+    return updated;
+  });
+
+/**
+ * Removes an SMTP Provider Connection's signed feedback webhook signing secret
+ * and marks its feedback webhook as unconfigured.
+ */
+export const removeSmtpWebhookSigningSecret = (id: ProviderConnectionId) =>
+  Effect.gen(function* removeSmtpSecret() {
+    yield* checkRecentSignIn;
+    const connections = yield* ProviderConnections;
+
+    const { detail, updated } = yield* withSecurityEventTransaction(
+      Effect.gen(function* removeSecretAndRecord() {
+        const saved = yield* connections.removeSmtpWebhookSecret(id);
+
+        const summary = `Removed SMTP feedback webhook signing secret for "${saved.name}".`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 
         return { detail: summary, updated: saved };

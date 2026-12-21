@@ -1127,6 +1127,33 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.smtpNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            signingSecret: Redacted.make("test-aaaa-aaaa-aaaa"),
+          },
+        }),
+      role: "admin",
+    },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.removeSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
   "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
     {
       call: (client, { organizationId }) =>

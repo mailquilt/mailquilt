@@ -232,6 +232,7 @@ describe("List double opt-in and signup form pages", () => {
               name: "Postmark",
               provider: "smtp",
               signsIn: true,
+              webhookConfigured: false,
               smtp: {
                 host: "smtp.postmarkapp.com",
                 port: 587,
@@ -399,6 +400,7 @@ describe("List double opt-in and signup form pages", () => {
               name: "Postmark",
               provider: "smtp",
               signsIn: true,
+              webhookConfigured: false,
               smtp: {
                 host: "smtp.postmarkapp.com",
                 port: 587,

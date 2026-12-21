@@ -93,6 +93,7 @@ const smtpConnection = (
       provider: "smtp",
       signsIn: true,
       smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      webhookConfigured: false,
     }),
     credentials: Option.some({
       password: Redacted.make(`pass-${id}`),
@@ -190,6 +191,8 @@ describe(sendConfirmationEmail, () => {
           makeCampaignDefault: unused,
           makeTransactionalDefault: unused,
           remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
           update: unused,
@@ -203,6 +206,7 @@ describe(sendConfirmationEmail, () => {
               ? Effect.fail(new ProviderConnectionNotFound())
               : Effect.succeed(found);
           },
+          withSmtpWebhookSecret: unused,
         });
 
         const smtpLayer = Layer.succeed(SmtpProvider, {
@@ -283,6 +287,8 @@ describe(sendConfirmationEmail, () => {
           makeCampaignDefault: unused,
           makeTransactionalDefault: unused,
           remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
           update: unused,
@@ -291,6 +297,7 @@ describe(sendConfirmationEmail, () => {
           updateSendGridWebhookConfig: unused,
           withCredentials: () =>
             Effect.succeed(smtpConnection(CONN_A, "old@acme.example", 60)),
+          withSmtpWebhookSecret: unused,
         });
 
         const smtpLayer = Layer.succeed(SmtpProvider, {
@@ -364,6 +371,8 @@ describe(sendConfirmationEmail, () => {
           makeCampaignDefault: unused,
           makeTransactionalDefault: unused,
           remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
           update: unused,
@@ -371,6 +380,7 @@ describe(sendConfirmationEmail, () => {
           updatePostmarkWebhookConfig: unused,
           updateSendGridWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
+          withSmtpWebhookSecret: unused,
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
@@ -435,6 +445,8 @@ describe(sendConfirmationEmail, () => {
           makeCampaignDefault: unused,
           makeTransactionalDefault: unused,
           remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
           update: unused,
@@ -442,6 +454,7 @@ describe(sendConfirmationEmail, () => {
           updatePostmarkWebhookConfig: unused,
           updateSendGridWebhookConfig: unused,
           withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
+          withSmtpWebhookSecret: unused,
         });
 
         const sesLayer = Layer.succeed(SesProvider, {
@@ -509,6 +522,7 @@ const SMTP_CONNECTION = Schema.decodeUnknownSync(SmtpConnection)({
     port: 587,
     security: "starttls",
   },
+  webhookConfigured: false,
 });
 
 const captureWarnings = () => {

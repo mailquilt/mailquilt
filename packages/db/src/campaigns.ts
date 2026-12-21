@@ -31,7 +31,7 @@ import {
   duplicateCampaignSubject,
   evaluateDeliveryHealth,
   evaluateSampleHealth,
-  isFeedbackCapableProvider,
+  isFeedbackCapableConnection,
   ListIdSchema,
   newCampaignId,
   normalizeSenderName,
@@ -72,6 +72,7 @@ import {
   organizations,
   providerConnections,
   segments as segmentsTable,
+  smtpBounceMailboxes,
 } from "./schema.ts";
 import {
   campaignRecipientsSql,
@@ -288,23 +289,41 @@ const sampleHealthOf = (
   });
 };
 
-const isFeedbackCapable = (provider: string) =>
-  (provider === "smtp" ||
-    provider === "ses" ||
-    provider === "mailgun" ||
-    provider === "postmark" ||
-    provider === "sendgrid") &&
-  isFeedbackCapableProvider(provider);
+const connectionSupportsFeedback = (connection: {
+  readonly hasBounceMailbox: boolean;
+  readonly provider: string;
+  readonly smtpWebhookConfigured: boolean;
+}) => {
+  if (connection.provider === "smtp") {
+    return isFeedbackCapableConnection({
+      bounceMailbox: connection.hasBounceMailbox ? {} : null,
+      provider: "smtp",
+      webhookConfigured: connection.smtpWebhookConfigured,
+    });
+  }
 
-const draftColumns = (draft: typeof CampaignDraft.Type, provider: string) => ({
+  if (
+    connection.provider === "ses" ||
+    connection.provider === "mailgun" ||
+    connection.provider === "postmark" ||
+    connection.provider === "sendgrid"
+  ) {
+    return isFeedbackCapableConnection({ provider: connection.provider });
+  }
+
+  return false;
+};
+
+const draftColumns = (
+  draft: typeof CampaignDraft.Type,
+  feedbackCapable: boolean
+) => ({
   fromEmail: draft.from.email,
   fromName: normalizeSenderName(draft.from.name),
   html: draft.html,
   providerConnectionId: draft.providerConnectionId,
   replyTo: draft.replyTo ?? null,
-  sampleFirst: isFeedbackCapable(provider)
-    ? (draft.sampleFirst ?? false)
-    : false,
+  sampleFirst: feedbackCapable ? (draft.sampleFirst ?? false) : false,
   subject: draft.subject,
   trackClicks: draft.trackClicks ?? false,
   trackOpens: draft.trackOpens ?? false,
@@ -536,8 +555,14 @@ const requireConnection = (
 ) =>
   db
     .select({
+      hasBounceMailbox: sql<boolean>`exists (
+        select 1 from ${smtpBounceMailboxes}
+        where ${smtpBounceMailboxes.organizationId} = ${providerConnections.organizationId}
+          and ${smtpBounceMailboxes.providerConnectionId} = ${providerConnections.id}
+      )`,
       id: providerConnections.id,
       provider: providerConnections.provider,
+      smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
     })
     .from(providerConnections)
     .where(
@@ -885,7 +910,10 @@ export const CampaignsLive = Layer.effect(
                 yield* db
                   .insert(campaigns)
                   .values({
-                    ...draftColumns(draft, connection.provider),
+                    ...draftColumns(
+                      draft,
+                      connectionSupportsFeedback(connection)
+                    ),
                     id,
                     organizationId: organization,
                   })
@@ -1130,9 +1158,14 @@ export const CampaignsLive = Layer.effect(
               bounced: campaignTotals.bounced,
               clicked: campaignTotals.clicked,
               complained: campaignTotals.complained,
+              connectionProvider: providerConnections.provider,
+              feedbackTracked: campaigns.feedbackTracked,
               hardBounced: campaignTotals.hardBounced,
+              hasBounceMailbox: sql<boolean>`${smtpBounceMailboxes.providerConnectionId} is not null`,
               opened: campaignTotals.opened,
+              recipientsFailed: campaigns.recipientsFailed,
               sent: campaignTotals.sent,
+              smtpWebhookConfigured: sql<boolean>`coalesce(${providerConnections.smtpWebhookSecret} is not null, false)`,
               softBounced: campaignTotals.softBounced,
               syncBounced: campaignTotals.syncBounced,
               unsubscribed: campaignTotals.unsubscribed,
@@ -1143,6 +1176,29 @@ export const CampaignsLive = Layer.effect(
               and(
                 eq(campaignTotals.organizationId, campaigns.organizationId),
                 eq(campaignTotals.campaignId, campaigns.id)
+              )
+            )
+            .leftJoin(
+              providerConnections,
+              and(
+                eq(
+                  providerConnections.organizationId,
+                  campaigns.organizationId
+                ),
+                eq(providerConnections.id, campaigns.providerConnectionId)
+              )
+            )
+            .leftJoin(
+              smtpBounceMailboxes,
+              and(
+                eq(
+                  smtpBounceMailboxes.organizationId,
+                  campaigns.organizationId
+                ),
+                eq(
+                  smtpBounceMailboxes.providerConnectionId,
+                  campaigns.providerConnectionId
+                )
               )
             )
             .where(inOrganization(organization, id))
@@ -1175,13 +1231,29 @@ export const CampaignsLive = Layer.effect(
           const sent = row.sent ?? 0;
           const bounced = row.bounced ?? 0;
           const syncBounced = row.syncBounced ?? 0;
+          const complained = row.complained ?? 0;
           const asyncBounced = Math.max(0, bounced - syncBounced);
+
+          const currentConnectionCapable =
+            row.connectionProvider !== null &&
+            connectionSupportsFeedback({
+              hasBounceMailbox: row.hasBounceMailbox,
+              provider: row.connectionProvider,
+              smtpWebhookConfigured: row.smtpWebhookConfigured,
+            });
+
+          const feedbackTracked =
+            (row.feedbackTracked ?? currentConnectionCapable) ||
+            bounced > syncBounced ||
+            complained > 0;
 
           return yield* decodeReport({
             bounced,
             clicked: row.clicked ?? 0,
-            complained: row.complained ?? 0,
+            complained,
             delivered: Math.max(0, sent - asyncBounced),
+            failed: row.recipientsFailed,
+            feedbackTracked,
             hardBounced: row.hardBounced ?? 0,
             links,
             opened: row.opened ?? 0,
@@ -2364,8 +2436,14 @@ export const CampaignsLive = Layer.effect(
 
               const [connection] = yield* db
                 .select({
+                  hasBounceMailbox: sql<boolean>`exists (
+                    select 1 from ${smtpBounceMailboxes}
+                    where ${smtpBounceMailboxes.organizationId} = ${providerConnections.organizationId}
+                      and ${smtpBounceMailboxes.providerConnectionId} = ${providerConnections.id}
+                  )`,
                   id: providerConnections.id,
                   provider: providerConnections.provider,
+                  smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
                 })
                 .from(providerConnections)
                 .where(
@@ -2389,8 +2467,11 @@ export const CampaignsLive = Layer.effect(
                 return yield* new PostalAddressRequired();
               }
 
+              const connectionFeedbackCapable =
+                connectionSupportsFeedback(connection);
+
               const useSampleFirst =
-                started.sampleFirst && isFeedbackCapable(connection.provider);
+                started.sampleFirst && connectionFeedbackCapable;
 
               const recipientsQuery = yield* loadCampaignRecipientsSql(
                 db,
@@ -2505,8 +2586,10 @@ export const CampaignsLive = Layer.effect(
               yield* db
                 .update(campaigns)
                 .set({
+                  feedbackTracked: connectionFeedbackCapable,
                   nextDispatchBatch: initialWindowCount,
                   recipientsTotal: recipients,
+                  sampleFirst: useSampleFirst,
                   sampleSize,
                 })
                 .where(inOrganization(organization, id))
@@ -2672,7 +2755,10 @@ export const CampaignsLive = Layer.effect(
               const [row] = yield* db
                 .update(campaigns)
                 .set({
-                  ...draftColumns(draft, connection.provider),
+                  ...draftColumns(
+                    draft,
+                    connectionSupportsFeedback(connection)
+                  ),
                   updatedAt: sql`now()`,
                 })
                 .where(
