@@ -16,6 +16,7 @@ import {
   ListBulletsIcon,
   ListIcon,
   MegaphoneIcon,
+  PaperPlaneTiltIcon,
   SidebarSimpleIcon,
   UsersIcon,
 } from "../icons/icons.tsx";
@@ -132,6 +133,11 @@ const NAV: readonly {
         href: "/templates",
         icon: LayoutIcon,
         label: "Templates",
+      },
+      {
+        href: "/transactional",
+        icon: PaperPlaneTiltIcon,
+        label: "Transactional",
       },
     ],
     label: "Send",

@@ -52,6 +52,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["automations.publish", requireScope("automations:write")],
   ["automations.remove", requireScope("automations:write")],
   ["automations.resume", requireScope("automations:write")],
+  ["automations.testSend", requireScope("automations:write")],
   ["automations.update", requireScope("automations:write")],
   ["campaigns.cancel", requireScope("campaigns:write")],
   ["campaigns.cancelSchedule", requireScope("campaigns:write")],
@@ -165,6 +166,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "incomingWebhooks.create",
   "incomingWebhooks.get",
   "incomingWebhooks.list",
+  "incomingWebhooks.listDeliveries",
   "incomingWebhooks.listSamples",
   "incomingWebhooks.remove",
   "incomingWebhooks.rotateSecret",
@@ -369,6 +371,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping.",
       summary: "List Incoming Webhook captured samples",
+    },
+  ],
+  [
+    "incomingWebhooks.listDeliveries",
+    {
+      description:
+        "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies.",
+      summary: "List Incoming Webhook recent deliveries",
     },
   ],
   [
@@ -909,6 +919,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for the latest published version or a chosen `versionId`.",
       summary: "Get Automation per-step counts",
+    },
+  ],
+  [
+    "automations.testSend",
+    {
+      description:
+        "Sends a test copy of an Automation `send` step through its configured Provider Connection (or the Organization default). Defaults `to` to the signed-in user's email when called over a session, allows a custom recipient under the test-email rate limit (10 per 10 minutes), and honors optional overrides for unsaved builder edits.",
+      summary: "Send a test email for an Automation step",
     },
   ],
   [

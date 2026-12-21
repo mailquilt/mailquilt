@@ -1866,4 +1866,184 @@ describe("automation flowchart builder", () => {
 
     expect(reopenedHtml.value).toBe("<p>Welcome!</p>");
   });
+
+  it("restores focus when closing Send test and Copy template dialogs and renders repeated sends in output", async () => {
+    let sendCount = 0;
+
+    const warnSpy = vi.spyOn(console, "warn");
+
+    try {
+      server.use(
+        ...commonHandlers(),
+        http.get(
+          `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+          () => HttpResponse.json(ACTIVE_AUTOMATION)
+        ),
+        http.post(
+          `*/api/organizations/:organizationId/automations/${AUT_ID}/test-send`,
+          () => {
+            sendCount += 1;
+
+            return HttpResponse.json({ messageId: `msg_test_${sendCount}` });
+          }
+        )
+      );
+
+      renderWithOrganizations(
+        <AutomationDetailPage
+          automationId={AUT_ID}
+          onSearchChange={() => {}}
+          organization={organization}
+          search={{}}
+        />
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: /^Send email.*Welcome to Fernhill Coffee/u,
+        })
+      );
+
+      const inspector = await screen.findByRole("complementary", {
+        name: "Send email step inspector",
+      });
+
+      const copyTemplateBtn = within(inspector).getByRole("button", {
+        name: "Copy template",
+      });
+
+      copyTemplateBtn.focus();
+      fireEvent.click(copyTemplateBtn);
+
+      const templateDialog = await screen.findByRole("dialog", {
+        name: "Copy from template",
+      });
+
+      fireEvent.click(
+        within(templateDialog).getByRole("button", { name: "Close" })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Copy from template" })
+        ).toBeNull();
+        expect(document.activeElement).toBe(copyTemplateBtn);
+      });
+
+      const sendTestBtn = within(inspector).getByRole("button", {
+        name: "Send test",
+      });
+
+      sendTestBtn.focus();
+      fireEvent.click(sendTestBtn);
+
+      const testDialog = await screen.findByRole("dialog", {
+        name: "Send test email",
+      });
+
+      fireEvent.click(
+        within(testDialog).getByRole("button", { name: "Send test" })
+      );
+
+      const firstMessage = await within(testDialog).findByText(/msg_test_1/u);
+      const firstStatus = firstMessage.closest("output");
+
+      const firstOutcome = {
+        tagName: firstStatus?.tagName ?? null,
+        text: firstStatus?.textContent ?? null,
+      };
+
+      const recipientInput =
+        within(testDialog).getByLabelText("Recipient email");
+
+      fireEvent.change(recipientInput, {
+        target: { value: "second@example.com" },
+      });
+
+      const clearedAfterEdit = within(testDialog).queryByRole("status");
+
+      fireEvent.click(
+        within(testDialog).getByRole("button", { name: "Send test" })
+      );
+
+      const secondMessage = await within(testDialog).findByText(/msg_test_2/u);
+      const secondStatus = secondMessage.closest("output");
+
+      fireEvent.click(
+        within(testDialog).getByRole("button", { name: "Close" })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Send test email" })
+        ).toBeNull();
+        expect(document.activeElement).toBe(sendTestBtn);
+      });
+
+      const labelWarnings = warnSpy.mock.calls
+        .map((args) => args.map(String).join(" "))
+        .filter((line) => /accessible|label/iu.test(line));
+
+      expect({
+        clearedAfterEdit,
+        firstTag: firstOutcome.tagName,
+        firstText: firstOutcome.text?.includes("msg_test_1"),
+        labelWarnings,
+        secondTag: secondStatus?.tagName ?? null,
+        secondText: secondStatus?.textContent?.includes("msg_test_2") ?? false,
+      }).toStrictEqual({
+        clearedAfterEdit: null,
+        firstTag: "OUTPUT",
+        firstText: true,
+        labelWarnings: [],
+        secondTag: "OUTPUT",
+        secondText: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("moves focus to the enabled sibling reorder button when moving a step to a boundary", async () => {
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*3 days/u })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    const moveUp = within(inspector).getByRole("button", {
+      name: "Move step up",
+    });
+
+    const moveDown = within(inspector).getByRole("button", {
+      name: "Move step down",
+    });
+
+    moveUp.focus();
+    fireEvent.click(moveUp);
+
+    await waitFor(() => {
+      expect(moveUp.hasAttribute("disabled")).toBeTruthy();
+      expect(document.activeElement).toBe(moveDown);
+    });
+  });
 });

@@ -6,7 +6,8 @@ import type {
   StepId,
 } from "@repo/domain";
 import { MAX_AUTOMATION_STEPS } from "@repo/domain";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
 import {
@@ -193,6 +194,124 @@ const StepPickerList = ({
   );
 };
 
+const VIEWPORT_EDGE_MARGIN_PX = 16;
+const MIN_PICKER_HEIGHT_PX = 160;
+const POPOVER_OFFSET_PX = 4;
+const POPOVER_FALLBACK_WIDTH_PX = 320;
+
+const DesktopPickerPopover = ({
+  children,
+  className = "",
+  triggerRef,
+}: {
+  readonly children: React.ReactNode;
+  readonly className?: string;
+  readonly triggerRef: React.RefObject<HTMLElement | null>;
+}) => {
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const [placement, setPlacement] = useState<"bottom" | "top">("bottom");
+
+  useLayoutEffect(() => {
+    const updatePosition = () => {
+      const trigger = triggerRef.current;
+      const popover = popoverRef.current;
+
+      if (trigger === null || popover === null) {
+        return;
+      }
+
+      const triggerRect = trigger.getBoundingClientRect();
+      const popoverHeight = popover.scrollHeight || 380;
+      const popoverWidth = popover.offsetWidth || POPOVER_FALLBACK_WIDTH_PX;
+
+      const spaceBelow =
+        window.innerHeight - triggerRect.bottom - VIEWPORT_EDGE_MARGIN_PX;
+
+      const spaceAbove = triggerRect.top - VIEWPORT_EDGE_MARGIN_PX;
+
+      const nextPlacement =
+        spaceBelow < popoverHeight && spaceAbove > spaceBelow
+          ? "top"
+          : "bottom";
+
+      const available = Math.max(
+        0,
+        (nextPlacement === "top" ? spaceAbove : spaceBelow) - POPOVER_OFFSET_PX
+      );
+
+      const maxHeight =
+        available >= MIN_PICKER_HEIGHT_PX
+          ? Math.floor(available)
+          : Math.max(80, Math.floor(available));
+
+      const rawLeft =
+        triggerRect.left + triggerRect.width / 2 - popoverWidth / 2;
+
+      const maxLeft = Math.max(
+        VIEWPORT_EDGE_MARGIN_PX,
+        window.innerWidth - popoverWidth - VIEWPORT_EDGE_MARGIN_PX
+      );
+
+      const clampedLeft = Math.max(
+        VIEWPORT_EDGE_MARGIN_PX,
+        Math.min(rawLeft, maxLeft)
+      );
+
+      popover.style.setProperty(
+        "--mq-picker-left",
+        `${Math.round(clampedLeft)}px`
+      );
+      popover.style.setProperty("--mq-picker-max-height", `${maxHeight}px`);
+
+      if (nextPlacement === "top") {
+        const bottomOffset = Math.max(
+          VIEWPORT_EDGE_MARGIN_PX,
+          Math.round(window.innerHeight - triggerRect.top + POPOVER_OFFSET_PX)
+        );
+
+        popover.style.setProperty("--mq-picker-top", "auto");
+        popover.style.setProperty("--mq-picker-bottom", `${bottomOffset}px`);
+      } else {
+        const topOffset = Math.max(
+          VIEWPORT_EDGE_MARGIN_PX,
+          Math.round(triggerRect.bottom + POPOVER_OFFSET_PX)
+        );
+
+        popover.style.setProperty("--mq-picker-top", `${topOffset}px`);
+        popover.style.setProperty("--mq-picker-bottom", "auto");
+      }
+
+      setPlacement((prev) => (prev === nextPlacement ? prev : nextPlacement));
+    };
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, { capture: true });
+
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, { capture: true });
+    };
+  }, [triggerRef]);
+
+  return createPortal(
+    <div
+      aria-label="Add step"
+      className={`mq-picker-popover hidden sm:block ${className}`.trim()}
+      data-placement={placement}
+      ref={popoverRef}
+      role="menu"
+    >
+      <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
+        Add a step
+      </div>
+      {children}
+    </div>,
+    document.body
+  );
+};
+
 const SeamInsertion = ({
   activeSlotKey,
   atStepLimit,
@@ -239,45 +358,40 @@ const SeamInsertion = ({
       className={`relative flex flex-col items-center ${isOpen ? "z-20" : ""}`}
     >
       <div className="mq-seam-line" />
-      <button
-        aria-expanded={isOpen}
-        aria-haspopup="menu"
-        aria-label={label}
-        className="mq-seam-add-btn"
-        disabled={atStepLimit}
-        onClick={() => {
-          if (isOpen) {
-            onPickerClose();
-          } else {
-            onPickerOpen(slot, label, buttonRef.current);
+      <div className="relative inline-flex">
+        <button
+          aria-expanded={isOpen}
+          aria-haspopup="menu"
+          aria-label={label}
+          className="mq-seam-add-btn"
+          disabled={atStepLimit}
+          onClick={() => {
+            if (isOpen) {
+              onPickerClose();
+            } else {
+              onPickerOpen(slot, label, buttonRef.current);
+            }
+          }}
+          ref={buttonRef}
+          title={
+            atStepLimit
+              ? `Maximum of ${MAX_AUTOMATION_STEPS} steps reached`
+              : label
           }
-        }}
-        ref={buttonRef}
-        title={
-          atStepLimit
-            ? `Maximum of ${MAX_AUTOMATION_STEPS} steps reached`
-            : label
-        }
-        type="button"
-      >
-        <PlusIcon aria-hidden="true" className="size-4" />
-      </button>
-
-      {isOpen ? (
-        <div
-          aria-label="Add step"
-          className="mq-picker-popover hidden sm:block"
-          role="menu"
+          type="button"
         >
-          <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
-            Add a step
-          </div>
-          <StepPickerList
-            autoFocusFirst
-            onPick={(kind) => onStepPick(slot, kind)}
-          />
-        </div>
-      ) : null}
+          <PlusIcon aria-hidden="true" className="size-4" />
+        </button>
+
+        {isOpen ? (
+          <DesktopPickerPopover triggerRef={buttonRef}>
+            <StepPickerList
+              autoFocusFirst
+              onPick={(kind) => onStepPick(slot, kind)}
+            />
+          </DesktopPickerPopover>
+        ) : null}
+      </div>
 
       {terminal ? null : <div className="mq-seam-line" />}
     </div>
@@ -705,6 +819,8 @@ const EmptyFlowSlot = ({
   } | null;
   readonly readOnly: boolean;
 }) => {
+  const firstStepBtnRef = useRef<HTMLButtonElement>(null);
+
   if (readOnly) {
     return (
       <p className="mt-6 text-sm text-kumo-subtle">
@@ -725,33 +841,32 @@ const EmptyFlowSlot = ({
         <p className="max-w-[30ch] text-xs text-kumo-subtle">
           Choose what happens right after the trigger fires.
         </p>
-        <Button
-          aria-expanded={
-            openPicker !== null && openPicker.slot.kind === "entry"
-          }
-          aria-haspopup="menu"
-          data-first-step-btn=""
-          icon={PlusIcon}
-          onClick={(event) => onOpenEntryPicker(event.currentTarget)}
-          size="sm"
-          type="button"
-          variant="primary"
-        >
-          Add step
-        </Button>
-
-        {openPicker !== null && openPicker.slot.kind === "entry" ? (
-          <div
-            aria-label="Add step"
-            className="mq-picker-popover hidden text-left sm:block"
-            role="menu"
+        <div className="relative z-20 inline-flex">
+          <Button
+            aria-expanded={
+              openPicker !== null && openPicker.slot.kind === "entry"
+            }
+            aria-haspopup="menu"
+            data-first-step-btn=""
+            icon={PlusIcon}
+            onClick={(event) => onOpenEntryPicker(event.currentTarget)}
+            ref={firstStepBtnRef}
+            size="sm"
+            type="button"
+            variant="primary"
           >
-            <div className="px-2.5 py-1.5 text-xs font-medium text-kumo-subtle">
-              Add a step
-            </div>
-            <StepPickerList autoFocusFirst onPick={onPickEntryKind} />
-          </div>
-        ) : null}
+            Add step
+          </Button>
+
+          {openPicker !== null && openPicker.slot.kind === "entry" ? (
+            <DesktopPickerPopover
+              className="text-left"
+              triggerRef={firstStepBtnRef}
+            >
+              <StepPickerList autoFocusFirst onPick={onPickEntryKind} />
+            </DesktopPickerPopover>
+          ) : null}
+        </div>
       </div>
     </>
   );
@@ -769,11 +884,12 @@ export const FlowchartCanvas = ({
   lookup,
   onInsertStep,
   onSelectTarget,
+  publishedEntryStepId,
+  publishedVersionNumber,
   readOnly,
   selectedTarget,
   status,
   stepCounts,
-  totalRuns,
 }: {
   readonly definition: AutomationDefinition;
   readonly issues: readonly DraftValidationIssue[];
@@ -787,11 +903,12 @@ export const FlowchartCanvas = ({
     target: InspectorTarget,
     triggerEl: HTMLElement | null
   ) => void;
+  readonly publishedEntryStepId?: StepId | null;
+  readonly publishedVersionNumber?: number;
   readonly readOnly: boolean;
   readonly selectedTarget: InspectorTarget | null;
   readonly status: AutomationStatus;
   readonly stepCounts: readonly AutomationStepCount[];
-  readonly totalRuns?: number;
 }) => {
   const [openPicker, setOpenPicker] = useState<{
     readonly label: string;
@@ -900,12 +1017,17 @@ export const FlowchartCanvas = ({
   const isTriggerSelected = selectedTarget?.kind === "trigger";
   const isPaused = status === "paused";
 
-  const entryCounts =
-    definition.entryStepId === null
-      ? undefined
-      : countsByStepId.get(definition.entryStepId);
+  const entryStepIdForCounts =
+    publishedEntryStepId === undefined
+      ? definition.entryStepId
+      : publishedEntryStepId;
 
-  const triggerEntered = totalRuns ?? entryCounts?.entered;
+  const entryCounts =
+    entryStepIdForCounts === null
+      ? undefined
+      : countsByStepId.get(entryStepIdForCounts);
+
+  const triggerEntered = entryCounts?.entered;
 
   const handlePickerOpen = (
     slot: InsertionSlot,
@@ -988,13 +1110,18 @@ export const FlowchartCanvas = ({
           </div>
 
           {triggerEntered === undefined ? null : (
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
               <span>
                 <strong className="font-medium text-kumo-strong">
                   {formatCount(triggerEntered)}
                 </strong>{" "}
                 entered
               </span>
+              {publishedVersionNumber === undefined ? null : (
+                <span className="inline-flex h-4.5 items-center rounded border border-kumo-line bg-kumo-base px-1.5 font-mono text-xs font-medium text-kumo-subtle">
+                  v{publishedVersionNumber}
+                </span>
+              )}
             </div>
           )}
         </button>

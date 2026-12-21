@@ -2849,5 +2849,191 @@ layer(TestApp, { timeout: "3 minutes" })(
           assert.strictEqual(oversizedResponse.status, 400);
         })
     );
+
+    test.effect(
+      "sends a test email for a Send step with default session email, custom recipient, overrides, and automations:write API key",
+      () =>
+        Effect.gen(function* verifyAutomationStepTestSend() {
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "auto-test-send.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const beforeCount = (yield* outbox.sent).length;
+          const appFetch = yield* AppFetch;
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_1",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Hi {{ email }}</p>",
+                    id: "send_1",
+                    nextStepId: null,
+                    subject: "Saved subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Test Send Flow",
+            },
+          });
+
+          const sentDefault = yield* client.automations.testSend({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              stepId: "send_1",
+            },
+          });
+
+          assert.isTrue(sentDefault.messageId.length > 0);
+
+          const sentCustom = yield* client.automations.testSend({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              html: "<p>Draft override</p>",
+              stepId: "send_1",
+              subject: "Override subject",
+              to: "custom@example.com",
+            },
+          });
+
+          assert.isTrue(sentCustom.messageId.length > 0);
+
+          const apiKey = yield* client.apiKeys.create({
+            params,
+            payload: {
+              name: "Automation test sender",
+              scopes: ["automations:write"],
+            },
+          });
+
+          const missingToRes = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/automations/${automation.id}/test-send`,
+              {
+                body: JSON.stringify({ stepId: "send_1" }),
+                headers: {
+                  authorization: `Bearer ${apiKey.token}`,
+                  "content-type": "application/json",
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(missingToRes.status, 422);
+
+          const keySendRes = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/automations/${automation.id}/test-send`,
+              {
+                body: JSON.stringify({
+                  stepId: "send_1",
+                  to: "apikey@example.com",
+                }),
+                headers: {
+                  authorization: `Bearer ${apiKey.token}`,
+                  "content-type": "application/json",
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(keySendRes.status, 200);
+
+          const recorded = (yield* outbox.sent).slice(beforeCount);
+
+          assert.strictEqual(recorded.length, 3);
+          assert.strictEqual(recorded[1]?.email.to, "custom@example.com");
+          assert.strictEqual(
+            recorded[1]?.email.subject,
+            "[Test] Override subject"
+          );
+          assert.strictEqual(recorded[2]?.email.to, "apikey@example.com");
+
+          const unsavedMissing = yield* client.automations
+            .testSend({
+              params: { ...params, automationId: automation.id },
+              payload: {
+                stepId: "send_unsaved",
+                to: "unsaved@example.com",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            unsavedMissing._tag,
+            "AutomationInvalidDefinition"
+          );
+
+          const nonSendStep = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 1, kind: "duration", unit: "hours" },
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Wait Only Flow",
+            },
+          });
+
+          const nonSendResult = yield* client.automations
+            .testSend({
+              params: { ...params, automationId: nonSendStep.id },
+              payload: {
+                fromEmail: `hello@${domain}`,
+                html: "<p>Should fail</p>",
+                stepId: "wait_1",
+                subject: "Should fail",
+                to: "unsaved@example.com",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(nonSendResult._tag, "AutomationInvalidDefinition");
+
+          const sentUnsaved = yield* client.automations.testSend({
+            params: { ...params, automationId: automation.id },
+            payload: {
+              fromEmail: `hello@${domain}`,
+              html: "<p>Unsaved step body</p>",
+              stepId: "send_unsaved",
+              subject: "Unsaved step subject",
+              to: "unsaved@example.com",
+            },
+          });
+
+          assert.isTrue(sentUnsaved.messageId.length > 0);
+
+          const afterUnsaved = (yield* outbox.sent).slice(beforeCount);
+          assert.strictEqual(afterUnsaved.length, 4);
+          assert.strictEqual(afterUnsaved[3]?.email.to, "unsaved@example.com");
+          assert.strictEqual(
+            afterUnsaved[3]?.email.subject,
+            "[Test] Unsaved step subject"
+          );
+        })
+    );
   }
 );

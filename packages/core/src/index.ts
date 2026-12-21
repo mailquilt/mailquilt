@@ -13,6 +13,7 @@ export {
   pauseAutomation,
   publishAutomation,
   resumeAutomation,
+  sendAutomationStepTest,
   updateAutomation,
 } from "./automations.ts";
 
@@ -681,6 +682,7 @@ export {
   getIncomingWebhook,
   IncomingWebhooks,
   listIncomingWebhooks,
+  listIncomingWebhookDeliveries,
   listIncomingWebhookSamples,
   pruneExpiredIncomingWebhookSamples,
   receiveIncomingWebhook,

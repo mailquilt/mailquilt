@@ -4,6 +4,7 @@ import {
   createIncomingWebhook,
   deleteIncomingWebhook,
   getIncomingWebhook,
+  listIncomingWebhookDeliveries,
   listIncomingWebhooks,
   listIncomingWebhookSamples,
   rotateIncomingWebhookSecret,
@@ -61,6 +62,12 @@ export const IncomingWebhooksHandlers = HttpApiBuilder.group(
       )
       .handle("listSamples", ({ params }) =>
         listIncomingWebhookSamples(params.webhookId).pipe(
+          asMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("listDeliveries", ({ params }) =>
+        listIncomingWebhookDeliveries(params.webhookId).pipe(
           asMemberOf(params.organizationId, "admin"),
           signedIn
         )

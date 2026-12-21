@@ -1,6 +1,7 @@
 import {
   CreateIncomingWebhookInput,
   IncomingWebhook,
+  IncomingWebhookDelivery,
   IncomingWebhookIdSchema,
   IncomingWebhookSample,
   RotateIncomingWebhookSecretInput,
@@ -160,6 +161,23 @@ export class IncomingWebhooksApi extends HttpApiGroup.make("incomingWebhooks")
         ],
         params: webhookParams,
         success: Schema.Array(IncomingWebhookSample),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "listDeliveries",
+      "/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          IncomingWebhookNotFoundError,
+          RateLimitedError,
+        ],
+        params: webhookParams,
+        success: Schema.Array(IncomingWebhookDelivery),
       }
     )
   ) {}

@@ -8,8 +8,10 @@ import {
   AutomationRunStep,
   AutomationStepCount,
   AutomationSummary,
+  AutomationTestSendRequest,
   AutomationVersionIdSchema,
   ContactSearch,
+  TestEmailSent,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -34,6 +36,7 @@ import {
   PostalAddressRequiredError,
   ProviderConnectionNotFoundError,
   RateLimitedError,
+  SendFailedError,
   SendingDomainNotReadyError,
   SendingDomainRequiredError,
   SignInRequiredError,
@@ -307,6 +310,32 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         params: automationParams,
         query: StepCountsQuery,
         success: Schema.Array(AutomationStepCount),
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "testSend",
+      "/organizations/:organizationId/automations/:automationId/test-send",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          OrganizationSuspendedError,
+          BillingAccountReadOnlyError,
+          InsufficientScopeError,
+          RateLimitedError,
+          AutomationNotFoundError,
+          AutomationInvalidDefinitionError,
+          ProviderConnectionNotFoundError,
+          SendingDomainRequiredError,
+          SendingDomainNotReadyError,
+          DnsLookupFailedError,
+          SendFailedError,
+        ],
+        params: automationParams,
+        payload: AutomationTestSendRequest,
+        success: TestEmailSent,
       }
     )
   ) {}

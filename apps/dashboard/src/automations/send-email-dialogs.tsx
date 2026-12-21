@@ -14,19 +14,22 @@ import type {
 import "@mailquilt/editor/react";
 import {
   campaignHtmlBytes,
+  MailAddress,
   MAX_CAMPAIGN_HTML_BYTES,
   MAX_TEMPLATE_CONTENT_BYTES,
   TemplateDocument,
   templateContentBytes,
 } from "@repo/domain";
 import type {
+  AutomationId,
   AutomationSendStep,
   ContactField,
   Organization,
   Template,
   TemplateId,
 } from "@repo/domain";
-import { Option, Schema } from "effect";
+import { useMutation } from "@tanstack/react-query";
+import { Option, Predicate, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -38,18 +41,23 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { callApi } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
 import { CampaignPreviewFrame } from "../campaigns/campaign-preview.tsx";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { useAccount } from "../layout/session-gates.tsx";
+import type { TemplateSearch } from "../templates/template-search.ts";
 import {
   listEditorImages,
   uploadEditorImage,
   useTemplatePage,
 } from "../templates/templates-api.ts";
+import { useTestSendAutomationStep } from "./automations-api.ts";
 
 const loadMailquiltEditor = () => import("@mailquilt/editor");
 
@@ -96,9 +104,9 @@ const sampleForField = (field: ContactField) => {
   return field.type === "boolean" ? "true" : field.name;
 };
 
-const EMPTY_TEMPLATE_SEARCH = {} as const;
 const MAX_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+const decodeRecipientEmail = Schema.decodeUnknownOption(MailAddress);
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -414,6 +422,8 @@ const TemplatePickerBody = ({
   onPick,
   onRetry,
   pickingId,
+  restoreFocusTo,
+  showPager,
   totalItems,
 }: {
   readonly filtered: readonly {
@@ -428,6 +438,8 @@ const TemplatePickerBody = ({
   readonly onPick: (templateId: TemplateId, templateName: string) => void;
   readonly onRetry: () => void;
   readonly pickingId: TemplateId | null;
+  readonly restoreFocusTo: React.RefObject<HTMLElement | null>;
+  readonly showPager: boolean;
   readonly totalItems: number;
 }) => {
   if (isPending) {
@@ -443,17 +455,26 @@ const TemplatePickerBody = ({
     return (
       <LoadFailed
         onRetry={onRetry}
+        restoreFocusTo={restoreFocusTo}
         retrying={isFetching}
         title="Templates didn’t load"
       />
     );
   }
 
+  if (totalItems === 0) {
+    return (
+      <p className="py-8 text-center text-sm text-kumo-subtle">
+        No templates yet. Create one under Templates to reuse it here.
+      </p>
+    );
+  }
+
   if (filtered.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-kumo-subtle">
-        {totalItems === 0
-          ? "No templates yet. Create one under Templates to reuse it here."
+        {showPager
+          ? "No templates on this page match that filter. Check other pages below."
           : "No templates match that filter."}
       </p>
     );
@@ -520,11 +541,11 @@ export const SendStepTemplatePickerDialog = ({
   readonly open: boolean;
   readonly organization: Organization;
 }) => {
-  const templates = useTemplatePage(organization.id, EMPTY_TEMPLATE_SEARCH);
+  const [search, setSearch] = useState<TemplateSearch>({});
+  const templates = useTemplatePage(organization.id, search, { enabled: open });
   const [query, setQuery] = useState("");
-  const [pickingId, setPickingId] = useState<TemplateId | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const dialogBodyRef = useRef<HTMLDivElement>(null);
 
   const templateList = templates.data?.templates;
 
@@ -543,24 +564,24 @@ export const SendStepTemplatePickerDialog = ({
     );
   }, [query, templateList]);
 
-  const handlePickTemplate = async (
-    templateId: TemplateId,
-    templateName: string
-  ) => {
-    if (pickingId !== null) {
-      return;
-    }
-
-    setPickingId(templateId);
-    setPickError(null);
-
-    try {
-      const full: Template = await callApi((client) =>
+  const pickTemplate = useMutation({
+    mutationFn: ({
+      templateId,
+    }: {
+      readonly templateId: TemplateId;
+      readonly templateName: string;
+    }) =>
+      callApi((client) =>
         client.templates.get({
           params: { organizationId: organization.id, templateId },
         })
-      );
-
+      ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "TemplateNotFound")) {
+        void templates.refetch();
+      }
+    },
+    onSuccess: (full: Template) => {
       let blocksDocument: BlocksDocument | null = null;
 
       if (full.format === "visual" && full.document !== null) {
@@ -571,7 +592,6 @@ export const SendStepTemplatePickerDialog = ({
         }
       }
 
-      setPickingId(null);
       onPicked({
         document: blocksDocument,
         html: full.html,
@@ -580,17 +600,45 @@ export const SendStepTemplatePickerDialog = ({
         text: full.text,
       });
       onOpenChange(false);
-    } catch {
-      setPickingId(null);
-      setPickError(
-        `Mailquilt couldn’t load "${templateName}". Check your connection, then try again.`
-      );
+    },
+  });
+
+  const handlePickTemplate = (templateId: TemplateId, templateName: string) => {
+    if (pickTemplate.isPending) {
+      return;
     }
+
+    pickTemplate.mutate({ templateId, templateName });
   };
+
+  const pickingId = pickTemplate.isPending
+    ? (pickTemplate.variables?.templateId ?? null)
+    : null;
+
+  const pickError =
+    pickTemplate.error === null
+      ? null
+      : matchApiError(pickTemplate.error, {
+          fallback: `Mailquilt couldn’t load “${pickTemplate.variables?.templateName ?? "this template"}”. Check your connection, then try again.`,
+          overrides: {
+            SignInRequired:
+              "Your session expired. Sign in again to pick a template.",
+            TemplateNotFound: "This template was deleted.",
+          },
+        });
+
+  const page = templates.data;
+  const totalItems = page?.total ?? 0;
+
+  const showPager =
+    page !== undefined && (page.next !== null || page.previous !== null);
+
+  const filterLabel = showPager ? "Filter this page" : "Filter templates";
+  const showFilter = !templates.isError && totalItems > 0;
 
   return (
     <ActionDialog
-      busy={pickingId !== null}
+      busy={pickTemplate.isPending}
       description="Copy content from a saved template into this step. Editing this step later will not change the original template."
       dismissLabel="Close"
       finalFocus={finalFocus}
@@ -600,16 +648,22 @@ export const SendStepTemplatePickerDialog = ({
       open={open}
       title="Copy from template"
     >
-      <div className="flex flex-col gap-3">
-        <Input
-          aria-label="Filter templates"
-          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter templates"
-          ref={searchRef}
-          type="search"
-          value={query}
-        />
+      <div
+        className="flex flex-col gap-3 outline-none"
+        ref={dialogBodyRef}
+        tabIndex={-1}
+      >
+        {showFilter ? (
+          <Input
+            aria-label={filterLabel}
+            className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={filterLabel}
+            ref={searchRef}
+            type="search"
+            value={query}
+          />
+        ) : null}
 
         {pickError === null ? null : (
           <Banner
@@ -622,19 +676,267 @@ export const SendStepTemplatePickerDialog = ({
 
         <TemplatePickerBody
           filtered={filtered}
-          isError={templates.isError}
+          isError={templates.isError && templates.data === undefined}
           isFetching={templates.isFetching}
           isPending={templates.isPending}
-          onPick={(id, name) => {
-            void handlePickTemplate(id, name);
-          }}
+          onPick={handlePickTemplate}
           onRetry={() => {
             void templates.refetch();
           }}
           pickingId={pickingId}
-          totalItems={templateList?.length ?? 0}
+          restoreFocusTo={dialogBodyRef}
+          showPager={showPager}
+          totalItems={totalItems}
         />
+
+        {showPager ? (
+          <CursorPager
+            label="Pages of templates"
+            loading={templates.isPlaceholderData}
+            next={page.next}
+            onPage={(cursor) => {
+              setQuery("");
+              setSearch(cursor);
+            }}
+            previous={page.previous}
+            shown={page.templates.length}
+            start={page.start}
+            total={page.total}
+          />
+        ) : null}
       </div>
+    </ActionDialog>
+  );
+};
+
+const testSendErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t send the test email. Check your connection, then try again.",
+    overrides: {
+      AutomationInvalidDefinition:
+        "Save or check this send step’s email fields before sending a test.",
+      DnsLookupFailed:
+        "Mailquilt couldn’t verify your sending domain DNS records right now.",
+      InsufficientScope:
+        "You don’t have permission to send test emails in this organization.",
+      OrganizationSuspended:
+        "Sending is paused while this organization is suspended.",
+      ProviderConnectionNotFound:
+        "No provider connection is configured for this step.",
+      RateLimited:
+        "You’ve sent too many test emails recently. Wait a few minutes, then try again.",
+      SendFailed: (err) =>
+        Predicate.hasProperty(err, "detail") &&
+        Predicate.isString(err.detail) &&
+        err.detail.trim() !== ""
+          ? err.detail
+          : "Your provider rejected the test email.",
+      SendingDomainNotReady:
+        "This step’s sending domain failed DKIM or DMARC verification.",
+      SendingDomainRequired:
+        "Add and verify this step’s sending domain under Domains first.",
+    },
+  });
+
+/**
+ * Dialog for sending a test copy of an Automation `send` step to the signed-in
+ * user's email or a custom address under the shared test-email rate limit.
+ */
+export const SendStepTestDialog = ({
+  automationId,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+  step,
+}: {
+  readonly automationId: AutomationId;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+  readonly step: AutomationSendStep;
+}) => {
+  const account = useAccount();
+  const formId = useId();
+  const recipientId = useId();
+  const recipientLabelId = useId();
+  const recipientErrorId = useId();
+  const recipientRef = useRef<HTMLInputElement>(null);
+  const successRef = useRef<HTMLOutputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const attemptRef = useRef(0);
+  const [recipient, setRecipient] = useState(account.email);
+  const [recipientError, setRecipientError] = useState<string | null>(null);
+
+  const [outcome, setOutcome] = useState<
+    | null
+    | {
+        readonly attempt: number;
+        readonly kind: "error";
+        readonly message: string;
+      }
+    | {
+        readonly attempt: number;
+        readonly kind: "success";
+        readonly messageId: string;
+      }
+  >(null);
+
+  const sendTest = useTestSendAutomationStep(organization.id, automationId);
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (sendTest.isPending) {
+      return;
+    }
+
+    const decoded = decodeRecipientEmail(recipient.trim());
+
+    if (Option.isNone(decoded)) {
+      setRecipientError("Enter a valid email address.");
+      recipientRef.current?.focus();
+
+      return;
+    }
+
+    attemptRef.current += 1;
+    const currentAttempt = attemptRef.current;
+    setRecipientError(null);
+    setOutcome(null);
+    sendTest.mutate(
+      {
+        fromEmail: step.fromEmail,
+        fromName: step.fromName,
+        html: step.html,
+        providerConnectionId: step.providerConnectionId,
+        replyTo: step.replyTo,
+        stepId: step.id,
+        subject: step.subject,
+        text: step.text,
+        to: decoded.value,
+      },
+      {
+        onError: (error) => {
+          setOutcome({
+            attempt: currentAttempt,
+            kind: "error",
+            message: testSendErrorMessage(error),
+          });
+        },
+        onSettled: () => {
+          requestAnimationFrame(() =>
+            (successRef.current ?? errorRef.current)?.focus()
+          );
+        },
+        onSuccess: (data) => {
+          setOutcome({
+            attempt: currentAttempt,
+            kind: "success",
+            messageId: data.messageId,
+          });
+        },
+      }
+    );
+  };
+
+  return (
+    <ActionDialog
+      actionLabel={sendTest.isPending ? "Sending…" : "Send test"}
+      busy={sendTest.isPending}
+      description={`Sends a test copy of “${step.subject}” through this step’s provider connection without creating a run. Limited to 10 test emails every 10 minutes.`}
+      dismissLabel="Close"
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={recipientRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Send test email"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        noValidate
+        onSubmit={handleSubmit}
+      >
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={recipientId}
+            id={recipientLabelId}
+          >
+            Recipient email
+          </label>
+          <Input
+            aria-describedby={
+              recipientError === null ? undefined : recipientErrorId
+            }
+            aria-invalid={recipientError !== null || undefined}
+            aria-labelledby={recipientLabelId}
+            autoComplete="email"
+            className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            id={recipientId}
+            onChange={(event) => {
+              setRecipient(event.target.value);
+
+              if (recipientError !== null) {
+                setRecipientError(null);
+              }
+
+              if (outcome !== null) {
+                setOutcome(null);
+              }
+            }}
+            ref={recipientRef}
+            type="email"
+            value={recipient}
+          />
+          {recipientError === null ? null : (
+            <p
+              className="text-xs text-kumo-danger"
+              id={recipientErrorId}
+              role="alert"
+            >
+              {recipientError}
+            </p>
+          )}
+        </div>
+
+        {outcome?.kind === "success" ? (
+          <output
+            className="block rounded-lg border border-kumo-hairline bg-kumo-elevated px-3.5 py-2.5 text-sm outline-none"
+            key={outcome.attempt}
+            ref={successRef}
+            tabIndex={-1}
+          >
+            <p className="font-medium text-kumo-strong">Test email sent</p>
+            <p className="mt-0.5 font-mono text-xs break-all text-kumo-subtle">
+              Message ID: {outcome.messageId}
+            </p>
+          </output>
+        ) : null}
+
+        {outcome?.kind === "error" ? (
+          <div
+            className="outline-none"
+            key={outcome.attempt}
+            ref={errorRef}
+            tabIndex={-1}
+          >
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={outcome.message}
+              variant="error"
+            />
+          </div>
+        ) : null}
+      </form>
     </ActionDialog>
   );
 };

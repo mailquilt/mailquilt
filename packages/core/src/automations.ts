@@ -5,6 +5,7 @@ import type {
   AutomationRunId,
   AutomationSendStep,
   AutomationStep,
+  AutomationTestSendRequest,
   AutomationVersionId,
   ProviderConnectionId,
   SmtpConnection,
@@ -16,10 +17,14 @@ import {
   MAX_AUTOMATION_STEPS,
   MAX_TEMPLATE_CONTENT_BYTES,
   postalAddressLine,
+  ProviderConnectionNotFound,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  SendFailed,
   TemplateDocument,
   templateContentBytes,
+  TEST_EMAIL_LIMIT,
+  TestEmailSent,
   TrackingDomainRequired,
   validateAutomationDefinition,
   withFooterHtml,
@@ -43,16 +48,24 @@ import {
   requireSoftBufferVolumeAvailable,
 } from "./billing.ts";
 import { currentOrganizationId } from "./current-organization.ts";
+import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
-import { Organizations } from "./organizations.ts";
+import {
+  Organizations,
+  requireOrganizationNotSuspended,
+} from "./organizations.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
-import { requireReadySendingDomainCached } from "./sending-domains.ts";
+import {
+  requireReadySendingDomain,
+  requireReadySendingDomainCached,
+} from "./sending-domains.ts";
 import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
@@ -79,6 +92,17 @@ export type {
 } from "./automations-port.ts";
 
 const MINUTE_MILLIS = 60_000;
+
+const AUTOMATION_TEST_EMAIL_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
+const AUTOMATION_UNREADABLE_CREDENTIALS = new SendFailed({
+  detail:
+    "The provider connection's credentials couldn't be read. Enter them again.",
+  reason: "auth",
+});
 
 const requireValidDraftDefinition = (
   definition: AutomationDraft["definition"]
@@ -372,6 +396,172 @@ export const getAutomationStepCounts = (
     const automations = yield* Automations;
 
     return yield* automations.getStepCounts(automationId, versionId);
+  });
+
+const pickOptionalField = <T>(
+  override: T | null | undefined,
+  saved: T | null | undefined
+) => (override === undefined ? (saved ?? null) : override);
+
+const resolveTestSendInput = (
+  steps: readonly AutomationStep[],
+  request: typeof AutomationTestSendRequest.Type
+) => {
+  const step = steps.find((candidate) => candidate.id === request.stepId);
+
+  if (step !== undefined && step.kind !== "send") {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message: "Select a Send email step to send a test.",
+      })
+    );
+  }
+
+  const fromEmail = request.fromEmail ?? step?.fromEmail;
+  const rawSubject = request.subject ?? step?.subject;
+  const rawHtml = request.html ?? step?.html;
+
+  if (
+    fromEmail === undefined ||
+    rawSubject === undefined ||
+    rawHtml === undefined
+  ) {
+    return Effect.fail(
+      new AutomationInvalidDefinition({
+        message:
+          "Save this Send email step or provide fromEmail, subject, and html to send a test.",
+      })
+    );
+  }
+
+  return Effect.succeed({
+    fromEmail,
+    fromName: pickOptionalField(request.fromName, step?.fromName),
+    rawHtml,
+    rawSubject,
+    rawText: pickOptionalField(request.text, step?.text),
+    replyTo: pickOptionalField(request.replyTo, step?.replyTo),
+    requestedConnectionId: pickOptionalField(
+      request.providerConnectionId,
+      step?.providerConnectionId
+    ),
+  });
+};
+
+/**
+ * Sends a test copy of an Automation `send` step through its configured
+ * Provider Connection (or the Organization's default for Campaigns). Defaults
+ * the recipient to the signed-in user's email when called over a session, and
+ * allows optional content/sender overrides for unsaved builder edits.
+ */
+export const sendAutomationStepTest = (
+  automationId: AutomationId,
+  request: typeof AutomationTestSendRequest.Type
+) =>
+  Effect.gen(function* sendTestForAutomationStep() {
+    yield* requireOrganizationNotSuspended;
+
+    const organizations = yield* Organizations;
+    const organization = yield* organizations.current;
+    const userOption = yield* Effect.serviceOption(CurrentUser);
+
+    const rateKey = Option.isSome(userOption)
+      ? `test-email:user:${userOption.value.id}`
+      : `test-email:org:${organization.id}`;
+
+    yield* consumeRateLimit(rateKey, AUTOMATION_TEST_EMAIL_RULE);
+
+    const recipient =
+      request.to ?? (Option.isSome(userOption) ? userOption.value.email : null);
+
+    if (recipient === null) {
+      return yield* new AutomationInvalidDefinition({
+        message: "Provide a recipient email address to send a test email.",
+      });
+    }
+
+    const automations = yield* Automations;
+    const connections = yield* ProviderConnections;
+    const automation = yield* automations.get(automationId);
+
+    const {
+      fromEmail,
+      fromName,
+      rawHtml,
+      rawSubject,
+      rawText,
+      replyTo,
+      requestedConnectionId,
+    } = yield* resolveTestSendInput(automation.draftDefinition.steps, request);
+
+    yield* requireReadySendingDomain(fromEmail);
+
+    const connectionId = yield* resolveProviderConnectionId(
+      requestedConnectionId,
+      automation.providerConnectionId
+    );
+
+    if (connectionId === null) {
+      return yield* new ProviderConnectionNotFound();
+    }
+
+    const opened = yield* connections
+      .withCredentials(connectionId)
+      .pipe(
+        Effect.catchTag("CredentialsUnreadable", () =>
+          Effect.fail(AUTOMATION_UNREADABLE_CREDENTIALS)
+        )
+      );
+
+    const mergeContext = {
+      email: recipient,
+      fields: {},
+    };
+
+    const renderedBody = rawHtml.includes("{{")
+      ? renderMergeTagsHtml(rawHtml, mergeContext)
+      : rawHtml;
+
+    const renderedSubject = renderMergeTagsSubject(rawSubject, mergeContext);
+
+    const subject = renderedSubject.startsWith("[Test]")
+      ? renderedSubject
+      : `[Test] ${renderedSubject}`;
+
+    const footer = {
+      addressLine:
+        organization.postalAddress === null
+          ? null
+          : postalAddressLine(organization.name, organization.postalAddress),
+      preferencesUrl: "#preferences-preview",
+      unsubscribeUrl: "#unsubscribe-preview",
+    };
+
+    const plainBody = rawText ?? plainTextOf(renderedBody);
+
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: {
+        email: fromEmail,
+        name: fromName,
+      },
+      html: withFooterHtml(renderedBody, footer),
+      subject,
+      text: withFooterText(plainBody, footer),
+      to: recipient,
+    };
+
+    if (replyTo !== null) {
+      email.replyTo = replyTo;
+    }
+
+    const sent = yield* sendThrough(opened, email).pipe(
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
+    );
+
+    return new TestEmailSent({ messageId: sent.messageId });
   });
 
 const computeWakeAt = (

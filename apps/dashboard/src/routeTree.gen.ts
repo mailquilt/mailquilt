@@ -16,6 +16,7 @@ import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
 import { Route as AppTagsRouteImport } from './routes/_app/tags'
+import { Route as AppTransactionalRouteImport } from './routes/_app/transactional'
 import { Route as AuthCheckYourInboxRouteImport } from './routes/_auth/check-your-inbox'
 import { Route as AuthEmailVerifiedRouteImport } from './routes/_auth/email-verified'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
@@ -86,6 +87,11 @@ const AppSuppressionsRoute = AppSuppressionsRouteImport.update({
 const AppTagsRoute = AppTagsRouteImport.update({
   id: '/tags',
   path: '/tags',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTransactionalRoute = AppTransactionalRouteImport.update({
+  id: '/transactional',
+  path: '/transactional',
   getParentRoute: () => AppRoute,
 } as any)
 const AuthCheckYourInboxRoute = AuthCheckYourInboxRouteImport.update({
@@ -295,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/instance': typeof AppInstanceRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
+  '/transactional': typeof AppTransactionalRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -340,6 +347,7 @@ export interface FileRoutesByTo {
   '/instance': typeof AppInstanceRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
+  '/transactional': typeof AppTransactionalRoute
   '/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/email-verified': typeof AuthEmailVerifiedRoute
   '/forgot-password': typeof AuthForgotPasswordRoute
@@ -387,6 +395,7 @@ export interface FileRoutesById {
   '/_app/instance': typeof AppInstanceRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
   '/_app/tags': typeof AppTagsRoute
+  '/_app/transactional': typeof AppTransactionalRoute
   '/_auth/check-your-inbox': typeof AuthCheckYourInboxRoute
   '/_auth/email-verified': typeof AuthEmailVerifiedRoute
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
@@ -435,6 +444,7 @@ export interface FileRouteTypes {
     | '/instance'
     | '/suppressions'
     | '/tags'
+    | '/transactional'
     | '/check-your-inbox'
     | '/email-verified'
     | '/forgot-password'
@@ -480,6 +490,7 @@ export interface FileRouteTypes {
     | '/instance'
     | '/suppressions'
     | '/tags'
+    | '/transactional'
     | '/check-your-inbox'
     | '/email-verified'
     | '/forgot-password'
@@ -526,6 +537,7 @@ export interface FileRouteTypes {
     | '/_app/instance'
     | '/_app/suppressions'
     | '/_app/tags'
+    | '/_app/transactional'
     | '/_auth/check-your-inbox'
     | '/_auth/email-verified'
     | '/_auth/forgot-password'
@@ -622,6 +634,13 @@ declare module '@tanstack/react-router' {
       path: '/tags'
       fullPath: '/tags'
       preLoaderRoute: typeof AppTagsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/transactional': {
+      id: '/_app/transactional'
+      path: '/transactional'
+      fullPath: '/transactional'
+      preLoaderRoute: typeof AppTransactionalRouteImport
       parentRoute: typeof AppRoute
     }
     '/_auth/check-your-inbox': {
@@ -898,6 +917,7 @@ interface AppRouteChildren {
   AppInstanceRoute: typeof AppInstanceRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppTagsRoute: typeof AppTagsRoute
+  AppTransactionalRoute: typeof AppTransactionalRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAutomationsAutomationIdRoute: typeof AppAutomationsAutomationIdRoute
   AppCampaignsNewRoute: typeof AppCampaignsNewRoute
@@ -936,6 +956,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInstanceRoute: AppInstanceRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppTagsRoute: AppTagsRoute,
+  AppTransactionalRoute: AppTransactionalRoute,
   AppIndexRoute: AppIndexRoute,
   AppAutomationsAutomationIdRoute: AppAutomationsAutomationIdRoute,
   AppCampaignsNewRoute: AppCampaignsNewRoute,

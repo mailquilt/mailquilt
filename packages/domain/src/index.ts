@@ -404,6 +404,7 @@ export {
   newContactImportId,
   newEventId,
   newImageId,
+  newIncomingWebhookDeliveryId,
   newIncomingWebhookId,
   newIncomingWebhookSampleId,
   newIntegrationId,
@@ -478,6 +479,7 @@ export {
   IncomingWebhookName,
   MAX_INCOMING_WEBHOOK_BODY_BYTES,
   MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
+  MAX_INCOMING_WEBHOOK_DELIVERIES,
   MAX_INCOMING_WEBHOOK_SAMPLES,
   MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
   MAX_INCOMING_WEBHOOK_TAGS,
@@ -487,8 +489,11 @@ export {
 
 export type {
   IncomingWebhookAuthMode,
+  IncomingWebhookDeliveryOutcome,
   IncomingWebhookMapping,
 } from "./incoming-webhook.ts";
+
+export { IncomingWebhookDelivery } from "./incoming-webhook-delivery.ts";
 
 export { IncomingWebhookMappingRequired } from "./incoming-webhook-mapping-required.ts";
 
@@ -1001,6 +1006,8 @@ export {
 } from "./system-email.ts";
 
 export { Automation } from "./automation.ts";
+
+export { AutomationTestSendRequest } from "./automation-test-send.ts";
 
 export {
   AutomationDefinitionSchema,

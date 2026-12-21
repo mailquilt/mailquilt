@@ -39,6 +39,24 @@ export const MAX_INCOMING_WEBHOOK_BODY_BYTES = 64 * 1024;
 /** Rolling maximum number of captured sample payloads stored per Incoming Webhook. */
 export const MAX_INCOMING_WEBHOOK_SAMPLES = 5;
 
+/** Rolling maximum number of delivery diagnostic entries stored per Incoming Webhook. */
+export const MAX_INCOMING_WEBHOOK_DELIVERIES = 20;
+
+const INCOMING_WEBHOOK_DELIVERY_OUTCOMES = [
+  "processed",
+  "captured",
+  "skipped",
+  "auth_failed",
+  "invalid_json",
+] as const;
+
+export const IncomingWebhookDeliveryOutcomeSchema = Schema.Literals(
+  INCOMING_WEBHOOK_DELIVERY_OUTCOMES
+);
+
+export type IncomingWebhookDeliveryOutcome =
+  typeof IncomingWebhookDeliveryOutcomeSchema.Type;
+
 /** Retention window in hours for captured sample payloads before daily pruning. */
 export const INCOMING_WEBHOOK_SAMPLE_TTL_HOURS = 24;
 

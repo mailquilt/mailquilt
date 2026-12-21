@@ -377,6 +377,11 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["automations:write"],
   },
+  "POST /api/organizations/:organizationId/automations/:automationId/test-send":
+    {
+      access: "api-key",
+      scopes: ["automations:write"],
+    },
   "POST /api/organizations/:organizationId/campaigns": {
     access: "api-key",
     scopes: ["campaigns:write"],
@@ -636,6 +641,10 @@ const API_ENDPOINT_AUTH = {
     access: "session-only",
   },
   "POST /api/organizations/:organizationId/incoming-webhooks/:webhookId/rotate-secret":
+    {
+      access: "session-only",
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries":
     {
       access: "session-only",
     },

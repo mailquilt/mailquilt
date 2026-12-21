@@ -108,6 +108,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                 headersScrubbed: { "content-type": "application/json" },
                 payload: { seq: index },
                 sizeBytes: 12,
+                updateLastReceived: true,
                 webhookId: created.id,
               });
             }

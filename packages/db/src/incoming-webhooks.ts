@@ -13,6 +13,7 @@ import {
   ContactIdSchema,
   INCOMING_WEBHOOK_SAMPLE_TTL_HOURS,
   IncomingWebhookAuthModeSchema,
+  IncomingWebhookDelivery,
   IncomingWebhookIdSchema,
   IncomingWebhookMappingRequired,
   IncomingWebhookMappingSchema,
@@ -20,11 +21,13 @@ import {
   IncomingWebhookSample,
   isValidIsoDate,
   ListNotFound,
+  MAX_INCOMING_WEBHOOK_DELIVERIES,
   MAX_INCOMING_WEBHOOK_SAMPLES,
   MAX_TAGS_PER_CONTACT,
   MAX_TAGS_PER_ORGANIZATION,
   newContactId,
   newEventId,
+  newIncomingWebhookDeliveryId,
   newIncomingWebhookId,
   newIncomingWebhookSampleId,
   newSubscriptionId,
@@ -63,6 +66,7 @@ import {
   contactFieldValues,
   contacts,
   contactTags,
+  incomingWebhookDeliveries,
   incomingWebhooks,
   incomingWebhookSamples,
   lists,
@@ -81,6 +85,8 @@ const decodeAuthMode = Schema.decodeUnknownEffect(
 const decodeMapping = Schema.decodeUnknownEffect(IncomingWebhookMappingSchema);
 
 const decodeSample = Schema.decodeUnknownEffect(IncomingWebhookSample);
+
+const decodeDelivery = Schema.decodeUnknownEffect(IncomingWebhookDelivery);
 
 const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
 
@@ -873,6 +879,63 @@ export const IncomingWebhooksLive = Layer.effect(
         );
       }),
 
+      listDeliveries: (id) =>
+        Effect.gen(function* listWebhookDeliveries() {
+          const organization = yield* currentOrganizationId;
+
+          const [found] = yield* db
+            .select({ id: incomingWebhooks.id })
+            .from(incomingWebhooks)
+            .where(
+              and(
+                eq(incomingWebhooks.organizationId, organization),
+                eq(incomingWebhooks.id, id)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          if (found === undefined) {
+            return yield* new IncomingWebhookNotFound();
+          }
+
+          const rows = yield* db
+            .select({
+              detail: incomingWebhookDeliveries.detail,
+              httpStatus: incomingWebhookDeliveries.httpStatus,
+              id: incomingWebhookDeliveries.id,
+              outcome: incomingWebhookDeliveries.outcome,
+              receivedAt: incomingWebhookDeliveries.receivedAt,
+              webhookId: incomingWebhookDeliveries.webhookId,
+            })
+            .from(incomingWebhookDeliveries)
+            .where(
+              and(
+                eq(incomingWebhookDeliveries.organizationId, organization),
+                eq(incomingWebhookDeliveries.webhookId, id)
+              )
+            )
+            .orderBy(
+              desc(incomingWebhookDeliveries.receivedAt),
+              desc(incomingWebhookDeliveries.id)
+            )
+            .limit(MAX_INCOMING_WEBHOOK_DELIVERIES)
+            .pipe(Effect.orDie);
+
+          return yield* pipe(
+            rows,
+            Effect.forEach((row) =>
+              decodeDelivery({
+                detail: row.detail,
+                httpStatus: row.httpStatus,
+                id: row.id,
+                outcome: row.outcome,
+                receivedAt: DateTime.fromDateUnsafe(row.receivedAt),
+                webhookId: row.webhookId,
+              }).pipe(Effect.orDie)
+            )
+          );
+        }),
+
       listSamples: (id) =>
         Effect.gen(function* listWebhookSamples() {
           const organization = yield* currentOrganizationId;
@@ -1037,6 +1100,45 @@ export const IncomingWebhooksLive = Layer.effect(
           }
         }),
 
+      recordDelivery: (input) =>
+        Effect.gen(function* recordWebhookDelivery() {
+          const organization = yield* currentOrganizationId;
+          const deliveryId = yield* withRandom(newIncomingWebhookDeliveryId);
+
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* insertAndCapDelivery() {
+                yield* db
+                  .insert(incomingWebhookDeliveries)
+                  .values({
+                    detail: input.detail,
+                    httpStatus: input.httpStatus,
+                    id: deliveryId,
+                    organizationId: organization,
+                    outcome: input.outcome,
+                    webhookId: input.webhookId,
+                  })
+                  .pipe(Effect.orDie);
+
+                yield* db
+                  .execute(sql`
+                    with overflow as (
+                      select id
+                      from incoming_webhook_deliveries
+                      where organization_id = ${organization}
+                        and webhook_id = ${input.webhookId}
+                      order by received_at desc, id desc
+                      offset ${MAX_INCOMING_WEBHOOK_DELIVERIES}
+                    )
+                    delete from incoming_webhook_deliveries
+                    where id in (select id from overflow)
+                  `)
+                  .pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       recordSample: (input) =>
         Effect.gen(function* recordWebhookSample() {
           const organization = yield* currentOrganizationId;
@@ -1045,16 +1147,18 @@ export const IncomingWebhooksLive = Layer.effect(
           yield* db
             .transaction(() =>
               Effect.gen(function* insertAndCapInsideTransaction() {
-                yield* db
-                  .update(incomingWebhooks)
-                  .set({ lastReceivedAt: sql`now()` })
-                  .where(
-                    and(
-                      eq(incomingWebhooks.organizationId, organization),
-                      eq(incomingWebhooks.id, input.webhookId)
+                if (input.updateLastReceived) {
+                  yield* db
+                    .update(incomingWebhooks)
+                    .set({ lastReceivedAt: sql`now()` })
+                    .where(
+                      and(
+                        eq(incomingWebhooks.organizationId, organization),
+                        eq(incomingWebhooks.id, input.webhookId)
+                      )
                     )
-                  )
-                  .pipe(Effect.orDie);
+                    .pipe(Effect.orDie);
+                }
 
                 yield* db
                   .insert(incomingWebhookSamples)
@@ -1193,22 +1297,6 @@ export const IncomingWebhooksLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
-        }),
-
-      touchLastReceived: (id) =>
-        Effect.gen(function* touchWebhookLastReceived() {
-          const organization = yield* currentOrganizationId;
-
-          yield* db
-            .update(incomingWebhooks)
-            .set({ lastReceivedAt: sql`now()` })
-            .where(
-              and(
-                eq(incomingWebhooks.organizationId, organization),
-                eq(incomingWebhooks.id, id)
-              )
-            )
-            .pipe(Effect.orDie);
         }),
 
       update: (id, changes) =>

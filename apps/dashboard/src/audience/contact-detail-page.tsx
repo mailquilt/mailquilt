@@ -1,4 +1,5 @@
 import {
+  Badge,
   Banner,
   Breadcrumbs,
   Button,
@@ -12,10 +13,12 @@ import type {
   AddressFlag,
   ConsentEvent,
   Contact,
+  ContactEvent,
   ContactField,
   ContactFieldValue,
   ContactId,
   ContactSuppression,
+  EventId,
   List,
   Organization,
   Subscription,
@@ -41,7 +44,9 @@ import {
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -50,6 +55,7 @@ import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
   useContact,
   useContactConsentEvents,
+  useContactEvents,
   useContactFields,
   useLists,
   useTags,
@@ -79,10 +85,164 @@ import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
 const ONE_HUNDRED = 100;
 
-type ContactDetailTab = "consent" | "fields" | "overview";
+type ContactDetailTab = "consent" | "events" | "fields" | "overview";
 
 const isContactDetailTab = (value: string): value is ContactDetailTab =>
-  value === "overview" || value === "fields" || value === "consent";
+  value === "overview" ||
+  value === "fields" ||
+  value === "events" ||
+  value === "consent";
+
+const EVENT_SOURCE_LABELS: Record<ContactEvent["source"], string> = {
+  api: "API",
+  "incoming-webhook": "Incoming webhook",
+};
+
+const formatEventTimestamp = (value: ContactEvent["occurredAt"]) =>
+  DateTime.formatLocal(value, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+const ContactEventsPanel = ({
+  contactId,
+  organization,
+}: {
+  readonly contactId: ContactId;
+  readonly organization: Organization;
+}) => {
+  const [cursor, setCursor] = useState<PageCursor<EventId> | null>(null);
+
+  const eventsQuery = useContactEvents(
+    organization.id,
+    contactId,
+    cursor ?? {}
+  );
+
+  const page = eventsQuery.data;
+
+  const showPager =
+    page !== undefined && (page.previous !== null || page.next !== null);
+
+  let body: React.ReactNode;
+
+  if (eventsQuery.isPending) {
+    body = (
+      <div className="flex flex-col items-center justify-center py-10">
+        <PatchLoader />
+        <span className="sr-only">Loading events</span>
+      </div>
+    );
+  } else if (eventsQuery.isError && page === undefined) {
+    body = (
+      <LoadFailed
+        onRetry={() => {
+          void eventsQuery.refetch();
+        }}
+        retrying={eventsQuery.isFetching}
+        title="Events didn’t load"
+      />
+    );
+  } else if (page === undefined || page.events.length === 0) {
+    body = (
+      <EmptyState
+        description="Custom events sent through POST /events or mapped from Incoming Webhooks appear here so you can verify exact event names and properties."
+        title="No events recorded yet"
+      />
+    );
+  } else {
+    body = (
+      <ul
+        aria-label="Recorded contact events"
+        className={`divide-y divide-kumo-hairline ${eventsQuery.isPlaceholderData && eventsQuery.isFetching ? "opacity-60" : ""}`}
+      >
+        {page.events.map((event) => {
+          const propEntries = Object.entries(event.properties);
+
+          return (
+            <li className="px-4 py-3.5 sm:px-5" key={event.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono text-sm font-medium text-kumo-strong">
+                    {event.name}
+                  </code>
+                  <Badge variant="outline">
+                    {EVENT_SOURCE_LABELS[event.source]}
+                  </Badge>
+                </div>
+                <time
+                  className="text-xs text-kumo-subtle tabular-nums"
+                  dateTime={event.occurredAt.toString()}
+                >
+                  {formatEventTimestamp(event.occurredAt)}
+                </time>
+              </div>
+              {propEntries.length === 0 ? (
+                <p className="mt-1.5 text-xs text-kumo-subtle">No properties</p>
+              ) : (
+                <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                  {propEntries.map(([key, value]) => (
+                    <div
+                      className="flex max-w-full items-baseline gap-1.5 rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1 font-mono"
+                      key={key}
+                    >
+                      <dt className="text-kumo-subtle">{key}:</dt>
+                      <dd className="break-all text-kumo-strong">
+                        {JSON.stringify(value)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
+  return (
+    <LayerCard className="overflow-hidden border border-kumo-line">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-4 py-2.5 sm:px-5">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-kumo-strong">Events</h2>
+          {page === undefined ? null : (
+            <span className="text-xs text-kumo-subtle tabular-nums">
+              {formatCount(page.total)}
+            </span>
+          )}
+        </div>
+        <BusyButton
+          busy={eventsQuery.isFetching}
+          busyLabel="Refreshing…"
+          onClick={() => {
+            void eventsQuery.refetch();
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Refresh
+        </BusyButton>
+      </div>
+      {body}
+      {showPager ? (
+        <div className="border-t border-kumo-hairline px-4 py-2.5 sm:px-5">
+          <CursorPager
+            label="Pages of events"
+            loading={eventsQuery.isPlaceholderData && eventsQuery.isFetching}
+            next={page.next}
+            onPage={setCursor}
+            previous={page.previous}
+            shown={page.events.length}
+            start={page.start}
+            total={page.total}
+          />
+        </div>
+      ) : null}
+    </LayerCard>
+  );
+};
 
 const SUPPRESSION_BANNER_PREFIX: Record<SuppressionReason, string> = {
   complaint: "Address suppressed after a spam complaint on",
@@ -1009,6 +1169,20 @@ const ContactDetailContent = ({
       value: "fields",
     },
     {
+      label: "Events",
+      render: (props: React.ComponentPropsWithoutRef<"button">) => (
+        <button
+          {...props}
+          aria-controls={
+            activeTab === "events" ? `${tabsId}-panel-events` : undefined
+          }
+          id={`${tabsId}-tab-events`}
+          type="button"
+        />
+      ),
+      value: "events",
+    },
+    {
       label: (
         <span className="inline-flex items-center gap-1.5">
           Consent
@@ -1067,6 +1241,10 @@ const ContactDetailContent = ({
         organization={organization}
         submissionAttempt={fieldSubmissionAttempt}
       />
+    );
+  } else if (activeTab === "events") {
+    tabPanel = (
+      <ContactEventsPanel contactId={contact.id} organization={organization} />
     );
   } else {
     tabPanel = (

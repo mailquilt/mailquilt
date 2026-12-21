@@ -23,6 +23,13 @@ const incomingWebhookSamplesKey = (
   webhookId: IncomingWebhookId
 ) => [...incomingWebhookKey(organizationId, webhookId), "samples"] as const;
 
+const incomingWebhookDeliveriesKey = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId
+) => [...incomingWebhookKey(organizationId, webhookId), "deliveries"] as const;
+
+const CAPTURE_POLL_INTERVAL_MS = 3000;
+
 /** Lists all Incoming Webhooks in an Organization. */
 export const useIncomingWebhooks = (
   organizationId: OrganizationId,
@@ -67,7 +74,8 @@ export const useIncomingWebhook = (
 export const useIncomingWebhookSamples = (
   organizationId: OrganizationId,
   webhookId: IncomingWebhookId,
-  enabled = true
+  enabled = true,
+  pollWhileCapturing = false
 ) =>
   useQuery({
     enabled,
@@ -84,6 +92,38 @@ export const useIncomingWebhookSamples = (
         signal
       ),
     queryKey: incomingWebhookSamplesKey(organizationId, webhookId),
+    refetchInterval: (query) =>
+      pollWhileCapturing && query.state.status !== "error"
+        ? CAPTURE_POLL_INTERVAL_MS
+        : false,
+  });
+
+/** Lists up to 20 recent diagnostic delivery entries for one Incoming Webhook. */
+export const useIncomingWebhookDeliveries = (
+  organizationId: OrganizationId,
+  webhookId: IncomingWebhookId,
+  enabled = true,
+  pollWhileCapturing = false
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.incomingWebhooks
+            .listDeliveries({ params: { organizationId, webhookId } })
+            .pipe(
+              Effect.catchTag("IncomingWebhookNotFound", () =>
+                Effect.succeed([])
+              )
+            ),
+        signal
+      ),
+    queryKey: incomingWebhookDeliveriesKey(organizationId, webhookId),
+    refetchInterval: (query) =>
+      pollWhileCapturing && query.state.status !== "error"
+        ? CAPTURE_POLL_INTERVAL_MS
+        : false,
   });
 
 const syncWebhookCaches = async (

@@ -15,6 +15,7 @@ import {
 } from "@repo/domain";
 import type {
   AutomationDefinition,
+  AutomationId,
   AutomationSendStep,
   AutomationStep,
   AutomationTrigger,
@@ -45,6 +46,8 @@ import {
 import { useDialog } from "../layout/action-dialog.tsx";
 import {
   BRANCH_OPERATOR_LABELS,
+  canMoveStepDown,
+  canMoveStepUp,
   earlierSendStepsFor,
   sendingDomainStatusForEmail,
   STEP_KIND_LABELS,
@@ -60,6 +63,7 @@ import {
   SendStepEmailEditorDialog,
   SendStepPreviewDialog,
   SendStepTemplatePickerDialog,
+  SendStepTestDialog,
 } from "./send-email-dialogs.tsx";
 
 export type InspectorTarget =
@@ -1181,6 +1185,7 @@ const SendStepInspectorBody = ({
   onOpenEditor,
   onOpenPreview,
   onOpenTemplatePicker,
+  onOpenTestSend,
   onValidationErrorChange,
   readOnly,
   step,
@@ -1191,6 +1196,7 @@ const SendStepInspectorBody = ({
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: AutomationSendStep;
@@ -1207,6 +1213,7 @@ const SendStepInspectorBody = ({
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const templateBtnRef = useRef<HTMLButtonElement>(null);
   const previewBtnRef = useRef<HTMLButtonElement>(null);
+  const testBtnRef = useRef<HTMLButtonElement>(null);
 
   const [subjectText, setSubjectText] = useState<string>(step.subject);
   const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
@@ -1463,6 +1470,16 @@ const SendStepInspectorBody = ({
               Preview
             </Button>
           </div>
+          <Button
+            className="w-full justify-center"
+            onClick={() => onOpenTestSend(testBtnRef.current)}
+            ref={testBtnRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Send test
+          </Button>
         </div>
       </div>
 
@@ -2805,6 +2822,7 @@ const InspectorContent = ({
   onOpenEditor,
   onOpenPreview,
   onOpenTemplatePicker,
+  onOpenTestSend,
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
@@ -2819,6 +2837,7 @@ const InspectorContent = ({
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
@@ -2850,6 +2869,7 @@ const InspectorContent = ({
         onOpenEditor={onOpenEditor}
         onOpenPreview={onOpenPreview}
         onOpenTemplatePicker={onOpenTemplatePicker}
+        onOpenTestSend={onOpenTestSend}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
@@ -2933,6 +2953,7 @@ const inspectorChromeFor = (
 };
 
 const SendStepModalSuite = ({
+  automationId,
   document,
   editorOpen,
   fields,
@@ -2944,7 +2965,9 @@ const SendStepModalSuite = ({
   step,
   subDialogTriggerRef,
   templateDialog,
+  testDialog,
 }: {
+  readonly automationId: AutomationId;
   readonly document: BlocksDocument | null;
   readonly editorOpen: boolean;
   readonly fields: readonly ContactField[];
@@ -2966,31 +2989,39 @@ const SendStepModalSuite = ({
   readonly step: AutomationSendStep;
   readonly subDialogTriggerRef: React.RefObject<HTMLElement | null>;
   readonly templateDialog: ReturnType<typeof useDialog>;
+  readonly testDialog: ReturnType<typeof useDialog>;
 }) => (
   <>
-    {templateDialog.open ? (
-      <SendStepTemplatePickerDialog
-        finalFocus={subDialogTriggerRef}
-        key={templateDialog.key}
-        onExited={templateDialog.handleExited}
-        onOpenChange={templateDialog.handleOpenChange}
-        onPicked={onTemplatePicked}
-        open={templateDialog.open}
-        organization={organization}
-      />
-    ) : null}
+    <SendStepTemplatePickerDialog
+      finalFocus={subDialogTriggerRef}
+      key={templateDialog.key}
+      onExited={templateDialog.handleExited}
+      onOpenChange={templateDialog.handleOpenChange}
+      onPicked={onTemplatePicked}
+      open={templateDialog.open}
+      organization={organization}
+    />
 
-    {previewDialog.open ? (
-      <SendStepPreviewDialog
-        finalFocus={subDialogTriggerRef}
-        key={previewDialog.key}
-        onExited={previewDialog.handleExited}
-        onOpenChange={previewDialog.handleOpenChange}
-        open={previewDialog.open}
-        organization={organization}
-        step={step}
-      />
-    ) : null}
+    <SendStepPreviewDialog
+      finalFocus={subDialogTriggerRef}
+      key={previewDialog.key}
+      onExited={previewDialog.handleExited}
+      onOpenChange={previewDialog.handleOpenChange}
+      open={previewDialog.open}
+      organization={organization}
+      step={step}
+    />
+
+    <SendStepTestDialog
+      automationId={automationId}
+      finalFocus={subDialogTriggerRef}
+      key={testDialog.key}
+      onExited={testDialog.handleExited}
+      onOpenChange={testDialog.handleOpenChange}
+      open={testDialog.open}
+      organization={organization}
+      step={step}
+    />
 
     <SendStepEmailEditorDialog
       fields={fields}
@@ -3006,16 +3037,145 @@ const SendStepModalSuite = ({
   </>
 );
 
+const InspectorFooter = ({
+  canDeleteStep,
+  definition,
+  onClose,
+  onDeleteStep,
+  onMoveStep,
+  selectedStep,
+}: {
+  readonly canDeleteStep: boolean;
+  readonly definition: AutomationDefinition;
+  readonly onClose: () => void;
+  readonly onDeleteStep: (
+    stepId: StepId,
+    triggerEl?: HTMLElement | null
+  ) => void;
+  readonly onMoveStep: (stepId: StepId, direction: "down" | "up") => void;
+  readonly selectedStep: AutomationStep | undefined;
+}) => {
+  const moveUpRef = useRef<HTMLButtonElement>(null);
+  const moveDownRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const lastMoveDirectionRef = useRef<"down" | "up" | null>(null);
+
+  const canMoveUp =
+    canDeleteStep &&
+    selectedStep !== undefined &&
+    canMoveStepUp(definition, selectedStep.id);
+
+  const canMoveDown =
+    canDeleteStep &&
+    selectedStep !== undefined &&
+    canMoveStepDown(definition, selectedStep.id);
+
+  const showReorderControls =
+    selectedStep !== undefined && (canMoveUp || canMoveDown);
+
+  useEffect(() => {
+    const direction = lastMoveDirectionRef.current;
+
+    if (direction === null) {
+      return;
+    }
+
+    lastMoveDirectionRef.current = null;
+
+    if (direction === "up" && !canMoveUp) {
+      if (canMoveDown) {
+        moveDownRef.current?.focus();
+      } else {
+        doneRef.current?.focus();
+      }
+    } else if (direction === "down" && !canMoveDown) {
+      if (canMoveUp) {
+        moveUpRef.current?.focus();
+      } else {
+        doneRef.current?.focus();
+      }
+    }
+  }, [canMoveDown, canMoveUp]);
+
+  return (
+    <div className="flex shrink-0 flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:px-4 max-lg:pb-sheet-bottom">
+      {showReorderControls ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            aria-label="Move step up"
+            className="w-full justify-center max-lg:h-10"
+            disabled={!canMoveUp}
+            onClick={() => {
+              lastMoveDirectionRef.current = "up";
+              onMoveStep(selectedStep.id, "up");
+            }}
+            ref={moveUpRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Move up
+          </Button>
+          <Button
+            aria-label="Move step down"
+            className="w-full justify-center max-lg:h-10"
+            disabled={!canMoveDown}
+            onClick={() => {
+              lastMoveDirectionRef.current = "down";
+              onMoveStep(selectedStep.id, "down");
+            }}
+            ref={moveDownRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Move down
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex items-center justify-between gap-2 max-lg:flex-col-reverse max-lg:items-stretch">
+        {canDeleteStep && selectedStep !== undefined ? (
+          <Button
+            className="border-(--mq-danger-border) text-kumo-danger hover:bg-(--mq-danger-bg) max-lg:h-11 max-lg:w-full max-lg:justify-center"
+            onClick={(event) =>
+              onDeleteStep(selectedStep.id, event.currentTarget)
+            }
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Delete step
+          </Button>
+        ) : (
+          <span />
+        )}
+        <Button
+          className="max-lg:h-11 max-lg:w-full max-lg:justify-center"
+          onClick={onClose}
+          ref={doneRef}
+          size="sm"
+          type="button"
+          variant="primary"
+        >
+          Done
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 /**
  * Slide-over right inspector (desktop >= 1024px) and fixed bottom sheet over
  * `--mq-scrim` (mobile/tablet < 1024px) for configuring the Trigger and all 7
  * ADR 0026 Step types.
  */
 export const StepInspector = ({
+  automationId,
   definition,
   lookup,
   onClose,
   onDeleteStep,
+  onMoveStep,
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
@@ -3025,6 +3185,7 @@ export const StepInspector = ({
   suppressEscape = false,
   target,
 }: {
+  readonly automationId: AutomationId;
   readonly definition: AutomationDefinition;
   readonly lookup: AutomationLookup;
   readonly onClose: () => void;
@@ -3032,6 +3193,7 @@ export const StepInspector = ({
     stepId: StepId,
     triggerEl?: HTMLElement | null
   ) => void;
+  readonly onMoveStep: (stepId: StepId, direction: "down" | "up") => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange?: (message: string | null) => void;
@@ -3054,6 +3216,7 @@ export const StepInspector = ({
 
   const templateDialog = useDialog();
   const previewDialog = useDialog();
+  const testDialog = useDialog();
   const [editorOpen, setEditorOpen] = useState(false);
   const subDialogTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -3081,7 +3244,11 @@ export const StepInspector = ({
   }, [reportValidationError, targetKey]);
 
   const anyModalOpen =
-    suppressEscape || templateDialog.open || previewDialog.open || editorOpen;
+    suppressEscape ||
+    templateDialog.open ||
+    previewDialog.open ||
+    testDialog.open ||
+    editorOpen;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -3187,6 +3354,10 @@ export const StepInspector = ({
               subDialogTriggerRef.current = triggerBtn;
               templateDialog.setOpen(true);
             }}
+            onOpenTestSend={(triggerBtn) => {
+              subDialogTriggerRef.current = triggerBtn;
+              testDialog.setOpen(true);
+            }}
             onUpdateStep={onUpdateStep}
             onUpdateTrigger={onUpdateTrigger}
             onValidationErrorChange={reportValidationError}
@@ -3197,36 +3368,19 @@ export const StepInspector = ({
           />
         </div>
 
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:flex-col-reverse max-lg:items-stretch max-lg:px-4 max-lg:pb-sheet-bottom">
-          {canDeleteStep ? (
-            <Button
-              className="border-(--mq-danger-border) text-kumo-danger hover:bg-(--mq-danger-bg) max-lg:h-11 max-lg:w-full max-lg:justify-center"
-              onClick={(event) =>
-                onDeleteStep(selectedStep.id, event.currentTarget)
-              }
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              Delete step
-            </Button>
-          ) : (
-            <span />
-          )}
-          <Button
-            className="max-lg:h-11 max-lg:w-full max-lg:justify-center"
-            onClick={handleClose}
-            size="sm"
-            type="button"
-            variant="primary"
-          >
-            Done
-          </Button>
-        </div>
+        <InspectorFooter
+          canDeleteStep={canDeleteStep}
+          definition={definition}
+          onClose={handleClose}
+          onDeleteStep={onDeleteStep}
+          onMoveStep={onMoveStep}
+          selectedStep={selectedStep}
+        />
       </aside>
 
       {selectedStep?.kind === "send" ? (
         <SendStepModalSuite
+          automationId={automationId}
           document={loadStepDocument(selectedStep)}
           editorOpen={editorOpen}
           fields={lookup.fields}
@@ -3266,6 +3420,7 @@ export const StepInspector = ({
           step={selectedStep}
           subDialogTriggerRef={subDialogTriggerRef}
           templateDialog={templateDialog}
+          testDialog={testDialog}
         />
       ) : null}
     </>

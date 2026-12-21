@@ -8,7 +8,7 @@ import {
   signedTokensLayer,
   signOpenToken,
 } from "@repo/core";
-import { SystemMailerOutbox } from "@repo/core/testing";
+import { SmtpOutbox, SystemMailerOutbox } from "@repo/core/testing";
 import {
   AutomationRunIdSchema,
   OrganizationIdSchema,
@@ -383,6 +383,11 @@ const TENANT_ENDPOINTS = {
   "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/samples":
     (client: Client, { incomingWebhookId, organizationId }: Target) =>
       client.incomingWebhooks.listSamples({
+        params: { organizationId, webhookId: incomingWebhookId },
+      }),
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries":
+    (client: Client, { incomingWebhookId, organizationId }: Target) =>
+      client.incomingWebhooks.listDeliveries({
         params: { organizationId, webhookId: incomingWebhookId },
       }),
   "GET /api/organizations/:organizationId/settings/address-checks": (
@@ -931,6 +936,15 @@ const TENANT_ENDPOINTS = {
       client.automations.getStepCounts({
         params: { automationId, organizationId },
         query: {},
+      }),
+  "POST /api/organizations/:organizationId/automations/:automationId/test-send":
+    (client: Client, { automationId, organizationId }: Target) =>
+      client.automations.testSend({
+        params: { automationId, organizationId },
+        payload: {
+          stepId: "step_missing_for_isolation",
+          to: "intruder@example.com",
+        },
       }),
   "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/mailgun-notifications-url":
     (client: Client, { organizationId, providerConnectionId }: Target) =>
@@ -2295,10 +2309,40 @@ layer(TestApp, { timeout: "2 minutes" })(
             foreignVersionCounts._tag,
             "AutomationVersionNotFound"
           );
+          yield* addReadySendingDomain(
+            { client: outsider, params: ownParams },
+            "outsider-auto-test.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const sentBefore = (yield* outbox.sent).length;
+
+          const foreignTestSendConnection = yield* outsider.automations
+            .testSend({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              payload: {
+                fromEmail: "hello@outsider-auto-test.example",
+                html: "<p>Cross-org probe</p>",
+                providerConnectionId: target.providerConnectionId,
+                stepId: "step_unsaved_isolation",
+                subject: "Cross-org test send",
+                to: "intruder@example.com",
+              },
+            })
+            .pipe(Effect.flip);
+
           assert.strictEqual(
             foreignRunOnOwnAutomation._tag,
             "AutomationRunNotFound"
           );
+          assert.strictEqual(
+            foreignTestSendConnection._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual((yield* outbox.sent).length, sentBefore);
         })
     );
 

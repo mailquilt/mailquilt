@@ -338,6 +338,14 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries":
+    {
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.listDeliveries({
+          params: { organizationId, webhookId: incomingWebhookId },
+        }),
+      role: "admin",
+    },
   "GET /api/organizations/:organizationId/settings/address-checks": {
     call: (client, { organizationId }) =>
       client.organizations.getAddressCheckSettings({
@@ -1035,6 +1043,18 @@ const TENANT_ENDPOINT_ROLES = {
       client.automations.archive({ params: { automationId, organizationId } }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/automations/:automationId/test-send":
+    {
+      call: (client, { automationId, organizationId }) =>
+        client.automations.testSend({
+          params: { automationId, organizationId },
+          payload: {
+            stepId: "step_missing_for_roles",
+            to: "tester@example.com",
+          },
+        }),
+      role: "member",
+    },
   "GET /api/organizations/:organizationId/automations/:automationId/runs": {
     call: (client, { automationId, organizationId }) =>
       client.automations.listRuns({
