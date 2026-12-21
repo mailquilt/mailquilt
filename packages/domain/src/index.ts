@@ -722,6 +722,23 @@ export { SesConnection } from "./ses-connection.ts";
 
 export { SmtpConnection } from "./smtp-connection.ts";
 
+export {
+  DEFAULT_IMAP_FOLDER,
+  ImapCredentials,
+  ImapSecuritySchema,
+  SMTP_BOUNCE_MAILBOX_POLL_LIMIT,
+  SMTP_BOUNCE_MAILBOX_VERIFY_LIMIT,
+  SmtpBounceMailbox,
+  SmtpBounceMailboxInput,
+  SmtpBounceMailboxVerifyInput,
+} from "./smtp-bounce-mailbox.ts";
+
+export { SmtpBounceMailboxInspection } from "./smtp-bounce-mailbox-inspection.ts";
+
+export { SmtpBouncePollResult } from "./smtp-bounce-poll-result.ts";
+
+export type { ImapSecurity } from "./smtp-bounce-mailbox.ts";
+
 export { DASHBOARD_API_RATE_LIMIT, RateLimited } from "./rate-limited.ts";
 
 export { RecentSignInRequired } from "./recent-sign-in-required.ts";

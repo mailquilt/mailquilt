@@ -35,6 +35,11 @@ import {
   SesNotificationsUrl,
   SesRegion,
   SesSetupSession,
+  SmtpBounceMailboxInspection,
+  SmtpBounceMailboxInput,
+  SmtpBounceMailboxVerifyInput,
+  SmtpBouncePollResult,
+  SmtpConnection,
   SmtpCredentials,
   SmtpServer,
   TestEmailSent,
@@ -728,6 +733,85 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         params: connectionParams,
         payload: Schema.Struct({ to: MailAddress }),
         success: TestEmailSent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveSmtpBounceMailbox",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          CredentialsRequiredError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: SmtpBounceMailboxInput,
+        success: SmtpConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removeSmtpBounceMailbox",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SmtpConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "verifySmtpBounceMailbox",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          ProviderConnectionNotFoundError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: SmtpBounceMailboxVerifyInput,
+        success: SmtpBounceMailboxInspection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "pollSmtpBounceMailbox",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SmtpBouncePollResult,
       }
     )
   ) {}

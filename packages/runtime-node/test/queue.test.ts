@@ -12,12 +12,15 @@ import {
   ContactEvents,
   ContactImports,
   DeliveryEventPartitions,
+  DeliveryFeedback,
   deploymentModeLayer,
   EventRetention,
+  ImapClient,
   IncomingWebhooks,
   Integrations,
   MailgunProvider,
   Organizations,
+  PollSmtpBounceMailbox,
   PostmarkProvider,
   ProcessContactImport,
   ProviderConnections,
@@ -38,6 +41,7 @@ import {
   SendTransactionalMessage,
   SesProvider,
   SignedTokens,
+  SmtpBounceMailboxes,
   SmtpProvider,
   StartScheduledCampaign,
   Storage,
@@ -56,6 +60,7 @@ import {
   ContactImportIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
+  ProviderConnectionIdSchema,
   StepIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
@@ -114,9 +119,15 @@ import {
   migratePgBoss,
   PG_BOSS_MIGRATION_SESSION_STATEMENTS,
   PgBossLive,
+  POLL_SMTP_BOUNCES_QUEUE,
+  POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+  POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
   QueueWorkersLive,
   runMaintenanceJob,
   runPgBossMigration,
+  SMTP_BOUNCE_SCHEDULER_QUEUE,
+  SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+  SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS,
   TRANSACTIONAL_QUEUE,
   TRANSACTIONAL_QUEUE_CONCURRENCY,
   TRANSACTIONAL_QUEUE_OPTIONS,
@@ -422,6 +433,62 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
             },
           ]
         );
+      })
+  );
+
+  it.effect(
+    "routes PollSmtpBounceMailbox to poll-smtp-bounces with singletonKey set to providerConnectionId",
+    () =>
+      Effect.gen(function* routesSmtpBouncePolls() {
+        const url = yield* emptyDatabase;
+
+        const organizationId = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const providerConnectionId = ProviderConnectionIdSchema.make(
+          "pcn_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const rows = yield* Effect.gen(function* enqueuePoll() {
+          const sql = yield* SqlClient.SqlClient;
+          const queue = yield* Queue;
+
+          yield* sql.withTransaction(
+            queue.enqueue([
+              new PollSmtpBounceMailbox({
+                organizationId,
+                providerConnectionId,
+              }),
+            ])
+          );
+
+          return yield* sql<{
+            readonly name: string;
+            readonly singletonKey: string | null;
+            readonly data: {
+              readonly _tag: string;
+              readonly organizationId: string;
+              readonly providerConnectionId: string;
+            };
+          }>`
+            select name, singleton_key as "singletonKey", data
+            from pgboss.job
+            where name = ${POLL_SMTP_BOUNCES_QUEUE}
+          `.withoutTransform;
+        }).pipe(Effect.provide(queueIn(url)));
+
+        assert.deepStrictEqual(rows, [
+          {
+            data: {
+              _tag: "PollSmtpBounceMailbox",
+              organizationId,
+              providerConnectionId,
+            },
+            name: POLL_SMTP_BOUNCES_QUEUE,
+            singletonKey: providerConnectionId,
+          },
+        ]);
       })
   );
 
@@ -907,6 +974,11 @@ const consumerPorts = (
     Layer.mock(AddressVerifier, {}),
     Layer.mock(BillingAccounts, {}),
     Layer.mock(Confirmations, {}),
+    Layer.mock(DeliveryFeedback, {}),
+    Layer.mock(ImapClient, {}),
+    Layer.mock(SmtpBounceMailboxes, {
+      listDueForPolling: () => Effect.succeed([]),
+    }),
     contactImports ??
       Layer.mock(ContactImports, {
         pruneAbandonedPendingMapping: () => Effect.succeed(0),
@@ -1333,11 +1405,16 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${AUTOMATION_QUEUE}`,
           `work:${CAMPAIGN_SCALE_QUEUE}`,
           `work:${CAMPAIGN_QUEUE}`,
+          `work:${POLL_SMTP_BOUNCES_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
+          `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
+          `schedule:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
+          `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:false`,
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:false`,
+          `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:false`,
           `offWork:${CAMPAIGN_QUEUE}:worker-${CAMPAIGN_QUEUE}:false`,
           `offWork:${CAMPAIGN_SCALE_QUEUE}:worker-${CAMPAIGN_SCALE_QUEUE}:false`,
           `offWork:${AUTOMATION_QUEUE}:worker-${AUTOMATION_QUEUE}:false`,
@@ -1357,11 +1434,22 @@ describe("QueueWorkersLive and maintenance", () => {
           [MAINTENANCE_QUEUE]: {
             localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
           },
+          [POLL_SMTP_BOUNCES_QUEUE]: {
+            localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+          },
+          [SMTP_BOUNCE_SCHEDULER_QUEUE]: {
+            localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+          },
           [TRANSACTIONAL_QUEUE]: {
             localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
           },
         });
         assert.deepStrictEqual(schedules, [
+          {
+            cron: "*/2 * * * *",
+            name: SMTP_BOUNCE_SCHEDULER_QUEUE,
+            options: { missed: "once" },
+          },
           {
             cron: "0 3 * * *",
             name: MAINTENANCE_QUEUE,
@@ -1653,6 +1741,16 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.deepStrictEqual(
           created.find((entry) => entry.name === CAMPAIGN_QUEUE)?.options,
           CAMPAIGN_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === POLL_SMTP_BOUNCES_QUEUE)
+            ?.options,
+          POLL_SMTP_BOUNCES_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === SMTP_BOUNCE_SCHEDULER_QUEUE)
+            ?.options,
+          SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === LEGACY_MESSAGES_QUEUE)

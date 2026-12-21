@@ -217,14 +217,18 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.mailgunNotificationsUrl",
   "providerConnections.makeCampaignDefault",
   "providerConnections.makeTransactionalDefault",
+  "providerConnections.pollSmtpBounceMailbox",
   "providerConnections.postmarkNotificationsUrl",
+  "providerConnections.removeSmtpBounceMailbox",
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.savePostmarkWebhookSecret",
   "providerConnections.saveSendGridPublicKey",
+  "providerConnections.saveSmtpBounceMailbox",
   "providerConnections.sendGridNotificationsUrl",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
   "providerConnections.update",
+  "providerConnections.verifySmtpBounceMailbox",
   "securityEvents.list",
   "sendingDomains.check",
   "sendingDomains.create",
@@ -1248,6 +1252,38 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Sends a test email through a Provider Connection's default sender (rate-limited to 10 per 10 minutes per user). Requires admin or owner role.",
       summary: "Send Provider test email",
+    },
+  ],
+  [
+    "providerConnections.saveSmtpBounceMailbox",
+    {
+      description:
+        "Creates or updates an SMTP Provider Connection's IMAP bounce and complaint mailbox after live verification, sealing credentials under ADR 0009. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Save SMTP bounce mailbox",
+    },
+  ],
+  [
+    "providerConnections.removeSmtpBounceMailbox",
+    {
+      description:
+        "Removes an SMTP Provider Connection's IMAP bounce and complaint mailbox and its sealed credentials. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Remove SMTP bounce mailbox",
+    },
+  ],
+  [
+    "providerConnections.verifySmtpBounceMailbox",
+    {
+      description:
+        "Verifies connectivity to an IMAP bounce and complaint mailbox without saving credentials (rate-limited to 20 per 10 minutes per user). Requires admin or owner role.",
+      summary: "Verify SMTP bounce mailbox",
+    },
+  ],
+  [
+    "providerConnections.pollSmtpBounceMailbox",
+    {
+      description:
+        "Triggers an immediate poll of an SMTP Provider Connection's configured IMAP bounce and complaint mailbox (rate-limited to 10 per 10 minutes per user). Requires admin or owner role.",
+      summary: "Poll SMTP bounce mailbox",
     },
   ],
   [

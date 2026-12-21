@@ -38,7 +38,9 @@ import type { CampaignBatch, RecipientOutcome } from "./campaigns.ts";
 import { Confirmations } from "./confirmations.ts";
 import { ContactImports } from "./contact-imports.ts";
 import { CurrentOrganization } from "./current-organization.ts";
+import { DeliveryFeedback } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { ImapClient } from "./imap-client.ts";
 import { Integrations } from "./integrations.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
 import { Organizations } from "./organizations.ts";
@@ -56,6 +58,7 @@ import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SendingDomains } from "./sending-domains.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
+import { SmtpBounceMailboxes } from "./smtp-bounce-mailboxes.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import { SystemMailer } from "./system-mailer.ts";
@@ -171,6 +174,7 @@ const makeBatch = () =>
 const smtpOpened = (password: string) =>
   ({
     connection: new SmtpConnection({
+      bounceMailbox: null,
       createdAt: CREATED_AT,
       defaultForCampaigns: true,
       defaultForTransactional: true,
@@ -247,7 +251,27 @@ const commonBatchLayers = Layer.mergeAll(
   ),
   Layer.succeed(SignedTokens, {
     sign: () => Effect.succeed("signed-token"),
+    signCompact: () => Effect.succeed("1-compact-tag"),
     verify: unused,
+    verifyCompact: unused,
+  }),
+  Layer.succeed(DeliveryFeedback, {
+    claimMessage: unused,
+    record: unused,
+    recordUnsubscribe: unused,
+    releaseMessage: unused,
+  }),
+  Layer.succeed(ImapClient, {
+    fetchNew: unused,
+    inspect: unused,
+  }),
+  Layer.succeed(SmtpBounceMailboxes, {
+    listDueForPolling: () => Effect.succeed([]),
+    loadWithCredentials: unused,
+    recordPollFailure: unused,
+    recordPollSuccess: unused,
+    remove: unused,
+    upsert: unused,
   }),
   Layer.succeed(Confirmations, {
     confirm: unused,

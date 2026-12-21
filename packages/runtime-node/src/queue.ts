@@ -11,8 +11,10 @@ import type {
   ContactEvents,
   ContactImports,
   DeliveryEventPartitions,
+  DeliveryFeedback,
   DeploymentMode,
   EventRetention,
+  ImapClient,
   IncomingWebhooks,
   Integrations,
   MailgunProvider,
@@ -27,6 +29,7 @@ import type {
   SendGridProvider,
   SesProvider,
   SignedTokens,
+  SmtpBounceMailboxes,
   SmtpProvider,
   SendingDomains,
   Storage,
@@ -39,6 +42,7 @@ import {
   CampaignDispatchLaneResolver,
   createContactEventPartitions,
   createDeliveryEventPartitions,
+  dispatchDueSmtpBouncePolls,
   handleQueueMessage,
   maintainBillingLifecycle,
   maintainContactEventPartitions,
@@ -92,6 +96,10 @@ export const CAMPAIGN_SCALE_QUEUE = "send-campaign-scale";
 
 export const CAMPAIGN_QUEUE = "send-campaign";
 
+export const POLL_SMTP_BOUNCES_QUEUE = "poll-smtp-bounces";
+
+export const SMTP_BOUNCE_SCHEDULER_QUEUE = "schedule-smtp-bounce-polls";
+
 /**
  * Legacy v0.3.0 queue kept as a drain-only worker so pre-upgrade in-flight or
  * scheduled jobs complete cleanly across zero-downtime upgrades.
@@ -107,6 +115,10 @@ export const AUTOMATION_QUEUE_CONCURRENCY = 4;
 export const CAMPAIGN_SCALE_QUEUE_CONCURRENCY = 4;
 
 export const CAMPAIGN_QUEUE_CONCURRENCY = 2;
+
+export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
+
+export const SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY = 1;
 
 export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
 
@@ -130,6 +142,8 @@ const TRANSACTIONAL_EXPIRES_IN_SECONDS =
 const HEARTBEAT_SECONDS = 30;
 
 const EVERY_DAY_AT_3_UTC = "0 3 * * *";
+
+const EVERY_TWO_MINUTES = "*/2 * * * *";
 
 export const TRANSACTIONAL_QUEUE_OPTIONS = {
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
@@ -168,6 +182,23 @@ export const CAMPAIGN_QUEUE_OPTIONS = {
 };
 
 export const MAINTENANCE_QUEUE_OPTIONS = {
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const POLL_SMTP_BOUNCES_QUEUE_OPTIONS = {
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  policy: "stately" as const,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS = {
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -496,6 +527,26 @@ export interface BossLifecycle {
   readonly updateQueue: PgBoss["updateQueue"];
 }
 
+const toUpdateQueueOptions = (
+  options:
+    | typeof TRANSACTIONAL_QUEUE_OPTIONS
+    | typeof AUTOMATION_QUEUE_OPTIONS
+    | typeof CAMPAIGN_SCALE_QUEUE_OPTIONS
+    | typeof CAMPAIGN_QUEUE_OPTIONS
+    | typeof MAINTENANCE_QUEUE_OPTIONS
+    | typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS
+    | typeof SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
+) =>
+  "policy" in options
+    ? {
+        heartbeatSeconds: options.heartbeatSeconds,
+        retryBackoff: options.retryBackoff,
+        retryDelay: options.retryDelay,
+        retryDelayMax: options.retryDelayMax,
+        retryLimit: options.retryLimit,
+      }
+    : options;
+
 export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
   Effect.gen(function* setupBoss() {
     const context = yield* Effect.context<never>();
@@ -525,12 +576,18 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
         [AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS],
         [CAMPAIGN_SCALE_QUEUE, CAMPAIGN_SCALE_QUEUE_OPTIONS],
         [CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
+        [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
+        [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
         [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
         [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
       ] as const,
       ([name, options]) =>
         Effect.promise(() => boss.createQueue(name, options)).pipe(
-          Effect.andThen(Effect.promise(() => boss.updateQueue(name, options)))
+          Effect.andThen(
+            Effect.promise(() =>
+              boss.updateQueue(name, toUpdateQueueOptions(options))
+            )
+          )
         ),
       { concurrency: "unbounded", discard: true }
     );
@@ -579,9 +636,10 @@ const BossLive = Layer.effect(
   })
 );
 
-interface Job {
-  readonly message: QueueMessage;
-  readonly startAfter?: Date;
+interface QueueJobPayload {
+  readonly data: typeof QueueMessageSchema.Encoded;
+  singletonKey?: string;
+  startAfter?: Date;
 }
 
 const queueFor = (
@@ -599,6 +657,10 @@ const queueFor = (
 
   if (message._tag === "AdvanceAutomationRun") {
     return Effect.succeed(AUTOMATION_QUEUE);
+  }
+
+  if (message._tag === "PollSmtpBounceMailbox") {
+    return Effect.succeed(POLL_SMTP_BOUNCES_QUEUE);
   }
 
   if (message._tag === "SendCampaignBatch") {
@@ -626,6 +688,11 @@ const queueFor = (
 
   return Effect.succeed(CAMPAIGN_QUEUE);
 };
+
+interface Job {
+  readonly message: QueueMessage;
+  readonly startAfter?: Date;
+}
 
 const PgBossQueueLive = Layer.effectContext(
   Effect.gen(function* pgBossQueue() {
@@ -663,9 +730,18 @@ const PgBossQueueLive = Layer.effectContext(
               const data = yield* encodeMessage(message);
               const queue = yield* queueFor(message, resolveLane);
 
+              const payload: QueueJobPayload = { data };
+
+              if (message._tag === "PollSmtpBounceMailbox") {
+                payload.singletonKey = message.providerConnectionId;
+              }
+
+              if (startAfter !== undefined) {
+                payload.startAfter = startAfter;
+              }
+
               return {
-                payload:
-                  startAfter === undefined ? { data } : { data, startAfter },
+                payload,
                 queue,
               };
             })
@@ -687,6 +763,7 @@ const PgBossQueueLive = Layer.effectContext(
           AUTOMATION_QUEUE,
           CAMPAIGN_SCALE_QUEUE,
           CAMPAIGN_QUEUE,
+          POLL_SMTP_BOUNCES_QUEUE,
         ] as const;
 
         for (const queueName of queuesToInsert) {
@@ -730,9 +807,11 @@ type WorkerPorts =
   | ContactEvents
   | ContactImports
   | DeliveryEventPartitions
+  | DeliveryFeedback
   | DeploymentMode
   | Dns.Dns
   | EventRetention
+  | ImapClient
   | IncomingWebhooks
   | Integrations
   | MailgunProvider
@@ -749,6 +828,7 @@ type WorkerPorts =
   | SendingDomains
   | SesProvider
   | SignedTokens
+  | SmtpBounceMailboxes
   | SmtpProvider
   | Storage
   | SystemMailer
@@ -1076,8 +1156,51 @@ export const makeQueueWorkersLive = (options?: {
       );
       yield* registerMessageWorker(CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_CONCURRENCY);
       yield* registerMessageWorker(
+        POLL_SMTP_BOUNCES_QUEUE,
+        POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY
+      );
+      yield* registerMessageWorker(
         LEGACY_MESSAGES_QUEUE,
         LEGACY_MESSAGES_QUEUE_CONCURRENCY
+      );
+
+      yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          boss.work(
+            SMTP_BOUNCE_SCHEDULER_QUEUE,
+            workOptionsFor(
+              SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+              options?.pollingIntervalSeconds
+            ),
+            async (jobs) => {
+              await Promise.all(
+                jobs.map((job) =>
+                  run(
+                    dispatchDueSmtpBouncePolls.pipe(
+                      Effect.tapCause((cause) =>
+                        Effect.logError(
+                          "Failed to dispatch due SMTP bounce mailbox polls"
+                        ).pipe(
+                          Effect.annotateLogs({
+                            jobId: job.id,
+                            queue: SMTP_BOUNCE_SCHEDULER_QUEUE,
+                            reason: failureReason(cause),
+                          })
+                        )
+                      ),
+                      Effect.asVoid
+                    ),
+                    { signal: job.signal }
+                  )
+                )
+              );
+            }
+          )
+        ),
+        (id) =>
+          Effect.promise(() =>
+            boss.offWork(SMTP_BOUNCE_SCHEDULER_QUEUE, { id, wait: false })
+          ).pipe(Effect.ignore)
       );
 
       yield* Effect.acquireRelease(
@@ -1101,6 +1224,12 @@ export const makeQueueWorkersLive = (options?: {
           Effect.promise(() =>
             boss.offWork(MAINTENANCE_QUEUE, { id, wait: false })
           ).pipe(Effect.ignore)
+      );
+
+      yield* Effect.promise(() =>
+        boss.schedule(SMTP_BOUNCE_SCHEDULER_QUEUE, EVERY_TWO_MINUTES, null, {
+          missed: "once",
+        })
       );
 
       yield* Effect.promise(() =>

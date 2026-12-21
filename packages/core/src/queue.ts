@@ -3,6 +3,7 @@ import { Context, Effect, Schema } from "effect";
 import { AdvanceAutomationRun } from "./advance-automation-run.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
+import { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
 import { ProcessContactImport } from "./process-contact-import.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
@@ -18,6 +19,7 @@ import { VerifySignupAddress } from "./verify-signup-address.ts";
 export const QueueMessageSchema = Schema.Union([
   AdvanceAutomationRun,
   EvaluateCampaignSample,
+  PollSmtpBounceMailbox,
   ProcessContactImport,
   SendCampaignBatch,
   SendConfirmationEmail,

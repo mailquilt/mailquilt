@@ -936,6 +936,44 @@ const TENANT_ENDPOINTS = {
         params: { organizationId, providerConnectionId },
         payload: { httpSigningKey: Redacted.make("key-intruder-signing") },
       }),
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.saveSmtpBounceMailbox({
+        params: { organizationId, providerConnectionId },
+        payload: {
+          credentials: {
+            password: Redacted.make("imap-secret"),
+            username: Redacted.make("imap-user"),
+          },
+          host: "imap.example.com",
+          port: 993,
+          security: "tls",
+        },
+      }),
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.removeSmtpBounceMailbox({
+        params: { organizationId, providerConnectionId },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.verifySmtpBounceMailbox({
+        params: { organizationId, providerConnectionId },
+        payload: {
+          credentials: {
+            password: Redacted.make("imap-secret"),
+            username: Redacted.make("imap-user"),
+          },
+          host: "imap.example.com",
+          port: 993,
+          security: "tls",
+        },
+      }),
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll":
+    (client: Client, { organizationId, providerConnectionId }: Target) =>
+      client.providerConnections.pollSmtpBounceMailbox({
+        params: { organizationId, providerConnectionId },
+      }),
   "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
     (client: Client, { organizationId }: Target) =>
       client.providerConnections.createPostmarkBroadcastStream({
@@ -1573,6 +1611,44 @@ layer(TestApp, { timeout: "2 minutes" })(
             .makeTransactionalDefault({ params: foreign })
             .pipe(Effect.flip);
 
+          const saveBounceMailbox = yield* outsider.providerConnections
+            .saveSmtpBounceMailbox({
+              params: foreign,
+              payload: {
+                credentials: {
+                  password: Redacted.make("imap-secret"),
+                  username: Redacted.make("imap-user"),
+                },
+                host: "imap.example.com",
+                port: 993,
+                security: "tls",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const removeBounceMailbox = yield* outsider.providerConnections
+            .removeSmtpBounceMailbox({ params: foreign })
+            .pipe(Effect.flip);
+
+          const verifyBounceMailbox = yield* outsider.providerConnections
+            .verifySmtpBounceMailbox({
+              params: foreign,
+              payload: {
+                credentials: {
+                  password: Redacted.make("imap-secret"),
+                  username: Redacted.make("imap-user"),
+                },
+                host: "imap.example.com",
+                port: 993,
+                security: "tls",
+              },
+            })
+            .pipe(Effect.flip);
+
+          const pollBounceMailbox = yield* outsider.providerConnections
+            .pollSmtpBounceMailbox({ params: foreign })
+            .pipe(Effect.flip);
+
           const foreignSes = yield* owner.providerConnections.create({
             params: { organizationId: target.organizationId },
             payload: {
@@ -1673,6 +1749,22 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(madeDefault._tag, "ProviderConnectionNotFound");
           assert.strictEqual(
             madeTransactionalDefault._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            saveBounceMailbox._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            removeBounceMailbox._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            verifyBounceMailbox._tag,
+            "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            pollBounceMailbox._tag,
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(

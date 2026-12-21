@@ -6,6 +6,7 @@ import type {
   AutomationStep,
   AutomationVersionId,
   ProviderConnectionId,
+  SmtpConnection,
 } from "@repo/domain";
 import {
   AutomationArchived,
@@ -52,6 +53,7 @@ import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
+import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
 import {
   injectOpenPixel,
   openTrackingUrl,
@@ -413,7 +415,7 @@ const buildAutomationStepEmail = (
   step: AutomationSendStep,
   claim: Extract<SendStepClaimResult, { readonly _tag: "claimed" }>,
   hosted: boolean,
-  attachSmtpFeedback: boolean
+  smtpConnection: SmtpConnection | null
 ) =>
   Effect.gen(function* renderAutomationStepEmail() {
     const organizationId = yield* currentOrganizationId;
@@ -486,17 +488,23 @@ const buildAutomationStepEmail = (
 
     const baseHeaders = unsubscribeHeaders(unsubscribe);
 
-    const headers = attachSmtpFeedback
-      ? {
-          ...baseHeaders,
-          [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(organizationId, {
-            automationRunId: run.runId,
-            automationStepId: step.id,
-            contactId: run.contactId,
-            kind: "automation",
-          }),
-        }
-      : baseHeaders;
+    const target = {
+      automationRunId: run.runId,
+      automationStepId: step.id,
+      contactId: run.contactId,
+      kind: "automation" as const,
+    };
+
+    const headers =
+      smtpConnection === null
+        ? baseHeaders
+        : {
+            ...baseHeaders,
+            [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+              organizationId,
+              target
+            ),
+          };
 
     const email: Types.Mutable<OutgoingEmail> = {
       from: {
@@ -509,6 +517,18 @@ const buildAutomationStepEmail = (
       text: withFooterText(plainBody, footer),
       to: claim.contactEmail,
     };
+
+    if (smtpConnection !== null) {
+      const envelopeFrom = yield* buildSmtpBounceEnvelope(
+        organizationId,
+        smtpConnection,
+        target
+      );
+
+      if (envelopeFrom !== undefined) {
+        email.envelopeFrom = envelopeFrom;
+      }
+    }
 
     if (step.replyTo !== null) {
       email.replyTo = step.replyTo;
@@ -686,7 +706,7 @@ const executeSendStep = (
       step,
       claim,
       hosted,
-      active.provider === "smtp"
+      active.provider === "smtp" ? active.connection : null
     );
 
     const sentOutcome = yield* sendThrough(active, email).pipe(

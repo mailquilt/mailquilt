@@ -42,7 +42,15 @@ import {
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option, Ref } from "effect";
+import {
+  Cause,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Ref,
+} from "effect";
 import type { Types } from "effect";
 
 import { advanceAutomationRun } from "./automations.ts";
@@ -66,6 +74,7 @@ import type { AutoPausedCampaign } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
 import { verifySignupAddress } from "./integrations.ts";
+import { scrubLogText } from "./log-scrub.ts";
 import type { MailgunProvider } from "./mailgun-provider.ts";
 import {
   Organizations,
@@ -88,11 +97,13 @@ import type { SendDeferred } from "./send-deferred.ts";
 import type { SendGridProvider } from "./sendgrid-provider.ts";
 import { requireReadySendingDomain } from "./sending-domains.ts";
 import type { SesProvider } from "./ses-provider.ts";
+import { pollSmtpBounceMailbox } from "./smtp-bounce-mailboxes.ts";
 import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
 import type { SmtpProvider } from "./smtp-provider.ts";
+import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import {
   bucketCount,
@@ -1576,6 +1587,25 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           email.replyTo = batch.replyTo;
         }
 
+        if (
+          Option.isSome(currentConnection) &&
+          currentConnection.value.provider === "smtp"
+        ) {
+          const envelopeFrom = yield* buildSmtpBounceEnvelope(
+            message.organizationId,
+            currentConnection.value.connection,
+            {
+              campaignId: message.campaignId,
+              contactId: recipient.contactId,
+              kind: "campaign",
+            }
+          );
+
+          if (envelopeFrom !== undefined) {
+            email.envelopeFrom = envelopeFrom;
+          }
+        }
+
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred | SendBounced,
@@ -1763,8 +1793,37 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
     }
 
     const campaigns = yield* Campaigns;
+    const connections = yield* ProviderConnections;
     const queue = yield* Queue;
     const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+
+    const campaign = yield* campaigns
+      .get(message.campaignId)
+      .pipe(Effect.option);
+
+    if (
+      Option.isSome(campaign) &&
+      campaign.value.providerConnectionId !== null
+    ) {
+      const connection = yield* connections
+        .get(campaign.value.providerConnectionId)
+        .pipe(Effect.option);
+
+      if (
+        Option.isSome(connection) &&
+        connection.value.provider === "smtp" &&
+        connection.value.bounceMailbox !== null
+      ) {
+        yield* pollSmtpBounceMailbox(connection.value.id).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(
+              "Pre-sample IMAP bounce mailbox poll failed; continuing evaluation",
+              { cause: scrubLogText(Cause.pretty(cause)) }
+            )
+          )
+        );
+      }
+    }
 
     const autoPaused = yield* campaigns.evaluateSample(
       message.campaignId,
@@ -1824,6 +1883,13 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     if (message._tag === "EvaluateCampaignSample") {
       return yield* evaluateCampaignSample(message);
+    }
+
+    if (message._tag === "PollSmtpBounceMailbox") {
+      return yield* pollSmtpBounceMailbox(message.providerConnectionId).pipe(
+        Effect.asVoid,
+        asQueuedFor(message)
+      );
     }
 
     if (message._tag === "ProcessContactImport") {

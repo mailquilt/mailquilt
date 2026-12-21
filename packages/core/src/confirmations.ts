@@ -41,6 +41,7 @@ import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
+import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
 
 /** How many days a signed double opt-in confirmation link stays valid. */
 export const CONFIRMATION_TOKEN_LIFETIME_DAYS = 7;
@@ -415,15 +416,27 @@ export const sendConfirmationEmail = (
     };
 
     if (active.provider === "smtp") {
+      const target = {
+        contactId: message.contactId,
+        kind: "confirmation" as const,
+      };
+
       email.headers = {
         [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
           message.organizationId,
-          {
-            contactId: message.contactId,
-            kind: "confirmation",
-          }
+          target
         ),
       };
+
+      const envelopeFrom = yield* buildSmtpBounceEnvelope(
+        message.organizationId,
+        active.connection,
+        target
+      );
+
+      if (envelopeFrom !== undefined) {
+        email.envelopeFrom = envelopeFrom;
+      }
     }
 
     const sent = yield* sendThrough(active, email).pipe(

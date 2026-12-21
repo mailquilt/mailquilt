@@ -82,6 +82,7 @@ const smtpConnection = (
 ) =>
   ({
     connection: new SmtpConnection({
+      bounceMailbox: null,
       createdAt: CREATED_AT,
       defaultForCampaigns: true,
       defaultForTransactional: true,
@@ -140,7 +141,9 @@ const baseLayers = Layer.mergeAll(
   }),
   Layer.succeed(SignedTokens, {
     sign: () => Effect.succeed("signed-token"),
+    signCompact: () => Effect.succeed("1-compact-tag"),
     verify: unused,
+    verifyCompact: unused,
   })
 );
 
@@ -491,6 +494,7 @@ const PENDING: PendingConfirmation = {
 };
 
 const SMTP_CONNECTION = Schema.decodeUnknownSync(SmtpConnection)({
+  bounceMailbox: null,
   createdAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
   defaultForCampaigns: true,
   defaultForTransactional: true,

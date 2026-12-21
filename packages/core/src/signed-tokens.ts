@@ -29,8 +29,84 @@ export type TokenPurpose =
   | "sendgrid-notifications"
   | "incoming-webhook"
   | "smtp-bounce"
+  | "smtp-verp"
   | "track-open"
   | "track-click";
+
+const COMPACT_BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
+
+const COMPACT_TAG_BYTES = 10;
+
+const COMPACT_TAG_LENGTH = 16;
+
+const COMPACT_TAG_PATTERN = /^[0-9a-hjkmnp-tv-z]{16}$/u;
+
+const COMPACT_BASE32_RADIX = 32n;
+
+const encodeCompactTag = (bytes: Uint8Array) => {
+  let value = 0n;
+
+  for (let index = 0; index < COMPACT_TAG_BYTES; index += 1) {
+    value = value * 256n + BigInt(bytes[index] ?? 0);
+  }
+
+  let encoded = "";
+
+  for (let index = COMPACT_TAG_LENGTH - 1; index >= 0; index -= 1) {
+    const digit = Number(
+      (value / COMPACT_BASE32_RADIX ** BigInt(index)) % COMPACT_BASE32_RADIX
+    );
+
+    encoded += COMPACT_BASE32[digit] ?? "";
+  }
+
+  return encoded;
+};
+
+const decodeCompactTag = (text: string) => {
+  if (!COMPACT_TAG_PATTERN.test(text)) {
+    return null;
+  }
+
+  let value = 0n;
+
+  for (const char of text) {
+    const digit = COMPACT_BASE32.indexOf(char);
+
+    if (digit === -1) {
+      return null;
+    }
+
+    value = value * COMPACT_BASE32_RADIX + BigInt(digit);
+  }
+
+  const out = new Uint8Array(COMPACT_TAG_BYTES);
+
+  for (let index = COMPACT_TAG_BYTES - 1; index >= 0; index -= 1) {
+    out[index] = Number(value % 256n);
+    value /= 256n;
+  }
+
+  return out;
+};
+
+const constantTimeEqualPrefix = (
+  expected: Uint8Array,
+  actual: Uint8Array,
+  length: number
+) => {
+  if (expected.byteLength < length || actual.byteLength < length) {
+    return false;
+  }
+
+  let diff = 0;
+
+  for (let index = 0; index < length; index += 1) {
+    diff += (expected[index] ?? 0) === (actual[index] ?? 0) ? 0 : 1;
+  }
+
+  return diff === 0;
+};
 
 /**
  * Port: signs short strings, such as the IDs an unsubscribe link acts on, so
@@ -47,6 +123,14 @@ export class SignedTokens extends Context.Service<
       options?: { readonly expiresAt?: DateTime.Utc }
     ) => Effect.Effect<string>;
     readonly verify: (
+      purpose: TokenPurpose,
+      token: string
+    ) => Effect.Effect<string, InvalidToken>;
+    readonly signCompact: (
+      purpose: TokenPurpose,
+      payload: string
+    ) => Effect.Effect<string>;
+    readonly verifyCompact: (
       purpose: TokenPurpose,
       token: string
     ) => Effect.Effect<string, InvalidToken>;
@@ -168,6 +252,62 @@ export const signedTokensLayer = (keys: Redacted.Redacted<string>) =>
             }
 
             return text.slice(expires[0].length);
+          }),
+
+        signCompact: (purpose, payload) =>
+          Effect.gen(function* signCompactToken() {
+            const key = yield* keyFor(newestVersion, purpose);
+
+            if (key === null) {
+              return yield* Effect.die(new Error("No key to sign with"));
+            }
+
+            const normalized = payload.toLowerCase();
+
+            const digest = yield* mac.sign(
+              key,
+              encodeUtf8(`${newestVersion}:${normalized}`)
+            );
+
+            return `${newestVersion}-${normalized}-${encodeCompactTag(digest)}`;
+          }).pipe(Effect.orDie),
+
+        verifyCompact: (purpose, token) =>
+          Effect.gen(function* verifyCompactToken() {
+            const lower = token.toLowerCase();
+            const firstDash = lower.indexOf("-");
+            const lastDash = lower.lastIndexOf("-");
+
+            if (firstDash <= 0 || lastDash <= firstDash + 1) {
+              return yield* new InvalidToken();
+            }
+
+            const version = lower.slice(0, firstDash);
+            const payload = lower.slice(firstDash + 1, lastDash);
+            const tag = lower.slice(lastDash + 1);
+
+            if (!VERSION.test(version)) {
+              return yield* new InvalidToken();
+            }
+
+            const key = yield* keyFor(Number(version), purpose);
+            const tagBytes = decodeCompactTag(tag);
+
+            if (key === null || tagBytes === null) {
+              return yield* new InvalidToken();
+            }
+
+            const expected = yield* mac
+              .sign(key, encodeUtf8(`${version}:${payload}`))
+              .pipe(Effect.orDie);
+
+            if (
+              !constantTimeEqualPrefix(expected, tagBytes, COMPACT_TAG_BYTES)
+            ) {
+              return yield* new InvalidToken();
+            }
+
+            return payload;
           }),
       };
     })
