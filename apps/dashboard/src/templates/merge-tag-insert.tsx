@@ -12,9 +12,10 @@ export interface MergeTagOption {
 const insertTokenAtCursor = (
   current: string,
   token: string,
-  element: HTMLInputElement | HTMLTextAreaElement | null
+  element: HTMLInputElement | HTMLTextAreaElement | null,
+  hasTargetFocus: boolean
 ) => {
-  if (element === null) {
+  if (element === null || !hasTargetFocus) {
     return {
       nextCursor: current.length + token.length,
       value: current + token,
@@ -65,14 +66,32 @@ export const MergeTagInsertPopover = ({
   >;
 }) => {
   const [open, setOpen] = useState(false);
-
-  const restoreTargetRef = useRef<
-    HTMLInputElement | HTMLTextAreaElement | null
-  >(null);
-
+  const [returnToTarget, setReturnToTarget] = useState(false);
+  const hasTargetFocusRef = useRef(false);
   const selectionRafRef = useRef<number | null>(null);
 
   const grouped = useMemo(() => groupMergeTags(tags), [tags]);
+
+  useEffect(() => {
+    const element = targetRef.current;
+
+    hasTargetFocusRef.current =
+      element !== null && document.activeElement === element;
+
+    if (element === null) {
+      return;
+    }
+
+    const handleFocus = () => {
+      hasTargetFocusRef.current = true;
+    };
+
+    element.addEventListener("focus", handleFocus);
+
+    return () => {
+      element.removeEventListener("focus", handleFocus);
+    };
+  }, [targetRef]);
 
   useEffect(
     () => () => {
@@ -83,16 +102,25 @@ export const MergeTagInsertPopover = ({
     []
   );
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setReturnToTarget(false);
+    }
+
+    setOpen(nextOpen);
+  };
+
   const handleInsert = (token: string) => {
     const element = targetRef.current;
 
     const { nextCursor, value } = insertTokenAtCursor(
       currentValue,
       token,
-      element
+      element,
+      hasTargetFocusRef.current
     );
 
-    restoreTargetRef.current = element;
+    setReturnToTarget(true);
     onInsert(value);
     setOpen(false);
 
@@ -105,13 +133,14 @@ export const MergeTagInsertPopover = ({
       const target = targetRef.current;
 
       if (target !== null && target.isConnected && target.value === value) {
+        target.focus({ preventScroll: true });
         target.setSelectionRange(nextCursor, nextCursor);
       }
     });
   };
 
   return (
-    <Popover onOpenChange={setOpen} open={open}>
+    <Popover onOpenChange={handleOpenChange} open={open}>
       <Popover.Trigger
         render={
           <Button
@@ -127,13 +156,8 @@ export const MergeTagInsertPopover = ({
       <Popover.Portal>
         <Popover.Positioner align="end" side="bottom" sideOffset={6}>
           <Popover.Popup
-            className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg bg-kumo-base p-0 text-sm text-kumo-default shadow-md ring ring-kumo-line transition-opacity duration-150 ease-out-strong data-ending-style:opacity-0 data-instant:duration-0 data-starting-style:opacity-0 motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
-            finalFocus={() => {
-              const target = restoreTargetRef.current;
-              restoreTargetRef.current = null;
-
-              return target ?? true;
-            }}
+            className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+            finalFocus={!returnToTarget}
           >
             <div className="border-b border-kumo-hairline px-3 py-2.5">
               <Popover.Title className="text-sm font-semibold text-kumo-strong">
@@ -161,14 +185,14 @@ export const MergeTagInsertPopover = ({
                         </p>
                         <div className="mt-1 flex flex-col items-stretch gap-1">
                           <button
-                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus"
+                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
                             onClick={() => handleInsert(basicToken)}
                             type="button"
                           >
                             {basicToken}
                           </button>
                           <button
-                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus"
+                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
                             onClick={() => handleInsert(fallbackToken)}
                             type="button"
                           >

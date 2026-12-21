@@ -167,6 +167,15 @@ const SwitchableEditTemplate = () => {
   );
 };
 
+const readBudgetIndicator = () => {
+  const el = screen.getByText(/^\d+\.\d \/ 60 KB$/u);
+
+  return {
+    kb: Number((el.textContent ?? "").split(" ")[0] ?? "0"),
+    title: el.getAttribute("title"),
+  };
+};
+
 describe("templates dashboard UI", () => {
   it("returns PageAreaLoading without rendering PageHeader during initial load", async () => {
     const requested = Deferred.makeUnsafe<boolean>();
@@ -1691,6 +1700,7 @@ describe("templates dashboard UI", () => {
     );
 
     fireEvent.change(subjectInput, { target: { value: "Hello !" } });
+    subjectInput.focus();
     subjectInput.setSelectionRange(6, 6);
 
     fireEvent.click(
@@ -1709,6 +1719,7 @@ describe("templates dashboard UI", () => {
     const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
 
     fireEvent.change(htmlInput, { target: { value: "<p>Hi </p>" } });
+    htmlInput.focus();
     htmlInput.setSelectionRange(6, 6);
 
     fireEvent.click(
@@ -1733,6 +1744,7 @@ describe("templates dashboard UI", () => {
     fireEvent.change(mjmlInput, {
       target: { value: "<mj-text>Hi </mj-text>" },
     });
+    mjmlInput.focus();
     mjmlInput.setSelectionRange(12, 12);
 
     fireEvent.click(
@@ -1763,11 +1775,351 @@ describe("templates dashboard UI", () => {
     const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
 
     fireEvent.change(htmlInput, {
+      target: { value: "x".repeat(31 * 1024) },
+    });
+
+    const overWithPlainText = screen.getByText(/62\.\d \/ 60 KB/u);
+
+    expect({
+      overLimit: overWithPlainText.dataset.overLimit,
+      title: overWithPlainText.getAttribute("title"),
+    }).toStrictEqual({
+      overLimit: "true",
+      title: "Combined HTML and estimated plain text size limit (60 KB).",
+    });
+
+    fireEvent.change(htmlInput, {
       target: { value: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES + 10) },
     });
 
-    const overBudget = screen.getByText(/60\.\d \/ 60 KB/u);
+    const overBudget = screen.getByText(/120\.\d \/ 60 KB/u);
 
     expect(overBudget.dataset.overLimit).toBe("true");
+  });
+
+  it("preserves outside-click focus and returns focus to the trigger on Escape in MergeTagInsertPopover", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      server.use(
+        organizationsHandler,
+        instanceStatusHandler(),
+        http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+          HttpResponse.json([])
+        )
+      );
+
+      renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+      const trigger = await screen.findByRole("button", {
+        name: /Insert merge tag into subject/iu,
+      });
+
+      const nameInput =
+        screen.getByLabelText<HTMLInputElement>("Template name");
+
+      trigger.focus();
+      fireEvent.click(trigger);
+
+      const dialog = await screen.findByRole("dialog");
+
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await vi.waitUntil(() => screen.queryByRole("dialog") === null);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(document.activeElement).toBe(trigger);
+
+      fireEvent.click(trigger);
+      await screen.findByRole("dialog");
+      fireEvent.pointerDown(nameInput);
+      fireEvent.mouseDown(nameInput);
+      nameInput.focus();
+      fireEvent.click(nameInput);
+
+      await vi.waitUntil(() => screen.queryByRole("dialog") === null);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(document.activeElement).toBe(nameInput);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("focuses the target and places the caret immediately after inserting a merge tag", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      server.use(
+        organizationsHandler,
+        instanceStatusHandler(),
+        http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+          HttpResponse.json([])
+        )
+      );
+
+      renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+      const subjectInput = await screen.findByLabelText<HTMLInputElement>(
+        "Default subject (optional)"
+      );
+
+      fireEvent.change(subjectInput, { target: { value: "Hello !" } });
+      subjectInput.focus();
+      subjectInput.setSelectionRange(6, 6);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Insert merge tag into subject/iu })
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "{{ email }}" })
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+
+      expect({
+        activeIsSubject: document.activeElement === subjectInput,
+        selectionEnd: subjectInput.selectionEnd,
+        selectionStart: subjectInput.selectionStart,
+        value: subjectInput.value,
+      }).toStrictEqual({
+        activeIsSubject: true,
+        selectionEnd: 17,
+        selectionStart: 17,
+        value: "Hello {{ email }}!",
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(document.activeElement).toBe(subjectInput);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("appends merge tags on an untouched textarea and honors caret at 0 once focused", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+
+    htmlInput.setSelectionRange(0, 0);
+    expect(htmlInput.selectionStart).toBe(0);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Insert merge tag into HTML source/iu,
+      })
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "{{ email }}" }));
+
+    expect({
+      endsWithToken: htmlInput.value.endsWith("{{ email }}"),
+      startsWithToken: htmlInput.value.startsWith("{{ email }}"),
+    }).toStrictEqual({
+      endsWithToken: true,
+      startsWithToken: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "MJML" }));
+
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+
+    mjmlInput.focus();
+    mjmlInput.setSelectionRange(0, 0);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Insert merge tag into MJML source/iu,
+      })
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "{{ email }}" }));
+    expect(mjmlInput.value).toMatch(/^\{\{ email \}\}/u);
+  });
+
+  it("passes save wording overrides to <mailquilt-editor> in Visual mode", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    expect(editor.strings).toStrictEqual({
+      "check.ready": "Ready to save",
+      "check.title": "Before you save",
+      "problem.customBlockWhy": "Check this block's settings before saving.",
+    });
+  });
+
+  it("ignores stale and rejected async visual budget exports", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      server.use(
+        organizationsHandler,
+        instanceStatusHandler(),
+        http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+          HttpResponse.json([])
+        )
+      );
+
+      renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+      await vi.waitUntil(
+        () =>
+          document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+      );
+
+      const editor =
+        document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      if (editor === null) {
+        throw new Error("Expected <mailquilt-editor> to mount");
+      }
+
+      const firstDeferred = Deferred.makeUnsafe<string>();
+      const secondDeferred = Deferred.makeUnsafe<string>();
+      let callCount = 0;
+
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- controls exportHtml resolution order and rejection to test the stale-race guard.
+      vi.spyOn(editor, "exportText").mockReturnValue("");
+      // oxlint-disable-next-line landmines-testing/no-test-doubles -- controls exportHtml resolution order and rejection to test the stale-race guard.
+      vi.spyOn(editor, "exportHtml").mockImplementation(() => {
+        callCount += 1;
+
+        if (callCount === 1) {
+          return Effect.runPromise(Deferred.await(firstDeferred));
+        }
+
+        if (callCount === 2) {
+          return Effect.runPromise(Deferred.await(secondDeferred));
+        }
+
+        return Promise.reject(new Error("export failed"));
+      });
+
+      const triggerChange = () => {
+        act(() => {
+          editor.dispatchEvent(
+            new CustomEvent("mq-change", {
+              detail: { document: createEmail() },
+            })
+          );
+        });
+      };
+
+      triggerChange();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(350);
+      });
+      expect(callCount).toBe(1);
+
+      triggerChange();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(350);
+      });
+      expect(callCount).toBe(2);
+
+      await act(async () => {
+        await Effect.runPromise(
+          Deferred.succeed(secondDeferred, "<p>small</p>")
+        );
+      });
+
+      const afterSecondKb = readBudgetIndicator().kb;
+
+      await act(async () => {
+        await Effect.runPromise(
+          Deferred.succeed(firstDeferred, `<p>${"a".repeat(25_000)}</p>`)
+        );
+      });
+
+      expect(readBudgetIndicator().kb).toBe(afterSecondKb);
+
+      triggerChange();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(350);
+      });
+      expect({
+        callCount,
+        kb: readBudgetIndicator().kb,
+      }).toStrictEqual({
+        callCount: 3,
+        kb: afterSecondKb,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("excludes stale compiled MJML HTML from the budget when compilation fails", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "MJML" }));
+
+    await vi.waitUntil(() => readBudgetIndicator().kb > 2);
+
+    const compiledBudget = readBudgetIndicator();
+
+    expect(compiledBudget.title).toBe(
+      "Combined MJML source, compiled HTML, and estimated plain text size limit (60 KB)."
+    );
+
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+
+    fireEvent.change(mjmlInput, {
+      target: { value: "<mjml><mj-body><mj-text>Broken" },
+    });
+
+    await screen.findByText("MJML didn’t compile");
+
+    const failedBudget = readBudgetIndicator();
+
+    expect({
+      belowOneKb: failedBudget.kb < 1,
+      title: failedBudget.title,
+    }).toStrictEqual({
+      belowOneKb: true,
+      title:
+        "MJML source size (60 KB limit; compiled HTML and plain text excluded until MJML compiles).",
+    });
   });
 });

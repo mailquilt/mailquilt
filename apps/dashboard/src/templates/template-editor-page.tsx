@@ -10,6 +10,7 @@ import type {
   MailquiltChangeEvent,
   MailquiltEditor,
   MailquiltErrorEvent,
+  MailquiltStrings,
   MediaLibraryProvider,
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
@@ -115,7 +116,84 @@ const formatTradeoffNote = (format: TemplateFormat) => {
   return "HTML gives you full control over raw markup without a visual builder. Format locks once saved.";
 };
 
-const TemplateBudgetIndicator = ({ bytes }: { readonly bytes: number }) => {
+const EDITOR_STRINGS: MailquiltStrings = {
+  "check.ready": "Ready to save",
+  "check.title": "Before you save",
+  "problem.customBlockWhy": "Check this block's settings before saving.",
+};
+
+const SKIPPED_TEXT_SELECTOR =
+  "script, style, title, noscript, [style*='display:none'], [style*='display: none']";
+
+const BLOCK_TEXT_SELECTOR =
+  "p, div, h1, h2, h3, h4, h5, h6, li, tr, td, th, table";
+
+const estimatePlainText = (html: string) => {
+  if (html.trim() === "" || typeof DOMParser === "undefined") {
+    return "";
+  }
+
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const { body } = parsed;
+
+  for (const element of body.querySelectorAll(SKIPPED_TEXT_SELECTOR)) {
+    element.remove();
+  }
+
+  for (const image of body.querySelectorAll("img")) {
+    const alt = image.getAttribute("alt")?.trim() ?? "";
+    image.replaceWith(parsed.createTextNode(alt));
+  }
+
+  for (const link of body.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href")?.trim() ?? "";
+    const label = link.textContent?.trim() ?? "";
+
+    if (href !== "" && label !== href) {
+      link.append(parsed.createTextNode(` [${href}]`));
+    }
+  }
+
+  for (const lineBreak of body.querySelectorAll("br")) {
+    lineBreak.replaceWith(parsed.createTextNode("\n"));
+  }
+
+  for (const block of body.querySelectorAll(BLOCK_TEXT_SELECTOR)) {
+    block.before(parsed.createTextNode("\n"));
+    block.after(parsed.createTextNode("\n"));
+  }
+
+  return (body.textContent ?? "")
+    .replaceAll(/[ \t\f\r]+/gu, " ")
+    .replaceAll(/\n[ \t]+/gu, "\n")
+    .replaceAll(/[ \t]+\n/gu, "\n")
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .trim();
+};
+
+const budgetTooltip = (format: TemplateFormat, mjmlHasError: boolean) => {
+  if (format === "visual") {
+    return `Combined document, HTML, and plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+  }
+
+  if (format === "mjml") {
+    return mjmlHasError
+      ? `MJML source size (${MAX_TEMPLATE_KB} KB limit; compiled HTML and plain text excluded until MJML compiles).`
+      : `Combined MJML source, compiled HTML, and estimated plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+  }
+
+  return `Combined HTML and estimated plain text size limit (${MAX_TEMPLATE_KB} KB).`;
+};
+
+const TemplateBudgetIndicator = ({
+  bytes,
+  format,
+  mjmlHasError,
+}: {
+  readonly bytes: number;
+  readonly format: TemplateFormat;
+  readonly mjmlHasError: boolean;
+}) => {
   const overLimit = bytes > MAX_TEMPLATE_CONTENT_BYTES;
   const nearLimit = !overLimit && bytes >= NEAR_LIMIT_THRESHOLD;
 
@@ -131,7 +209,7 @@ const TemplateBudgetIndicator = ({ bytes }: { readonly bytes: number }) => {
     <span
       className={`shrink-0 font-mono text-xs whitespace-nowrap tabular-nums ${toneClass}`}
       data-over-limit={overLimit ? "true" : undefined}
-      title={`Combined document, HTML, and plain text size limit (${MAX_TEMPLATE_KB} KB).`}
+      title={budgetTooltip(format, mjmlHasError)}
     >
       {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB`}
     </span>
@@ -590,22 +668,26 @@ const loadMailquiltEditor = () => import("@mailquilt/editor");
 const MailquiltEditorSurface = ({
   documentValue,
   editorRef,
+  instanceLoading,
   media,
   mergeTags,
   mode,
   onChangeDocument,
   onError,
+  onMountMeasure,
   organizationName,
   subject,
   uploadImage,
 }: {
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly instanceLoading: boolean;
   readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onError: (reason: string) => void;
+  readonly onMountMeasure: (() => void) | undefined;
   readonly organizationName: string;
   readonly subject: string;
   readonly uploadImage:
@@ -621,6 +703,7 @@ const MailquiltEditorSurface = ({
   const localRef = useRef<MailquiltEditor | null>(null);
   const onChangeRef = useRef(onChangeDocument);
   const onErrorRef = useRef(onError);
+  const onMountMeasureRef = useRef(onMountMeasure);
 
   useEffect(() => {
     onChangeRef.current = onChangeDocument;
@@ -629,6 +712,10 @@ const MailquiltEditorSurface = ({
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+
+  useEffect(() => {
+    onMountMeasureRef.current = onMountMeasure;
+  }, [onMountMeasure]);
 
   useEffect(() => {
     if (loaded || loadError !== null) {
@@ -707,6 +794,12 @@ const MailquiltEditorSurface = ({
     }
   }, [documentValue, mounted]);
 
+  useEffect(() => {
+    if (mounted) {
+      onMountMeasureRef.current?.();
+    }
+  }, [mounted]);
+
   if (loadError !== null) {
     return (
       <div className="flex min-h-[600px] flex-1 items-center justify-center p-6">
@@ -720,7 +813,7 @@ const MailquiltEditorSurface = ({
     );
   }
 
-  if (!loaded) {
+  if (!loaded || instanceLoading) {
     return <div className="min-h-[600px] flex-1" />;
   }
 
@@ -734,6 +827,7 @@ const MailquiltEditorSurface = ({
       mergeTags={mergeTags}
       ref={setEditorNode}
       sender={organizationName}
+      strings={EDITOR_STRINGS}
       subject={subject === "" ? undefined : subject}
       theme={mode}
       uploadImage={uploadImage}
@@ -744,22 +838,26 @@ const MailquiltEditorSurface = ({
 const VisualTemplatePane = ({
   documentValue,
   editorRef,
+  instanceLoading,
   media,
   mergeTags,
   mode,
   onChangeDocument,
   onError,
+  onMountMeasure,
   organizationName,
   subject,
   uploadImage,
 }: {
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly instanceLoading: boolean;
   readonly media: MediaLibraryProvider;
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onError: (reason: string) => void;
+  readonly onMountMeasure: (() => void) | undefined;
   readonly organizationName: string;
   readonly subject: string;
   readonly uploadImage:
@@ -774,11 +872,13 @@ const VisualTemplatePane = ({
       <MailquiltEditorSurface
         documentValue={documentValue}
         editorRef={editorRef}
+        instanceLoading={instanceLoading}
         media={media}
         mergeTags={mergeTags}
         mode={mode}
         onChangeDocument={onChangeDocument}
         onError={onError}
+        onMountMeasure={onMountMeasure}
         organizationName={organizationName}
         subject={subject}
         uploadImage={uploadImage}
@@ -856,6 +956,7 @@ const StudioTopBar = ({
   contentBytes,
   format,
   mergeTags,
+  mjmlHasError,
   name,
   onChangeFormat,
   onChangeName,
@@ -868,6 +969,7 @@ const StudioTopBar = ({
   readonly contentBytes: number;
   readonly format: TemplateFormat;
   readonly mergeTags: readonly MergeTagOption[];
+  readonly mjmlHasError: boolean;
   readonly name: string;
   readonly onChangeFormat: (next: TemplateFormat) => void;
   readonly onChangeName: (value: string) => void;
@@ -888,7 +990,7 @@ const StudioTopBar = ({
             : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
         </h1>
         <LinkButton
-          className="order-1 h-8 shrink-0 max-sm:h-9"
+          className="h-8 shrink-0 max-sm:h-9"
           href="/templates"
           size="sm"
           variant="ghost"
@@ -897,18 +999,19 @@ const StudioTopBar = ({
         </LinkButton>
         <span
           aria-hidden="true"
-          className="hidden h-5 w-px shrink-0 bg-kumo-hairline sm:order-2 sm:block"
+          className="hidden h-5 w-px shrink-0 bg-kumo-hairline sm:block"
         />
-        <div className="order-3 flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-sm sm:flex-1 sm:flex-row sm:items-center sm:gap-2">
-          <span
-            aria-hidden="true"
+        <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-sm sm:flex-1 sm:flex-row sm:items-center sm:gap-2">
+          <label
             className="text-xs font-medium text-kumo-subtle sm:shrink-0"
+            htmlFor="template-name"
           >
             Name
-          </span>
+          </label>
           <Input
             aria-label="Template name"
             className="h-8 w-full min-w-0 font-medium max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            id="template-name"
             onValueChange={onChangeName}
             placeholder="Template name"
             size="sm"
@@ -918,7 +1021,7 @@ const StudioTopBar = ({
         <Button
           aria-busy={saving}
           aria-disabled={saving}
-          className="order-2 ml-auto h-8 shrink-0 max-sm:h-9 sm:order-4"
+          className="ml-auto h-8 shrink-0 max-sm:h-9"
           onClick={onSave}
           size="sm"
           variant="primary"
@@ -929,16 +1032,17 @@ const StudioTopBar = ({
       <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-            <span
-              aria-hidden="true"
+            <label
               className="text-xs font-medium text-kumo-subtle sm:shrink-0"
+              htmlFor="template-subject"
             >
               Subject
-            </span>
+            </label>
             <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-lg">
               <Input
                 aria-label="Default subject (optional)"
                 className="h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                id="template-subject"
                 onValueChange={onChangeSubject}
                 placeholder="Default subject (optional)"
                 ref={subjectInputRef}
@@ -955,7 +1059,11 @@ const StudioTopBar = ({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 lg:ml-auto lg:shrink-0">
-            <TemplateBudgetIndicator bytes={contentBytes} />
+            <TemplateBudgetIndicator
+              bytes={contentBytes}
+              format={format}
+              mjmlHasError={mjmlHasError}
+            />
             <FormatSwitcher
               format={format}
               locked={savedId !== null}
@@ -983,12 +1091,24 @@ const StudioTopBar = ({
   );
 };
 
+const exportVisualSnapshot = async (node: MailquiltEditor) => {
+  try {
+    const text = node.exportText();
+    const html = await node.exportHtml();
+
+    return { html, text };
+  } catch {
+    return null;
+  }
+};
+
 const useTemplateBudgetBytes = ({
   documentValue,
   editorRef,
   format,
   htmlSource,
   initial,
+  mjmlError,
   mjmlHtml,
   mjmlSource,
 }: {
@@ -997,6 +1117,7 @@ const useTemplateBudgetBytes = ({
   readonly format: TemplateFormat;
   readonly htmlSource: string;
   readonly initial: Template | null;
+  readonly mjmlError: string | null;
   readonly mjmlHtml: string;
   readonly mjmlSource: string;
 }) => {
@@ -1006,55 +1127,96 @@ const useTemplateBudgetBytes = ({
   });
 
   const measureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const measureSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const previousFormatRef = useRef(format);
+
+  const cancelPendingMeasure = useCallback(() => {
+    measureSeqRef.current += 1;
+
+    if (measureTimerRef.current !== null) {
+      clearTimeout(measureTimerRef.current);
+      measureTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
 
     return () => {
       mountedRef.current = false;
-
-      if (measureTimerRef.current !== null) {
-        clearTimeout(measureTimerRef.current);
-      }
+      cancelPendingMeasure();
     };
-  }, []);
+  }, [cancelPendingMeasure]);
 
-  const scheduleMeasure = () => {
-    if (measureTimerRef.current !== null) {
-      clearTimeout(measureTimerRef.current);
+  useEffect(() => {
+    if (previousFormatRef.current === format) {
+      return;
     }
 
-    measureTimerRef.current = setTimeout(() => {
-      measureTimerRef.current = null;
+    previousFormatRef.current = format;
+    cancelPendingMeasure();
+  }, [cancelPendingMeasure, format]);
+
+  const updateVisualRendered = useCallback(
+    (rendered: { readonly html: string; readonly text: string }) => {
+      cancelPendingMeasure();
+      setVisualRendered(rendered);
+    },
+    [cancelPendingMeasure]
+  );
+
+  const runMeasure = useCallback(
+    async (seq: number) => {
       const node = editorRef.current;
 
-      if (node === null) {
+      if (node === null || seq !== measureSeqRef.current) {
         return;
       }
 
-      const measure = async () => {
-        const text = node.exportText();
-        const html = await node.exportHtml();
+      const snapshot = await exportVisualSnapshot(node);
 
-        if (mountedRef.current) {
-          setVisualRendered({ html, text });
-        }
-      };
+      if (
+        snapshot !== null &&
+        mountedRef.current &&
+        seq === measureSeqRef.current
+      ) {
+        setVisualRendered(snapshot);
+      }
+    },
+    [editorRef]
+  );
 
-      void measure();
+  const measureNow = useCallback(() => {
+    cancelPendingMeasure();
+    void runMeasure(measureSeqRef.current);
+  }, [cancelPendingMeasure, runMeasure]);
+
+  const scheduleMeasure = useCallback(() => {
+    cancelPendingMeasure();
+    const seq = measureSeqRef.current;
+
+    measureTimerRef.current = setTimeout(() => {
+      measureTimerRef.current = null;
+      void runMeasure(seq);
     }, 300);
-  };
+  }, [cancelPendingMeasure, runMeasure]);
 
   const contentBytes = useMemo(() => {
     if (format === "html") {
-      return templateContentBytes({ html: htmlSource });
+      return templateContentBytes({
+        html: htmlSource,
+        text: estimatePlainText(htmlSource),
+      });
     }
 
     if (format === "mjml") {
+      const effectiveHtml = mjmlError === null ? mjmlHtml : "";
+
       return templateContentBytes({
-        html: mjmlHtml,
+        html: effectiveHtml,
         mjml: mjmlSource,
+        text: effectiveHtml === "" ? "" : estimatePlainText(effectiveHtml),
       });
     }
 
@@ -1069,13 +1231,19 @@ const useTemplateBudgetBytes = ({
     documentValue,
     format,
     htmlSource,
+    mjmlError,
     mjmlHtml,
     mjmlSource,
     visualRendered.html,
     visualRendered.text,
   ]);
 
-  return { contentBytes, scheduleMeasure, setVisualRendered };
+  return {
+    contentBytes,
+    measureNow,
+    scheduleMeasure,
+    setVisualRendered: updateVisualRendered,
+  };
 };
 
 const buildMergeTagOptions = (fields: readonly ContactField[] | undefined) => [
@@ -1184,6 +1352,7 @@ const TemplateStudio = ({
     format,
     htmlSource,
     initial,
+    mjmlError: mjml.error,
     mjmlHtml: mjml.compiledHtml,
     mjmlSource,
   });
@@ -1200,6 +1369,7 @@ const TemplateStudio = ({
     [organization.id]
   );
 
+  const instanceLoading = loadingFirstTime(instanceStatus);
   const imageUploadsEnabled = instanceStatus.data?.imageUploadsEnabled === true;
 
   const uploadImage = useMemo(
@@ -1312,6 +1482,7 @@ const TemplateStudio = ({
         contentBytes={budget.contentBytes}
         format={format}
         mergeTags={mergeTags}
+        mjmlHasError={format === "mjml" && mjml.error !== null}
         name={name}
         onChangeFormat={(next) => {
           setFormat(next);
@@ -1343,6 +1514,7 @@ const TemplateStudio = ({
         <VisualTemplatePane
           documentValue={documentValue}
           editorRef={editorRef}
+          instanceLoading={instanceLoading}
           media={media}
           mergeTags={mergeTags}
           mode={mode}
@@ -1352,6 +1524,7 @@ const TemplateStudio = ({
             clearErrors();
           }}
           onError={(reason) => setLocalError(reason)}
+          onMountMeasure={initial === null ? budget.measureNow : undefined}
           organizationName={organization.name}
           subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
