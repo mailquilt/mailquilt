@@ -11,6 +11,7 @@ import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { requestLeaveWithUnsavedChanges } from "../layout/unsaved-changes-guard.tsx";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
 import {
   useAcceptPendingInvitation,
@@ -273,18 +274,23 @@ const ActiveOrganizationSwitcher = ({
   };
 
   const selectOrganization = (organizationId: string) => {
-    const redirectTarget =
-      organizationId === active.id
-        ? null
-        : parentRouteForOrganizationSwitch(pathname);
+    if (organizationId === active.id) {
+      focusMainAfterDrawerClose();
 
-    switchTo(organizationId);
-
-    if (redirectTarget !== null) {
-      void navigate(redirectTarget);
+      return;
     }
 
-    focusMainAfterDrawerClose();
+    const redirectTarget = parentRouteForOrganizationSwitch(pathname);
+
+    requestLeaveWithUnsavedChanges(() => {
+      switchTo(organizationId);
+
+      if (redirectTarget !== null) {
+        void navigate(redirectTarget);
+      }
+
+      focusMainAfterDrawerClose();
+    });
   };
 
   const handleMenuOpenChange = (nextOpen: boolean) => {

@@ -1609,20 +1609,36 @@ const useOpenTestOnMount = ({
   readonly openTestOnMount?: boolean;
 }) => {
   const handled = useRef(false);
+  const canOpenRef = useRef(canOpen);
+  const onOpenRef = useRef(onOpen);
+  const onTestOpenedRef = useRef(onTestOpened);
+
+  useLayoutEffect(() => {
+    canOpenRef.current = canOpen;
+    onOpenRef.current = onOpen;
+    onTestOpenedRef.current = onTestOpened;
+  });
 
   useEffect(() => {
     if (openTestOnMount !== true || handled.current) {
       return;
     }
 
-    handled.current = true;
+    if (!canOpenRef.current) {
+      handled.current = true;
+      onTestOpenedRef.current?.();
 
-    if (canOpen) {
-      onOpen();
+      return;
     }
 
-    onTestOpened?.();
-  }, [canOpen, onOpen, onTestOpened, openTestOnMount]);
+    const frame = requestAnimationFrame(() => {
+      handled.current = true;
+      onOpenRef.current();
+      onTestOpenedRef.current?.();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [openTestOnMount]);
 };
 
 const CampaignView = ({

@@ -195,4 +195,42 @@ describe(useUnsavedChangesGuard, () => {
     window.dispatchEvent(dirtyEvent);
     expect(dirtyEvent.defaultPrevented).toBeTruthy();
   });
+
+  it("restores keyboard focus to the navigation trigger on Stay and Escape", async () => {
+    renderHarness(true);
+
+    const goOther = await screen.findByRole("button", { name: "Go other" });
+    goOther.focus();
+    fireEvent.click(goOther);
+
+    const stayDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    await expect.poll(() => document.activeElement).toBe(goOther);
+    expect(stayDialog.isConnected).toBeFalsy();
+
+    goOther.focus();
+    fireEvent.click(goOther);
+
+    const escapeDialog = await screen.findByRole("alertdialog", {
+      name: "Leave without saving?",
+    });
+
+    fireEvent.keyDown(escapeDialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    await expect.poll(() => document.activeElement).toBe(goOther);
+  });
 });

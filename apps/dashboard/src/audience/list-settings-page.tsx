@@ -354,6 +354,7 @@ const DoubleOptInSection = ({
         },
         {
           onSuccess: () => {
+            setProviderConnectionId(effectiveProviderConnectionId);
             setSavedSnapshot(
               listSettingsSnapshot({
                 body: value.body,

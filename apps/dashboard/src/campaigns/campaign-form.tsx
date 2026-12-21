@@ -859,6 +859,8 @@ export const CampaignForm = ({
     },
     // WARNING: the HTML's error and its field show only on the HTML tab, and focus moves to the first field with an error once this returns, so the tab must be drawn before then.
     onSubmitInvalid: ({ formApi }) => {
+      submitIntentRef.current = "save";
+
       if ((formApi.getFieldMeta("html")?.errors.length ?? 0) > 0) {
         flushSync(() => setTab("html"));
       }
