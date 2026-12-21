@@ -147,6 +147,7 @@ const renderInstancePage = () => {
 
 const instanceStatus = (hosted: boolean) => ({
   hosted,
+  imageUploadsEnabled: false,
   magicLinkEnabled: hosted,
   setUp: true,
   signUp: hosted ? "open" : "invite-only",

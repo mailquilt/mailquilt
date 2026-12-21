@@ -64,6 +64,7 @@ const emptyOrgEndpoints = [
   http.get("*/api/instance", () =>
     HttpResponse.json({
       hosted: false,
+      imageUploadsEnabled: false,
       magicLinkEnabled: false,
       setUp: true,
       signUp: "invite-only",

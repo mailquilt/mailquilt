@@ -16,6 +16,8 @@ export interface StoredObject {
 export class Storage extends Context.Service<
   Storage,
   {
+    /** Whether an object store backend is configured (`false` for `StorageUnconfigured`). */
+    readonly configured: boolean;
     /** Stores `body` at `key` with its sniffed `contentType`. */
     readonly put: (
       key: string,
@@ -40,6 +42,7 @@ const unconfigured = Effect.fail(
 
 /** `Storage` adapter used when no bucket or S3 store is configured. */
 export const StorageUnconfigured = Layer.succeed(Storage, {
+  configured: false,
   delete: () => unconfigured,
   get: () => unconfigured,
   put: () => unconfigured,

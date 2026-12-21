@@ -66,6 +66,7 @@ describe("image storage error warning logs", () => {
             get: () => Effect.succeed(RECORD),
           }),
           Layer.succeed(Storage, {
+            configured: true,
             delete: () => Effect.fail(storageFailure),
             get: () => Effect.fail(storageFailure),
             put: () => Effect.fail(storageFailure),
@@ -188,6 +189,7 @@ const makeUploadPorts = () => {
         }),
     }),
     Layer.succeed(Storage, {
+      configured: true,
       delete: () => Effect.void,
       get: () => Effect.succeed(Option.none()),
       put: (_key, body) =>

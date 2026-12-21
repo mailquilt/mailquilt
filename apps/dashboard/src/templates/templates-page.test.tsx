@@ -93,6 +93,20 @@ const organizationsHandler = http.get("*/api/organizations", () =>
   HttpResponse.json([ACME, BOLT])
 );
 
+const instanceStatusHandler = (imageUploadsEnabled = true) =>
+  http.get("*/api/instance", () =>
+    HttpResponse.json({
+      hosted: false,
+      imageUploadsEnabled,
+      magicLinkEnabled: false,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      trackingCnameTarget: null,
+      turnstileSiteKey: null,
+    })
+  );
+
 const readEditorValues = () => ({
   html: screen.getByLabelText<HTMLTextAreaElement>("HTML source").value,
   name: screen.getByLabelText<HTMLInputElement>("Template name").value,
@@ -291,6 +305,7 @@ describe("templates dashboard UI", () => {
 
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
       ),
@@ -534,6 +549,7 @@ describe("templates dashboard UI", () => {
   it("refuses to overwrite a visual template with a blank document when its stored document is unreadable", async () => {
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
         HttpResponse.json({
           createdAt: "2026-12-04T10:00:00.000Z",
@@ -566,6 +582,7 @@ describe("templates dashboard UI", () => {
   it("validates template name length on save without showing an MJML compile error banner", async () => {
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
       )
@@ -664,6 +681,7 @@ describe("templates dashboard UI", () => {
 
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
         HttpResponse.json(HTML_TEMPLATE)
       ),
@@ -715,6 +733,7 @@ describe("templates dashboard UI", () => {
 
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () => {
         getRequests += 1;
 
@@ -795,6 +814,7 @@ describe("templates dashboard UI", () => {
   it("resets the locked Template when switching to another Template or Organization", async () => {
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
         HttpResponse.json(HTML_TEMPLATE)
       ),
@@ -984,6 +1004,7 @@ describe("templates dashboard UI", () => {
     try {
       server.use(
         organizationsHandler,
+        instanceStatusHandler(),
         http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, async () => {
           gets += 1;
 
@@ -1382,6 +1403,7 @@ describe("templates dashboard UI", () => {
 
     server.use(
       organizationsHandler,
+      instanceStatusHandler(),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([])
       ),
@@ -1466,6 +1488,7 @@ describe("templates dashboard UI", () => {
   it("configures <mailquilt-editor> with Liquid merge tags, media library, and surfaces mq-error", async () => {
     server.use(
       organizationsHandler,
+      instanceStatusHandler(true),
       http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
         HttpResponse.json([
           {
@@ -1492,6 +1515,7 @@ describe("templates dashboard UI", () => {
     }
 
     await vi.waitUntil(() => (editor.mergeTags?.length ?? 0) === 2);
+    await vi.waitUntil(() => editor.uploadImage !== undefined);
 
     expect({
       checkRuleCount: editor.checkRules?.length ?? 0,
@@ -1535,5 +1559,215 @@ describe("templates dashboard UI", () => {
     await expect(
       screen.findByText("Document format is not supported.")
     ).resolves.toBeDefined();
+  });
+
+  it("omits uploadImage on <mailquilt-editor> when imageUploadsEnabled is false", async () => {
+    let instanceFetched = false;
+
+    server.use(
+      organizationsHandler,
+      http.get("*/api/instance", () => {
+        instanceFetched = true;
+
+        return HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        });
+      }),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await vi.waitUntil(
+      () =>
+        instanceFetched &&
+        document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    await vi.waitUntil(() => editor.media !== undefined);
+    expect(editor.uploadImage).toBeUndefined();
+  });
+
+  it("omits the duplicate Plain text button in Visual mode while keeping it in Code mode", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await screen.findByRole("button", { name: "Visual" });
+    expect(screen.queryByRole("button", { name: "Plain text" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+    expect(screen.getByRole("button", { name: "Plain text" })).toBeDefined();
+  });
+
+  it("explains format trade-offs and permanent lock before first save, and hides the note once saved", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`${TEMPLATES_URL}/${TEMPLATE_ID}`, () =>
+        HttpResponse.json(HTML_TEMPLATE)
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    await expect(
+      screen.findByText(/drag-and-drop blocks.*Format locks once saved\./u)
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "MJML" }));
+    expect(
+      screen.getByText(/MJML compiles responsive.*Format locks once saved\./u)
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+    expect(
+      screen.getByText(/raw markup.*Format locks once saved\./u)
+    ).toBeDefined();
+
+    cleanup();
+
+    renderWithOrganizations(
+      <EditTemplatePage organization={organization} templateId={TEMPLATE_ID} />
+    );
+
+    await screen.findByDisplayValue(HTML_TEMPLATE.name);
+    expect(screen.queryByText(/Format locks once saved\./u)).toBeNull();
+  });
+
+  it("inserts basic and Liquid fallback merge tags at the cursor into Subject and HTML/MJML editors", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-04T10:00:00.000Z",
+            id: CONTACT_FIELD_ID,
+            key: "first_name",
+            name: "First name",
+            type: "text",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    const subjectInput = await screen.findByLabelText<HTMLInputElement>(
+      "Default subject (optional)"
+    );
+
+    await vi.waitUntil(() =>
+      Boolean(
+        screen.queryByRole("button", {
+          name: /Insert merge tag into subject/iu,
+        })
+      )
+    );
+
+    fireEvent.change(subjectInput, { target: { value: "Hello !" } });
+    subjectInput.setSelectionRange(6, 6);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Insert merge tag into subject/iu })
+    );
+
+    const basicEmailButton = await screen.findByRole("button", {
+      name: "{{ email }}",
+    });
+
+    fireEvent.click(basicEmailButton);
+    expect(subjectInput.value).toBe("Hello {{ email }}!");
+
+    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+
+    fireEvent.change(htmlInput, { target: { value: "<p>Hi </p>" } });
+    htmlInput.setSelectionRange(6, 6);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Insert merge tag into HTML source/iu,
+      })
+    );
+
+    const fallbackButton = await screen.findByRole("button", {
+      name: "{{ first_name | default: 'fallback' }}",
+    });
+
+    fireEvent.click(fallbackButton);
+    expect(htmlInput.value).toBe(
+      "<p>Hi {{ first_name | default: 'fallback' }}</p>"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "MJML" }));
+
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+
+    fireEvent.change(mjmlInput, {
+      target: { value: "<mj-text>Hi </mj-text>" },
+    });
+    mjmlInput.setSelectionRange(12, 12);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Insert merge tag into MJML source/iu,
+      })
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "{{ email }}" }));
+    expect(mjmlInput.value).toBe("<mj-text>Hi {{ email }}</mj-text>");
+  });
+
+  it("displays the combined 60 KB template budget and flags content over the limit", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
+
+    expect(screen.getByText(/^\d+\.\d \/ 60 KB$/u)).toBeDefined();
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+
+    fireEvent.change(htmlInput, {
+      target: { value: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES + 10) },
+    });
+
+    const overBudget = screen.getByText(/60\.\d \/ 60 KB/u);
+
+    expect(overBudget.dataset.overLimit).toBe("true");
   });
 });

@@ -60,6 +60,7 @@ describe("deleteOrganization ordering and atomic image key cleanup", () => {
               }),
           }),
           Layer.succeed(Storage, {
+            configured: true,
             delete: (key) =>
               Effect.sync(() => {
                 events.push(`storage:delete:${key}`);
@@ -115,6 +116,7 @@ describe("deleteOrganization ordering and atomic image key cleanup", () => {
             send: () => Effect.void,
           }),
           Layer.succeed(Storage, {
+            configured: true,
             delete: (key) =>
               Effect.gen(function* deleteKeyWithDelay() {
                 inFlight += 1;
@@ -192,6 +194,7 @@ describe("deleteOrganization ordering and atomic image key cleanup", () => {
             send: () => Effect.void,
           }),
           Layer.succeed(Storage, {
+            configured: true,
             delete: (key) =>
               failingKeys.has(key)
                 ? Effect.fail(

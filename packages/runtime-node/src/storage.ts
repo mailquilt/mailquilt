@@ -139,6 +139,7 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
     });
 
     return {
+      configured: true,
       delete: (key) =>
         withRequestTimeout(
           "DELETE",

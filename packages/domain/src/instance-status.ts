@@ -31,6 +31,10 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
     )
   ),
   magicLinkEnabled: Schema.Boolean,
+  /** Whether object storage (`S3_*`) is configured for uploading template images. */
+  imageUploadsEnabled: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
   /** Expected CNAME target hostname for custom Tracking Domains (`TRACKING_CNAME_TARGET` or `PUBLIC_PAGES_URL` host). */
   trackingCnameTarget: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))

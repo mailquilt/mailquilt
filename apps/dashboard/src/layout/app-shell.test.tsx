@@ -47,6 +47,7 @@ const ORGANIZATION = "*/api/organizations/:organizationId";
 
 const SELF_HOSTED_INSTANCE = {
   hosted: false,
+  imageUploadsEnabled: false,
   magicLinkEnabled: false,
   setUp: true,
   signUp: "invite-only",

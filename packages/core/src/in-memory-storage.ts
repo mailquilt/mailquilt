@@ -24,6 +24,7 @@ export const InMemoryStorageLive = Layer.effectContext(
       );
 
     return Context.make(Storage, {
+      configured: true,
       delete: (key) =>
         Ref.update(store, (map) => {
           const next = new Map(map);

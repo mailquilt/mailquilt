@@ -45,11 +45,14 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { MergeTagInsertPopover } from "./merge-tag-insert.tsx";
+import type { MergeTagOption } from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
 import {
   listEditorImages,
@@ -91,6 +94,49 @@ const decodeTemplateName = Schema.decodeUnknownOption(TemplateName);
 const decodeCampaignSubject = Schema.decodeUnknownOption(CampaignSubject);
 
 const MAX_TEMPLATE_KB = Math.floor(MAX_TEMPLATE_CONTENT_BYTES / 1024);
+
+const NEAR_LIMIT_THRESHOLD = MAX_TEMPLATE_CONTENT_BYTES * 0.85;
+
+const formatTemplateBudgetKb = (bytes: number) =>
+  (bytes > MAX_TEMPLATE_CONTENT_BYTES
+    ? Math.ceil((bytes / 1024) * 10) / 10
+    : Math.floor((bytes / 1024) * 10) / 10
+  ).toFixed(1);
+
+const formatTradeoffNote = (format: TemplateFormat) => {
+  if (format === "visual") {
+    return "Visual uses drag-and-drop blocks for layouts that work across email clients. Format locks once saved.";
+  }
+
+  if (format === "mjml") {
+    return "MJML compiles responsive email markup in your browser. Format locks once saved.";
+  }
+
+  return "HTML gives you full control over raw markup without a visual builder. Format locks once saved.";
+};
+
+const TemplateBudgetIndicator = ({ bytes }: { readonly bytes: number }) => {
+  const overLimit = bytes > MAX_TEMPLATE_CONTENT_BYTES;
+  const nearLimit = !overLimit && bytes >= NEAR_LIMIT_THRESHOLD;
+
+  let toneClass = "text-kumo-subtle";
+
+  if (overLimit) {
+    toneClass = "font-medium text-kumo-danger";
+  } else if (nearLimit) {
+    toneClass = "font-medium text-(--mq-warning-text)";
+  }
+
+  return (
+    <span
+      className={`shrink-0 font-mono text-xs whitespace-nowrap tabular-nums ${toneClass}`}
+      data-over-limit={overLimit ? "true" : undefined}
+      title={`Combined document, HTML, and plain text size limit (${MAX_TEMPLATE_KB} KB).`}
+    >
+      {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB`}
+    </span>
+  );
+};
 
 /**
  * Custom Check Mode rule flagging visual templates whose combined serialized
@@ -411,6 +457,7 @@ const CodeTemplatePane = ({
   compiledMjmlHtml,
   format,
   htmlSource,
+  mergeTags,
   mjmlError,
   mjmlSource,
   onChangeHtml,
@@ -420,6 +467,7 @@ const CodeTemplatePane = ({
   readonly compiledMjmlHtml: string;
   readonly format: "html" | "mjml";
   readonly htmlSource: string;
+  readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlError: string | null;
   readonly mjmlSource: string;
   readonly onChangeHtml: (value: string) => void;
@@ -427,6 +475,17 @@ const CodeTemplatePane = ({
   readonly plainTextPreview: string;
 }) => {
   const [previewTab, setPreviewTab] = useState<"html" | "text">("html");
+  const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const activeSource = format === "mjml" ? mjmlSource : htmlSource;
+  const sourceLabel = format === "mjml" ? "MJML source" : "HTML source";
+
+  const handleSourceChange = (nextValue: string) => {
+    if (format === "mjml") {
+      onChangeMjml(nextValue);
+    } else {
+      onChangeHtml(nextValue);
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col p-4 sm:p-6">
@@ -447,21 +506,24 @@ const CodeTemplatePane = ({
               className="text-xs font-medium text-kumo-subtle"
               htmlFor="template-code-source"
             >
-              {format === "mjml" ? "MJML source" : "HTML source"}
+              {sourceLabel}
             </label>
+            <MergeTagInsertPopover
+              currentValue={activeSource}
+              key={format}
+              onInsert={handleSourceChange}
+              tags={mergeTags}
+              targetLabel={sourceLabel}
+              targetRef={codeTextareaRef}
+            />
           </div>
           <textarea
             className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
             id="template-code-source"
-            onChange={(event) => {
-              if (format === "mjml") {
-                onChangeMjml(event.target.value);
-              } else {
-                onChangeHtml(event.target.value);
-              }
-            }}
+            onChange={(event) => handleSourceChange(event.target.value)}
+            ref={codeTextareaRef}
             spellCheck={false}
-            value={format === "mjml" ? mjmlSource : htmlSource}
+            value={activeSource}
           />
         </div>
         <div className="flex min-h-0 flex-col gap-2">
@@ -540,21 +602,18 @@ const MailquiltEditorSurface = ({
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly media: MediaLibraryProvider;
-  readonly mergeTags: readonly {
-    readonly group: string;
-    readonly label: string;
-    readonly name: string;
-    readonly sample: string;
-  }[];
+  readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
   readonly onError: (reason: string) => void;
   readonly organizationName: string;
   readonly subject: string;
-  readonly uploadImage: (
-    file: File,
-    options: { readonly signal: AbortSignal }
-  ) => Promise<{ readonly url: string }>;
+  readonly uploadImage:
+    | ((
+        file: File,
+        options: { readonly signal: AbortSignal }
+      ) => Promise<{ readonly url: string }>)
+    | undefined;
 }) => {
   const [loaded, setLoaded] = useState(isEditorElementDefined);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -689,54 +748,28 @@ const VisualTemplatePane = ({
   mergeTags,
   mode,
   onChangeDocument,
-  onClosePlainText,
   onError,
   organizationName,
-  plainTextPreview,
-  showPlainText,
   subject,
   uploadImage,
 }: {
   readonly documentValue: BlocksDocument;
   readonly editorRef: React.RefObject<MailquiltEditor | null>;
   readonly media: MediaLibraryProvider;
-  readonly mergeTags: readonly {
-    readonly group: string;
-    readonly label: string;
-    readonly name: string;
-    readonly sample: string;
-  }[];
+  readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
-  readonly onClosePlainText: () => void;
   readonly onError: (reason: string) => void;
   readonly organizationName: string;
-  readonly plainTextPreview: string;
-  readonly showPlainText: boolean;
   readonly subject: string;
-  readonly uploadImage: (
-    file: File,
-    options: { readonly signal: AbortSignal }
-  ) => Promise<{ readonly url: string }>;
+  readonly uploadImage:
+    | ((
+        file: File,
+        options: { readonly signal: AbortSignal }
+      ) => Promise<{ readonly url: string }>)
+    | undefined;
 }) => (
   <div className="relative flex min-h-0 flex-1 flex-col">
-    {showPlainText ? (
-      <div className="border-b border-kumo-line bg-kumo-recessed px-4 py-3">
-        <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-xs font-medium text-kumo-subtle">
-            Generated plain text
-          </span>
-          <Button onClick={onClosePlainText} size="sm" variant="ghost">
-            Close
-          </Button>
-        </div>
-        <pre className="max-h-48 overflow-auto rounded-md border border-kumo-line bg-kumo-base p-3 font-mono text-xs whitespace-pre-wrap text-kumo-default">
-          {plainTextPreview === ""
-            ? "(Empty plain-text preview)"
-            : plainTextPreview}
-        </pre>
-      </div>
-    ) : null}
     <div className="flex min-h-[600px] flex-1 flex-col">
       <MailquiltEditorSurface
         documentValue={documentValue}
@@ -820,67 +853,53 @@ const initialSourcesFor = (initial: Template | null) => ({
 });
 
 const StudioTopBar = ({
+  contentBytes,
   format,
+  mergeTags,
   name,
   onChangeFormat,
   onChangeName,
   onChangeSubject,
   onSave,
-  onTogglePlainText,
   savedId,
   saving,
-  showPlainText,
   subject,
 }: {
+  readonly contentBytes: number;
   readonly format: TemplateFormat;
+  readonly mergeTags: readonly MergeTagOption[];
   readonly name: string;
   readonly onChangeFormat: (next: TemplateFormat) => void;
   readonly onChangeName: (value: string) => void;
   readonly onChangeSubject: (value: string) => void;
   readonly onSave: () => void;
-  readonly onTogglePlainText: () => void;
   readonly savedId: TemplateId | null;
   readonly saving: boolean;
-  readonly showPlainText: boolean;
   readonly subject: string;
 }) => {
-  const hasSecondaryActions = format === "visual" || savedId !== null;
+  const subjectInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-kumo-line bg-kumo-base px-4 py-2.5">
-      <h1 className="sr-only">
-        {savedId === null
-          ? "New template"
-          : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
-      </h1>
-      <LinkButton
-        className="order-1 h-8 max-sm:h-9"
-        href="/templates"
-        size="sm"
-        variant="ghost"
-      >
-        ← Templates
-      </LinkButton>
-      <span
-        aria-hidden="true"
-        className="hidden h-5 w-px bg-kumo-hairline sm:order-1 sm:block"
-      />
-      <Button
-        aria-busy={saving}
-        aria-disabled={saving}
-        className={
-          hasSecondaryActions
-            ? "order-2 ml-auto h-8 max-sm:h-9 sm:order-5 sm:ml-0"
-            : "order-2 ml-auto h-8 max-sm:h-9 sm:order-5"
-        }
-        onClick={onSave}
-        size="sm"
-        variant="primary"
-      >
-        {saving ? "Saving…" : "Save template"}
-      </Button>
-      <div className="order-3 flex w-full flex-col gap-2 sm:order-2 sm:w-auto sm:flex-row sm:items-center sm:gap-2.5">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
+    <div className="border-b border-kumo-line bg-kumo-base">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:flex-nowrap">
+        <h1 className="sr-only">
+          {savedId === null
+            ? "New template"
+            : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
+        </h1>
+        <LinkButton
+          className="order-1 h-8 shrink-0 max-sm:h-9"
+          href="/templates"
+          size="sm"
+          variant="ghost"
+        >
+          ← Templates
+        </LinkButton>
+        <span
+          aria-hidden="true"
+          className="hidden h-5 w-px shrink-0 bg-kumo-hairline sm:order-2 sm:block"
+        />
+        <div className="order-3 flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-sm sm:flex-1 sm:flex-row sm:items-center sm:gap-2">
           <span
             aria-hidden="true"
             className="text-xs font-medium text-kumo-subtle sm:shrink-0"
@@ -889,68 +908,233 @@ const StudioTopBar = ({
           </span>
           <Input
             aria-label="Template name"
-            className="h-8 w-full font-medium max-sm:h-11 max-sm:text-lg sm:w-48 xl:w-56 pointer-coarse:h-11 pointer-coarse:text-lg"
+            className="h-8 w-full min-w-0 font-medium max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
             onValueChange={onChangeName}
             placeholder="Template name"
             size="sm"
             value={name}
           />
         </div>
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-1.5">
-          <span
-            aria-hidden="true"
-            className="text-xs font-medium text-kumo-subtle sm:shrink-0"
-          >
-            Subject
-          </span>
-          <Input
-            aria-label="Default subject (optional)"
-            className="h-8 w-full max-sm:h-11 max-sm:text-lg sm:w-48 xl:w-64 pointer-coarse:h-11 pointer-coarse:text-lg"
-            onValueChange={onChangeSubject}
-            placeholder="Default subject (optional)"
-            size="sm"
-            value={subject}
-          />
-        </div>
+        <Button
+          aria-busy={saving}
+          aria-disabled={saving}
+          className="order-2 ml-auto h-8 shrink-0 max-sm:h-9 sm:order-4"
+          onClick={onSave}
+          size="sm"
+          variant="primary"
+        >
+          {saving ? "Saving…" : "Save template"}
+        </Button>
       </div>
-      <span
-        aria-hidden="true"
-        className="hidden h-5 w-px bg-kumo-hairline xl:order-2 xl:block"
-      />
-      <div className="order-4 flex items-center sm:order-3">
-        <FormatSwitcher
-          format={format}
-          locked={savedId !== null}
-          onChange={onChangeFormat}
-        />
-      </div>
-      {hasSecondaryActions ? (
-        <div className="order-5 flex flex-wrap items-center gap-2 sm:order-4 sm:ml-auto">
-          {format === "visual" ? (
-            <Button
-              className="h-8 max-sm:h-9"
-              onClick={onTogglePlainText}
-              size="sm"
-              variant="secondary"
+      <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+            <span
+              aria-hidden="true"
+              className="text-xs font-medium text-kumo-subtle sm:shrink-0"
             >
-              {showPlainText ? "Hide plain text" : "Plain text"}
-            </Button>
-          ) : null}
-          {savedId === null ? null : (
-            <LinkButton
-              className="h-8 max-sm:h-9"
-              href={`/campaigns/new?templateId=${savedId}`}
-              size="sm"
-              variant="secondary"
-            >
-              Use in campaign
-            </LinkButton>
-          )}
+              Subject
+            </span>
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-lg">
+              <Input
+                aria-label="Default subject (optional)"
+                className="h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                onValueChange={onChangeSubject}
+                placeholder="Default subject (optional)"
+                ref={subjectInputRef}
+                size="sm"
+                value={subject}
+              />
+              <MergeTagInsertPopover
+                currentValue={subject}
+                onInsert={onChangeSubject}
+                tags={mergeTags}
+                targetLabel="subject"
+                targetRef={subjectInputRef}
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5 lg:ml-auto lg:shrink-0">
+            <TemplateBudgetIndicator bytes={contentBytes} />
+            <FormatSwitcher
+              format={format}
+              locked={savedId !== null}
+              onChange={onChangeFormat}
+            />
+            {savedId === null ? null : (
+              <LinkButton
+                className="h-8 shrink-0 max-sm:h-9"
+                href={`/campaigns/new?templateId=${savedId}`}
+                size="sm"
+                variant="secondary"
+              >
+                Use in campaign
+              </LinkButton>
+            )}
+          </div>
         </div>
-      ) : null}
+        {savedId === null ? (
+          <p className="text-xs leading-snug text-kumo-subtle">
+            {formatTradeoffNote(format)}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 };
+
+const useTemplateBudgetBytes = ({
+  documentValue,
+  editorRef,
+  format,
+  htmlSource,
+  initial,
+  mjmlHtml,
+  mjmlSource,
+}: {
+  readonly documentValue: BlocksDocument;
+  readonly editorRef: React.RefObject<MailquiltEditor | null>;
+  readonly format: TemplateFormat;
+  readonly htmlSource: string;
+  readonly initial: Template | null;
+  readonly mjmlHtml: string;
+  readonly mjmlSource: string;
+}) => {
+  const [visualRendered, setVisualRendered] = useState({
+    html: initial?.format === "visual" ? initial.html : "",
+    text: initial?.format === "visual" ? initial.text : "",
+  });
+
+  const measureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+
+      if (measureTimerRef.current !== null) {
+        clearTimeout(measureTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleMeasure = () => {
+    if (measureTimerRef.current !== null) {
+      clearTimeout(measureTimerRef.current);
+    }
+
+    measureTimerRef.current = setTimeout(() => {
+      measureTimerRef.current = null;
+      const node = editorRef.current;
+
+      if (node === null) {
+        return;
+      }
+
+      const measure = async () => {
+        const text = node.exportText();
+        const html = await node.exportHtml();
+
+        if (mountedRef.current) {
+          setVisualRendered({ html, text });
+        }
+      };
+
+      void measure();
+    }, 300);
+  };
+
+  const contentBytes = useMemo(() => {
+    if (format === "html") {
+      return templateContentBytes({ html: htmlSource });
+    }
+
+    if (format === "mjml") {
+      return templateContentBytes({
+        html: mjmlHtml,
+        mjml: mjmlSource,
+      });
+    }
+
+    const rawDocument = decodeRawDocumentRecord(documentValue);
+
+    return templateContentBytes({
+      document: Option.isSome(rawDocument) ? rawDocument.value : undefined,
+      html: visualRendered.html,
+      text: visualRendered.text,
+    });
+  }, [
+    documentValue,
+    format,
+    htmlSource,
+    mjmlHtml,
+    mjmlSource,
+    visualRendered.html,
+    visualRendered.text,
+  ]);
+
+  return { contentBytes, scheduleMeasure, setVisualRendered };
+};
+
+const buildMergeTagOptions = (fields: readonly ContactField[] | undefined) => [
+  {
+    group: "Contact",
+    label: "Email",
+    name: "email",
+    sample: "reader@example.com",
+  },
+  ...(fields ?? []).map((field) => ({
+    group: "Custom fields",
+    label: field.name,
+    name: field.key,
+    sample: sampleForContactField(field),
+  })),
+];
+
+const applyBuiltPreview = ({
+  format,
+  mjml,
+  payload,
+  setPlainTextPreview,
+  setVisualRendered,
+}: {
+  readonly format: TemplateFormat;
+  readonly mjml: ReturnType<typeof useMjmlCompiler>;
+  readonly payload: typeof TemplateDraft.Type;
+  readonly setPlainTextPreview: (text: string) => void;
+  readonly setVisualRendered: (rendered: {
+    readonly html: string;
+    readonly text: string;
+  }) => void;
+}) => {
+  if (format === "mjml") {
+    mjml.setCompiledHtml(payload.html);
+    mjml.setError(null);
+
+    return;
+  }
+
+  if (payload.text === undefined || payload.text === null) {
+    return;
+  }
+
+  setPlainTextPreview(payload.text);
+
+  if (format === "visual") {
+    setVisualRendered({ html: payload.html, text: payload.text });
+  }
+};
+
+const initialStudioState = (initial: Template | null) => ({
+  format: initial?.format ?? ("visual" as const),
+  id: initial?.id ?? null,
+  name: initial?.name ?? "",
+  subject: initial?.subject ?? "",
+  text: initial?.text ?? "",
+  updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
+});
 
 const TemplateStudio = ({
   initial,
@@ -962,22 +1146,23 @@ const TemplateStudio = ({
   const navigate = useNavigate();
   const toast = useConfirmationToast();
   const mode = useResolvedMode();
+  const instanceStatus = useInstanceStatus();
   const fieldsQuery = useContactFields(organization.id);
   const createTemplate = useCreateTemplate(organization.id);
 
+  const initialValues = initialStudioState(initial);
+  const initialSources = initialSourcesFor(initial);
+
   const updateTemplate = useUpdateTemplate(
     organization.id,
-    initial?.id ?? PLACEHOLDER_TEMPLATE_ID
+    initialValues.updateId
   );
 
-  const initialSources = initialSourcesFor(initial);
   const editorRef = useRef<MailquiltEditor>(null);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [subject, setSubject] = useState(initial?.subject ?? "");
+  const [name, setName] = useState(initialValues.name);
+  const [subject, setSubject] = useState(initialValues.subject);
 
-  const [format, setFormat] = useState<TemplateFormat>(
-    initial?.format ?? "visual"
-  );
+  const [format, setFormat] = useState<TemplateFormat>(initialValues.format);
 
   const initialDoc = useMemo(() => initialBlocksDocument(initial), [initial]);
 
@@ -988,26 +1173,23 @@ const TemplateStudio = ({
   const [htmlSource, setHtmlSource] = useState(initialSources.html);
   const [mjmlSource, setMjmlSource] = useState(initialSources.mjml);
   const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
-  const [showPlainText, setShowPlainText] = useState(false);
-  const [plainTextPreview, setPlainTextPreview] = useState(initial?.text ?? "");
+  const [plainTextPreview, setPlainTextPreview] = useState(initialValues.text);
+
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
+  const budget = useTemplateBudgetBytes({
+    documentValue,
+    editorRef,
+    format,
+    htmlSource,
+    initial,
+    mjmlHtml: mjml.compiledHtml,
+    mjmlSource,
+  });
+
   const mergeTags = useMemo(
-    () => [
-      {
-        group: "Contact",
-        label: "Email",
-        name: "email",
-        sample: "reader@example.com",
-      },
-      ...(fieldsQuery.data ?? []).map((field) => ({
-        group: "Custom fields",
-        label: field.name,
-        name: field.key,
-        sample: sampleForContactField(field),
-      })),
-    ],
+    () => buildMergeTagOptions(fieldsQuery.data),
     [fieldsQuery.data]
   );
 
@@ -1017,6 +1199,8 @@ const TemplateStudio = ({
     }),
     [organization.id]
   );
+
+  const imageUploadsEnabled = instanceStatus.data?.imageUploadsEnabled === true;
 
   const uploadImage = useMemo(
     () => (file: File, options: { readonly signal: AbortSignal }) =>
@@ -1064,14 +1248,6 @@ const TemplateStudio = ({
     );
   }
 
-  const handleTogglePlainText = () => {
-    if (!showPlainText && format === "visual" && editorRef.current !== null) {
-      setPlainTextPreview(editorRef.current.exportText());
-    }
-
-    setShowPlainText((open) => !open);
-  };
-
   const handleSave = async () => {
     if (saving) {
       return;
@@ -1102,15 +1278,13 @@ const TemplateStudio = ({
         return;
       }
 
-      if (format === "mjml") {
-        mjml.setCompiledHtml(built.payload.html);
-        mjml.setError(null);
-      } else if (
-        built.payload.text !== undefined &&
-        built.payload.text !== null
-      ) {
-        setPlainTextPreview(built.payload.text);
-      }
+      applyBuiltPreview({
+        format,
+        mjml,
+        payload: built.payload,
+        setPlainTextPreview,
+        setVisualRendered: budget.setVisualRendered,
+      });
 
       if (initial === null) {
         const created = await createTemplate.mutateAsync(built.payload);
@@ -1135,7 +1309,9 @@ const TemplateStudio = ({
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
+        contentBytes={budget.contentBytes}
         format={format}
+        mergeTags={mergeTags}
         name={name}
         onChangeFormat={(next) => {
           setFormat(next);
@@ -1152,10 +1328,8 @@ const TemplateStudio = ({
         onSave={() => {
           void handleSave();
         }}
-        onTogglePlainText={handleTogglePlainText}
-        savedId={initial?.id ?? null}
+        savedId={initialValues.id}
         saving={saving}
-        showPlainText={showPlainText}
         subject={subject}
       />
 
@@ -1174,21 +1348,20 @@ const TemplateStudio = ({
           mode={mode}
           onChangeDocument={(next) => {
             setDocumentValue(next);
+            budget.scheduleMeasure();
             clearErrors();
           }}
-          onClosePlainText={() => setShowPlainText(false)}
           onError={(reason) => setLocalError(reason)}
           organizationName={organization.name}
-          plainTextPreview={plainTextPreview}
-          showPlainText={showPlainText}
           subject={subject}
-          uploadImage={uploadImage}
+          uploadImage={imageUploadsEnabled ? uploadImage : undefined}
         />
       ) : (
         <CodeTemplatePane
           compiledMjmlHtml={mjml.compiledHtml}
           format={format}
           htmlSource={htmlSource}
+          mergeTags={mergeTags}
           mjmlError={mjml.error}
           mjmlSource={mjmlSource}
           onChangeHtml={(value) => {

@@ -23,6 +23,8 @@ import {
   SignedTokens,
   signedTokensLayer,
   SmtpBounceMailboxes,
+  Storage,
+  StorageUnconfigured,
   SystemMailerConfig,
   SystemMailerLive,
   TlsAllowConfig,
@@ -52,7 +54,6 @@ import type {
   CloudflareDns,
   SesProvider,
   SmtpProvider,
-  Storage,
   SystemMailer,
   SystemMailerTarget,
   Telemetry,
@@ -299,6 +300,8 @@ interface TestAppOptions {
   readonly logger?: Layer.Layer<never>;
   /** Override for the `BillingProvider` port (defaults to `BillingProviderUnconfigured`). */
   readonly billingProvider?: Layer.Layer<BillingProvider>;
+  /** Whether object storage is configured (`"in-memory"`, default) or unconfigured (`StorageUnconfigured`). */
+  readonly storage?: "in-memory" | "unconfigured";
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -587,10 +590,24 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           )
       );
 
-      const fakes: Context.Context<Fakes> = Context.merge(
+      const mergedFakes: Context.Context<Fakes> = Context.merge(
         baseFakes,
         laneContext
       );
+
+      const unconfiguredStorageContext =
+        options.storage === "unconfigured"
+          ? yield* Layer.build(StorageUnconfigured)
+          : null;
+
+      const fakes: Context.Context<Fakes> =
+        unconfiguredStorageContext === null
+          ? mergedFakes
+          : Context.add(
+              mergedFakes,
+              Storage,
+              Context.get(unconfiguredStorageContext, Storage)
+            );
 
       const database = yield* Layer.build(
         PgClient.layer({ url: Redacted.make(databaseUrl) })

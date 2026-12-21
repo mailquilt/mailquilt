@@ -22425,6 +22425,9 @@
           "magicLinkEnabled": {
             "type": "boolean"
           },
+          "imageUploadsEnabled": {
+            "type": "boolean"
+          },
           "trackingCnameTarget": {
             "anyOf": [
               {
@@ -22443,6 +22446,7 @@
           "turnstileSiteKey",
           "socialProviders",
           "magicLinkEnabled",
+          "imageUploadsEnabled",
           "trackingCnameTarget"
         ],
         "additionalProperties": false

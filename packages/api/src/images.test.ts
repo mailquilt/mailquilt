@@ -42,6 +42,7 @@ const makeHandler = () => {
       remove: () => Effect.die("unused"),
     }),
     Layer.succeed(Storage, {
+      configured: true,
       delete: () => Effect.void,
       get: () =>
         Effect.sync(() => {

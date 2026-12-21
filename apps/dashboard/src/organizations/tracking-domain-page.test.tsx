@@ -20,6 +20,7 @@ const CLOUDFLARE_DNS = `${TRACKING_DOMAIN}/cloudflare-dns`;
 
 const INSTANCE_STATUS = {
   hosted: true,
+  imageUploadsEnabled: false,
   magicLinkEnabled: false,
   setUp: true,
   signUp: "open",

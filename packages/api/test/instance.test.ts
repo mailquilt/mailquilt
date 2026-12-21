@@ -95,6 +95,7 @@ layer(
           { ...(yield* client.instance.status()) },
           {
             hosted: false,
+            imageUploadsEnabled: true,
             magicLinkEnabled: false,
             setUp: false,
             signUp: "invite-only",
@@ -223,6 +224,19 @@ layer(
 
         assert.strictEqual(again._tag, "SetupClosed");
       })
+  );
+});
+
+layer(makeTestApp({ install: "fresh", storage: "unconfigured" }), {
+  timeout: "2 minutes",
+})("an install without object storage", (test) => {
+  test.effect("reports imageUploadsEnabled as false on GET /api/instance", () =>
+    Effect.gen(function* statusWithoutStorage() {
+      const client = yield* ApiClient;
+      const status = yield* client.instance.status();
+
+      assert.isFalse(status.imageUploadsEnabled);
+    })
   );
 });
 

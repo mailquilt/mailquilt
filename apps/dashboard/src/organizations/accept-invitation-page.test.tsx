@@ -26,6 +26,7 @@ import {
 
 const INSTANCE_STATUS = {
   hosted: false,
+  imageUploadsEnabled: false,
   magicLinkEnabled: true,
   setUp: true,
   signUp: "invite-only",

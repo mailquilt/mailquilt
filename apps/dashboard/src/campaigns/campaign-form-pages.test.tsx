@@ -993,6 +993,7 @@ describe("writing and editing a campaign", () => {
 
         return HttpResponse.json({
           hosted: true,
+          imageUploadsEnabled: false,
           magicLinkEnabled: false,
           setUp: true,
           signUp: "invite-only",
@@ -1033,6 +1034,7 @@ describe("writing and editing a campaign", () => {
 
         return HttpResponse.json({
           hosted: true,
+          imageUploadsEnabled: false,
           magicLinkEnabled: false,
           setUp: true,
           signUp: "invite-only",

@@ -120,6 +120,7 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
 
 const statusPayload = (status: { setUp: boolean; signUp: string }) => ({
   hosted: false,
+  imageUploadsEnabled: false,
   magicLinkEnabled: false,
   socialProviders: { github: false, google: false },
   trackingCnameTarget: null,
@@ -531,6 +532,7 @@ describe("first-run setup", () => {
       http.get("*/api/instance", () =>
         HttpResponse.json({
           hosted: true,
+          imageUploadsEnabled: false,
           magicLinkEnabled: false,
           setUp: false,
           signUp: "open",

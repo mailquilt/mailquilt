@@ -20,6 +20,7 @@ const selfHostedInstance = () =>
   http.get("*/api/instance", () =>
     HttpResponse.json({
       hosted: false,
+      imageUploadsEnabled: false,
       magicLinkEnabled: false,
       setUp: true,
       signUp: "invite-only",
@@ -71,6 +72,7 @@ describe("Update available banner", () => {
       http.get("*/api/instance", () =>
         HttpResponse.json({
           hosted: true,
+          imageUploadsEnabled: false,
           magicLinkEnabled: true,
           setUp: true,
           signUp: "open",

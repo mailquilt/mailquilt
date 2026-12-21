@@ -70,6 +70,7 @@ const renderResetPassword = ({
     http.get("*/api/instance", () =>
       HttpResponse.json({
         hosted: false,
+        imageUploadsEnabled: false,
         magicLinkEnabled,
         setUp: true,
         signUp: "invite-only",
