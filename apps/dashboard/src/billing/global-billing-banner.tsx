@@ -12,13 +12,13 @@ import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useOrganizationBilling } from "./billing-api.ts";
 import {
   daysRemainingUntil,
-  formatPastDueHeadline,
+  formatPastDueBannerCopy,
+  formatReadOnlyBannerCopy,
   formatShortBillingDate,
 } from "./billing-plans.ts";
 import {
   dismissUsageWarning,
-  formatUsage80Copy,
-  formatUsage100Copy,
+  formatUsageAlertCopy,
   isUsageWarningDismissed,
   resolveUsageAlert,
   resolveUsageCta,
@@ -177,20 +177,20 @@ const HostedOrganizationBillingBanner = ({
   const isOwner = organization.role === "owner";
 
   if (notice.kind === "read_only") {
-    const title =
-      notice.deleteShortDate === null
-        ? `${organization.name} is read-only`
-        : `${organization.name} is read-only — permanent deletion on ${notice.deleteShortDate}`;
+    const copy = formatReadOnlyBannerCopy({
+      deleteShortDate: notice.deleteShortDate,
+      organizationCount: account.organizationCount,
+      organizationName: organization.name,
+    });
 
     return (
       <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
         <Banner icon={<WarningCircleIcon />} variant="error">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">{title}</p>
+              <p className="text-sm leading-snug font-medium">{copy.title}</p>
               <p className="text-sm leading-snug text-pretty">
-                Sending, imports, and edits are blocked. Reports and CSV exports
-                stay open for 30 days.
+                {copy.description}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
@@ -220,18 +220,20 @@ const HostedOrganizationBillingBanner = ({
   }
 
   if (notice.kind === "past_due") {
+    const copy = formatPastDueBannerCopy({
+      graceDaysLeft: notice.graceDaysLeft,
+      graceShortDate: notice.graceShortDate,
+      organizationCount: account.organizationCount,
+    });
+
     return (
       <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
         <Banner icon={<WarningIcon />} variant="alert">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">
-                {formatPastDueHeadline(notice.graceDaysLeft)}
-              </p>
+              <p className="text-sm leading-snug font-medium">{copy.title}</p>
               <p className="text-sm leading-snug text-pretty">
-                {notice.graceShortDate === null
-                  ? "Sending continues during your 7-day grace period. Update your payment method to avoid read-only mode."
-                  : `Sending continues until ${notice.graceShortDate}. Update your payment method to avoid read-only mode.`}
+                {copy.description}
               </p>
             </div>
             {isOwner ? (
@@ -262,7 +264,7 @@ const HostedOrganizationBillingBanner = ({
   });
 
   if (notice.kind === "usage_100") {
-    const copy = formatUsage100Copy({
+    const copy = formatUsageAlertCopy({
       account,
       alert: notice.alert,
       organizationName: organization.name,
@@ -304,7 +306,7 @@ const HostedOrganizationBillingBanner = ({
     return null;
   }
 
-  const copy = formatUsage80Copy({
+  const copy = formatUsageAlertCopy({
     account,
     alert: notice.alert,
     organizationName: organization.name,

@@ -43,8 +43,9 @@ import {
   EXTRA_VOLUME_BLOCK_PRICE,
   formatBillingDate,
   formatOrganizationsIncluded,
-  formatPastDueHeadline,
+  formatPastDueBannerCopy,
   formatPlanPrice,
+  formatReadOnlyBannerCopy,
   formatSendAllowance,
   formatShortBillingDate,
   formatUsd,
@@ -54,8 +55,7 @@ import {
   planDefinition,
 } from "./billing-plans.ts";
 import {
-  formatUsage80Copy,
-  formatUsage100Copy,
+  formatUsageAlertCopy,
   resolveUsageAlert,
   resolveUsageCta,
 } from "./billing-usage.ts";
@@ -92,6 +92,22 @@ const OwnerOnlyNote = () => (
   </p>
 );
 
+const BillingNotConfiguredBanner = ({
+  billingConfigured,
+  isOwner,
+  message,
+}: {
+  readonly billingConfigured: boolean;
+  readonly isOwner: boolean;
+  readonly message: string;
+}) => {
+  if (!isOwner || billingConfigured) {
+    return null;
+  }
+
+  return <Banner icon={<WarningIcon />} title={message} variant="alert" />;
+};
+
 const formatDaysLeft = (days: number) => {
   if (days === 0) {
     return "ends today";
@@ -121,8 +137,8 @@ const PaymentAndInvoicesSection = ({
       {hasProviderCustomer ? (
         <>
           <p className="text-sm text-pretty text-kumo-subtle">
-            Update your payment method, billing email, tax details, or download
-            past receipts in the Creem billing portal.
+            Update your payment method, billing email, tax details, cancel your
+            plan, or download past receipts in the Creem billing portal.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <BusyButton
@@ -138,6 +154,12 @@ const PaymentAndInvoicesSection = ({
               <ArrowSquareOutIcon aria-hidden="true" className="size-4" />
             </BusyButton>
           </div>
+          {billingConfigured ? null : (
+            <p className="text-xs text-pretty text-kumo-subtle">
+              The billing portal is disabled until an administrator configures
+              the billing provider on this install.
+            </p>
+          )}
         </>
       ) : (
         <p className="text-sm text-pretty text-kumo-subtle">
@@ -176,10 +198,12 @@ const UsageAlertBanner = ({
   readonly requestVerificationBusy?: boolean;
   readonly usage: OrganizationBillingUsage;
 }) => {
-  const copy =
-    alert.kind === "usage_100"
-      ? formatUsage100Copy({ account, alert, detailed: true, organizationName })
-      : formatUsage80Copy({ account, alert, organizationName });
+  const copy = formatUsageAlertCopy({
+    account,
+    alert,
+    detailed: alert.kind === "usage_100",
+    organizationName,
+  });
 
   const cta = resolveUsageCta({ account, alert, isOwner, usage });
 
@@ -495,6 +519,18 @@ const BetaBillingView = ({
         </Button>
       </div>
     );
+  } else {
+    betaAction = (
+      <BillingNotConfiguredBanner
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        message={
+          account.hasProviderCustomer
+            ? "Billing provider isn’t configured on this install yet. Paid plans and the billing portal are unavailable until an administrator configures billing."
+            : "Billing provider isn’t configured on this install yet. Paid plans are unavailable until an administrator configures billing."
+        }
+      />
+    );
   }
 
   return (
@@ -569,6 +605,7 @@ const BetaBillingView = ({
         onOpenChange={changePlanDialog.handleOpenChange}
         open={changePlanDialog.open}
         organizationId={organization.id}
+        usage={usage}
       />
     </div>
   );
@@ -578,86 +615,98 @@ const ReadOnlyBanner = ({
   deleteShortDate,
   isOwner,
   onReactivate,
+  organizationCount,
   organizationName,
 }: {
   readonly deleteShortDate: string | null;
   readonly isOwner: boolean;
   readonly onReactivate: () => void;
+  readonly organizationCount: number;
   readonly organizationName: string;
-}) => (
-  <Banner icon={<WarningCircleIcon />} variant="error">
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-sm leading-snug font-medium">
-          {deleteShortDate === null
-            ? `${organizationName} is read-only`
-            : `${organizationName} is read-only — permanent deletion on ${deleteShortDate}`}
-        </p>
-        <p className="text-sm leading-snug text-pretty">
-          {deleteShortDate === null
-            ? "Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan to keep your data."
-            : `Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan before ${deleteShortDate} to keep your data.`}
-        </p>
+}) => {
+  const copy = formatReadOnlyBannerCopy({
+    deleteShortDate,
+    organizationCount,
+    organizationName,
+  });
+
+  return (
+    <Banner icon={<WarningCircleIcon />} variant="error">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">{copy.title}</p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
+        </div>
+        {isOwner ? (
+          <Button
+            className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+            onClick={onReactivate}
+            size="sm"
+            type="button"
+            variant="primary"
+          >
+            Reactivate plan
+          </Button>
+        ) : null}
       </div>
-      {isOwner ? (
-        <Button
-          className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
-          onClick={onReactivate}
-          size="sm"
-          type="button"
-          variant="primary"
-        >
-          Reactivate plan
-        </Button>
-      ) : null}
-    </div>
-  </Banner>
-);
+    </Banner>
+  );
+};
 
 const ReadOnlyExportSection = ({
   deleteLongDate,
+  organizationCount,
   organizationName,
 }: {
   readonly deleteLongDate: string | null;
+  readonly organizationCount: number;
   readonly organizationName: string;
-}) => (
-  <SettingsSection
-    about="Download your contacts, suppression list, and campaign reports before permanent deletion."
-    title="Export your data"
-  >
-    <div className="flex flex-col gap-4">
-      <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
-        {deleteLongDate === null
-          ? `Once the 30-day read-only window ends, ${organizationName}, its contacts, campaigns, and uploaded images are permanently deleted and cannot be recovered.`
-          : `After ${deleteLongDate}, ${organizationName}, its contacts, campaigns, and uploaded images are permanently deleted and cannot be recovered.`}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <LinkButton
-          className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          href="/contacts"
-          variant="secondary"
-        >
-          <DownloadSimpleIcon aria-hidden="true" className="size-4" />
-          Export contacts
-        </LinkButton>
-        <LinkButton
-          className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          href="/suppressions"
-          variant="secondary"
-        >
-          View suppressions
-        </LinkButton>
-        <LinkButton
-          className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
-          href="/campaigns"
-          variant="secondary"
-        >
-          View campaign reports
-        </LinkButton>
+}) => {
+  const isSharedAccount = organizationCount > 1;
+
+  const deletionTarget = isSharedAccount
+    ? `all ${formatCount(organizationCount)} organizations on this billing account (including ${organizationName}), their contacts, campaigns, and uploaded images are`
+    : `${organizationName}, its contacts, campaigns, and uploaded images are`;
+
+  return (
+    <SettingsSection
+      about="Download your contacts, suppression list, and campaign reports before permanent deletion."
+      title="Export your data"
+    >
+      <div className="flex flex-col gap-4">
+        <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
+          {deleteLongDate === null
+            ? `Once the 30-day read-only window ends, ${deletionTarget} permanently deleted and cannot be recovered.`
+            : `After ${deleteLongDate}, ${deletionTarget} permanently deleted and cannot be recovered.`}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkButton
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/contacts"
+            variant="secondary"
+          >
+            <DownloadSimpleIcon aria-hidden="true" className="size-4" />
+            Export contacts
+          </LinkButton>
+          <LinkButton
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/suppressions"
+            variant="secondary"
+          >
+            View suppressions
+          </LinkButton>
+          <LinkButton
+            className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/campaigns"
+            variant="secondary"
+          >
+            View campaign reports
+          </LinkButton>
+        </div>
       </div>
-    </div>
-  </SettingsSection>
-);
+    </SettingsSection>
+  );
+};
 
 const ReadOnlyReactivateSection = ({
   account,
@@ -898,12 +947,17 @@ const ReadOnlyBillingView = ({
         deleteShortDate={deleteShortDate}
         isOwner={isOwner}
         onReactivate={focusReactivate}
+        organizationCount={account.organizationCount}
         organizationName={organization.name}
       />
 
       <div>
         <SettingsSection
-          about="Your hosted plan is inactive and sending is paused until a plan is reactivated."
+          about={
+            account.organizationCount > 1
+              ? `Your hosted plan is inactive and sending is paused across all ${formatCount(account.organizationCount)} organizations on this billing account until a plan is reactivated.`
+              : "Your hosted plan is inactive and sending is paused until a plan is reactivated."
+          }
           title="Plan"
         >
           <div className="flex flex-col gap-4">
@@ -943,6 +997,7 @@ const ReadOnlyBillingView = ({
 
         <ReadOnlyExportSection
           deleteLongDate={deleteLongDate}
+          organizationCount={account.organizationCount}
           organizationName={organization.name}
         />
 
@@ -970,6 +1025,7 @@ const PastDueBanner = ({
   hasProviderCustomer,
   isOwner,
   onOpenPortal,
+  organizationCount,
   portalBusy,
 }: {
   readonly billingConfigured: boolean;
@@ -978,37 +1034,40 @@ const PastDueBanner = ({
   readonly hasProviderCustomer: boolean;
   readonly isOwner: boolean;
   readonly onOpenPortal: () => void;
+  readonly organizationCount: number;
   readonly portalBusy: boolean;
-}) => (
-  <Banner icon={<WarningIcon />} variant="alert">
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-sm leading-snug font-medium">
-          {formatPastDueHeadline(graceDaysLeft)}
-        </p>
-        <p className="text-sm leading-snug text-pretty">
-          {graceShortDate === null
-            ? "Sending continues during your 7-day grace window. Update your payment method to avoid read-only mode."
-            : `Sending continues until ${graceShortDate}. Update your payment method to avoid read-only mode.`}
-        </p>
+}) => {
+  const copy = formatPastDueBannerCopy({
+    graceDaysLeft,
+    graceShortDate,
+    organizationCount,
+  });
+
+  return (
+    <Banner icon={<WarningIcon />} variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="text-sm leading-snug font-medium">{copy.title}</p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
+        </div>
+        {isOwner && hasProviderCustomer ? (
+          <BusyButton
+            busy={portalBusy}
+            busyLabel="Opening billing portal…"
+            className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+            disabled={!billingConfigured}
+            onClick={onOpenPortal}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Update payment method
+          </BusyButton>
+        ) : null}
       </div>
-      {isOwner && hasProviderCustomer ? (
-        <BusyButton
-          busy={portalBusy}
-          busyLabel="Opening billing portal…"
-          className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
-          disabled={!billingConfigured}
-          onClick={onOpenPortal}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Update payment method
-        </BusyButton>
-      ) : null}
-    </div>
-  </Banner>
-);
+    </Banner>
+  );
+};
 
 const AddOnsSection = ({
   account,
@@ -1066,7 +1125,7 @@ const AddOnsSection = ({
     volumeStatusLine =
       "Verified for high-volume capacity past 10M emails/month.";
   } else if (isVerificationPending) {
-    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)} — we’ll notify you once approved.`;
+    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)} — pending review. Check back here to add +10M blocks once approved; no email is sent on approval.`;
   }
 
   let volumeAction: React.ReactNode = null;
@@ -1181,6 +1240,7 @@ const ActivePlanDetailsSection = ({
   isPastDue,
   onChangePlan,
   onSwitchToAnnual,
+  organizationName,
 }: {
   readonly account: BillingAccount;
   readonly billingConfigured: boolean;
@@ -1190,17 +1250,22 @@ const ActivePlanDetailsSection = ({
   readonly isPastDue: boolean;
   readonly onChangePlan: (trigger: HTMLButtonElement) => void;
   readonly onSwitchToAnnual: (trigger: HTMLButtonElement) => void;
+  readonly organizationName: string;
 }) => {
   const def = planDefinition(account.plan);
   const total = billingTotalBreakdown(account);
+  const isSharedAccount = account.organizationCount > 1;
 
-  const showOrganizationsRow =
-    account.plan === "agency" || account.organizationCount > 1;
+  const showOrganizationsRow = account.plan === "agency" || isSharedAccount;
 
   const planAbout =
-    account.plan === "agency"
+    account.plan === "agency" || isSharedAccount
       ? "Your hosted plan and billing cycle across every organization in this billing account."
       : "Your hosted plan and billing cycle for this organization.";
+
+  const cancellationScope = isSharedAccount
+    ? `all ${formatCount(account.organizationCount)} organizations on this billing account enter`
+    : `${organizationName} enters`;
 
   return (
     <SettingsSection about={planAbout} title="Plan">
@@ -1246,6 +1311,12 @@ const ActivePlanDetailsSection = ({
             </DetailRow>
           ) : null}
         </dl>
+        <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+          Cancel anytime in the Creem billing portal. After cancellation,{" "}
+          {cancellationScope} a 30-day read-only window where sending stops and
+          reports and exports stay open, then {isSharedAccount ? "are" : "is"}{" "}
+          permanently deleted (with owner reminders on days 1, 23, and 29).
+        </p>
         {isOwner ? (
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -1374,7 +1445,7 @@ const ActiveOrPastDueBillingView = ({
       onSuccess: () => {
         toasts.add({
           description:
-            "The Mailquilt team will review your account for capacity past 10M emails/month.",
+            "Pending review for capacity past 10M emails/month. Check back under Add-ons once approved — no email is sent on approval.",
           title: "Verification request sent",
         });
       },
@@ -1429,6 +1500,7 @@ const ActiveOrPastDueBillingView = ({
         hasProviderCustomer={account.hasProviderCustomer}
         isOwner={isOwner}
         onOpenPortal={onOpenPortal}
+        organizationCount={account.organizationCount}
         portalBusy={portalBusy}
       />
     );
@@ -1455,6 +1527,12 @@ const ActiveOrPastDueBillingView = ({
         </div>
       )}
 
+      <BillingNotConfiguredBanner
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        message="Billing provider isn’t configured on this install yet. Plan changes, add-on updates, and the billing portal are disabled until an administrator configures billing."
+      />
+
       <div>
         <ActivePlanDetailsSection
           account={account}
@@ -1475,6 +1553,7 @@ const ActiveOrPastDueBillingView = ({
             setChangePlanDefaultInterval("annual");
             changePlanDialog.setOpen(true);
           }}
+          organizationName={organization.name}
         />
 
         <MonthlySendsSection
@@ -1529,6 +1608,7 @@ const ActiveOrPastDueBillingView = ({
         onOpenChange={changePlanDialog.handleOpenChange}
         open={changePlanDialog.open}
         organizationId={organization.id}
+        usage={usage}
       />
 
       <AdjustExtraOrganizationsDialog

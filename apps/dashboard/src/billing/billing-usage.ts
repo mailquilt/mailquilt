@@ -413,8 +413,7 @@ export const resolveUsageCta = (input: {
   return { kind: "review-billing", label: "Review billing" } satisfies UsageCta;
 };
 
-/** Tailored plain-English warning copy for the 80% usage banner. */
-export const formatUsage80Copy = (input: {
+const formatUsage80Copy = (input: {
   readonly account: BillingAccount;
   readonly alert: UsageAlert;
   readonly organizationName: string;
@@ -448,8 +447,7 @@ export const formatUsage80Copy = (input: {
   return { description, title };
 };
 
-/** Tailored plain-English cap-reached copy for the 100% usage banner. */
-export const formatUsage100Copy = (input: {
+const formatUsage100Copy = (input: {
   readonly account: Pick<BillingAccount, "plan" | "status">;
   readonly alert: UsageAlert;
   readonly detailed?: boolean;
@@ -511,6 +509,34 @@ export const formatUsage100Copy = (input: {
   return {
     description: `${formatCount(alert.sentCount)} of ${formatCount(alert.allowance)} sends used. Transactional emails and active automations are running on your 10% soft buffer.`,
     title,
+  };
+};
+
+const formatSharedAccountUsageNote = (
+  alert: Pick<UsageAlert, "scope">,
+  account: Pick<BillingAccount, "organizationCount">
+) =>
+  alert.scope === "account" && account.organizationCount > 1
+    ? ` Applies to all ${formatCount(account.organizationCount)} organizations on this billing account.`
+    : "";
+
+/** Tailored plain-English warning or cap-reached copy including multi-organization account scope. */
+export const formatUsageAlertCopy = (input: {
+  readonly account: BillingAccount;
+  readonly alert: UsageAlert;
+  readonly detailed?: boolean;
+  readonly organizationName: string;
+}) => {
+  const { account, alert, detailed = false, organizationName } = input;
+
+  const copy =
+    alert.kind === "usage_100"
+      ? formatUsage100Copy({ account, alert, detailed, organizationName })
+      : formatUsage80Copy({ account, alert, organizationName });
+
+  return {
+    description: `${copy.description}${formatSharedAccountUsageNote(alert, account)}`,
+    title: copy.title,
   };
 };
 
