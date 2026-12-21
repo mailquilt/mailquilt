@@ -503,6 +503,7 @@ export const CampaignsPage = ({
         finalFocus={deleteTrigger}
         key={deleting.key}
         onDeleted={(deleted) => {
+          deleteTrigger.current = null;
           deleting.setOpen(false);
           toasts.add({ title: `Deleted draft “${deleted.subject}”` });
         }}

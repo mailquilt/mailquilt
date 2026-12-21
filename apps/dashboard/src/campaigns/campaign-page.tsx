@@ -85,6 +85,7 @@ import {
 } from "./campaign-report.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import {
+  campaignKey,
   useCampaign,
   useCampaignReport,
   useCancelSchedule,
@@ -1634,6 +1635,7 @@ const CampaignView = ({
   const resumingGuardrail = useDialog();
   const testing = useDialog();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
@@ -2163,9 +2165,20 @@ const CampaignView = ({
         finalFocus={returnFocus}
         key={deleting.key}
         onDeleted={(deleted) => {
-          deleting.setOpen(false);
           toasts.add({ title: `Deleted draft “${deleted.subject}”` });
-          void navigate({ to: "/campaigns" });
+
+          const finishDelete = async () => {
+            await navigate({ replace: true, to: "/campaigns" });
+            queryClient.removeQueries({
+              queryKey: campaignKey(organization.id, deleted.id),
+              type: "inactive",
+            });
+            document
+              .querySelector<HTMLElement>("#main")
+              ?.focus({ preventScroll: true });
+          };
+
+          void finishDelete();
         }}
         onExited={deleting.handleExited}
         onOpenChange={deleting.handleOpenChange}

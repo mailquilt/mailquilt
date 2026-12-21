@@ -1,8 +1,10 @@
 import { Banner, Input } from "@cloudflare/kumo";
 import type { Organization, Template, TemplateId } from "@repo/domain";
+import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
+import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { callApi } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
@@ -20,6 +22,8 @@ const TemplateListBody = ({
   onPick,
   onRetry,
   pickingId,
+  restoreFocusTo,
+  showPager,
   totalItems,
 }: {
   readonly filtered: readonly {
@@ -34,6 +38,8 @@ const TemplateListBody = ({
   readonly onPick: (templateId: TemplateId, templateName: string) => void;
   readonly onRetry: () => void;
   readonly pickingId: TemplateId | null;
+  readonly restoreFocusTo: React.RefObject<HTMLElement | null>;
+  readonly showPager: boolean;
   readonly totalItems: number;
 }) => {
   if (isPending) {
@@ -49,6 +55,7 @@ const TemplateListBody = ({
     return (
       <LoadFailed
         onRetry={onRetry}
+        restoreFocusTo={restoreFocusTo}
         retrying={isFetching}
         title="Templates didn’t load"
       />
@@ -74,7 +81,9 @@ const TemplateListBody = ({
   if (filtered.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-kumo-subtle">
-        No templates match that filter.
+        {showPager
+          ? "No templates on this page match that filter. Check other pages below."
+          : "No templates match that filter."}
       </p>
     );
   }
@@ -143,9 +152,8 @@ export const CampaignTemplatePickerDialog = ({
   const [search, setSearch] = useState<TemplateSearch>({});
   const templates = useTemplatePage(organization.id, search, { enabled: open });
   const [query, setQuery] = useState("");
-  const [pickingId, setPickingId] = useState<TemplateId | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const dialogBodyRef = useRef<HTMLDivElement>(null);
 
   const templateList = templates.data?.templates;
 
@@ -164,47 +172,67 @@ export const CampaignTemplatePickerDialog = ({
     );
   }, [query, templateList]);
 
-  const handlePickTemplate = async (
-    templateId: TemplateId,
-    templateName: string
-  ) => {
-    if (pickingId !== null) {
-      return;
-    }
-
-    setPickingId(templateId);
-    setPickError(null);
-
-    try {
-      const full: Template = await callApi((client) =>
+  const pickTemplate = useMutation({
+    mutationFn: ({
+      templateId,
+    }: {
+      readonly templateId: TemplateId;
+      readonly templateName: string;
+    }) =>
+      callApi((client) =>
         client.templates.get({
           params: { organizationId: organization.id, templateId },
         })
-      );
-
-      setPickingId(null);
+      ),
+    onError: (error) => {
+      if (isApiErrorTag(error, "TemplateNotFound")) {
+        void templates.refetch();
+      }
+    },
+    onSuccess: (full: Template) => {
       onPicked({
         html: full.html,
         name: full.name,
         subject: full.subject,
       });
       onOpenChange(false);
-    } catch {
-      setPickingId(null);
-      setPickError(
-        `Mailquilt couldn’t load “${templateName}”. Check your connection, then try again.`
-      );
+    },
+  });
+
+  const handlePickTemplate = (templateId: TemplateId, templateName: string) => {
+    if (pickTemplate.isPending) {
+      return;
     }
+
+    pickTemplate.mutate({ templateId, templateName });
   };
 
+  const pickingId = pickTemplate.isPending
+    ? (pickTemplate.variables?.templateId ?? null)
+    : null;
+
+  const pickError =
+    pickTemplate.error === null
+      ? null
+      : matchApiError(pickTemplate.error, {
+          fallback: `Mailquilt couldn’t load “${pickTemplate.variables?.templateName ?? "this template"}”. Check your connection, then try again.`,
+          overrides: {
+            TemplateNotFound: "This template was deleted.",
+          },
+        });
+
   const page = templates.data;
+  const totalItems = page?.total ?? 0;
 
   const showPager =
     page !== undefined && (page.next !== null || page.previous !== null);
 
+  const filterLabel = showPager ? "Filter this page" : "Filter templates";
+  const showFilter = !templates.isError && totalItems > 0;
+
   return (
     <ActionDialog
-      busy={pickingId !== null}
+      busy={pickTemplate.isPending}
       description="Copy a saved template’s rendered HTML into this draft. Editing the template later won’t change this campaign."
       dismissLabel="Close"
       finalFocus={finalFocus}
@@ -214,7 +242,11 @@ export const CampaignTemplatePickerDialog = ({
       open={open}
       title="Start from template"
     >
-      <div className="flex flex-col gap-3">
+      <div
+        className="flex flex-col gap-3 outline-none"
+        ref={dialogBodyRef}
+        tabIndex={-1}
+      >
         {hasExistingHtml ? (
           <Banner
             description="Your subject line stays as it is unless it’s empty."
@@ -223,15 +255,17 @@ export const CampaignTemplatePickerDialog = ({
           />
         ) : null}
 
-        <Input
-          aria-label="Filter templates"
-          className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter templates"
-          ref={searchRef}
-          type="search"
-          value={query}
-        />
+        {showFilter ? (
+          <Input
+            aria-label={filterLabel}
+            className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={filterLabel}
+            ref={searchRef}
+            type="search"
+            value={query}
+          />
+        ) : null}
 
         {pickError === null ? null : (
           <Banner
@@ -252,7 +286,9 @@ export const CampaignTemplatePickerDialog = ({
             void templates.refetch();
           }}
           pickingId={pickingId}
-          totalItems={page?.total ?? 0}
+          restoreFocusTo={dialogBodyRef}
+          showPager={showPager}
+          totalItems={totalItems}
         />
 
         {showPager ? (

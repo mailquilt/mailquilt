@@ -15,8 +15,6 @@ const deleteDraftErrorMessage = (error: Error | null) => {
     fallback:
       "Mailquilt couldn’t delete this draft. Check your connection, then try again.",
     overrides: {
-      BillingAccountReadOnly:
-        "This billing account is read-only. Update billing before deleting drafts.",
       CampaignNotDraft:
         "This campaign was scheduled or has started sending, so it can’t be deleted now.",
       CampaignNotFound: "This draft was already deleted.",

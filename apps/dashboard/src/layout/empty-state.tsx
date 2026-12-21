@@ -156,23 +156,32 @@ export const EmptyState = ({
   );
 };
 
+const resolveRestoreTarget = (
+  restoreFocusTo: React.RefObject<HTMLElement | null> | undefined
+) =>
+  restoreFocusTo === undefined
+    ? document.querySelector<HTMLElement>("#main")
+    : restoreFocusTo.current;
+
 /**
  * In place of what couldn't be loaded, with Try again. The button keeps
  * keyboard focus while it retries: Kumo's loading Button disables itself,
  * which drops focus to the page, so this one says it's busy and changes its
  * label instead. Once what it stood in for loads, focus on Try again moves
- * to the page area (`#main`), whose content just arrived.
+ * to `restoreFocusTo` when provided, or the page area (`#main`) otherwise.
  */
 export const LoadFailed = ({
   description = "Mailquilt couldn’t reach its server. Check your connection, then try again.",
   headingLevel = "h2",
   onRetry,
+  restoreFocusTo,
   retrying,
   title,
 }: {
   description?: string;
   headingLevel?: "h1" | "h2";
   onRetry: () => void;
+  restoreFocusTo?: React.RefObject<HTMLElement | null>;
   retrying: boolean;
   title: string;
 }) => {
@@ -184,12 +193,10 @@ export const LoadFailed = ({
 
     return () => {
       if (node?.contains(document.activeElement)) {
-        document
-          .querySelector<HTMLElement>("#main")
-          ?.focus({ preventScroll: true });
+        resolveRestoreTarget(restoreFocusTo)?.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [restoreFocusTo]);
 
   const contents = (
     <div className="mq-state-actions">

@@ -14,6 +14,7 @@ import { DateTime, Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { authClient } from "../auth/auth-client.ts";
 import {
   ACME,
   renderWithOrganizations,
@@ -1162,7 +1163,9 @@ describe("writing and editing a campaign", () => {
     ).toBeNull();
 
     fireEvent.change(
-      within(dialog).getByRole("searchbox", { name: "Filter templates" }),
+      await within(dialog).findByRole("searchbox", {
+        name: "Filter templates",
+      }),
       { target: { value: "Spring" } }
     );
     fireEvent.click(
@@ -1280,5 +1283,230 @@ describe("writing and editing a campaign", () => {
     });
 
     expect(createLink.getAttribute("href")).toBe("/templates/new");
+    expect(within(dialog).queryByRole("searchbox")).toBeNull();
+  });
+
+  it("labels the template filter as page-scoped when paginated and hides it on load errors, restoring focus inside the dialog on retry", async () => {
+    const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
+    let failList = true;
+
+    const templateSummary = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "html",
+      id: TEMPLATE_ID,
+      name: "Spring Roast Template",
+      subject: "Spring roast is here",
+      updatedAt: "2026-12-02T09:00:00.000Z",
+    };
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates`, () => {
+        if (failList) {
+          return new HttpResponse(null, { status: 503 });
+        }
+
+        return HttpResponse.json({
+          next: TEMPLATE_ID,
+          previous: null,
+          start: 0,
+          templates: [templateSummary],
+          total: 51,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <main id="main" tabIndex={-1}>
+        <NewCampaignPage organization={organization} />
+      </main>
+    );
+
+    await screen.findByLabelText("Subject");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start from template" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    const retryButton = await within(dialog).findByRole("button", {
+      name: "Try again",
+    });
+
+    expect(within(dialog).queryByRole("searchbox")).toBeNull();
+    retryButton.focus();
+    failList = false;
+    fireEvent.click(retryButton);
+
+    const filterInput = await within(dialog).findByRole("searchbox", {
+      name: "Filter this page",
+    });
+
+    expect(dialog.contains(document.activeElement)).toBeTruthy();
+    fireEvent.change(filterInput, { target: { value: "Missing" } });
+    await expect(
+      within(dialog).findByText(
+        "No templates on this page match that filter. Check other pages below."
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("handles TemplateNotFound by showing deleted copy and refetching the template list", async () => {
+    const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
+    let listCalls = 0;
+
+    const templateSummary = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "html",
+      id: TEMPLATE_ID,
+      name: "Deleted Template",
+      subject: "Gone soon",
+      updatedAt: "2026-12-02T09:00:00.000Z",
+    };
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates`, () => {
+        listCalls += 1;
+
+        return HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: listCalls === 1 ? [templateSummary] : [],
+          total: listCalls === 1 ? 1 : 0,
+        });
+      }),
+      http.get(`${ORGANIZATION}/templates/:templateId`, () =>
+        HttpResponse.json({ _tag: "TemplateNotFound" }, { status: 404 })
+      )
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start from template" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: /Deleted Template/u })
+    );
+
+    await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This template was deleted."
+    );
+    await waitFor(() => expect(listCalls).toBeGreaterThan(1));
+  });
+
+  it("handles RateLimited and SignInRequired when picking a template", async () => {
+    const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
+    let mode: "rate-limited" | "sign-in" = "rate-limited";
+    let sessionSignals = 0;
+
+    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
+      sessionSignals += 1;
+    });
+
+    const templateSummary = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      format: "html",
+      id: TEMPLATE_ID,
+      name: "Spring Roast Template",
+      subject: "Spring roast",
+      updatedAt: "2026-12-02T09:00:00.000Z",
+    };
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates`, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [templateSummary],
+          total: 1,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates/:templateId`, () =>
+        mode === "rate-limited"
+          ? HttpResponse.json(
+              { _tag: "RateLimited", retryAfterSeconds: 30 },
+              { status: 429 }
+            )
+          : HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
+    );
+
+    try {
+      renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+      await screen.findByLabelText("Subject");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start from template" })
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Start from template",
+      });
+
+      fireEvent.click(
+        await within(dialog).findByRole("button", {
+          name: /Spring Roast Template/u,
+        })
+      );
+
+      await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        "Too many requests. Wait 30 seconds and try again."
+      );
+
+      mode = "sign-in";
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: /Spring Roast Template/u })
+      );
+
+      await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        "You’ve been signed out. Sign in again, then try again."
+      );
+      expect(sessionSignals).toBeGreaterThan(0);
+    } finally {
+      unsubscribe?.();
+    }
   });
 });
