@@ -399,7 +399,7 @@ describe("Contact detail page", () => {
       hasSuppressionBanner: true,
       liftButton: null,
       suppressionLabel: "Hard bounce",
-      suppressionsHref: "/suppressions",
+      suppressionsHref: `/suppressions?search=${encodeURIComponent(BLOCKED_CONTACT.email)}`,
     });
   });
 
@@ -582,6 +582,88 @@ describe("Contact detail page", () => {
     await waitFor(() => {
       expect(receivedBody).toStrictEqual({ fields: { city: "Seattle" } });
     });
+  });
+
+  it("preserves unsaved custom field edits when switching between Custom fields and Overview tabs", async () => {
+    setupHandlers();
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const cityInput = await screen.findByLabelText("City");
+
+    fireEvent.change(cityInput, { target: { value: "Seattle" } });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    await screen.findByText("Lifetime engagement");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const restoredInput = await screen.findByLabelText("City");
+
+    expect(
+      restoredInput instanceof HTMLInputElement ? restoredInput.value : ""
+    ).toBe("Seattle");
+  });
+
+  it("clears the Unsaved badge when reverting an edit or saving a no-op change", async () => {
+    const scoreField = {
+      createdAt: "2026-03-03T09:00:00.000Z",
+      id: "fld_01h455vb4pex5vsknk084sn02s",
+      key: "score",
+      name: "Score",
+      type: "number",
+    };
+
+    let putCount = 0;
+
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        fields: { ...ACTIVE_CONTACT.fields, score: 42 },
+      },
+      fields: [FIRST_NAME_FIELD, CITY_FIELD, scoreField],
+    });
+
+    server.use(
+      http.put(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        () => {
+          putCount += 1;
+
+          return HttpResponse.json(ACTIVE_CONTACT);
+        }
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const cityInput = await screen.findByLabelText("City");
+
+    fireEvent.change(cityInput, { target: { value: "Seattle" } });
+    expect(screen.queryByText("· Unsaved")).not.toBeNull();
+
+    fireEvent.change(cityInput, { target: { value: "Portland" } });
+    expect(screen.queryByText("· Unsaved")).toBeNull();
+
+    const scoreInput = screen.getByLabelText("Score");
+
+    fireEvent.change(scoreInput, { target: { value: " 42 " } });
+    expect(screen.queryByText("· Unsaved")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("· Unsaved")).toBeNull();
+    });
+    expect(putCount).toBe(0);
   });
 
   it("deletes a contact via a destructive dialog explaining suppression preservation and navigates back to /contacts", async () => {

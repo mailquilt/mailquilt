@@ -1,4 +1,9 @@
-import type { SubscriptionStatus } from "@repo/domain";
+import { Badge } from "@cloudflare/kumo";
+import type {
+  Contact,
+  SubscriptionStatus,
+  SuppressionReason,
+} from "@repo/domain";
 
 /** What each Subscription status is called, wherever it appears. */
 export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
@@ -7,9 +12,60 @@ export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
   unsubscribed: "Unsubscribed",
 };
 
+/** What each Suppression reason is called, wherever it appears. */
+export const SUPPRESSION_REASON_LABELS: Record<SuppressionReason, string> = {
+  complaint: "Spam complaint",
+  "hard-bounce": "Hard bounce",
+  manual: "Added by hand",
+  "soft-bounce": "Soft bounces",
+  unsubscribed: "Unsubscribed",
+};
+
 const FILLED: Record<Exclude<SubscriptionStatus, "pending">, string> = {
   subscribed: "bg-(--mq-block-ink)",
   unsubscribed: "bg-(--mq-patch-pale)",
+};
+
+/**
+ * Compact badges for delivery-blocking or hygiene states that qualify a
+ * Contact's List Subscription status (`Suppressed`, `Opted out`, `Flagged`).
+ * Renders nothing for active, clean Contacts.
+ */
+export const ContactStatusBadges = ({ contact }: { contact: Contact }) => {
+  if (
+    contact.optedOutAt === null &&
+    contact.suppression === null &&
+    contact.addressFlags.length === 0
+  ) {
+    return null;
+  }
+
+  const flagCount = contact.addressFlags.length;
+
+  const flagTitle =
+    flagCount === 1
+      ? `1 address flag (${contact.addressFlags[0]})`
+      : `${flagCount} address flags (${contact.addressFlags.join(", ")})`;
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {contact.suppression === null ? null : (
+        <span
+          title={`Suppressed: ${SUPPRESSION_REASON_LABELS[contact.suppression.reason]}`}
+        >
+          <Badge variant="error">Suppressed</Badge>
+        </span>
+      )}
+      {contact.optedOutAt === null ? null : (
+        <Badge variant="warning">Opted out</Badge>
+      )}
+      {flagCount === 0 ? null : (
+        <span title={flagTitle}>
+          <Badge variant="outline">Flagged</Badge>
+        </span>
+      )}
+    </span>
+  );
 };
 
 /**

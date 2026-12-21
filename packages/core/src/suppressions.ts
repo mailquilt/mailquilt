@@ -3,6 +3,7 @@ import type {
   SuppressionNotFound,
   SuppressionNotRemovable,
   SuppressionPage,
+  SuppressionReason,
   SuppressionsAdded,
 } from "@repo/domain";
 import { Context, Effect } from "effect";
@@ -15,6 +16,8 @@ import { bucketCount, captureTelemetry } from "./telemetry-port.ts";
 export interface SuppressionFilter {
   readonly after?: SuppressionId;
   readonly before?: SuppressionId;
+  readonly reason?: SuppressionReason;
+  readonly search?: string;
 }
 
 /** Port: the Suppressions of the Organization a request acts in. */

@@ -28,6 +28,7 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useList, useUpdateList } from "./audience-api.ts";
+import { formatCount } from "./format.ts";
 
 const DoubleOptInFormSchema = Schema.Struct({
   body: ConfirmationEmailBody,
@@ -157,6 +158,15 @@ const ProviderConnectionField = ({
 
   const connections = connectionsQuery.data;
 
+  const defaultConnection =
+    connections.find((connection) => connection.defaultForCampaigns) ??
+    connections[0];
+
+  const defaultLabel =
+    defaultConnection === undefined
+      ? "Default for new campaigns"
+      : `Default for new campaigns (${defaultConnection.name})`;
+
   const selectedConnection =
     value === null
       ? undefined
@@ -173,7 +183,11 @@ const ProviderConnectionField = ({
       </label>
       <SearchablePicker
         aria-labelledby={labelId}
-        clearOption={{ label: "Default for new campaigns" }}
+        clearOption={
+          defaultConnection === undefined
+            ? { label: defaultLabel }
+            : { detail: defaultConnection.from.email, label: defaultLabel }
+        }
         emptyMessage="No matching connections"
         id={triggerId}
         itemPlural="connections"
@@ -188,11 +202,50 @@ const ProviderConnectionField = ({
         options={connectionOptions}
         searchPlaceholder="Search connections"
         triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-        triggerValue={selectedConnection?.name ?? "Default for new campaigns"}
+        triggerValue={selectedConnection?.name ?? defaultLabel}
         value={selectedConnection?.id}
       />
     </div>
   );
+};
+
+const previewSenderOf = (
+  connectionsQuery: ReturnType<typeof useProviderConnections>,
+  connection:
+    | {
+        readonly from: { readonly email: string; readonly name: string | null };
+      }
+    | undefined
+) => {
+  if (loadingFirstTime(connectionsQuery)) {
+    return "Loading…";
+  }
+
+  if (connectionsQuery.data === undefined) {
+    return "Unavailable (provider connections didn’t load)";
+  }
+
+  if (connection === undefined) {
+    return "No provider connection configured";
+  }
+
+  return connection.from.name === null || connection.from.name === ""
+    ? connection.from.email
+    : `${connection.from.name} <${connection.from.email}>`;
+};
+
+const pendingDoubleOptInNote = (doubleOptIn: boolean, list: List) => {
+  if (doubleOptIn) {
+    return;
+  }
+
+  if (list.subscriptions.pending > 0) {
+    return `${formatCount(list.subscriptions.pending)} existing pending ${list.subscriptions.pending === 1 ? "contact stays" : "contacts stay"} pending until they confirm. Only new contacts subscribe immediately.`;
+  }
+
+  if (list.doubleOptIn) {
+    return "Existing pending contacts stay pending until they confirm. Only new contacts subscribe immediately.";
+  }
 };
 
 const DoubleOptInSection = ({
@@ -230,6 +283,21 @@ const DoubleOptInSection = ({
     !connectionsQuery.data.some((item) => item.id === providerConnectionId)
       ? null
       : providerConnectionId;
+
+  const defaultConnection =
+    connectionsQuery.data?.find(
+      (connection) => connection.defaultForCampaigns
+    ) ?? connectionsQuery.data?.[0];
+
+  const previewConnection =
+    effectiveProviderConnectionId === null
+      ? defaultConnection
+      : connectionsQuery.data?.find(
+          (connection) => connection.id === effectiveProviderConnectionId
+        );
+
+  const previewSender = previewSenderOf(connectionsQuery, previewConnection);
+  const pendingNote = pendingDoubleOptInNote(doubleOptIn, list);
 
   const form = useForm({
     defaultValues: {
@@ -291,35 +359,40 @@ const DoubleOptInSection = ({
         noValidate
         onSubmit={(event) => submitForm(event, form)}
       >
-        <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
-          <div className="flex flex-col gap-1">
-            <label
-              className="text-sm font-medium text-kumo-strong"
-              htmlFor={doubleOptInId}
-              id={doubleOptInLabelId}
-            >
-              Require email confirmation
-            </label>
-            <span className="text-sm text-kumo-subtle" id={doubleOptInDescId}>
-              Recommended for public signup forms to prevent spam traps and
-              typos.
-            </span>
-          </div>
-          <div className="pt-0.5">
-            <Switch
-              aria-describedby={doubleOptInDescId}
-              aria-labelledby={doubleOptInLabelId}
-              checked={doubleOptIn}
-              id={doubleOptInId}
-              onCheckedChange={(checked) => {
-                setDoubleOptIn(checked);
+        <div className="flex flex-col gap-3 border-b border-kumo-hairline pb-4">
+          <div className="flex items-start justify-between gap-6">
+            <div className="flex flex-col gap-1">
+              <label
+                className="text-sm font-medium text-kumo-strong"
+                htmlFor={doubleOptInId}
+                id={doubleOptInLabelId}
+              >
+                Require email confirmation
+              </label>
+              <span className="text-sm text-kumo-subtle" id={doubleOptInDescId}>
+                Recommended for public signup forms to prevent spam traps and
+                typos.
+              </span>
+            </div>
+            <div className="pt-0.5">
+              <Switch
+                aria-describedby={doubleOptInDescId}
+                aria-labelledby={doubleOptInLabelId}
+                checked={doubleOptIn}
+                id={doubleOptInId}
+                onCheckedChange={(checked) => {
+                  setDoubleOptIn(checked);
 
-                if (update.isError) {
-                  update.reset();
-                }
-              }}
-            />
+                  if (update.isError) {
+                    update.reset();
+                  }
+                }}
+              />
+            </div>
           </div>
+          {pendingNote === undefined ? null : (
+            <Banner title={pendingNote} variant="secondary" />
+          )}
         </div>
 
         <form.Field listeners={{ onChange: clearUpdateError }} name="subject">
@@ -361,6 +434,41 @@ const DoubleOptInSection = ({
           }}
           value={effectiveProviderConnectionId}
         />
+
+        <form.Subscribe selector={(state) => state.values}>
+          {(values) => (
+            <section
+              aria-label="Confirmation email preview"
+              className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed p-4"
+            >
+              <div className="flex flex-col gap-1 border-b border-kumo-hairline pb-3 text-sm">
+                <p className="text-xs font-medium text-kumo-subtle">Preview</p>
+                <p className="text-kumo-subtle">
+                  From:{" "}
+                  <span className="text-kumo-strong">{previewSender}</span>
+                </p>
+                <p className="text-kumo-subtle">
+                  Subject:{" "}
+                  <span className="font-medium text-kumo-strong">
+                    {values.subject.trim() === ""
+                      ? "(No subject)"
+                      : values.subject}
+                  </span>
+                </p>
+              </div>
+              <p className="text-sm whitespace-pre-wrap text-kumo-default">
+                {values.body.trim() === "" ? "(Empty message)" : values.body}
+              </p>
+              <div>
+                <span className="inline-flex rounded-lg bg-(--mq-block-ink) px-4 py-2 text-sm font-medium text-kumo-inverse">
+                  {values.buttonLabel.trim() === ""
+                    ? "Confirm subscription"
+                    : values.buttonLabel}
+                </span>
+              </div>
+            </section>
+          )}
+        </form.Subscribe>
 
         {update.isError ? (
           <Banner

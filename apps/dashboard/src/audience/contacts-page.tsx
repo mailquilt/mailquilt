@@ -63,6 +63,7 @@ import {
 import { formatCount, formatDay } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 import {
+  ContactStatusBadges,
   ListChip,
   STATUS_LABELS,
   SubscriptionStatusLabel,
@@ -242,13 +243,18 @@ const ALL_CONTACTS_COLUMNS = helper.columns([
         row.original.listNames.get(listId) ?? "List";
 
       if (subscriptions.length === 0) {
-        return <span className="text-sm text-kumo-subtle">No lists</span>;
+        return (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span className="text-sm text-kumo-subtle">No lists</span>
+            <ContactStatusBadges contact={row.original.contact} />
+          </span>
+        );
       }
 
       const moreThan = (shown: number) => subscriptions.length - shown;
 
       return (
-        <>
+        <span className="inline-flex flex-wrap items-center gap-1.5">
           <span className="sr-only">
             {subscriptions
               .map(
@@ -286,7 +292,8 @@ const ALL_CONTACTS_COLUMNS = helper.columns([
               </span>
             ) : null}
           </span>
-        </>
+          <ContactStatusBadges contact={row.original.contact} />
+        </span>
       );
     },
     header: "Lists",
@@ -310,7 +317,10 @@ const LIST_CONTACTS_COLUMNS = helper.columns([
       );
 
       return subscription === undefined ? null : (
-        <SubscriptionStatusLabel status={subscription.status} />
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <SubscriptionStatusLabel status={subscription.status} />
+          <ContactStatusBadges contact={row.original.contact} />
+        </span>
       );
     },
     header: "Status",

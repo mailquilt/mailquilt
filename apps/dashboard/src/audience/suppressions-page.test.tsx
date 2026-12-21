@@ -12,6 +12,7 @@ import {
 import { server } from "../test-setup.ts";
 import { WRAP_POINT } from "./format.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
+import { readSuppressionSearch } from "./suppression-search.ts";
 import { SuppressionsPage } from "./suppressions-page.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
@@ -627,5 +628,119 @@ describe("suppressions page", () => {
     expect(within(row).getByText("Unsubscribed")).toBeTruthy();
     expect(within(row).getByText("Can’t be removed")).toBeTruthy();
     expect(within(row).queryByRole("button", { name: /Remove/u })).toBeNull();
+  });
+
+  it("filters suppressions by email search and reason via the URL-synced toolbar and preserves filters when paging", async () => {
+    const requestedUrls: string[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(SUPPRESSIONS, ({ request }) => {
+        const url = new URL(request.url);
+        requestedUrls.push(url.search);
+
+        const searchParam = url.searchParams.get("search");
+        const reasonParam = url.searchParams.get("reason");
+        const afterParam = url.searchParams.get("after");
+
+        if (searchParam === "missing") {
+          return HttpResponse.json(page([]));
+        }
+
+        if (reasonParam === "hard-bounce" && afterParam === null) {
+          return HttpResponse.json({
+            next: BOUNCED.id,
+            previous: null,
+            start: 0,
+            suppressions: [BOUNCED],
+            total: 2,
+          });
+        }
+
+        if (reasonParam === "hard-bounce" && afterParam === BOUNCED.id) {
+          return HttpResponse.json({
+            next: null,
+            previous: COMPLAINED.id,
+            start: 1,
+            suppressions: [COMPLAINED],
+            total: 2,
+          });
+        }
+
+        return HttpResponse.json(page([ADA, BOUNCED]));
+      })
+    );
+
+    renderWithOrganizations(<PagingSuppressions />);
+
+    await shownText("ada@example.com");
+
+    const reasonSelect = screen.getByRole("combobox", { name: "Reason" });
+
+    fireEvent.click(reasonSelect);
+
+    const hardBounceOption = await screen.findByRole("option", {
+      name: "Hard bounce",
+    });
+
+    // WARNING: Base UI's Select picks an option on pointer release, which happy-dom only sends when asked.
+    fireEvent.pointerDown(hardBounceOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(hardBounceOption, { pointerType: "mouse" });
+    fireEvent.click(hardBounceOption);
+
+    await waitFor(() => {
+      expect(requestedUrls.at(-1)).toBe("?reason=hard-bounce");
+    });
+
+    await shownText("gone@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    await waitFor(() => {
+      expect(requestedUrls.at(-1)).toBe(
+        `?after=${BOUNCED.id}&reason=hard-bounce`
+      );
+    });
+
+    const searchInput = screen.getByLabelText("Search suppressions");
+
+    fireEvent.change(searchInput, { target: { value: "missing" } });
+    fireEvent.submit(searchInput.closest("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(requestedUrls.at(-1)).toBe("?reason=hard-bounce&search=missing");
+    });
+
+    await expect(
+      screen.findByText("No matching suppressions")
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    await shownText("ada@example.com");
+  });
+
+  it("decodes search and reason from the URL and drops invalid reasons", () => {
+    expect(
+      readSuppressionSearch({
+        after: ADA.id,
+        before: BOUNCED.id,
+        reason: "soft-bounce",
+        search: 123,
+      })
+    ).toStrictEqual({
+      after: ADA.id,
+      reason: "soft-bounce",
+      search: "123",
+    });
+
+    expect(
+      readSuppressionSearch({
+        reason: "not-a-reason",
+        search: "  ada@example.com  ",
+      })
+    ).toStrictEqual({
+      search: "ada@example.com",
+    });
   });
 });

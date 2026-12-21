@@ -37,6 +37,9 @@ describe("tags page", () => {
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json(tags)
       ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      ),
       http.post(
         "*/api/organizations/:organizationId/tags",
         async ({ request }) => {
@@ -78,6 +81,9 @@ describe("tags page", () => {
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json([VIP])
       ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      ),
       http.post("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json({ _tag: "TagAlreadyExists" }, { status: 409 })
       )
@@ -115,6 +121,9 @@ describe("tags page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json(fiveHundred)
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       )
     );
 
@@ -147,6 +156,9 @@ describe("tags page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json([VIP])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       ),
       http.post("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json(
@@ -183,6 +195,9 @@ describe("tags page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json(tags)
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       ),
       http.put(
         "*/api/organizations/:organizationId/tags/:tagId",
@@ -245,5 +260,54 @@ describe("tags page", () => {
     await waitFor(() => {
       expect(screen.queryByRole("link", { name: "Top buyer" })).toBeNull();
     });
+  });
+
+  it("warns about segments referencing a tag inside DeleteTagDialog", async () => {
+    const segment = {
+      createdAt: "2026-11-01T09:00:00.000Z",
+      definition: {
+        match: "all",
+        rules: [
+          {
+            kind: "tag",
+            operator: "has",
+            tagId: VIP.id,
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02q",
+      name: "VIP buyers",
+      updatedAt: "2026-11-01T09:00:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([VIP, WHOLESALE])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([segment])
+      )
+    );
+
+    renderWithOrganizations(<TagsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for VIP customer" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete “VIP customer”?",
+    });
+
+    await expect(
+      within(dialog).findByText("Used in 1 segment")
+    ).resolves.toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "VIP buyers" })
+        .getAttribute("href")
+    ).toBe(`/segments/${segment.id}`);
   });
 });

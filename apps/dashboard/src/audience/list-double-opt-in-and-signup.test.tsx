@@ -1,5 +1,5 @@
 import { ListIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -540,6 +540,297 @@ describe("List double opt-in and signup form pages", () => {
       heading: null,
       slug: null,
       successMessage: null,
+    });
+  });
+
+  it("shows live confirmation email preview, resolved default provider name, and pending note when double opt-in is off", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json({
+          ...NEWS,
+          doubleOptIn: true,
+          subscriptions: { pending: 3, subscribed: 10, unsubscribed: 0 },
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([
+          {
+            bounceMailbox: null,
+            createdAt: "2026-11-22T09:00:00.000Z",
+            defaultForCampaigns: true,
+            defaultForTransactional: false,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: "Acme News" },
+            id: "pcn_01h455vb4pex5vsknk084sn02q",
+            name: "Postmark EU",
+            provider: "smtp",
+            signsIn: true,
+            webhookConfigured: false,
+            smtp: {
+              host: "smtp.postmarkapp.com",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    const connectionTrigger = await screen.findByRole("button", {
+      name: "Send confirmation through",
+    });
+
+    expect(connectionTrigger.textContent).toContain(
+      "Default for new campaigns (Postmark EU)"
+    );
+
+    const preview = screen.getByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    const initialPreview = preview.textContent ?? "";
+
+    fireEvent.change(screen.getByLabelText("Confirmation subject"), {
+      target: { value: "Welcome aboard" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirmation message"), {
+      target: { value: "Tap below to verify." },
+    });
+    fireEvent.change(screen.getByLabelText("Button label"), {
+      target: { value: "Verify now" },
+    });
+
+    const updatedPreview = preview.textContent ?? "";
+
+    expect({
+      hasInitialSender: initialPreview.includes(
+        "Acme News <news@acme.example>"
+      ),
+      hasInitialSubject: initialPreview.includes("Confirm your subscription"),
+      hasUpdatedBody: updatedPreview.includes("Tap below to verify."),
+      hasUpdatedButton: updatedPreview.includes("Verify now"),
+      hasUpdatedSubject: updatedPreview.includes("Welcome aboard"),
+    }).toStrictEqual({
+      hasInitialSender: true,
+      hasInitialSubject: true,
+      hasUpdatedBody: true,
+      hasUpdatedButton: true,
+      hasUpdatedSubject: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Require email confirmation" })
+    );
+
+    await expect(
+      screen.findByText(/3 existing pending contacts stay pending/u)
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows Open hosted page, symmetric Double opt-in link, unsaved toggle copy, and Turnstile embed note", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            captchaMode: "turnstile",
+            enabled: false,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const doubleOptInLink = await screen.findByRole("link", {
+      name: "Double opt-in",
+    });
+
+    expect({
+      doubleOptInHref: doubleOptInLink.getAttribute("href"),
+      hasOpenWhileOff:
+        screen.queryByRole("link", { name: "Open hosted page" }) !== null,
+      hasTurnstileNote:
+        screen.queryByText(/loads Cloudflare’s Turnstile script/u) !== null,
+    }).toStrictEqual({
+      doubleOptInHref: `/lists/${LIST_ID}/double-opt-in`,
+      hasOpenWhileOff: false,
+      hasTurnstileNote: true,
+    });
+
+    fireEvent.click(screen.getByRole("switch", { name: "Enable signup form" }));
+
+    expect({
+      hasEmbedPrompt:
+        screen.queryByText(
+          /Save your changes above to turn this signup form on/u
+        ) !== null,
+      hasPagePrompt:
+        screen.queryByText(
+          /Save your changes above to turn this signup page on/u
+        ) !== null,
+      staleEmbedCopy: screen.queryByText(
+        /This signup form is currently turned off/u
+      ),
+      stalePageCopy: screen.queryByText(
+        /This signup page is currently turned off/u
+      ),
+    }).toStrictEqual({
+      hasEmbedPrompt: true,
+      hasPagePrompt: true,
+      staleEmbedCopy: null,
+      stalePageCopy: null,
+    });
+
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/lists/:listId/signup-form",
+        () =>
+          HttpResponse.json({
+            ...SIGNUP_FORM,
+            captchaMode: "turnstile",
+            enabled: true,
+          })
+      )
+    );
+
+    cleanup();
+
+    renderWithOrganizations(
+      <SignupFormPage listId={LIST_ID} organization={organization} />
+    );
+
+    const openLink = await screen.findByRole("link", {
+      name: "Open hosted page (opens in a new tab)",
+    });
+
+    expect({
+      href: openLink.getAttribute("href"),
+      rel: openLink.getAttribute("rel"),
+      target: openLink.getAttribute("target"),
+    }).toStrictEqual({
+      href: SIGNUP_FORM.hostedUrl,
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
+  });
+
+  it("shows an unavailable sender preview on fetch error and falls back to the oldest connection when none is default", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json(
+          { _tag: "InternalError", message: "boom" },
+          { status: 500 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    await screen.findByText("Provider connections didn’t load.");
+
+    const errorPreview = screen.getByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    expect({
+      hasMissingConfigCopy:
+        errorPreview.textContent?.includes(
+          "No provider connection configured"
+        ) ?? false,
+      hasUnavailableCopy:
+        errorPreview.textContent?.includes(
+          "Unavailable (provider connections didn’t load)"
+        ) ?? false,
+    }).toStrictEqual({
+      hasMissingConfigCopy: false,
+      hasUnavailableCopy: true,
+    });
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([
+          {
+            bounceMailbox: null,
+            createdAt: "2026-10-01T09:00:00.000Z",
+            defaultForCampaigns: false,
+            defaultForTransactional: false,
+            emailsPerMinute: null,
+            from: { email: "oldest@acme.example", name: "Oldest Sender" },
+            id: "pcn_01h455vb4pex5vsknk084sn02q",
+            name: "Oldest SMTP",
+            provider: "smtp",
+            signsIn: true,
+            webhookConfigured: false,
+            smtp: {
+              host: "smtp.oldest.example",
+              port: 587,
+              security: "starttls",
+            },
+          },
+          {
+            bounceMailbox: null,
+            createdAt: "2026-11-22T09:00:00.000Z",
+            defaultForCampaigns: false,
+            defaultForTransactional: false,
+            emailsPerMinute: null,
+            from: { email: "newer@acme.example", name: "Newer Sender" },
+            id: "pcn_01h455vb4pex5vsknk084sn02r",
+            name: "Newer SMTP",
+            provider: "smtp",
+            signsIn: true,
+            webhookConfigured: false,
+            smtp: {
+              host: "smtp.newer.example",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    const connectionTrigger = await screen.findByRole("button", {
+      name: "Send confirmation through",
+    });
+
+    const fallbackPreview = screen.getByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    expect({
+      previewText: fallbackPreview.textContent?.includes(
+        "Oldest Sender <oldest@acme.example>"
+      ),
+      triggerLabel: connectionTrigger.textContent?.includes(
+        "Default for new campaigns (Oldest SMTP)"
+      ),
+    }).toStrictEqual({
+      previewText: true,
+      triggerLabel: true,
     });
   });
 });

@@ -6061,6 +6061,29 @@
               "pattern": "^sup_[0-7][0-9a-hjkmnp-tv-z]{25}$"
             },
             "required": false
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hard-bounce",
+                "soft-bounce",
+                "complaint",
+                "unsubscribed",
+                "manual"
+              ]
+            },
+            "required": false
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           }
         ],
         "security": [

@@ -15,7 +15,7 @@ import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { CopyIcon } from "../icons/icons.tsx";
+import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -77,6 +77,181 @@ const copyToClipboard = async (
   }
 };
 
+const signupStatusNote = (
+  savedEnabled: boolean,
+  draftEnabled: boolean,
+  kind: "form" | "page"
+) => {
+  if (savedEnabled && !draftEnabled) {
+    return `Save your changes above to turn this signup ${kind} off.`;
+  }
+
+  if (!savedEnabled && draftEnabled) {
+    return kind === "page"
+      ? "Save your changes above to turn this signup page on before sharing this link."
+      : "Save your changes above to turn this signup form on before embedding it on your site.";
+  }
+
+  if (!savedEnabled && !draftEnabled) {
+    return kind === "page"
+      ? "This signup page is currently turned off. Enable and save the form above before sharing this link."
+      : "This signup form is currently turned off. Enable and save the form above before embedding it on your site.";
+  }
+};
+
+const submitSignupFormValues = (
+  values: {
+    readonly buttonLabel: string;
+    readonly description: string;
+    readonly heading: string;
+    readonly slug: string;
+    readonly successMessage: string;
+  },
+  enabled: boolean,
+  onSlugRequired: () => void,
+  onSlugTaken: () => void,
+  update: ReturnType<typeof useUpdateSignupForm>,
+  toasts: ReturnType<typeof useConfirmationToast>
+) => {
+  if (update.isPending) {
+    return;
+  }
+
+  const decoded = Schema.decodeSync(SignupFormSchema)(values);
+
+  if (enabled && decoded.slug === "") {
+    onSlugRequired();
+
+    return;
+  }
+
+  update.mutate(
+    {
+      buttonLabel: decoded.buttonLabel,
+      description: decoded.description === "" ? null : decoded.description,
+      enabled,
+      heading: decoded.heading === "" ? null : decoded.heading,
+      slug: decoded.slug === "" ? null : decoded.slug,
+      successMessage:
+        decoded.successMessage === "" ? null : decoded.successMessage,
+    },
+    {
+      onError: (error) => {
+        if (isApiErrorTag(error, "SignupFormSlugRequired")) {
+          onSlugRequired();
+        } else if (isApiErrorTag(error, "SignupFormSlugTaken")) {
+          onSlugTaken();
+        }
+      },
+      onSuccess: () => {
+        toasts.add({ title: "Saved signup form" });
+      },
+    }
+  );
+};
+
+const HostedSignupUrlCard = ({
+  hostedStatusNote,
+  hostedUrl,
+  isLive,
+  toasts,
+}: {
+  hostedStatusNote: string | undefined;
+  hostedUrl: string;
+  isLive: boolean;
+  toasts: ReturnType<typeof useConfirmationToast>;
+}) => (
+  <>
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
+      <span className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-kumo-subtle">
+        {hostedUrl}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        {isLive ? (
+          <LinkButton
+            href={hostedUrl}
+            icon={ArrowSquareOutIcon}
+            rel="noopener noreferrer"
+            size="sm"
+            target="_blank"
+            variant="secondary"
+          >
+            Open hosted page
+            <span className="sr-only"> (opens in a new tab)</span>
+          </LinkButton>
+        ) : null}
+        <Button
+          icon={CopyIcon}
+          onClick={() => copyToClipboard(hostedUrl, "signup URL", toasts)}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Copy URL
+        </Button>
+      </div>
+    </div>
+    {hostedStatusNote === undefined ? null : (
+      <p className="text-sm text-kumo-subtle">{hostedStatusNote}</p>
+    )}
+  </>
+);
+
+const EmbedSignupSection = ({
+  captchaMode,
+  embedHtml,
+  embedStatusNote,
+  toasts,
+}: {
+  captchaMode: SignupForm["captchaMode"];
+  embedHtml: string | null;
+  embedStatusNote: string | undefined;
+  toasts: ReturnType<typeof useConfirmationToast>;
+}) => (
+  <SettingsSection
+    about={
+      captchaMode === "turnstile"
+        ? "HTML form snippet that posts directly to your Mailquilt endpoint. Includes Cloudflare Turnstile for bot protection."
+        : "Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint."
+    }
+    title="Embed on your site"
+  >
+    {embedHtml === null ? (
+      <p className="rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-5 text-sm text-kumo-subtle">
+        Set a page address and save the form above to generate an embeddable
+        HTML snippet.
+      </p>
+    ) : (
+      <div className="flex flex-col gap-3">
+        {captchaMode === "turnstile" ? (
+          <Banner
+            description="This snippet loads Cloudflare’s Turnstile script (challenges.cloudflare.com/turnstile/v0/api.js) and requires the verification widget before submitting. If your site uses a Content Security Policy, allow challenges.cloudflare.com for scripts and frames."
+            title="Includes Cloudflare Turnstile"
+            variant="secondary"
+          />
+        ) : null}
+        {embedStatusNote === undefined ? null : (
+          <p className="text-sm text-kumo-subtle">{embedStatusNote}</p>
+        )}
+        <pre className="overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed p-4 font-mono text-xs whitespace-pre text-kumo-strong">
+          {embedHtml}
+        </pre>
+        <div className="flex justify-end">
+          <Button
+            icon={CopyIcon}
+            onClick={() => copyToClipboard(embedHtml, "embed snippet", toasts)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Copy snippet
+          </Button>
+        </div>
+      </div>
+    )}
+  </SettingsSection>
+);
+
 const SignupFormEditor = ({
   list,
   organization,
@@ -101,6 +276,17 @@ const SignupFormEditor = ({
     }
   };
 
+  const setSlugError = (message: string) => {
+    form.setFieldMeta("slug", (meta) => ({
+      ...meta,
+      errorMap: {
+        ...meta.errorMap,
+        onSubmit: { message },
+      },
+    }));
+    slugInput.current?.focus();
+  };
+
   const form = useForm({
     defaultValues: {
       buttonLabel: signupForm.buttonLabel,
@@ -110,69 +296,15 @@ const SignupFormEditor = ({
       successMessage: signupForm.successMessage ?? "",
     },
     onSubmit: ({ value }) => {
-      if (update.isPending) {
-        return;
-      }
-
-      const decoded = Schema.decodeSync(SignupFormSchema)(value);
-
-      if (enabled && decoded.slug === "") {
-        form.setFieldMeta("slug", (meta) => ({
-          ...meta,
-          errorMap: {
-            ...meta.errorMap,
-            onSubmit: {
-              message: "Enter a page address before enabling the signup form.",
-            },
-          },
-        }));
-        slugInput.current?.focus();
-
-        return;
-      }
-
-      update.mutate(
-        {
-          buttonLabel: decoded.buttonLabel,
-          description: decoded.description === "" ? null : decoded.description,
-          enabled,
-          heading: decoded.heading === "" ? null : decoded.heading,
-          slug: decoded.slug === "" ? null : decoded.slug,
-          successMessage:
-            decoded.successMessage === "" ? null : decoded.successMessage,
-        },
-        {
-          onError: (error) => {
-            if (isApiErrorTag(error, "SignupFormSlugRequired")) {
-              form.setFieldMeta("slug", (meta) => ({
-                ...meta,
-                errorMap: {
-                  ...meta.errorMap,
-                  onSubmit: {
-                    message:
-                      "Enter a page address before enabling the signup form.",
-                  },
-                },
-              }));
-              slugInput.current?.focus();
-            } else if (isApiErrorTag(error, "SignupFormSlugTaken")) {
-              form.setFieldMeta("slug", (meta) => ({
-                ...meta,
-                errorMap: {
-                  ...meta.errorMap,
-                  onSubmit: {
-                    message:
-                      "That page address is already in use. Choose another.",
-                  },
-                },
-              }));
-              slugInput.current?.focus();
-            }
-          },
-          onSuccess: () => {
-            toasts.add({ title: "Saved signup form" });
-          },
-        }
+      submitSignupFormValues(
+        value,
+        enabled,
+        () =>
+          setSlugError("Enter a page address before enabling the signup form."),
+        () =>
+          setSlugError("That page address is already in use. Choose another."),
+        update,
+        toasts
       );
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(SignupFormSchema) },
@@ -187,6 +319,14 @@ const SignupFormEditor = ({
     signupForm.captchaMode === "turnstile"
       ? "Protected by rate limits and Cloudflare Turnstile."
       : "Protected by rate limits and a hidden honeypot field.";
+
+  const hostedStatusNote = signupStatusNote(
+    signupForm.enabled,
+    enabled,
+    "page"
+  );
+
+  const embedStatusNote = signupStatusNote(signupForm.enabled, enabled, "form");
 
   return (
     <div className="flex flex-col">
@@ -261,34 +401,12 @@ const SignupFormEditor = ({
               )}
             </form.Field>
             {signupForm.hostedUrl === null ? null : (
-              <>
-                <div className="flex flex-nowrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
-                  <span className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-kumo-subtle">
-                    {signupForm.hostedUrl}
-                  </span>
-                  <Button
-                    icon={CopyIcon}
-                    onClick={() =>
-                      copyToClipboard(
-                        signupForm.hostedUrl ?? "",
-                        "signup URL",
-                        toasts
-                      )
-                    }
-                    size="sm"
-                    type="button"
-                    variant="secondary"
-                  >
-                    Copy URL
-                  </Button>
-                </div>
-                {signupForm.enabled ? null : (
-                  <p className="text-sm text-kumo-subtle">
-                    This signup page is currently turned off. Enable and save
-                    the form above before sharing this link.
-                  </p>
-                )}
-              </>
+              <HostedSignupUrlCard
+                hostedStatusNote={hostedStatusNote}
+                hostedUrl={signupForm.hostedUrl}
+                isLive={signupForm.enabled}
+                toasts={toasts}
+              />
             )}
           </div>
 
@@ -360,46 +478,12 @@ const SignupFormEditor = ({
         </form>
       </SettingsSection>
 
-      <SettingsSection
-        about="Plain HTML form with no tracking scripts required. Posts directly to your Mailquilt endpoint."
-        title="Embed on your site"
-      >
-        {signupForm.embedHtml === null ? (
-          <p className="rounded-lg border border-dashed border-(--mq-logo-slot) px-4 py-5 text-sm text-kumo-subtle">
-            Set a page address and save the form above to generate an embeddable
-            HTML snippet.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {signupForm.enabled ? null : (
-              <p className="text-sm text-kumo-subtle">
-                This signup form is currently turned off. Enable and save the
-                form above before embedding it on your site.
-              </p>
-            )}
-            <pre className="overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed p-4 font-mono text-xs whitespace-pre text-kumo-strong">
-              {signupForm.embedHtml}
-            </pre>
-            <div className="flex justify-end">
-              <Button
-                icon={CopyIcon}
-                onClick={() =>
-                  copyToClipboard(
-                    signupForm.embedHtml ?? "",
-                    "embed snippet",
-                    toasts
-                  )
-                }
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Copy snippet
-              </Button>
-            </div>
-          </div>
-        )}
-      </SettingsSection>
+      <EmbedSignupSection
+        captchaMode={signupForm.captchaMode}
+        embedHtml={signupForm.embedHtml}
+        embedStatusNote={embedStatusNote}
+        toasts={toasts}
+      />
     </div>
   );
 };
@@ -465,6 +549,14 @@ export const SignupFormPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
+          actions={
+            <LinkButton
+              href={`/lists/${list.id}/double-opt-in`}
+              variant="secondary"
+            >
+              Double opt-in
+            </LinkButton>
+          }
           crumbs={[
             { href: "/lists", label: "Lists" },
             { href: `/lists/${list.id}`, label: list.name },

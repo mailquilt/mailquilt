@@ -73,6 +73,7 @@ import { formatCount, formatDay, wrappableAddress } from "./format.ts";
 import {
   StatusBlock,
   SubscriptionStatusLabel,
+  SUPPRESSION_REASON_LABELS,
 } from "./subscription-status.tsx";
 import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
@@ -82,14 +83,6 @@ type ContactDetailTab = "consent" | "fields" | "overview";
 
 const isContactDetailTab = (value: string): value is ContactDetailTab =>
   value === "overview" || value === "fields" || value === "consent";
-
-const SUPPRESSION_REASON_LABEL: Record<SuppressionReason, string> = {
-  complaint: "Spam complaint",
-  "hard-bounce": "Hard bounce",
-  manual: "Added by hand",
-  "soft-bounce": "Soft bounces",
-  unsubscribed: "Unsubscribed",
-};
 
 const SUPPRESSION_BANNER_PREFIX: Record<SuppressionReason, string> = {
   complaint: "Address suppressed after a spam complaint on",
@@ -730,23 +723,35 @@ const LifetimeEngagementCard = ({ contact }: { contact: Contact }) => {
 const CustomFieldsTabPanel = ({
   contact,
   customFields,
+  edits,
+  errors,
+  onEditsChange,
+  onErrorsChange,
+  onSubmissionAttempt,
   organization,
+  submissionAttempt,
 }: {
   contact: Contact;
   customFields: readonly ContactField[];
+  edits: Record<string, string>;
+  errors: Readonly<Record<string, string>>;
+  onEditsChange: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  onErrorsChange: React.Dispatch<
+    React.SetStateAction<Readonly<Record<string, string>>>
+  >;
+  onSubmissionAttempt: React.Dispatch<React.SetStateAction<number>>;
   organization: Organization;
+  submissionAttempt: number;
 }) => {
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
 
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const [submissionAttempt, setSubmissionAttempt] = useState(0);
+  const savedDrafts = draftsFromFields(customFields, contact.fields);
 
   const drafts = {
-    ...draftsFromFields(customFields, contact.fields),
+    ...savedDrafts,
     ...edits,
   };
 
@@ -762,8 +767,8 @@ const CustomFieldsTabPanel = ({
     });
 
     if (!parsed.ok) {
-      setSubmissionAttempt((count) => count + 1);
-      setErrors(parsed.errors);
+      onSubmissionAttempt((count) => count + 1);
+      onErrorsChange(parsed.errors);
 
       const firstInvalid = firstInvalidFieldKey(customFields, parsed.errors);
 
@@ -793,9 +798,10 @@ const CustomFieldsTabPanel = ({
       }
     }
 
-    setErrors({});
+    onErrorsChange({});
 
     if (Object.keys(dirtyPatch).length === 0) {
+      onEditsChange({});
       toasts.add({ title: `Saved ${wrappableAddress(contact.email)}` });
 
       return;
@@ -805,7 +811,7 @@ const CustomFieldsTabPanel = ({
       { contactId: contact.id, fields: dirtyPatch },
       {
         onSuccess: (updated) => {
-          setEdits({});
+          onEditsChange({});
           toasts.add({
             title: `Saved ${wrappableAddress(updated.email)}`,
           });
@@ -861,10 +867,20 @@ const CustomFieldsTabPanel = ({
               drafts={drafts}
               errors={errors}
               onChange={(key, nextValue) => {
-                setEdits((current) => ({ ...current, [key]: nextValue }));
+                onEditsChange((current) => {
+                  if (nextValue === (savedDrafts[key] ?? "")) {
+                    return Object.fromEntries(
+                      Object.entries(current).filter(
+                        ([entryKey]) => entryKey !== key
+                      )
+                    );
+                  }
+
+                  return { ...current, [key]: nextValue };
+                });
 
                 if (Object.hasOwn(errors, key)) {
-                  setErrors((current) =>
+                  onErrorsChange((current) =>
                     Object.fromEntries(
                       Object.entries(current).filter(
                         ([entryKey]) => entryKey !== key
@@ -906,6 +922,13 @@ const ContactDetailContent = ({
   const navigate = useNavigate();
   const tabsId = useId();
   const [activeTab, setActiveTab] = useState<ContactDetailTab>("overview");
+  const [fieldEdits, setFieldEdits] = useState<Record<string, string>>({});
+
+  const [fieldErrors, setFieldErrors] = useState<
+    Readonly<Record<string, string>>
+  >({});
+
+  const [fieldSubmissionAttempt, setFieldSubmissionAttempt] = useState(0);
   const contactExport = useExportContactJson(organization.id, contact.id);
 
   const [unsubscribingSub, setUnsubscribingSub] = useState<
@@ -926,6 +949,11 @@ const ContactDetailContent = ({
 
   const hasSubscriptions = contact.subscriptions.length > 0;
   const hasLists = lists.length > 0;
+  const savedDrafts = draftsFromFields(customFields, contact.fields);
+
+  const hasUnsavedFields = Object.entries(fieldEdits).some(
+    ([key, value]) => value !== (savedDrafts[key] ?? "")
+  );
 
   const openAddToList = (trigger: HTMLButtonElement | null) => {
     addToListFocusRef.current = trigger;
@@ -963,6 +991,9 @@ const ContactDetailContent = ({
           <span className="text-kumo-subtle tabular-nums">
             {formatCount(customFields.length)}
           </span>
+          {hasUnsavedFields ? (
+            <span className="text-xs text-kumo-subtle">· Unsaved</span>
+          ) : null}
         </span>
       ),
       render: (props: React.ComponentPropsWithoutRef<"button">) => (
@@ -1028,7 +1059,13 @@ const ContactDetailContent = ({
       <CustomFieldsTabPanel
         contact={contact}
         customFields={customFields}
+        edits={fieldEdits}
+        errors={fieldErrors}
+        onEditsChange={setFieldEdits}
+        onErrorsChange={setFieldErrors}
+        onSubmissionAttempt={setFieldSubmissionAttempt}
         organization={organization}
+        submissionAttempt={fieldSubmissionAttempt}
       />
     );
   } else {
@@ -1161,6 +1198,7 @@ const ContactDetailContent = ({
                     {suppressionRemovableSentence(contact.suppression.reason)}{" "}
                     <Link
                       className="font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                      search={{ search: contact.email }}
                       to="/suppressions"
                     >
                       View in Suppressions
@@ -1210,7 +1248,7 @@ const ContactDetailContent = ({
             <dd className="text-sm font-semibold text-kumo-strong">
               {contact.suppression === null
                 ? "None"
-                : SUPPRESSION_REASON_LABEL[contact.suppression.reason]}
+                : SUPPRESSION_REASON_LABELS[contact.suppression.reason]}
             </dd>
           </div>
         </dl>
@@ -1393,6 +1431,7 @@ export const ContactDetailPage = ({
       consentEvents={consentQuery.data}
       contact={contactQuery.data}
       customFields={fieldsQuery.data}
+      key={contactQuery.data.id}
       lists={listsQuery.data}
       organization={organization}
       tags={tagsQuery.data}

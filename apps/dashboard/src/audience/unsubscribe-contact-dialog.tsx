@@ -36,7 +36,7 @@ export const UnsubscribeContactDialog = ({
   organization,
   subscription,
 }: {
-  contact: Contact;
+  contact: Contact | undefined;
   finalFocus: React.RefObject<HTMLElement | null>;
   onExited?: () => void;
   onOpenChange: (open: boolean) => void;
@@ -56,7 +56,7 @@ export const UnsubscribeContactDialog = ({
       actionLabel="Unsubscribe"
       busy={unsubscribe.isPending}
       description={
-        subscription === undefined
+        contact === undefined || subscription === undefined
           ? ""
           : `${contact.email} will stop getting campaigns sent to this list. Only they can re-subscribe from their preferences link.`
       }
@@ -78,7 +78,11 @@ export const UnsubscribeContactDialog = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (subscription === undefined || unsubscribe.isPending) {
+          if (
+            contact === undefined ||
+            subscription === undefined ||
+            unsubscribe.isPending
+          ) {
             return;
           }
 

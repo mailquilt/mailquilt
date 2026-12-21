@@ -1,5 +1,11 @@
 import { Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -35,6 +41,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([FIRST_NAME, ORDERS_COUNT])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       )
     );
 
@@ -54,6 +63,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(fields)
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       ),
       http.post(
         "*/api/organizations/:organizationId/contact-fields",
@@ -153,6 +165,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       )
     );
 
@@ -202,6 +217,9 @@ describe("Custom fields page", () => {
           { _tag: "InternalError", message: "boom" },
           { status: 500 }
         )
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       )
     );
 
@@ -220,6 +238,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(fields)
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       ),
       http.delete(
         "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
@@ -269,6 +290,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(fields)
       ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
+      ),
       http.delete(
         "*/api/organizations/:organizationId/contact-fields/:contactFieldId",
         ({ params }) => {
@@ -312,6 +336,9 @@ describe("Custom fields page", () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
         HttpResponse.json([])
       ),
       http.post("*/api/organizations/:organizationId/contact-fields", () => {
@@ -365,6 +392,9 @@ describe("Custom fields page", () => {
     try {
       server.use(
         http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get("*/api/organizations/:organizationId/segments", () =>
+          HttpResponse.json([])
+        ),
         http.get(
           "*/api/organizations/:organizationId/contact-fields",
           async () => {
@@ -422,6 +452,9 @@ describe("Custom fields page", () => {
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json(hundredFields)
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([])
       )
     );
 
@@ -441,5 +474,81 @@ describe("Custom fields page", () => {
       expect(screen.getByText("Attribute 087")).toBeTruthy();
       expect(table.querySelectorAll('[role="row"]')).toHaveLength(2);
     });
+  });
+
+  it("warns about segments referencing a custom field inside DeleteFieldDialog and flags segment load failures", async () => {
+    const segment = {
+      createdAt: "2026-11-01T09:00:00.000Z",
+      definition: {
+        match: "all",
+        rules: [
+          {
+            fieldKey: FIRST_NAME.key,
+            kind: "field",
+            operator: "is_set",
+          },
+        ],
+      },
+      id: "seg_01h455vb4pex5vsknk084sn02q",
+      name: "Named contacts",
+      updatedAt: "2026-11-01T09:00:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([FIRST_NAME, ORDERS_COUNT])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([segment])
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for First name" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete First name?",
+    });
+
+    await expect(
+      within(dialog).findByText("Used in 1 segment")
+    ).resolves.toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "Named contacts" })
+        .getAttribute("href")
+    ).toBe(`/segments/${segment.id}`);
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([FIRST_NAME])
+      ),
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json({ _tag: "InternalError" }, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(<CustomFieldsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for First name" })
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+
+    const errorDialog = await screen.findByRole("alertdialog", {
+      name: "Delete First name?",
+    });
+
+    await expect(
+      within(errorDialog).findByText(/Couldn’t check whether any segments/u)
+    ).resolves.toBeTruthy();
   });
 });

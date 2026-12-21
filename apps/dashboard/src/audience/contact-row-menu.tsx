@@ -4,6 +4,7 @@ import { useRef } from "react";
 
 import {
   DotsThreeIcon,
+  EnvelopeBlockIcon,
   EyeIcon,
   ListBulletsIcon,
   PencilSimpleIcon,
@@ -12,7 +13,8 @@ import {
 
 /**
  * Row `⋯` action menu on Contacts tables (both `/contacts` and `/lists/$listId`):
- * `View contact`, `Edit contact`, `Add to list`, and `Delete contact`.
+ * `View contact`, `Edit contact`, `Add to list`, optional `Unsubscribe from list`,
+ * and `Delete contact`.
  */
 export const ContactRowMenu = ({
   canAddToList,
@@ -20,12 +22,14 @@ export const ContactRowMenu = ({
   onAddToList,
   onDelete,
   onEdit,
+  onUnsubscribe,
 }: {
   canAddToList: boolean;
   contact: Contact;
   onAddToList: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onDelete: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onEdit: (contact: Contact, trigger: HTMLButtonElement | null) => void;
+  onUnsubscribe?: (contact: Contact, trigger: HTMLButtonElement | null) => void;
 }) => {
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -40,7 +44,7 @@ export const ContactRowMenu = ({
       >
         <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+      <DropdownMenu.Content align="end" className="min-w-48 rounded-xl">
         <DropdownMenu.Item href={`/contacts/${contact.id}`} icon={EyeIcon}>
           View contact
         </DropdownMenu.Item>
@@ -57,6 +61,14 @@ export const ContactRowMenu = ({
         >
           Add to list
         </DropdownMenu.Item>
+        {onUnsubscribe === undefined ? null : (
+          <DropdownMenu.Item
+            icon={EnvelopeBlockIcon}
+            onClick={() => onUnsubscribe(contact, triggerRef.current)}
+          >
+            Unsubscribe from list
+          </DropdownMenu.Item>
+        )}
         <DropdownMenu.Separator />
         <DropdownMenu.Item
           icon={TrashIcon}

@@ -175,4 +175,120 @@ layer(TestApp, { timeout: "2 minutes" })("Suppressions", (test) => {
         assert.strictEqual(page.total, 0);
       })
   );
+
+  test.effect(
+    "filters Suppressions by case-insensitive email search (escaping LIKE wildcards) and reason, scoped to the Organization",
+    () =>
+      Effect.gen(function* filterSuppressions() {
+        const own = yield* ownOrganization;
+        const other = yield* ownOrganization;
+
+        const emails = [
+          "Ada.Lovelace@example.com",
+          "grace_hopper@example.com",
+          "graceXhopper@example.com",
+          "pct%user@example.com",
+          "pctZuser@example.com",
+          "slashuser@example.com",
+          "soft@example.com",
+          "unsub@example.com",
+          "complaint@example.com",
+        ] as const;
+
+        yield* own.client.suppressions.add({
+          params: own.params,
+          payload: { emails },
+        });
+
+        yield* other.client.suppressions.add({
+          params: other.params,
+          payload: { emails: ["ada.other@example.com"] },
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          update suppressions
+          set reason = case lower(email)
+            when 'ada.lovelace@example.com' then 'hard-bounce'
+            when 'soft@example.com' then 'soft-bounce'
+            when 'unsub@example.com' then 'unsubscribed'
+            when 'complaint@example.com' then 'complaint'
+            else 'manual'
+          end
+          where organization_id = ${own.params.organizationId}`;
+
+        const bySearch = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { search: "ADA." },
+        });
+
+        const byUnderscore = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { search: "grace_h" },
+        });
+
+        const byPercent = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { search: "pct%u" },
+        });
+
+        const byBackslash = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { search: "slash\\u" },
+        });
+
+        const byReason = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { reason: "soft-bounce" },
+        });
+
+        const byCombined = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { reason: "hard-bounce", search: "ada" },
+        });
+
+        const mismatchedCombined = yield* own.client.suppressions.list({
+          params: own.params,
+          query: { reason: "manual", search: "ada" },
+        });
+
+        const otherOrg = yield* other.client.suppressions.list({
+          params: other.params,
+          query: { search: "ada" },
+        });
+
+        assert.deepStrictEqual(
+          bySearch.suppressions.map(({ email }) => email),
+          ["Ada.Lovelace@example.com"]
+        );
+        assert.strictEqual(bySearch.total, 1);
+
+        assert.deepStrictEqual(
+          byUnderscore.suppressions.map(({ email }) => email),
+          ["grace_hopper@example.com"]
+        );
+        assert.deepStrictEqual(
+          byPercent.suppressions.map(({ email }) => email),
+          ["pct%user@example.com"]
+        );
+        assert.deepStrictEqual(
+          byBackslash.suppressions.map(({ email }) => email),
+          []
+        );
+        assert.deepStrictEqual(
+          byReason.suppressions.map(({ email, reason }) => [email, reason]),
+          [["soft@example.com", "soft-bounce"]]
+        );
+        assert.deepStrictEqual(
+          byCombined.suppressions.map(({ email, reason }) => [email, reason]),
+          [["Ada.Lovelace@example.com", "hard-bounce"]]
+        );
+        assert.strictEqual(mismatchedCombined.total, 0);
+        assert.deepStrictEqual(
+          otherOrg.suppressions.map(({ email }) => email),
+          ["ada.other@example.com"]
+        );
+      })
+  );
 });

@@ -1,6 +1,10 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
 import { Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
-import { MAX_TAGS_PER_ORGANIZATION, TagName } from "@repo/domain";
+import {
+  collectSegmentReferences,
+  MAX_TAGS_PER_ORGANIZATION,
+  TagName,
+} from "@repo/domain";
 import type { Organization, Tag } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
@@ -29,10 +33,12 @@ import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
 import {
   useCreateTag,
   useDeleteTag,
+  useSegments,
   useTags,
   useUpdateTag,
 } from "./audience-api.ts";
 import { formatCount, formatDay } from "./format.ts";
+import { SegmentImpactNotice } from "./segment-impact-notice.tsx";
 
 const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 48;
@@ -327,6 +333,7 @@ const DeleteTagDialog = ({
   onOpenChange,
   open,
   organization,
+  segmentsQuery,
   tag,
 }: {
   finalFocus: React.RefObject<HTMLElement | null>;
@@ -334,6 +341,7 @@ const DeleteTagDialog = ({
   onOpenChange: (open: boolean) => void;
   open: boolean;
   organization: Organization;
+  segmentsQuery: ReturnType<typeof useSegments>;
   tag: Tag | undefined;
 }) => {
   const remove = useDeleteTag(organization.id);
@@ -356,7 +364,7 @@ const DeleteTagDialog = ({
       title={tag === undefined ? "Delete tag?" : `Delete “${tag.name}”?`}
     >
       <form
-        className="flex flex-col gap-4"
+        className="flex flex-col gap-3"
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
@@ -373,6 +381,17 @@ const DeleteTagDialog = ({
           });
         }}
       >
+        {tag === undefined ? null : (
+          <SegmentImpactNotice
+            itemNoun="tag"
+            matches={(segment) =>
+              collectSegmentReferences(segment.definition).tagIds.includes(
+                tag.id
+              )
+            }
+            segmentsQuery={segmentsQuery}
+          />
+        )}
         {remove.isError ? (
           <Banner
             role="alert"
@@ -538,6 +557,7 @@ const TagsVirtualTable = ({
  */
 export const TagsPage = ({ organization }: { organization: Organization }) => {
   const tags = useTags(organization.id);
+  const segmentsQuery = useSegments(organization.id);
   const creating = useDialog();
   const renaming = useDialog();
   const deleting = useDialog();
@@ -739,6 +759,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
         onOpenChange={deleting.handleOpenChange}
         open={deleting.open}
         organization={organization}
+        segmentsQuery={segmentsQuery}
         tag={activeTag}
       />
     </TablePage>
