@@ -10,7 +10,9 @@ import type {
 } from "@repo/core";
 import type {
   AutomationDefinition,
+  AutomationDraft,
   AutomationId,
+  AutomationStep,
   AutomationTrigger,
   BranchComparisonOperator,
   OrganizationId,
@@ -20,6 +22,7 @@ import {
   Automation,
   AutomationArchived,
   AutomationDefinitionSchema,
+  AutomationDraftSchema,
   AutomationIdSchema,
   AutomationInvalidDefinition,
   AutomationNotActive,
@@ -104,6 +107,10 @@ const decodeAutomationTrigger = Schema.decodeUnknownEffect(
 );
 
 const decodeAutomationSteps = Schema.decodeUnknownEffect(
+  AutomationDraftSchema.fields.definition.fields.steps
+);
+
+const decodeNormalizedSteps = Schema.decodeUnknownEffect(
   Schema.Array(AutomationStepSchema)
 );
 
@@ -120,6 +127,10 @@ const decodeAutomationStepCounts = Schema.decodeUnknownEffect(
 );
 
 const decodeAutomationDefinition = Schema.decodeUnknownEffect(
+  AutomationDraftSchema.fields.definition
+);
+
+const decodeNormalizedDefinition = Schema.decodeUnknownEffect(
   AutomationDefinitionSchema
 );
 
@@ -141,6 +152,17 @@ const decodeContactFieldType = Schema.decodeUnknownEffect(
 
 const isString = Schema.is(Schema.String);
 const isNumber = Schema.is(Schema.Number);
+
+const normalizeDraftSteps = (steps: AutomationDraft["definition"]["steps"]) =>
+  steps.map((step) =>
+    step.kind === "send" ? { ...step, document: step.document ?? null } : step
+  ) satisfies AutomationStep[];
+
+const normalizeDraftDefinition = (definition: AutomationDraft["definition"]) =>
+  ({
+    ...definition,
+    steps: normalizeDraftSteps(definition.steps),
+  }) satisfies AutomationDefinition;
 
 const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
@@ -633,21 +655,30 @@ const loadAutomationById = (
         .pipe(Effect.orDie);
 
       if (ver !== undefined) {
+        const versionSteps = yield* decodeAutomationSteps(ver.steps).pipe(
+          Effect.map(normalizeDraftSteps),
+          Effect.orDie
+        );
+
         publishedVersion = yield* decodeAutomationVersion({
           automationId: ver.automationId,
           createdAt: DateTime.fromDateUnsafe(ver.createdAt),
           entryStepId: ver.entryStepId,
           id: ver.id,
-          steps: ver.steps,
+          steps: versionSteps,
           trigger: ver.trigger,
           versionNumber: ver.versionNumber,
         }).pipe(Effect.orDie);
       }
     }
 
+    const draftDefinition = yield* decodeAutomationDefinition(
+      row.draftDefinition
+    ).pipe(Effect.map(normalizeDraftDefinition), Effect.orDie);
+
     return yield* decodeAutomation({
       createdAt: DateTime.fromDateUnsafe(row.createdAt),
-      draftDefinition: row.draftDefinition,
+      draftDefinition,
       id: row.id,
       name: row.name,
       providerConnectionId: row.providerConnectionId,
@@ -886,7 +917,7 @@ export const AutomationsLive = Layer.effect(
           for (const row of rows) {
             const draftDefinition = yield* decodeAutomationDefinition(
               row.draftDefinition
-            ).pipe(Effect.orDie);
+            ).pipe(Effect.map(normalizeDraftDefinition), Effect.orDie);
 
             const summary = yield* decodeAutomationSummary({
               createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -928,10 +959,14 @@ export const AutomationsLive = Layer.effect(
 
               const providerConnectionId = draft.providerConnectionId ?? null;
 
+              const normalizedDefinition = normalizeDraftDefinition(
+                draft.definition
+              );
+
               yield* verifyReferences(
                 db,
                 organization,
-                draft.definition,
+                normalizedDefinition,
                 providerConnectionId,
                 false
               );
@@ -941,7 +976,7 @@ export const AutomationsLive = Layer.effect(
               yield* db
                 .insert(automations)
                 .values({
-                  draftDefinition: draft.definition,
+                  draftDefinition: normalizedDefinition,
                   id,
                   name: draft.name,
                   organizationId: organization,
@@ -1001,10 +1036,14 @@ export const AutomationsLive = Layer.effect(
                   ? peek.providerConnectionId
                   : draft.providerConnectionId;
 
+              const normalizedDefinition = normalizeDraftDefinition(
+                draft.definition
+              );
+
               yield* verifyReferences(
                 db,
                 organization,
-                draft.definition,
+                normalizedDefinition,
                 peekProviderConnectionId,
                 false
               );
@@ -1062,7 +1101,7 @@ export const AutomationsLive = Layer.effect(
               yield* db
                 .update(automations)
                 .set({
-                  draftDefinition: draft.definition,
+                  draftDefinition: normalizedDefinition,
                   name: draft.name,
                   providerConnectionId,
                   updatedAt: sql`now()`,
@@ -1188,7 +1227,11 @@ export const AutomationsLive = Layer.effect(
 
               const draft = yield* decodeAutomationDefinition(
                 peek.draftDefinition
-              ).pipe(Effect.orDie);
+              ).pipe(
+                Effect.map(normalizeDraftDefinition),
+                Effect.flatMap(decodeNormalizedDefinition),
+                Effect.orDie
+              );
 
               const checked = yield* validatePublishDraftForOrg(
                 draft,
@@ -2064,6 +2107,8 @@ export const AutomationsLive = Layer.effect(
           );
 
           const steps = yield* decodeAutomationSteps(row.steps).pipe(
+            Effect.map(normalizeDraftSteps),
+            Effect.flatMap(decodeNormalizedSteps),
             Effect.orDie
           );
 

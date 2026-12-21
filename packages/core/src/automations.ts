@@ -1,3 +1,4 @@
+import { loadBlocksDocument } from "@mailquilt/core";
 import type {
   AutomationDraft,
   AutomationId,
@@ -13,15 +14,18 @@ import {
   AutomationInvalidDefinition,
   AutomationNotPublishable,
   MAX_AUTOMATION_STEPS,
+  MAX_TEMPLATE_CONTENT_BYTES,
   postalAddressLine,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  TemplateDocument,
+  templateContentBytes,
   TrackingDomainRequired,
   validateAutomationDefinition,
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
-import { DateTime, Duration, Effect, Option } from "effect";
+import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import type { Types } from "effect";
 
 import { AdvanceAutomationRun } from "./advance-automation-run.ts";
@@ -126,13 +130,72 @@ export const getAutomation = (id: AutomationId) =>
     return yield* automations.get(id);
   });
 
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+const normalizeAutomationDraft = (draft: AutomationDraft) =>
+  Effect.gen(function* normalizeDraftSteps() {
+    yield* requireValidDraftDefinition(draft.definition);
+
+    const normalizedSteps: AutomationStep[] = [];
+
+    for (const step of draft.definition.steps) {
+      if (step.kind !== "send") {
+        normalizedSteps.push(step);
+        continue;
+      }
+
+      if (step.document === undefined || step.document === null) {
+        normalizedSteps.push({ ...step, document: null });
+        continue;
+      }
+
+      const loaded = loadBlocksDocument(step.document);
+
+      if (!loaded.ok) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" has an invalid Mailquilt editor document: ${loaded.reason}`,
+        });
+      }
+
+      const decoded = decodeTemplateDocument(loaded.document);
+
+      if (Option.isNone(decoded)) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" has an invalid Mailquilt editor document.`,
+        });
+      }
+
+      if (
+        templateContentBytes({
+          document: decoded.value,
+          html: step.html,
+          text: step.text,
+        }) > MAX_TEMPLATE_CONTENT_BYTES
+      ) {
+        return yield* new AutomationInvalidDefinition({
+          message: `Send step "${step.id}" email content is too large to save. Keep the combined document, HTML, and plain text under 60 KB.`,
+        });
+      }
+
+      normalizedSteps.push({ ...step, document: decoded.value });
+    }
+
+    return {
+      ...draft,
+      definition: {
+        ...draft.definition,
+        steps: normalizedSteps,
+      },
+    } satisfies AutomationDraft;
+  });
+
 /** Creates a new draft Automation after validating its acyclic DAG and references. */
 export const createAutomation = (draft: AutomationDraft) =>
   Effect.gen(function* createOrgAutomation() {
-    yield* requireValidDraftDefinition(draft.definition);
+    const normalized = yield* normalizeAutomationDraft(draft);
     const automations = yield* Automations;
 
-    return yield* automations.create(draft);
+    return yield* automations.create(normalized);
   });
 
 /**
@@ -141,10 +204,10 @@ export const createAutomation = (draft: AutomationDraft) =>
  */
 export const updateAutomation = (id: AutomationId, draft: AutomationDraft) =>
   Effect.gen(function* updateOrgAutomation() {
-    yield* requireValidDraftDefinition(draft.definition);
+    const normalized = yield* normalizeAutomationDraft(draft);
     const automations = yield* Automations;
 
-    return yield* automations.update(id, draft);
+    return yield* automations.update(id, normalized);
   });
 
 /** Deletes a draft Automation that has never been published. */

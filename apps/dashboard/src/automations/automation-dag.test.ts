@@ -102,6 +102,7 @@ describe("automation DAG helpers", () => {
       entryStepId: s1,
       steps: [
         {
+          document: null,
           fromEmail: MailAddress.make("hello@example.com"),
           fromName: null,
           html: CampaignHtml.make("<p>Hi</p>"),

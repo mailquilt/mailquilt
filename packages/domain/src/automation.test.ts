@@ -3,6 +3,7 @@ import { DateTime, Schema } from "effect";
 
 import {
   AutomationDefinitionSchema,
+  AutomationDraftSchema,
   MAX_AUTOMATION_SEND_HTML_BYTES,
   MAX_AUTOMATION_STEPS,
   StepIdSchema,
@@ -14,12 +15,14 @@ import type {
 } from "./automation-definition.ts";
 import { ListIdSchema, TagIdSchema } from "./ids.ts";
 import { isLikelyMachineOpen } from "./machine-open.ts";
+import { MAX_TEMPLATE_CONTENT_BYTES } from "./template-content.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
 const TAG_ID = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02q");
 
 const sendStep = (id: string, nextStepId: string | null = null) =>
   ({
+    document: null,
     fromEmail: "hello@acme.example",
     fromName: "Acme",
     html: "<p>Hello {{email}}</p>",
@@ -239,6 +242,7 @@ describe("Automation DAG validation", () => {
       entryStepId: "send_1",
       steps: [
         {
+          document: null,
           fromEmail: "hello@example.com",
           fromName: "Example",
           html: "<p>Hi</p>",
@@ -297,6 +301,123 @@ describe("Automation DAG validation", () => {
         },
       })
     ).toThrow(/valid http:\/\/ or https:\/\/ URL/u);
+  });
+
+  it("round-trips visual document on Send steps, requires document in response schema, and enforces NUL and 60 KiB combined size limits", () => {
+    const decodeDef = Schema.decodeUnknownSync(AutomationDefinitionSchema);
+    const decodeDraft = Schema.decodeUnknownSync(AutomationDraftSchema);
+
+    const blocksDocument = {
+      kind: "blocks",
+      rows: [],
+      settings: { preheader: "Welcome notes" },
+      version: 7,
+    };
+
+    const draftWithDocument = decodeDraft({
+      definition: {
+        entryStepId: "s1",
+        steps: [
+          {
+            ...sendStep("s1", null),
+            document: blocksDocument,
+          },
+        ],
+        trigger: baseTrigger,
+      },
+      name: "Visual flow",
+    });
+
+    const [draftStep] = draftWithDocument.definition.steps;
+
+    assert.isDefined(draftStep);
+    assert.strictEqual(draftStep?.kind, "send");
+
+    if (draftStep?.kind === "send") {
+      assert.deepStrictEqual(draftStep.document, blocksDocument);
+    }
+
+    const { document: _omitted, ...sendWithoutDocument } = sendStep("s1", null);
+
+    const draftWithoutDocument = decodeDraft({
+      definition: {
+        entryStepId: "s1",
+        steps: [sendWithoutDocument],
+        trigger: baseTrigger,
+      },
+      name: "Legacy HTML flow",
+    });
+
+    assert.strictEqual(draftWithoutDocument.definition.steps.length, 1);
+
+    const responseWithDocument = decodeDef({
+      entryStepId: "s1",
+      steps: [
+        {
+          ...sendStep("s1", null),
+          document: blocksDocument,
+        },
+      ],
+      trigger: baseTrigger,
+    });
+
+    const [responseStep] = responseWithDocument.steps;
+
+    assert.strictEqual(responseStep?.kind, "send");
+
+    if (responseStep?.kind === "send") {
+      assert.deepStrictEqual(responseStep.document, blocksDocument);
+    }
+
+    assert.throws(() =>
+      decodeDef({
+        entryStepId: "s1",
+        steps: [sendWithoutDocument],
+        trigger: baseTrigger,
+      })
+    );
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                document: {
+                  ...blocksDocument,
+                  settings: { preheader: "bad\0value" },
+                },
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "NUL document",
+        }),
+      /NUL/u
+    );
+
+    const bigPadding = "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 10_000);
+
+    assert.throws(
+      () =>
+        decodeDraft({
+          definition: {
+            entryStepId: "s1",
+            steps: [
+              {
+                ...sendStep("s1", null),
+                document: { ...blocksDocument, padding: bigPadding },
+                html: `<p>${"a".repeat(12_000)}</p>`,
+              },
+            ],
+            trigger: baseTrigger,
+          },
+          name: "Oversized combined content",
+        }),
+      /60 KB/u
+    );
   });
 });
 

@@ -1,12 +1,21 @@
+import { createEmail, richText } from "@mailquilt/core";
+import type { MailquiltEditor } from "@mailquilt/editor";
 import {
   AutomationDraftSchema,
   AutomationIdSchema,
   Organization,
 } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -162,6 +171,7 @@ const ACTIVE_AUTOMATION = {
     entryStepId: "send_1",
     steps: [
       {
+        document: null,
         fromEmail: "hello@fernhillcoffee.com",
         fromName: "Fernhill Coffee",
         html: "<p>Welcome!</p>",
@@ -219,6 +229,7 @@ const ACTIVE_AUTOMATION = {
     id: "auv_01h455vb4pex5vsknk084sn02q",
     steps: [
       {
+        document: null,
         fromEmail: "hello@fernhillcoffee.com",
         fromName: "Fernhill Coffee",
         html: "<p>Welcome!</p>",
@@ -912,5 +923,504 @@ describe("automation flowchart builder", () => {
     await expect(
       screen.findByText(/Enter a valid date as YYYY-MM-DD/u)
     ).resolves.toBeTruthy();
+  });
+
+  it("persists a visual Send email step document across closing the inspector, saving, and reloading", async () => {
+    const initialDoc = createEmail({
+      settings: { preheader: "Original preheader" },
+    });
+
+    let current: MockAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.id === "send_1" ? { ...step, document: initialDoc } : step
+        ),
+        trigger: DRAFT_AUTOMATION.draftDefinition.trigger,
+      },
+      publishedVersion: {
+        ...ACTIVE_AUTOMATION.publishedVersion,
+        steps: ACTIVE_AUTOMATION.publishedVersion.steps.map((step) =>
+          step.id === "send_1" ? { ...step, document: initialDoc } : step
+        ),
+      },
+      status: "active",
+    };
+
+    let savedPayload: typeof AutomationDraftSchema.Type | null = null;
+
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(current)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          const parsed = decodeDraft(await request.json());
+          savedPayload = parsed;
+
+          current = {
+            ...current,
+            draftDefinition: {
+              entryStepId: parsed.definition.entryStepId,
+              steps: parsed.definition.steps,
+              trigger: current.draftDefinition.trigger,
+            },
+            name: parsed.name,
+          };
+
+          return HttpResponse.json(current);
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    expect(
+      within(dialog)
+        .getByRole("tab", { name: "Visual editor" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    act(() => {
+      editor.apply({
+        blockType: "text",
+        props: { content: richText("Persisted visual copy") },
+        rowIndex: 0,
+        type: "insertBlockInNewRow",
+      });
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email content" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Close inspector" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", {
+          name: "Send email step inspector",
+        })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const reopenedInspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(
+      within(reopenedInspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const reopenedDialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    expect(
+      within(reopenedDialog)
+        .getByRole("tab", { name: "Visual editor" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    await vi.waitUntil(() => {
+      const mounted =
+        document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      return JSON.stringify(mounted?.value ?? {}).includes(
+        "Persisted visual copy"
+      );
+    });
+
+    fireEvent.click(
+      within(reopenedDialog).getByRole("button", { name: "Cancel" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await expect(
+      screen.findByText("Saved automation draft")
+    ).resolves.toBeTruthy();
+
+    expect(JSON.stringify(savedPayload)).toContain("Persisted visual copy");
+
+    cleanup();
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    const reloadedDialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    expect(
+      within(reloadedDialog)
+        .getByRole("tab", { name: "Visual editor" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    await vi.waitUntil(() => {
+      const mounted =
+        document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      return JSON.stringify(mounted?.value ?? {}).includes(
+        "Persisted visual copy"
+      );
+    });
+  });
+
+  it("exports visual edits when switching Visual editor to HTML and warns before discarding manual HTML edits", async () => {
+    const initialDoc = createEmail();
+
+    let savedStep:
+      | (typeof AutomationDraftSchema.Type)["definition"]["steps"][number]
+      | undefined;
+
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1" ? { ...step, document: initialDoc } : step
+              ),
+            },
+          })
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          const parsed = decodeDraft(await request.json());
+
+          savedStep = parsed.definition.steps.find(
+            (step) => step.id === "send_1"
+          );
+
+          return HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: parsed.definition,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const editor = document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+    if (editor === null) {
+      throw new Error("Expected <mailquilt-editor> to mount");
+    }
+
+    act(() => {
+      editor.apply({
+        blockType: "text",
+        props: { content: richText("Exported visual headline") },
+        rowIndex: 0,
+        type: "insertBlockInNewRow",
+      });
+    });
+
+    const dialog = screen.getByRole("dialog", { name: "Edit email content" });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "HTML" }));
+
+    const htmlArea =
+      await within(dialog).findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    await waitFor(() => {
+      expect(htmlArea.value).toContain("Exported visual headline");
+    });
+
+    const textArea =
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Plain text");
+
+    expect(textArea.value).toContain("Exported visual headline");
+
+    fireEvent.change(htmlArea, {
+      target: { value: "<p>Hand edited after export</p>" },
+    });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+
+    const warning = await within(dialog).findByRole("alertdialog");
+    expect(warning.textContent).toContain("HTML edits");
+
+    fireEvent.click(
+      within(warning).getByRole("button", { name: "Stay in HTML" })
+    );
+
+    expect(
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML").value
+    ).toBe("<p>Hand edited after export</p>");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await expect(
+      screen.findByText("Saved automation draft")
+    ).resolves.toBeTruthy();
+
+    expect(savedStep).toMatchObject({
+      document: null,
+      html: "<p>Hand edited after export</p>",
+      id: "send_1",
+      kind: "send",
+    });
+  });
+
+  it("warns before switching HTML to Visual editor when custom HTML exists without a document", async () => {
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+
+    const warning = await within(dialog).findByRole("alertdialog");
+    expect(warning.textContent).toContain("custom HTML");
+
+    fireEvent.click(
+      within(warning).getByRole("button", { name: "Stay in HTML" })
+    );
+
+    expect(
+      within(dialog)
+        .getByRole("tab", { name: "HTML" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML").value
+    ).toBe("<p>Welcome!</p>");
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+    fireEvent.click(
+      within(await within(dialog).findByRole("alertdialog")).getByRole(
+        "button",
+        { name: "Switch to visual editor" }
+      )
+    );
+
+    expect(
+      within(dialog)
+        .getByRole("tab", { name: "Visual editor" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+  });
+
+  it("warns before closing Edit email dialog with unapplied edits via Escape, backdrop, Cancel, or Close button", async () => {
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    const cleanDialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    fireEvent.click(
+      within(cleanDialog).getByRole("button", { name: "Cancel" })
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email content" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    const htmlArea =
+      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    fireEvent.change(htmlArea, {
+      target: { value: "<p>Unapplied draft change</p>" },
+    });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    let confirm = await within(dialog).findByRole("alertdialog");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(within(dialog).queryByRole("alertdialog")).toBeNull();
+    });
+    expect(htmlArea.value).toBe("<p>Unapplied draft change</p>");
+
+    const backdrop = dialog.querySelector("[data-editor-backdrop]");
+
+    if (backdrop === null) {
+      throw new Error("Expected editor backdrop element");
+    }
+
+    fireEvent.click(backdrop);
+    confirm = await within(dialog).findByRole("alertdialog");
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Keep editing" })
+    );
+    expect(within(dialog).queryByRole("alertdialog")).toBeNull();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close email editor" })
+    );
+    confirm = await within(dialog).findByRole("alertdialog");
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Keep editing" })
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    confirm = await within(dialog).findByRole("alertdialog");
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Discard changes" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email content" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit email" }));
+
+    const reopenedHtml =
+      await screen.findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    expect(reopenedHtml.value).toBe("<p>Welcome!</p>");
   });
 });

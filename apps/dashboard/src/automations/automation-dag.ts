@@ -329,6 +329,7 @@ export const createDefaultStep = (
     const connection = defaultConnectionFor(lookup.connections);
 
     return {
+      document: null,
       fromEmail:
         connection?.from.email ?? MailAddress.make("hello@example.com"),
       fromName: connection?.from.name ?? null,

@@ -12,7 +12,13 @@ import type {
   MediaLibraryProvider,
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
-import { campaignHtmlBytes, MAX_CAMPAIGN_HTML_BYTES } from "@repo/domain";
+import {
+  campaignHtmlBytes,
+  MAX_CAMPAIGN_HTML_BYTES,
+  MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateDocument,
+  templateContentBytes,
+} from "@repo/domain";
 import type {
   AutomationSendStep,
   ContactField,
@@ -20,6 +26,7 @@ import type {
   Template,
   TemplateId,
 } from "@repo/domain";
+import { Option, Schema } from "effect";
 import {
   useCallback,
   useEffect,
@@ -91,6 +98,94 @@ const sampleForField = (field: ContactField) => {
 
 const EMPTY_TEMPLATE_SEARCH = {} as const;
 const MAX_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+type PendingEditorConfirm =
+  | { readonly kind: "discard" }
+  | {
+      readonly kind: "switch-to-visual";
+      readonly reason: "custom-html" | "html-edits";
+    };
+
+const confirmCopyFor = (pending: PendingEditorConfirm) => {
+  if (pending.kind === "discard") {
+    return {
+      body: "Your edits haven’t been applied to this step yet. Closing now will discard them.",
+      cancelLabel: "Keep editing",
+      confirmLabel: "Discard changes",
+      title: "Discard unapplied email changes?",
+    };
+  }
+
+  if (pending.reason === "custom-html") {
+    return {
+      body: "Switching to the visual editor starts with a blank email. Applying changes will replace your custom HTML.",
+      cancelLabel: "Stay in HTML",
+      confirmLabel: "Switch to visual editor",
+      title: "Replace custom HTML with a visual email?",
+    };
+  }
+
+  return {
+    body: "Switching back to the visual editor discards the edits you made in HTML mode.",
+    cancelLabel: "Stay in HTML",
+    confirmLabel: "Discard HTML edits",
+    title: "Discard HTML edits and return to visual editor?",
+  };
+};
+
+const EditorConfirmBar = ({
+  cancelRef,
+  onCancel,
+  onConfirm,
+  pending,
+}: {
+  readonly cancelRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+  readonly pending: PendingEditorConfirm;
+}) => {
+  const titleId = useId();
+  const descId = useId();
+  const copy = confirmCopyFor(pending);
+
+  return (
+    <div
+      aria-describedby={descId}
+      aria-labelledby={titleId}
+      className="flex flex-wrap items-center justify-between gap-3 border-b border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-3 text-sm text-(--mq-warning-text)"
+      role="alertdialog"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="font-medium" id={titleId}>
+          {copy.title}
+        </p>
+        <p className="mt-0.5 text-xs leading-relaxed" id={descId}>
+          {copy.body}
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Button
+          onClick={onCancel}
+          ref={cancelRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {copy.cancelLabel}
+        </Button>
+        <Button
+          onClick={onConfirm}
+          size="sm"
+          type="button"
+          variant="destructive"
+        >
+          {copy.confirmLabel}
+        </Button>
+      </div>
+    </div>
+  );
+};
 
 const TemplatePickerBody = ({
   filtered,
@@ -568,24 +663,99 @@ export const SendStepEmailEditorDialog = ({
   readonly organization: Organization;
   readonly step: AutomationSendStep;
 }) => {
-  const [editorMode, setEditorMode] = useState<"html" | "visual">(
-    initialDocument === null ? "html" : "visual"
+  const initialHadDocument = initialDocument !== null;
+
+  const initialDocJson = useMemo(
+    () => (initialDocument === null ? null : JSON.stringify(initialDocument)),
+    [initialDocument]
   );
 
+  const [editorMode, setEditorMode] = useState<"html" | "visual">(
+    initialHadDocument ? "visual" : "html"
+  );
+
+  const [hasDocument, setHasDocument] = useState(initialHadDocument);
   const [html, setHtml] = useState(step.html);
   const [text, setText] = useState(step.text ?? "");
+  const [htmlDirtySinceExport, setHtmlDirtySinceExport] = useState(false);
 
   const [doc, setDoc] = useState<BlocksDocument>(
     () => initialDocument ?? createEmail()
   );
 
   const [saving, setSaving] = useState(false);
+  const [switchingMode, setSwitchingMode] = useState(false);
+
+  const [pendingConfirm, setPendingConfirm] =
+    useState<PendingEditorConfirm | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<MailquiltEditor | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmReturnFocusRef = useRef<HTMLElement | null>(null);
+  const escapeActionRef = useRef<(() => void) | null>(null);
   const htmlId = useId();
   const textId = useId();
+
+  const docChanged = initialHadDocument
+    ? JSON.stringify(doc) !== initialDocJson
+    : hasDocument;
+
+  const isDirty = initialHadDocument
+    ? docChanged || htmlDirtySinceExport
+    : hasDocument || html !== step.html || text !== (step.text ?? "");
+
+  const closeImmediately = () => {
+    onClose();
+    finalFocus.current?.focus();
+  };
+
+  const rememberConfirmTrigger = () => {
+    confirmReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : closeRef.current;
+  };
+
+  const dismissConfirm = () => {
+    setPendingConfirm(null);
+    const target = confirmReturnFocusRef.current;
+    confirmReturnFocusRef.current = null;
+    target?.focus();
+  };
+
+  const requestClose = () => {
+    if (saving || switchingMode) {
+      return;
+    }
+
+    if (pendingConfirm !== null) {
+      dismissConfirm();
+
+      return;
+    }
+
+    if (isDirty) {
+      rememberConfirmTrigger();
+      setPendingConfirm({ kind: "discard" });
+
+      return;
+    }
+
+    closeImmediately();
+  };
+
+  useEffect(() => {
+    escapeActionRef.current = requestClose;
+  });
+
+  useEffect(() => {
+    if (pendingConfirm !== null) {
+      confirmCancelRef.current?.focus();
+    }
+  }, [pendingConfirm]);
 
   useEffect(() => {
     if (!open) {
@@ -598,8 +768,7 @@ export const SendStepEmailEditorDialog = ({
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
-        finalFocus.current?.focus();
+        escapeActionRef.current?.();
 
         return;
       }
@@ -631,7 +800,7 @@ export const SendStepEmailEditorDialog = ({
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [finalFocus, onClose, open]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -640,14 +809,95 @@ export const SendStepEmailEditorDialog = ({
   const htmlBytes = campaignHtmlBytes(html);
   const htmlKb = (htmlBytes / 1024).toFixed(1);
   const overBudget = htmlBytes > MAX_CAMPAIGN_HTML_BYTES;
+  const controlsDisabled = saving || switchingMode || pendingConfirm !== null;
 
-  const handleClose = () => {
-    onClose();
-    finalFocus.current?.focus();
+  const enterVisualMode = () => {
+    if (!hasDocument) {
+      setDoc(createEmail());
+      setHasDocument(true);
+    }
+
+    setHtmlDirtySinceExport(false);
+    setEditorMode("visual");
+    setError(null);
+  };
+
+  const handleSwitchToHtml = async () => {
+    if (editorMode === "html" || controlsDisabled) {
+      return;
+    }
+
+    if (editorRef.current === null) {
+      setError(
+        "The visual editor is still loading. Wait a moment before switching to HTML."
+      );
+
+      return;
+    }
+
+    setSwitchingMode(true);
+    setError(null);
+
+    try {
+      const exportedHtml = await editorRef.current.exportHtml();
+      const exportedText = editorRef.current.exportText();
+
+      setHtml(exportedHtml);
+      setText(exportedText);
+      setHtmlDirtySinceExport(false);
+      setEditorMode("html");
+      setSwitchingMode(false);
+    } catch (error_) {
+      setSwitchingMode(false);
+      setError(
+        error_ instanceof Error
+          ? error_.message
+          : "Could not export HTML from the visual editor."
+      );
+    }
+  };
+
+  const handleSwitchToVisual = () => {
+    if (editorMode === "visual" || controlsDisabled) {
+      return;
+    }
+
+    if (!hasDocument && html.trim() !== "") {
+      rememberConfirmTrigger();
+      setPendingConfirm({ kind: "switch-to-visual", reason: "custom-html" });
+
+      return;
+    }
+
+    if (hasDocument && htmlDirtySinceExport && html.trim() !== "") {
+      rememberConfirmTrigger();
+      setPendingConfirm({ kind: "switch-to-visual", reason: "html-edits" });
+
+      return;
+    }
+
+    enterVisualMode();
+  };
+
+  const handleConfirmPending = () => {
+    if (pendingConfirm === null) {
+      return;
+    }
+
+    if (pendingConfirm.kind === "discard") {
+      setPendingConfirm(null);
+      closeImmediately();
+
+      return;
+    }
+
+    setPendingConfirm(null);
+    confirmReturnFocusRef.current = null;
+    enterVisualMode();
   };
 
   const handleSave = async () => {
-    if (saving) {
+    if (controlsDisabled) {
       return;
     }
 
@@ -660,11 +910,20 @@ export const SendStepEmailEditorDialog = ({
         return;
       }
 
+      const decodedDocument = decodeTemplateDocument(doc);
+
+      if (Option.isNone(decodedDocument)) {
+        setError("The visual editor document isn’t valid.");
+
+        return;
+      }
+
       setSaving(true);
 
       try {
         const exportedHtml = await editorRef.current.exportHtml();
         const exportedText = editorRef.current.exportText();
+        const nextText = exportedText.trim() === "" ? null : exportedText;
 
         if (exportedHtml.trim() === "") {
           setSaving(false);
@@ -673,10 +932,16 @@ export const SendStepEmailEditorDialog = ({
           return;
         }
 
-        if (campaignHtmlBytes(exportedHtml) > MAX_CAMPAIGN_HTML_BYTES) {
+        if (
+          templateContentBytes({
+            document: decodedDocument.value,
+            html: exportedHtml,
+            text: nextText,
+          }) > MAX_TEMPLATE_CONTENT_BYTES
+        ) {
           setSaving(false);
           setError(
-            `Email HTML exceeds the ${MAX_KB} KB limit. Trim content before saving.`
+            `Email content exceeds the ${MAX_KB} KB limit (document, HTML, and plain text combined). Trim content before saving.`
           );
 
           return;
@@ -686,9 +951,9 @@ export const SendStepEmailEditorDialog = ({
         onSave({
           document: doc,
           html: exportedHtml,
-          text: exportedText.trim() === "" ? null : exportedText,
+          text: nextText,
         });
-        handleClose();
+        closeImmediately();
       } catch (error_) {
         setSaving(false);
         setError(
@@ -714,22 +979,28 @@ export const SendStepEmailEditorDialog = ({
     }
 
     onSave({
-      document: null,
+      document: hasDocument && !htmlDirtySinceExport ? doc : null,
       html,
       text: text.trim() === "" ? null : text,
     });
-    handleClose();
+    closeImmediately();
   };
 
   return (
     <dialog
       aria-label="Edit email content"
       aria-modal="true"
-      className="fixed inset-0 z-70 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-(--mq-scrim) p-3 sm:p-6"
+      className="fixed inset-0 z-70 m-0 flex h-full w-full max-w-none items-center justify-center border-0 bg-transparent p-3 sm:p-6"
       open
       ref={dialogRef}
     >
-      <div className="flex h-[min(90dvh,820px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-kumo-line bg-kumo-base shadow-sheet">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-(--mq-scrim)"
+        data-editor-backdrop=""
+        onClick={requestClose}
+      />
+      <div className="relative z-10 flex h-[min(90dvh,820px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-kumo-line bg-kumo-base shadow-sheet">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-3">
           <div className="flex items-center gap-3">
             <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
@@ -743,9 +1014,9 @@ export const SendStepEmailEditorDialog = ({
               <button
                 aria-selected={editorMode === "html"}
                 className="mq-auto-tab"
+                disabled={controlsDisabled}
                 onClick={() => {
-                  setEditorMode("html");
-                  setError(null);
+                  void handleSwitchToHtml();
                 }}
                 role="tab"
                 type="button"
@@ -755,10 +1026,8 @@ export const SendStepEmailEditorDialog = ({
               <button
                 aria-selected={editorMode === "visual"}
                 className="mq-auto-tab"
-                onClick={() => {
-                  setEditorMode("visual");
-                  setError(null);
-                }}
+                disabled={controlsDisabled}
+                onClick={handleSwitchToVisual}
                 role="tab"
                 type="button"
               >
@@ -769,7 +1038,8 @@ export const SendStepEmailEditorDialog = ({
 
           <div className="flex items-center gap-2">
             <Button
-              onClick={handleClose}
+              disabled={saving || switchingMode}
+              onClick={requestClose}
               size="sm"
               type="button"
               variant="secondary"
@@ -779,6 +1049,7 @@ export const SendStepEmailEditorDialog = ({
             <BusyButton
               busy={saving}
               busyLabel="Applying…"
+              disabled={switchingMode || pendingConfirm !== null}
               onClick={() => {
                 void handleSave();
               }}
@@ -790,7 +1061,8 @@ export const SendStepEmailEditorDialog = ({
             </BusyButton>
             <Button
               aria-label="Close email editor"
-              onClick={handleClose}
+              disabled={saving || switchingMode}
+              onClick={requestClose}
               ref={closeRef}
               size="sm"
               type="button"
@@ -800,6 +1072,15 @@ export const SendStepEmailEditorDialog = ({
             </Button>
           </div>
         </div>
+
+        {pendingConfirm === null ? null : (
+          <EditorConfirmBar
+            cancelRef={confirmCancelRef}
+            onCancel={dismissConfirm}
+            onConfirm={handleConfirmPending}
+            pending={pendingConfirm}
+          />
+        )}
 
         {error === null ? null : (
           <div className="border-b border-kumo-hairline px-4 py-2.5">
@@ -844,6 +1125,7 @@ export const SendStepEmailEditorDialog = ({
                   id={htmlId}
                   onChange={(event) => {
                     setHtml(event.target.value);
+                    setHtmlDirtySinceExport(true);
                     setError(null);
                   }}
                   rows={14}
@@ -872,7 +1154,10 @@ export const SendStepEmailEditorDialog = ({
                 <Textarea
                   className="w-full font-mono text-sm max-sm:text-lg pointer-coarse:text-lg"
                   id={textId}
-                  onChange={(event) => setText(event.target.value)}
+                  onChange={(event) => {
+                    setText(event.target.value);
+                    setHtmlDirtySinceExport(true);
+                  }}
                   rows={4}
                   value={text}
                 />

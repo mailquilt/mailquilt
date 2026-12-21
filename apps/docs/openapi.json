@@ -24504,6 +24504,16 @@
           },
           "trackOpens": {
             "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -24518,7 +24528,8 @@
           "subject",
           "text",
           "trackClicks",
-          "trackOpens"
+          "trackOpens",
+          "document"
         ],
         "additionalProperties": false
       },
@@ -24658,7 +24669,7 @@
         "type": "object",
         "properties": {
           "definition": {
-            "$ref": "#/components/schemas/AutomationDefinition"
+            "$ref": "#/components/schemas/AutomationDefinitionDraft"
           },
           "name": {
             "type": "string"
@@ -24676,6 +24687,166 @@
           }
         },
         "required": ["definition", "name"],
+        "additionalProperties": false
+      },
+      "AutomationDefinitionDraft": {
+        "type": "object",
+        "properties": {
+          "entryStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationStepDraft"
+            },
+            "maxItems": 50
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": ["entryStepId", "steps", "trigger"],
+        "additionalProperties": false
+      },
+      "AutomationStepDraft": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AutomationSendStepDraft"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationWaitStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationBranchStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationAddTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationRemoveTagStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationUpdateFieldStep"
+          },
+          {
+            "$ref": "#/components/schemas/AutomationExitStep"
+          }
+        ]
+      },
+      "AutomationSendStepDraft": {
+        "type": "object",
+        "properties": {
+          "fromEmail": {
+            "type": "string"
+          },
+          "fromName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "html": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["send"]
+          },
+          "nextStepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerConnectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replyTo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 61440
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackClicks": {
+            "type": "boolean"
+          },
+          "trackOpens": {
+            "type": "boolean"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fromEmail",
+          "fromName",
+          "html",
+          "id",
+          "kind",
+          "nextStepId",
+          "providerConnectionId",
+          "replyTo",
+          "subject",
+          "text",
+          "trackClicks",
+          "trackOpens"
+        ],
         "additionalProperties": false
       },
       "AutomationSummaryEncoded": {

@@ -22,6 +22,11 @@ import {
 } from "./ids.ts";
 import { noNulCharacters } from "./no-nul-characters.ts";
 import { MailAddress, SenderNameInput } from "./provider-connection.ts";
+import {
+  MAX_TEMPLATE_CONTENT_BYTES,
+  TemplateDocument,
+  templateContentBytes,
+} from "./template-content.ts";
 
 const MAX_AUTOMATION_NAME_LENGTH = 100;
 
@@ -275,7 +280,7 @@ const OptionalPlainText = Schema.String.check(
   noNulCharacters
 );
 
-const AutomationSendStepSchema = Schema.Struct({
+const sendStepBaseFields = {
   fromEmail: MailAddress,
   fromName: Schema.NullOr(SenderNameInput),
   html: CampaignHtml,
@@ -288,7 +293,44 @@ const AutomationSendStepSchema = Schema.Struct({
   text: Schema.NullOr(OptionalPlainText),
   trackClicks: Schema.Boolean,
   trackOpens: Schema.Boolean,
-}).annotate({ identifier: "AutomationSendStep" });
+};
+
+const hasValidSendStepSize = (step: {
+  readonly document?: typeof TemplateDocument.Type | null | undefined;
+  readonly html: string;
+  readonly text: string | null;
+}) => {
+  if (step.document === undefined || step.document === null) {
+    return true;
+  }
+
+  return (
+    templateContentBytes({
+      document: step.document,
+      html: step.html,
+      text: step.text,
+    }) <= MAX_TEMPLATE_CONTENT_BYTES
+  );
+};
+
+const SEND_STEP_SIZE_FILTER = Schema.makeFilter(hasValidSendStepSize, {
+  message:
+    "The email content is too large to save. Keep the combined document, HTML, and plain text under 60 KB.",
+});
+
+const AutomationSendStepDraftSchema = Schema.Struct({
+  ...sendStepBaseFields,
+  document: Schema.optionalKey(Schema.NullOr(TemplateDocument)),
+})
+  .check(SEND_STEP_SIZE_FILTER)
+  .annotate({ identifier: "AutomationSendStepDraft" });
+
+const AutomationSendStepSchema = Schema.Struct({
+  ...sendStepBaseFields,
+  document: Schema.NullOr(TemplateDocument),
+})
+  .check(SEND_STEP_SIZE_FILTER)
+  .annotate({ identifier: "AutomationSendStep" });
 
 export type AutomationSendStep = typeof AutomationSendStepSchema.Type;
 
@@ -334,6 +376,16 @@ const AutomationExitStepSchema = Schema.Struct({
   kind: Schema.Literal("exit"),
 }).annotate({ identifier: "AutomationExitStep" });
 
+const AutomationStepDraftSchema = Schema.Union([
+  AutomationSendStepDraftSchema,
+  AutomationWaitStepSchema,
+  AutomationBranchStepSchema,
+  AutomationAddTagStepSchema,
+  AutomationRemoveTagStepSchema,
+  AutomationUpdateFieldStepSchema,
+  AutomationExitStepSchema,
+]).annotate({ identifier: "AutomationStepDraft" });
+
 /** Any supported Step in an Automation flow (ADR 0026). */
 export const AutomationStepSchema = Schema.Union([
   AutomationSendStepSchema,
@@ -346,6 +398,18 @@ export const AutomationStepSchema = Schema.Union([
 ]).annotate({ identifier: "AutomationStep" });
 
 export type AutomationStep = typeof AutomationStepSchema.Type;
+
+const AutomationDefinitionDraftSchema = Schema.Struct({
+  entryStepId: Schema.NullOr(StepIdSchema),
+  steps: Schema.Array(AutomationStepDraftSchema).check(
+    Schema.isMaxLength(MAX_AUTOMATION_STEPS, {
+      message: `An automation may have at most ${MAX_AUTOMATION_STEPS} steps.`,
+    })
+  ),
+  trigger: AutomationTriggerSchema,
+}).annotate({ identifier: "AutomationDefinitionDraft" });
+
+type AutomationDefinitionDraft = typeof AutomationDefinitionDraftSchema.Type;
 
 /** The full flow definition (Trigger, entry Step, and acyclic Step graph). */
 export const AutomationDefinitionSchema = Schema.Struct({
@@ -362,7 +426,7 @@ export type AutomationDefinition = typeof AutomationDefinitionSchema.Type;
 
 /** Input payload for creating or updating an Automation draft. */
 export const AutomationDraftSchema = Schema.Struct({
-  definition: AutomationDefinitionSchema,
+  definition: AutomationDefinitionDraftSchema,
   name: AutomationName,
   providerConnectionId: Schema.optionalKey(
     Schema.NullOr(ProviderConnectionIdSchema)
@@ -389,7 +453,9 @@ export const AutomationTriggerContextSchema = Schema.Struct({
 export type AutomationTriggerContext =
   typeof AutomationTriggerContextSchema.Type;
 
-const outgoingEdgesOf = (step: AutomationStep) => {
+type AnyAutomationStep = typeof AutomationStepDraftSchema.Type;
+
+const outgoingEdgesOf = (step: AnyAutomationStep) => {
   const edges: StepId[] = [];
 
   if (step.kind === "exit") {
@@ -470,8 +536,8 @@ const validateBranchOperatorValue = (
   return null;
 };
 
-const indexStepsById = (steps: readonly AutomationStep[]) => {
-  const byId = new Map<StepId, AutomationStep>();
+const indexStepsById = (steps: readonly AnyAutomationStep[]) => {
+  const byId = new Map<StepId, AnyAutomationStep>();
 
   for (const step of steps) {
     if (byId.has(step.id)) {
@@ -488,8 +554,8 @@ const indexStepsById = (steps: readonly AutomationStep[]) => {
 };
 
 const buildAndValidateEdges = (
-  steps: readonly AutomationStep[],
-  byId: ReadonlyMap<StepId, AutomationStep>
+  steps: readonly AnyAutomationStep[],
+  byId: ReadonlyMap<StepId, AnyAutomationStep>
 ) => {
   const edgesById = new Map<StepId, readonly StepId[]>();
 
@@ -512,7 +578,7 @@ const buildAndValidateEdges = (
 };
 
 const hasCycleInGraph = (
-  steps: readonly AutomationStep[],
+  steps: readonly AnyAutomationStep[],
   edgesById: ReadonlyMap<StepId, readonly StepId[]>
 ) => {
   const state = new Map<StepId, "visiting" | "visited">();
@@ -548,7 +614,7 @@ const hasCycleInGraph = (
 
 const findUnreachableStep = (
   entryStepId: StepId,
-  steps: readonly AutomationStep[],
+  steps: readonly AnyAutomationStep[],
   edgesById: ReadonlyMap<StepId, readonly StepId[]>
 ) => {
   const reachable = new Set<StepId>();
@@ -580,8 +646,8 @@ const findUnreachableStep = (
 };
 
 const validateBranchSteps = (
-  steps: readonly AutomationStep[],
-  byId: ReadonlyMap<StepId, AutomationStep>,
+  steps: readonly AnyAutomationStep[],
+  byId: ReadonlyMap<StepId, AnyAutomationStep>,
   edgesById: ReadonlyMap<StepId, readonly StepId[]>
 ) => {
   for (const step of steps) {
@@ -637,7 +703,7 @@ const validateBranchSteps = (
  * - When `requireSteps` is true (e.g. on publish), requires at least one step
  */
 export const validateAutomationDefinition = (
-  definition: AutomationDefinition,
+  definition: AutomationDefinitionDraft,
   options?: { readonly requireSteps?: boolean }
 ) => {
   if (definition.steps.length > MAX_AUTOMATION_STEPS) {
