@@ -300,7 +300,11 @@ const buildVipSegment = async (page: Page) => {
   await page.getByRole("option", { name: /^vip\b/u }).click();
 
   await expect(page.getByText(CONTACTS.ada)).toBeVisible();
-  await expect(page.getByText("1 emailable (subscribed)")).toBeVisible();
+  await expect(
+    page.getByText(
+      "1 emailable (subscribed to at least one list; excludes suppressed and opted-out)"
+    )
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Save segment" }).click();
   await expect(page).toHaveURL(/\/segments\/seg_/u);
