@@ -125,6 +125,12 @@ const mockBuilderEndpoints = () => [
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([PLAN_FIELD])
   ),
+  http.get("*/api/organizations/:organizationId/segments", () =>
+    HttpResponse.json([])
+  ),
+  http.get("*/api/organizations/:organizationId/incoming-webhooks", () =>
+    HttpResponse.json([])
+  ),
   http.post("*/api/organizations/:organizationId/segments/preview", () =>
     HttpResponse.json({
       contacts: [ADA_CONTACT],
@@ -602,9 +608,10 @@ describe("Segment builder pages", () => {
       propertyValue: "2",
     });
 
-    fireEvent.change(screen.getByLabelText("Property value"), {
-      target: { value: "true" },
-    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Property value type" })
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Boolean" }));
     fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
 
     await expect(
@@ -672,5 +679,145 @@ describe("Segment builder pages", () => {
     });
 
     expect(document.activeElement).toBe(restoredAddButton);
+  });
+
+  it("renders LoadFailed when custom fields fail to load instead of showing Deleted field", async () => {
+    let failFields = true;
+
+    server.use(...mockBuilderEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/segments/:segmentId", () =>
+        HttpResponse.json(SAVED_SEGMENT)
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () => {
+        if (failFields) {
+          return HttpResponse.json({ _tag: "InternalError" }, { status: 500 });
+        }
+
+        return HttpResponse.json([PLAN_FIELD]);
+      })
+    );
+
+    renderWithOrganizations(
+      <SegmentDetailPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(SAVED_SEGMENT.id)}
+      />
+    );
+
+    await screen.findByText("Couldn’t load custom fields");
+    expect(screen.queryByText("Deleted field")).toBeNull();
+
+    failFields = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByDisplayValue("Active wholesale readers");
+    expect(
+      screen.getByRole("link", { name: "Use in campaign" }).getAttribute("href")
+    ).toBe(`/campaigns/new?segmentId=${SAVED_SEGMENT.id}`);
+  });
+
+  it("provides event name suggestions from saved segments and incoming webhooks", async () => {
+    server.use(...mockBuilderEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/segments", () =>
+        HttpResponse.json([
+          {
+            ...SAVED_SEGMENT,
+            definition: {
+              match: "all",
+              rules: [
+                {
+                  eventName: "order_placed",
+                  kind: "event",
+                  operator: "occurred",
+                },
+              ],
+            },
+          },
+        ])
+      ),
+      http.get("*/api/organizations/:organizationId/incoming-webhooks", () =>
+        HttpResponse.json([
+          {
+            authHeader: null,
+            authMode: "hmac-custom",
+            captureMode: false,
+            createdAt: "2026-12-01T09:00:00.000Z",
+            enabled: true,
+            endpointUrl: "https://mailquilt.test/wh",
+            id: "whk_01h455vb4pex5vsknk084sn02q",
+            lastReceivedAt: null,
+            mapping: {
+              customFields: {},
+              dynamicTagPath: null,
+              emailPath: "email",
+              event: { name: "signup_completed", properties: {} },
+              listId: null,
+              tagIds: [],
+            },
+            name: "Signups",
+            sampleCount: 0,
+            updatedAt: "2026-12-01T09:00:00.000Z",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    await waitFor(() => {
+      const listId = screen.getByLabelText("Event name").getAttribute("list");
+
+      const datalist =
+        listId === null ? null : document.querySelector(`#${listId}`);
+
+      const options = [...(datalist?.querySelectorAll("option") ?? [])].map(
+        (option) => option.getAttribute("value")
+      );
+
+      expect(options).toStrictEqual(["order_placed", "signup_completed"]);
+    });
+  });
+
+  it("does not request incoming webhooks when signed in as a member", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    let webhookRequests = 0;
+
+    server.use(
+      ...mockBuilderEndpoints(),
+      http.get("*/api/organizations/:organizationId/incoming-webhooks", () => {
+        webhookRequests += 1;
+
+        return HttpResponse.json([]);
+      })
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={memberOrg} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+    await screen.findByLabelText("Event name");
+
+    expect(webhookRequests).toBe(0);
   });
 });

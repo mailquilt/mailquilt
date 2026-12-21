@@ -2,6 +2,7 @@ import {
   CampaignIdSchema,
   MAX_CAMPAIGN_LISTS,
   Organization,
+  SegmentIdSchema,
 } from "@repo/domain";
 import {
   cleanup,
@@ -1508,5 +1509,125 @@ describe("writing and editing a campaign", () => {
     } finally {
       unsubscribe?.();
     }
+  });
+
+  it("preselects segmentId on NewCampaignPage and reports missing segments", async () => {
+    server.use(...ready({ recipients: 12, segments: [ACTIVE_WHOLESALE] }));
+
+    renderWithOrganizations(
+      <NewCampaignPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(ACTIVE_WHOLESALE.id)}
+      />
+    );
+
+    await screen.findByText(`Starting with segment “${ACTIVE_WHOLESALE.name}”`);
+
+    const saved = answerWith(
+      {
+        ...DRAFT,
+        listIds: [],
+        segmentIds: [ACTIVE_WHOLESALE.id],
+      },
+      201
+    );
+
+    server.use(http.post(CAMPAIGNS, saved.handler));
+
+    type("Subject", "Wholesale update");
+    type("Content", "<p>Hello wholesale</p>");
+    submit("Save draft");
+
+    const received = await saved.received;
+
+    expect(received.segmentIds).toStrictEqual([ACTIVE_WHOLESALE.id]);
+    expect(received.listIds).toStrictEqual([]);
+
+    cleanup();
+
+    renderWithOrganizations(
+      <NewCampaignPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make("seg_01h455vb4pex5vsknk084sn999")}
+      />
+    );
+
+    await screen.findByText("Segment not found");
+    expect(
+      screen.getByRole("link", { name: "Go to Segments" }).getAttribute("href")
+    ).toBe("/segments");
+  });
+
+  it("keeps CampaignForm mounted when a preselected segment is deleted mid-draft and still auto-defaults Sample-first", async () => {
+    let currentSegments: readonly (typeof ACTIVE_WHOLESALE)[] = [
+      ACTIVE_WHOLESALE,
+    ];
+
+    const feedbackConnection = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+      webhookConfigured: true,
+    };
+
+    const newlyImportedList = {
+      ...ROAST,
+      lastImportedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      lastSentAt: null,
+    };
+
+    const queryClient = createTestQueryClient();
+
+    server.use(
+      ...ready({
+        connections: [feedbackConnection],
+        lists: [newlyImportedList],
+        recipients: 500,
+        segments: [ACTIVE_WHOLESALE],
+      })
+    );
+    server.use(
+      http.get(`${ORGANIZATION}/segments`, () =>
+        HttpResponse.json(currentSegments)
+      )
+    );
+
+    renderWithOrganizations(
+      <NewCampaignPage
+        organization={organization}
+        segmentId={SegmentIdSchema.make(ACTIVE_WHOLESALE.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByText(`Starting with segment “${ACTIVE_WHOLESALE.name}”`);
+    type("Subject", "Unsaved segment draft");
+
+    const sampleSwitch = screen.getByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    expect(sampleSwitch.getAttribute("aria-checked")).toBe("false");
+
+    await pickAudienceOption("Add list or segment", newlyImportedList);
+
+    await waitFor(() =>
+      expect(sampleSwitch.getAttribute("aria-checked")).toBe("true")
+    );
+
+    currentSegments = [];
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", organization.id, "audience", "segments"],
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", {
+          name: `Remove segment ${ACTIVE_WHOLESALE.name}`,
+        })
+      ).toBeNull()
+    );
+
+    expect(screen.getByDisplayValue("Unsaved segment draft")).toBeDefined();
+    expect(screen.queryByText("Segment not found")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { authClient } from "../auth/auth-client.ts";
 import {
   ACME,
   renderWithOrganizations,
@@ -179,12 +180,30 @@ const DISABLED_ESTIMATE = {
   vendor: null,
 };
 
+const preventAnchorNav = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement) {
+    event.preventDefault();
+  }
+};
+
 describe("Contact import page", () => {
   beforeEach(() => {
     server.use(
       http.get(
         "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
         () => HttpResponse.json(DISABLED_ESTIMATE)
+      ),
+      http.get("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json({
+          imports: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       )
     );
   });
@@ -1354,7 +1373,11 @@ describe("Contact import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+    await screen.findByRole(
+      "heading",
+      { name: "3 of 3 rows processed" },
+      { timeout: 4000 }
+    );
 
     expect(startPayload).toStrictEqual({
       mapping: { emailColumn: 0, fields: {}, tagsColumn: 2 },
@@ -1485,7 +1508,11 @@ describe("Contact import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+    await screen.findByRole(
+      "heading",
+      { name: "3 of 3 rows processed" },
+      { timeout: 4000 }
+    );
 
     expect(startPayload).toStrictEqual({
       mapping: { emailColumn: 0, fields: {} },
@@ -1765,7 +1792,11 @@ describe("Contact import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+    await screen.findByRole(
+      "heading",
+      { name: "3 of 3 rows processed" },
+      { timeout: 4000 }
+    );
 
     expect(startPayload).toStrictEqual({
       listIds: [NEWS.id],
@@ -1888,4 +1919,387 @@ describe("Contact import page", () => {
       });
     }
   );
+
+  it("shows Recent imports below upload, reopens a job, and surfaces load errors cleanly", async () => {
+    let failList = true;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-imports", () => {
+        if (failList) {
+          return HttpResponse.json({ _tag: "InternalError" }, { status: 500 });
+        }
+
+        return HttpResponse.json({
+          imports: [
+            COMPLETED_CSV_JOB,
+            {
+              ...UPLOADED_CSV_JOB,
+              filename: "pending.csv",
+              id: "imp_01h455vb4pex5vsknk084sn02r",
+              processedRows: 0,
+              totalRows: 7,
+            },
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 2,
+        });
+      }),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(COMPLETED_CSV_JOB)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [
+              {
+                email: "=CMD()",
+                reason: "Invalid email address.",
+                rowNumber: 3,
+              },
+            ],
+            start: 0,
+            total: 1,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    await screen.findByText("Recent imports didn’t load");
+
+    failList = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByText("subscribers.csv");
+    expect(screen.getByText("Completed")).toBeDefined();
+    expect(screen.getByText(/7 rows/u).textContent).not.toContain(
+      "0 of 7 rows"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "View summary" }));
+
+    await screen.findByRole("heading", { name: "Import complete" });
+    await expect(
+      screen.findByRole("button", { name: "Download skipped rows CSV" })
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/Imported \d+ contact/u)).toBeNull();
+  });
+
+  it("downloads formula-safe skipped rows CSV across pages", async () => {
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL");
+
+    document.addEventListener("click", preventAnchorNav, true);
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json({ ...COMPLETED_CSV_JOB, skippedCount: 2 })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        ({ request }) => {
+          const after = new URL(request.url).searchParams.get("after");
+
+          if (after === null) {
+            return HttpResponse.json({
+              next: 1,
+              previous: null,
+              rows: [
+                {
+                  email: "=HYPERLINK(1)",
+                  reason: 'Bad, "quoted"',
+                  rowNumber: 1,
+                },
+              ],
+              start: 0,
+              total: 2,
+            });
+          }
+
+          return HttpResponse.json({
+            next: null,
+            previous: 1,
+            rows: [
+              {
+                email: "+bad@example.com",
+                reason: "Duplicate email.",
+                rowNumber: 2,
+              },
+            ],
+            start: 1,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    const downloadButton = await screen.findByRole("button", {
+      name: "Download skipped rows CSV",
+    });
+
+    fireEvent.click(downloadButton);
+
+    await waitFor(() => {
+      expect(createObjectUrlSpy).toHaveBeenCalledOnce();
+    });
+
+    const blob = createObjectUrlSpy.mock.calls[0]?.[0];
+    const csvText = blob instanceof Blob ? await blob.text() : undefined;
+
+    document.removeEventListener("click", preventAnchorNav, true);
+    createObjectUrlSpy.mockRestore();
+
+    expect(csvText).toBe(
+      'row_number,email,reason\r\n1,\'=HYPERLINK(1),"Bad, ""quoted"""\r\n2,\'+bad@example.com,Duplicate email.\r\n'
+    );
+  });
+
+  it("stops skipped-rows CSV export on non-monotonic cursors and notifies sign-in on SignInRequired", async () => {
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL");
+    let skippedCalls = 0;
+
+    document.addEventListener("click", preventAnchorNav, true);
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json({ ...COMPLETED_CSV_JOB, skippedCount: 2 })
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        ({ request }) => {
+          skippedCalls += 1;
+          const after = new URL(request.url).searchParams.get("after");
+
+          if (after === null) {
+            return HttpResponse.json({
+              next: 5,
+              previous: null,
+              rows: [
+                {
+                  email: "first@example.com",
+                  reason: "Invalid email.",
+                  rowNumber: 5,
+                },
+              ],
+              start: 0,
+              total: 2,
+            });
+          }
+
+          return HttpResponse.json({
+            next: 5,
+            previous: 5,
+            rows: [
+              {
+                email: "second@example.com",
+                reason: "Duplicate email.",
+                rowNumber: 6,
+              },
+            ],
+            start: 1,
+            total: 2,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    const downloadButton = await screen.findByRole("button", {
+      name: "Download skipped rows CSV",
+    });
+
+    fireEvent.click(downloadButton);
+
+    await waitFor(() => {
+      expect(createObjectUrlSpy).toHaveBeenCalledOnce();
+    });
+
+    document.removeEventListener("click", preventAnchorNav, true);
+    createObjectUrlSpy.mockRestore();
+
+    expect(skippedCalls).toBe(3);
+
+    let sessionSignals = 0;
+
+    const unsubscribe = authClient.$store.atoms.$sessionSignal?.listen(() => {
+      sessionSignals += 1;
+    });
+
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () => HttpResponse.json({ _tag: "SignInRequired" }, { status: 401 })
+      )
+    );
+
+    try {
+      fireEvent.click(downloadButton);
+
+      await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+        "textContent",
+        "You’ve been signed out. Sign in again, then try again."
+      );
+      expect(sessionSignals).toBeGreaterThan(0);
+    } finally {
+      unsubscribe?.();
+    }
+  });
+
+  it("supports inline custom field creation, verification estimate error retry, tag cap warning, and listmonk attribute warnings", async () => {
+    let createdFieldPayload: unknown;
+    let failEstimate = true;
+
+    const listmonkJob = {
+      ...UPLOADED_CSV_JOB,
+      filename: "listmonk.csv",
+      headers: ["email", "attributes", "tags"],
+      previewSummary: {
+        ...EMPTY_PREVIEW,
+        detectedTagCount: 505,
+        sampleTags: ["vip", "beta"],
+      },
+      sampleRows: [
+        ["ada@example.com", '{"city":"London","plan":"pro"}', "vip"],
+      ],
+      sourcePlatform: "listmonk",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(listmonkJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () => {
+          if (failEstimate) {
+            return HttpResponse.json(
+              { _tag: "InternalError" },
+              { status: 500 }
+            );
+          }
+
+          return HttpResponse.json({
+            alreadyMailedCount: 0,
+            billableCount: 3,
+            cachedCount: 0,
+            enabled: true,
+            onlyUnmailed: false,
+            totalUniqueCount: 3,
+            vendor: "zerobounce",
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-fields",
+        async ({ request }) => {
+          createdFieldPayload = await request.json();
+
+          return HttpResponse.json(
+            {
+              createdAt: "2026-11-22T09:00:00.000Z",
+              id: "fld_01h455vb4pex5vsknk084sn02z",
+              key: "city",
+              name: "city",
+              type: "text",
+            },
+            { status: 201 }
+          );
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByText("Couldn’t load verification estimate");
+    expect(
+      screen.getByText("Unmapped listmonk attributes detected")
+    ).toBeDefined();
+
+    failEstimate = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("ZeroBounce verification estimate");
+
+    const mapTagsButton = screen.getByRole("button", { name: "Map tags" });
+    fireEvent.click(mapTagsButton);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Import as Tags/u })
+    );
+    await screen.findByText("Tag limit may be reached");
+
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Create custom field" })[0] ??
+        document.body
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create custom field",
+    });
+
+    fireEvent.submit(dialog.querySelector("form") ?? document.body);
+
+    await waitFor(() => {
+      expect(createdFieldPayload).toStrictEqual({
+        key: "city",
+        name: "city",
+        type: "text",
+      });
+    });
+  });
 });

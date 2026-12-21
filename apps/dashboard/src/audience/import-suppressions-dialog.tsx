@@ -6,7 +6,11 @@ import { Array as Arr } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
-import { FileArrowUpIcon, FileCsvIcon } from "../icons/icons.tsx";
+import {
+  DownloadSimpleIcon,
+  FileArrowUpIcon,
+  FileCsvIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
@@ -19,6 +23,7 @@ import {
   readCsv,
 } from "./csv-addresses.ts";
 import type { ColumnAddresses, CsvFile } from "./csv-addresses.ts";
+import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -154,15 +159,34 @@ const SkippedRows = ({
 }) => {
   const more = skipped.length - SKIPPED_SHOWN;
 
+  const handleDownload = () => {
+    downloadCsvFile(
+      "suppressions-skipped-rows.csv",
+      ["row_number", "column", "value"],
+      skipped.map(({ row, value }) => [String(row), column, value])
+    );
+  };
+
   return (
     <div>
-      <p className="text-sm text-pretty text-kumo-default">
-        <span className="font-medium text-kumo-strong">
-          {formatRows(skipped.length)} skipped
-        </span>
-        : {skipped.length === 1 ? "its" : "their"} {column} column isn’t an
-        email address.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-pretty text-kumo-default">
+          <span className="font-medium text-kumo-strong">
+            {formatRows(skipped.length)} skipped
+          </span>
+          : {skipped.length === 1 ? "its" : "their"} {column} column isn’t an
+          email address.
+        </p>
+        <Button
+          icon={DownloadSimpleIcon}
+          onClick={handleDownload}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Download skipped rows CSV
+        </Button>
+      </div>
       <ul className="mt-2 border-t border-kumo-hairline text-sm">
         {skipped.slice(0, SKIPPED_SHOWN).map(({ row, value }) => (
           <li
@@ -182,7 +206,8 @@ const SkippedRows = ({
       </ul>
       {more > 0 ? (
         <p className="mt-1.5 text-sm text-kumo-subtle">
-          And {formatRows(more)} more.
+          Showing {formatCount(SKIPPED_SHOWN)} of {formatCount(skipped.length)}{" "}
+          skipped rows. Download the CSV for all {formatCount(skipped.length)}.
         </p>
       ) : null}
     </div>

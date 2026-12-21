@@ -42,12 +42,15 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
+import { hasOrgRole } from "../organizations/roles.ts";
 import {
   useContactFields,
   useCreateSegment,
   useLists,
   useSegment,
   useSegmentPreview,
+  useSegments,
   useTags,
   useUpdateSegment,
 } from "./audience-api.ts";
@@ -73,6 +76,7 @@ import type {
   DraftDefinition,
   DraftGroup,
   DraftRule,
+  EventPropertyValueType,
   SegmentContextData,
 } from "./segment-summary.ts";
 
@@ -106,6 +110,76 @@ const EVENT_TIME_WINDOW_OPTIONS: readonly SearchablePickerOption[] = [
   { id: "any_time", label: "Any time" },
   { id: "within_last", label: "Within last" },
 ];
+
+const EVENT_PROPERTY_TYPE_OPTIONS: readonly SearchablePickerOption[] = [
+  { id: "string", label: "Text" },
+  { id: "number", label: "Number" },
+  { id: "boolean", label: "Boolean" },
+];
+
+const EVENT_PROPERTY_TYPE_OPTIONS_WITH_NULL: readonly SearchablePickerOption[] =
+  [...EVENT_PROPERTY_TYPE_OPTIONS, { id: "null", label: "Null" }];
+
+const EVENT_PROPERTY_TYPE_OPTIONS_WITH_EMPTY: readonly SearchablePickerOption[] =
+  [...EVENT_PROPERTY_TYPE_OPTIONS, { id: "empty", label: "Empty text" }];
+
+const EVENT_PROPERTY_TYPE_LABELS: Record<EventPropertyValueType, string> = {
+  boolean: "Boolean",
+  empty: "Empty text",
+  null: "Null",
+  number: "Number",
+  string: "Text",
+};
+
+const collectKnownEventNames = (
+  segments: readonly Segment[] | undefined,
+  webhooks:
+    | readonly {
+        readonly mapping: { readonly event: { readonly name: string } | null };
+      }[]
+    | undefined
+) => {
+  const names = new Set<string>();
+
+  if (segments !== undefined) {
+    for (const segment of segments) {
+      for (const item of segment.definition.rules) {
+        if (item.kind === "group") {
+          for (const rule of item.rules) {
+            if (rule.kind === "event") {
+              names.add(rule.eventName);
+            }
+          }
+        } else if (item.kind === "event") {
+          names.add(item.eventName);
+        }
+      }
+    }
+  }
+
+  if (webhooks !== undefined) {
+    for (const webhook of webhooks) {
+      if (webhook.mapping.event !== null) {
+        names.add(webhook.mapping.event.name);
+      }
+    }
+  }
+
+  const sorted = [...names];
+  sorted.sort((left, right) => {
+    if (left < right) {
+      return -1;
+    }
+
+    if (left > right) {
+      return 1;
+    }
+
+    return 0;
+  });
+
+  return sorted;
+};
 
 const decodeSegmentName = Schema.decodeUnknownOption(SegmentName);
 
@@ -377,41 +451,110 @@ const EventPropertyFilterRow = ({
   propertyValueError?: string;
   propertyValueErrorId: string;
   rule: DraftRule;
-}) => (
-  <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-2 sm:border-t-0 sm:pt-0">
-    <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-      <div className="flex items-center justify-between gap-2 sm:contents">
-        <span className="text-xs font-medium text-kumo-subtle sm:text-sm sm:font-normal">
-          Property
+}) => {
+  const propertyType: EventPropertyValueType =
+    rule.eventPropertyType ?? "string";
+
+  let typeOptions = EVENT_PROPERTY_TYPE_OPTIONS;
+
+  if (propertyType === "null") {
+    typeOptions = EVENT_PROPERTY_TYPE_OPTIONS_WITH_NULL;
+  } else if (propertyType === "empty") {
+    typeOptions = EVENT_PROPERTY_TYPE_OPTIONS_WITH_EMPTY;
+  }
+
+  const handleTypeChange = (nextTypeId: string) => {
+    if (
+      nextTypeId !== "string" &&
+      nextTypeId !== "number" &&
+      nextTypeId !== "boolean" &&
+      nextTypeId !== "null" &&
+      nextTypeId !== "empty"
+    ) {
+      return;
+    }
+
+    if (nextTypeId === propertyType) {
+      return;
+    }
+
+    let nextValue = "";
+
+    if (nextTypeId === "boolean") {
+      nextValue = "true";
+    } else if (nextTypeId === "null") {
+      nextValue = "null";
+    } else if (nextTypeId === "empty") {
+      nextValue = "";
+    } else if (nextTypeId === "number") {
+      const parsed = Number((rule.eventPropertyValue ?? "").trim());
+      nextValue =
+        (rule.eventPropertyValue ?? "").trim() !== "" && Number.isFinite(parsed)
+          ? String(parsed)
+          : "";
+    } else if (propertyType === "null" || propertyType === "empty") {
+      nextValue = "";
+    } else {
+      nextValue = rule.eventPropertyValue ?? "";
+    }
+
+    onChange({
+      ...rule,
+      eventPropertyType: nextTypeId,
+      eventPropertyValue: nextValue,
+    });
+  };
+
+  const valueControl = () => {
+    if (propertyType === "null" || propertyType === "empty") {
+      return (
+        <span className="inline-flex h-9 items-center rounded-md border border-kumo-hairline bg-kumo-elevated px-3 text-sm text-kumo-subtle">
+          {propertyType === "null" ? "null" : "Empty string"}
         </span>
-        <button
-          className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
-          onClick={onRemove}
-          type="button"
-        >
-          Remove property
-        </button>
-      </div>
-      <Input
-        aria-describedby={
-          propertyKeyError === undefined ? undefined : propertyKeyErrorId
-        }
-        aria-invalid={propertyKeyError !== undefined || undefined}
-        aria-label="Property name"
-        autoCapitalize="none"
-        autoCorrect="off"
-        className={`h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
-        onBlur={() => onBlurField("propertyKey")}
-        onChange={(event) =>
-          onChange({ ...rule, eventPropertyKey: event.target.value })
-        }
-        placeholder="Property name"
-        ref={propertyKeyRef}
-        spellCheck={false}
-        type="text"
-        value={rule.eventPropertyKey ?? ""}
-      />
-      <span className="text-sm text-kumo-subtle">equals</span>
+      );
+    }
+
+    if (propertyType === "boolean") {
+      const label =
+        BOOLEAN_OPTIONS.find((item) => item.id === rule.eventPropertyValue)
+          ?.label ?? "True";
+
+      return (
+        <SearchablePicker
+          label="Property value"
+          mode="single"
+          onSelect={(next) => onChange({ ...rule, eventPropertyValue: next })}
+          options={BOOLEAN_OPTIONS}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-sm"
+          triggerValue={label}
+          value={rule.eventPropertyValue === "false" ? "false" : "true"}
+        />
+      );
+    }
+
+    if (propertyType === "number") {
+      return (
+        <Input
+          aria-describedby={
+            propertyValueError === undefined ? undefined : propertyValueErrorId
+          }
+          aria-invalid={propertyValueError !== undefined || undefined}
+          aria-label="Property value"
+          className={`h-9 w-full text-sm tabular-nums max-sm:text-lg sm:w-[9rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
+          onBlur={() => onBlurField("propertyValue")}
+          onChange={(event) =>
+            onChange({ ...rule, eventPropertyValue: event.target.value })
+          }
+          placeholder="0"
+          step="any"
+          type="number"
+          value={rule.eventPropertyValue ?? ""}
+        />
+      );
+    }
+
+    return (
       <Input
         aria-describedby={
           propertyValueError === undefined ? undefined : propertyValueErrorId
@@ -427,27 +570,77 @@ const EventPropertyFilterRow = ({
         type="text"
         value={rule.eventPropertyValue ?? ""}
       />
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-2 sm:border-t-0 sm:pt-0">
+      <div className="flex flex-col items-stretch gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+        <div className="flex items-center justify-between gap-2 sm:contents">
+          <span className="text-xs font-medium text-kumo-subtle sm:text-sm sm:font-normal">
+            Property
+          </span>
+          <button
+            className="mq-press inline-flex min-h-7 cursor-pointer items-center rounded-md px-1.5 text-sm font-medium whitespace-nowrap text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus sm:order-10 sm:ml-auto sm:min-h-8 sm:px-2"
+            onClick={onRemove}
+            type="button"
+          >
+            Remove property
+          </button>
+        </div>
+        <Input
+          aria-describedby={
+            propertyKeyError === undefined ? undefined : propertyKeyErrorId
+          }
+          aria-invalid={propertyKeyError !== undefined || undefined}
+          aria-label="Property name"
+          autoCapitalize="none"
+          autoCorrect="off"
+          className={`h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
+          onBlur={() => onBlurField("propertyKey")}
+          onChange={(event) =>
+            onChange({ ...rule, eventPropertyKey: event.target.value })
+          }
+          placeholder="Property name"
+          ref={propertyKeyRef}
+          spellCheck={false}
+          type="text"
+          value={rule.eventPropertyKey ?? ""}
+        />
+        <span className="text-sm text-kumo-subtle">equals</span>
+        <SearchablePicker
+          label="Property value type"
+          mode="single"
+          onSelect={handleTypeChange}
+          options={typeOptions}
+          searchPlaceholder="Search…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[6.75rem] text-sm"
+          triggerValue={EVENT_PROPERTY_TYPE_LABELS[propertyType]}
+          value={propertyType}
+        />
+        {valueControl()}
+      </div>
+      {propertyKeyError === undefined ? null : (
+        <p
+          className="text-xs text-kumo-danger"
+          id={propertyKeyErrorId}
+          role="alert"
+        >
+          {propertyKeyError}
+        </p>
+      )}
+      {propertyValueError === undefined ? null : (
+        <p
+          className="text-xs text-kumo-danger"
+          id={propertyValueErrorId}
+          role="alert"
+        >
+          {propertyValueError}
+        </p>
+      )}
     </div>
-    {propertyKeyError === undefined ? null : (
-      <p
-        className="text-xs text-kumo-danger"
-        id={propertyKeyErrorId}
-        role="alert"
-      >
-        {propertyKeyError}
-      </p>
-    )}
-    {propertyValueError === undefined ? null : (
-      <p
-        className="text-xs text-kumo-danger"
-        id={propertyValueErrorId}
-        role="alert"
-      >
-        {propertyValueError}
-      </p>
-    )}
-  </div>
-);
+  );
+};
 
 const EventRuleRefinements = ({
   daysError,
@@ -496,6 +689,7 @@ const EventRuleRefinements = ({
       ...rule,
       eventPropertyEnabled: true,
       eventPropertyKey: rule.eventPropertyKey ?? "",
+      eventPropertyType: rule.eventPropertyType ?? "string",
       eventPropertyValue: rule.eventPropertyValue ?? "",
     });
   };
@@ -603,9 +797,56 @@ const EventRuleRefinements = ({
   );
 };
 
+const EventNameInput = ({
+  error,
+  errorId,
+  listId,
+  onBlur,
+  onChange,
+  suggestions,
+  value,
+}: {
+  readonly error?: string;
+  readonly errorId: string;
+  readonly listId: string;
+  readonly onBlur: () => void;
+  readonly onChange: (value: string) => void;
+  readonly suggestions: readonly string[];
+  readonly value: string;
+}) => (
+  <>
+    <Input
+      aria-describedby={error === undefined ? undefined : errorId}
+      aria-invalid={error !== undefined || undefined}
+      aria-label="Event name"
+      autoCapitalize="none"
+      autoCorrect="off"
+      className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
+      list={suggestions.length > 0 ? listId : undefined}
+      maxLength={64}
+      onBlur={onBlur}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder="e.g. order_placed"
+      spellCheck={false}
+      type="text"
+      value={value}
+    />
+    {suggestions.length > 0 ? (
+      <datalist id={listId}>
+        {suggestions.map((eventName) => (
+          <option key={eventName} value={eventName}>
+            {eventName}
+          </option>
+        ))}
+      </datalist>
+    ) : null}
+  </>
+);
+
 const EventRuleRow = ({
   attributeOptions,
   canRemove,
+  eventNameSuggestions,
   onAttributeChange,
   onChange,
   onOperatorChange,
@@ -617,6 +858,7 @@ const EventRuleRow = ({
 }: {
   attributeOptions: readonly SearchablePickerOption[];
   canRemove: boolean;
+  eventNameSuggestions: readonly string[];
   onAttributeChange: (nextAttributeId: string) => void;
   onChange: (next: DraftRule) => void;
   onOperatorChange: (nextOperator: string) => void;
@@ -629,6 +871,7 @@ const EventRuleRow = ({
   const baseId = useId();
   const [touched, setTouched] = useState<EventTouchedState>({});
   const errors = validateEventRule(rule);
+  const eventNamesListId = `${baseId}-event-names`;
 
   const visibleEventNameError =
     showValidation || touched.eventName || rule.value.trim() !== ""
@@ -675,6 +918,7 @@ const EventRuleRow = ({
       ...rule,
       eventPropertyEnabled: false,
       eventPropertyKey: "",
+      eventPropertyType: "string",
       eventPropertyValue: "",
     });
   };
@@ -711,23 +955,13 @@ const EventRuleRow = ({
             value={rule.operator}
           />
 
-          <Input
-            aria-describedby={
-              visibleEventNameError === undefined ? undefined : eventNameErrorId
-            }
-            aria-invalid={visibleEventNameError !== undefined || undefined}
-            aria-label="Event name"
-            autoCapitalize="none"
-            autoCorrect="off"
-            className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${visibleEventNameError === undefined ? "" : " !ring-kumo-danger"}`}
-            maxLength={64}
+          <EventNameInput
+            error={visibleEventNameError}
+            errorId={eventNameErrorId}
+            listId={eventNamesListId}
             onBlur={() => handleBlurField("eventName")}
-            onChange={(event) =>
-              onChange({ ...rule, value: event.target.value })
-            }
-            placeholder="e.g. order_placed"
-            spellCheck={false}
-            type="text"
+            onChange={(nextValue) => onChange({ ...rule, value: nextValue })}
+            suggestions={eventNameSuggestions}
             value={rule.value}
           />
 
@@ -772,6 +1006,7 @@ const EventRuleRow = ({
 const RuleRow = ({
   canRemove,
   context,
+  eventNameSuggestions,
   onChange,
   onRemove,
   rule,
@@ -779,6 +1014,7 @@ const RuleRow = ({
 }: {
   canRemove: boolean;
   context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
   onChange: (next: DraftRule) => void;
   onRemove: () => void;
   rule: DraftRule;
@@ -852,6 +1088,7 @@ const RuleRow = ({
       <EventRuleRow
         attributeOptions={attributeOptions}
         canRemove={canRemove}
+        eventNameSuggestions={eventNameSuggestions}
         onAttributeChange={handleAttributeChange}
         onChange={onChange}
         onOperatorChange={handleOperatorChange}
@@ -925,6 +1162,7 @@ const SubGroupCard = ({
   canAddMore,
   canRemoveLeaf,
   context,
+  eventNameSuggestions,
   group,
   onAddRule,
   onChangeMatch,
@@ -937,6 +1175,7 @@ const SubGroupCard = ({
   canAddMore: boolean;
   canRemoveLeaf: boolean;
   context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
   group: DraftGroup;
   onAddRule: () => void;
   onChangeMatch: (match: SegmentMatchMode) => void;
@@ -994,6 +1233,7 @@ const SubGroupCard = ({
         <RuleRow
           canRemove={canRemoveLeaf}
           context={context}
+          eventNameSuggestions={eventNameSuggestions}
           key={rule.id}
           onChange={(next) => onChangeRule(rule.id, next)}
           onRemove={() => onRemoveRule(rule.id)}
@@ -1207,10 +1447,12 @@ const MatchingContactsCard = ({
 
 const SegmentBuilderView = ({
   context,
+  eventNameSuggestions,
   organization,
   segment,
 }: {
   context: SegmentContextData;
+  eventNameSuggestions: readonly string[];
   organization: Organization;
   segment?: Segment;
 }) => {
@@ -1478,14 +1720,22 @@ const SegmentBuilderView = ({
           actions={
             <>
               {segment === undefined ? null : (
-                <Button
-                  onClick={() => deleting.setOpen(true)}
-                  ref={deleteButtonRef}
-                  type="button"
-                  variant="secondary"
-                >
-                  Delete
-                </Button>
+                <>
+                  <LinkButton
+                    href={`/campaigns/new?segmentId=${segment.id}`}
+                    variant="secondary"
+                  >
+                    Use in campaign
+                  </LinkButton>
+                  <Button
+                    onClick={() => deleting.setOpen(true)}
+                    ref={deleteButtonRef}
+                    type="button"
+                    variant="secondary"
+                  >
+                    Delete
+                  </Button>
+                </>
               )}
               <Button
                 aria-busy={busy}
@@ -1567,6 +1817,7 @@ const SegmentBuilderView = ({
                       canAddMore={canAddMore}
                       canRemoveLeaf={totalRules > 1}
                       context={context}
+                      eventNameSuggestions={eventNameSuggestions}
                       group={item}
                       key={item.id}
                       onAddRule={() => addRuleToGroup(item.id)}
@@ -1590,6 +1841,7 @@ const SegmentBuilderView = ({
                   <RuleRow
                     canRemove={totalRules > 1}
                     context={context}
+                    eventNameSuggestions={eventNameSuggestions}
                     key={item.id}
                     onChange={(next) => updateRootRule(item.id, next)}
                     onRemove={() => removeRootRule(item.id)}
@@ -1651,24 +1903,100 @@ const SegmentBuilderView = ({
   );
 };
 
-const useSegmentBuilderContext = (organizationId: Organization["id"]) => {
-  const lists = useLists(organizationId);
-  const tags = useTags(organizationId);
-  const fields = useContactFields(organizationId);
+const useSegmentBuilderContext = (organization: Organization) => {
+  const lists = useLists(organization.id);
+  const tags = useTags(organization.id);
+  const fields = useContactFields(organization.id);
+  const segments = useSegments(organization.id);
+
+  const canManageWebhooks = hasOrgRole(organization.role, "admin");
+  const webhooks = useIncomingWebhooks(organization.id, canManageWebhooks);
 
   const loading = [lists, tags, fields].some(loadingFirstTime);
 
-  const context = useMemo<SegmentContextData>(
-    () => ({
-      fields: fields.data ?? [],
-      lists: lists.data ?? [],
-      tags: tags.data ?? [],
-    }),
-    [fields.data, lists.data, tags.data]
+  const missingNames: string[] = [];
+
+  if (lists.data === undefined) {
+    missingNames.push("lists");
+  }
+
+  if (tags.data === undefined) {
+    missingNames.push("tags");
+  }
+
+  if (fields.data === undefined) {
+    missingNames.push("custom fields");
+  }
+
+  const context = useMemo<SegmentContextData | undefined>(() => {
+    if (
+      lists.data === undefined ||
+      tags.data === undefined ||
+      fields.data === undefined
+    ) {
+      return;
+    }
+
+    return {
+      fields: fields.data,
+      lists: lists.data,
+      tags: tags.data,
+    };
+  }, [fields.data, lists.data, tags.data]);
+
+  const eventNameSuggestions = useMemo(
+    () => collectKnownEventNames(segments.data, webhooks.data),
+    [segments.data, webhooks.data]
   );
 
-  return { context, fields, lists, loading, tags };
+  const retryFailed = () => {
+    for (const query of [lists, tags, fields]) {
+      if (query.isError || query.data === undefined) {
+        query.refetch();
+      }
+    }
+  };
+
+  const retrying = lists.isFetching || tags.isFetching || fields.isFetching;
+
+  return {
+    context,
+    eventNameSuggestions,
+    loading,
+    missingNames,
+    retryFailed,
+    retrying,
+  };
 };
+
+const ContextLoadFailed = ({
+  missingNames,
+  onRetry,
+  retrying,
+  title,
+}: {
+  readonly missingNames: readonly string[];
+  readonly onRetry: () => void;
+  readonly retrying: boolean;
+  readonly title: string;
+}) => (
+  <PageFrame>
+    <div className="mq-capped">
+      <PageHeader
+        crumbs={CRUMBS}
+        description={BUILDER_SUBTITLE}
+        title={title}
+      />
+      <TableRegion bordered label="Segment">
+        <LoadFailed
+          onRetry={onRetry}
+          retrying={retrying}
+          title={`Couldn’t load ${missingNames.join(", ")}`}
+        />
+      </TableRegion>
+    </div>
+  </PageFrame>
+);
 
 /** Creates a new Segment with live rule preview. */
 export const NewSegmentPage = ({
@@ -1676,13 +2004,37 @@ export const NewSegmentPage = ({
 }: {
   organization: Organization;
 }) => {
-  const { context, loading } = useSegmentBuilderContext(organization.id);
+  const {
+    context,
+    eventNameSuggestions,
+    loading,
+    missingNames,
+    retryFailed,
+    retrying,
+  } = useSegmentBuilderContext(organization);
 
   if (loading) {
     return <PageAreaLoading label="Loading segment builder" />;
   }
 
-  return <SegmentBuilderView context={context} organization={organization} />;
+  if (context === undefined) {
+    return (
+      <ContextLoadFailed
+        missingNames={missingNames}
+        onRetry={retryFailed}
+        retrying={retrying}
+        title="New segment"
+      />
+    );
+  }
+
+  return (
+    <SegmentBuilderView
+      context={context}
+      eventNameSuggestions={eventNameSuggestions}
+      organization={organization}
+    />
+  );
 };
 
 /** Views and edits an existing saved Segment with live matching contacts preview. */
@@ -1695,9 +2047,14 @@ export const SegmentDetailPage = ({
 }) => {
   const segment = useSegment(organization.id, segmentId);
 
-  const { context, loading: contextLoading } = useSegmentBuilderContext(
-    organization.id
-  );
+  const {
+    context,
+    eventNameSuggestions,
+    loading: contextLoading,
+    missingNames,
+    retryFailed,
+    retrying,
+  } = useSegmentBuilderContext(organization);
 
   if (loadingFirstTime(segment) || contextLoading) {
     return <PageAreaLoading label="Loading segment" />;
@@ -1749,9 +2106,21 @@ export const SegmentDetailPage = ({
     );
   }
 
+  if (context === undefined) {
+    return (
+      <ContextLoadFailed
+        missingNames={missingNames}
+        onRetry={retryFailed}
+        retrying={retrying}
+        title={segment.data.name}
+      />
+    );
+  }
+
   return (
     <SegmentBuilderView
       context={context}
+      eventNameSuggestions={eventNameSuggestions}
       key={segment.data.id}
       organization={organization}
       segment={segment.data}
