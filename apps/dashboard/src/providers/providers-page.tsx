@@ -494,7 +494,7 @@ const ConnectionsTable = ({ rows }: { rows: readonly ConnectionRow[] }) => {
  * The Organization's Provider Connections, in a bordered table like Contacts
  * and Lists: who each sends as, its server and security, Send test, and its
  * Edit, Bounces and complaints, and Delete actions across Amazon SES,
- * Mailgun, Mailtrap, Postmark, SendGrid, and SMTP. A connection that was just
+ * Mailgun, Postmark, SendGrid, and SMTP. A connection that was just
  * connected or saved opens its test by itself, as the next step.
  */
 export const ProvidersPage = ({

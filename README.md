@@ -6,21 +6,21 @@ It runs anywhere Docker runs, backed by Postgres and optional S3-compatible obje
 
 ## Status
 
-**v0.5.0** is Mailquilt's latest open-source release (Bun 1.5 runtime with dual JIT default and opt-in `-aot` single-binary Docker images, native `Bun.S3Client` and `pg-boss` `Bun.SQL` adapters, and full Phase 2 Core feature set). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.6.0** is Mailquilt's latest open-source release (native Mailgun, Postmark, and SendGrid sending providers, three-channel SMTP bounce/complaint feedback with IMAP polling and signed webhooks, MillionVerifier & Bouncer address verification, and streamlined self-host/hosted Compose overlays on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
-- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (163 operations).
+- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (180 operations).
 - Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments (including Event predicates), and Suppressions.
 - Switcher file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, listmonk, and standard CSV, plus built-in address checks (MX, throwaway domains, role addresses, signup typo hints) and optional BYO ZeroBounce, MillionVerifier, or Bouncer verification with 90-day result reuse.
-- Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus Amazon SES (with 1-click CloudFormation and SNS bounce/complaint webhooks) and SMTP (with one-click presets including Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, and Microsoft 365) Provider Connections.
+- Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus native Provider Connections for Amazon SES (1-click CloudFormation + SNS webhooks), Mailgun (US/EU + HMAC webhooks), Postmark (Broadcast/Transactional streams + webhooks), SendGrid (Email API v3 + ECDSA Event Webhooks), and SMTP (one-click presets including Cloudflare Email, Resend, Brevo, and Microsoft 365, synchronous `5xx` bounce classification, optional IMAP DSN/ARF bounce polling with VERP, and signed feedback webhooks).
 - Visual, MJML, and raw HTML Templates with S3-compatible image uploads.
 - Campaigns targeting Lists and Segments (with exclusions), duplication, immediate or time-zone scheduled sends, Sample-first sending and automatic bounce/complaint pause guardrails, pause/resume/cancel, unsubscribe and preference-center public pages, open/click tracking, delivery reports, and per-link click reporting.
 - Contact Events API (`evt_…`), Incoming Webhooks (`whk_…`) with HMAC presets (Typeform, Tally, Cal.com, Calendly, custom) and visual JSON-path mapping, priority Transactional Messages API (`trx_…`), and Core Automations (`aut_…`) with an acyclic visual flowchart builder, immutable versions, and Run reporting.
 - Priority `pg-boss` sending queues (`send-transactional`, `send-automation`, `send-campaign-scale`, `send-campaign`) with bounded 4-batch sliding-window Campaign dispatch, plus hosted-only Billing Accounts (`bac_…`), Creem billing, monthly send-volume metering, and GDPR DPA/subprocessor pages (completely bypassed when self-hosted).
 
-Next up in Phase 2b (post-launch expansion): Contact timelines, native Provider adapters (Resend, Postmark, Mailgun, SendGrid, Brevo), SMTP bounce-mailbox polling, outbound webhooks, public web archive, TypeScript SDK, and ecosystem plugins.
+Next up in Phase 2b (post-launch expansion): Contact timelines, additional native Provider adapters (Resend, Brevo), outbound webhooks, public web archive, TypeScript SDK, and ecosystem plugins.
 
 ## Run it with Docker
 
@@ -29,8 +29,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.5.0 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.5.0-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.6.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.6.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=
