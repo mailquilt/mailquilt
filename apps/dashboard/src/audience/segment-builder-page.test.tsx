@@ -168,7 +168,7 @@ describe("Segment builder pages", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "1 emailable (excludes suppressed, opted-out, unsubscribed, and pending-only)"
+        "1 emailable (subscribed to at least one list; excludes suppressed and opted-out)"
       )
     ).toBeDefined();
     expect(screen.getByText("1 of 25 rules (max depth 2)")).toBeDefined();
@@ -865,6 +865,121 @@ describe("Segment builder pages", () => {
 
     await waitFor(() => {
       expect(document.activeElement).toBe(eventNameInput);
+    });
+  });
+
+  it("focuses a non-empty invalid days rule when saving", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Invalid days check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Last opened" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Last opened" }));
+
+    const daysInput = screen.getByLabelText("Days");
+
+    fireEvent.change(daysInput, { target: { value: "4000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(daysInput.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(daysInput);
+    });
+  });
+
+  it("focuses an empty tag picker rule when saving", async () => {
+    server.use(...mockBuilderEndpoints());
+    server.use(
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Empty tag check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Tag" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Tag" }));
+
+    const tagPicker = screen.getByRole("button", { name: "Tag" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(tagPicker.dataset.invalid).toBe("");
+      expect(document.activeElement).toBe(tagPicker);
+    });
+  });
+
+  it("focuses an earlier invalid non-event rule before a later invalid event rule", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "DOM order check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Last opened" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Last opened" }));
+
+    const daysInput = screen.getByLabelText("Days");
+
+    fireEvent.change(daysInput, { target: { value: "4000" } });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("combobox", { name: "Search attribute" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+
+    const attributeButtons = screen.getAllByRole("button", {
+      name: "Attribute",
+    });
+
+    fireEvent.click(attributeButtons[1] ?? document.body);
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const eventNameInput = screen.getByLabelText("Event name");
+
+    fireEvent.change(eventNameInput, { target: { value: "Bad Event!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(daysInput.getAttribute("aria-invalid")).toBe("true");
+      expect(eventNameInput.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(daysInput);
     });
   });
 

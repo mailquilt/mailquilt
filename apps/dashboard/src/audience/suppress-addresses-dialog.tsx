@@ -113,8 +113,10 @@ export const SuppressAddressesDialog = ({
     };
   });
 
+  const overLimit = summary.total > MAX_SUPPRESSIONS_ADDED_AT_ONCE;
+
   const actionLabel =
-    summary.total === 0 || summary.invalid > 0
+    summary.total === 0 || summary.invalid > 0 || overLimit
       ? "Suppress addresses"
       : `Suppress ${countOfAddresses(summary.valid)}`;
 
@@ -183,6 +185,16 @@ export const SuppressAddressesDialog = ({
                     : ""}
                   {formatCount(summary.invalid)} invalid — fix invalid entries
                   before suppressing.
+                </p>
+              ) : null}
+              {summary.invalid === 0 && overLimit ? (
+                <p
+                  aria-live="polite"
+                  className="text-sm text-kumo-subtle tabular-nums"
+                >
+                  {formatCount(summary.total)} addresses entered — suppress up
+                  to {MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time, or import them
+                  from a CSV.
                 </p>
               ) : null}
             </div>

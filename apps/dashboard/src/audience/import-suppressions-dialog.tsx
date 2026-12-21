@@ -15,6 +15,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { SlotArt } from "../layout/empty-state.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { countOfAddresses, suppressedMessage } from "./addresses.ts";
 import { useRefreshSuppressions, useSuppressBatch } from "./audience-api.ts";
 import {
@@ -25,6 +26,8 @@ import {
 import type { ColumnAddresses, CsvFile } from "./csv-addresses.ts";
 import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatRows, formatSize } from "./format.ts";
+
+const DESKTOP = "(min-width: 640px)";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
@@ -307,9 +310,11 @@ export const ImportSuppressionsDialog = ({
   const refresh = useRefreshSuppressions(organization.id);
   const sendBatch = useSuppressBatch(organization.id);
   const toasts = useConfirmationToast();
+  const isDesktop = useMediaQuery(DESKTOP);
   const formId = useId();
   const columnLabelId = useId();
   const columnTriggerId = useId();
+  const dropzoneLabelId = useId();
   const dropzoneHintId = useId();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -489,6 +494,14 @@ export const ImportSuppressionsDialog = ({
   const body = () => {
     switch (step.kind) {
       case "choose": {
+        const dropzoneLabel = isDesktop
+          ? "Drop a CSV file here"
+          : "Tap to choose a CSV file";
+
+        const dropzoneHint = isDesktop
+          ? "or click to choose. Up to 10 MB."
+          : "Up to 10 MB.";
+
         return (
           <>
             {step.refused === undefined ? null : (
@@ -526,22 +539,21 @@ export const ImportSuppressionsDialog = ({
                 aria-hidden="true"
                 className="pointer-events-none size-7 text-kumo-subtle"
               />
-              <p className="pointer-events-none mt-3 text-base font-medium text-kumo-strong">
-                <span className="max-sm:hidden">Drop a CSV file here</span>
-                <span className="sm:hidden">Tap to choose a CSV file</span>
+              <p
+                className="pointer-events-none mt-3 text-base font-medium text-kumo-strong"
+                id={dropzoneLabelId}
+              >
+                {dropzoneLabel}
               </p>
               <p
                 className="pointer-events-none text-sm text-kumo-subtle"
                 id={dropzoneHintId}
               >
-                <span className="max-sm:hidden">
-                  or click to choose. Up to 10 MB.
-                </span>
-                <span className="sm:hidden">Up to 10 MB.</span>
+                {dropzoneHint}
               </p>
               <button
                 aria-describedby={dropzoneHintId}
-                aria-label="Drop a CSV file here"
+                aria-labelledby={dropzoneLabelId}
                 className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-kumo-focus"
                 onClick={() => picker.current?.click()}
                 type="button"

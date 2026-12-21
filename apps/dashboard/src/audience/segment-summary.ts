@@ -1211,7 +1211,11 @@ const compileEventRule = (rule: DraftRule) => {
   );
 };
 
-const compileDraftRule = (rule: DraftRule, context: SegmentContextData) => {
+/** Compiles a single editable draft rule into a `SegmentPredicate` or returns its validation error. */
+export const compileDraftRule = (
+  rule: DraftRule,
+  context: SegmentContextData
+) => {
   if (rule.attribute === "email") {
     const trimmed = rule.value.trim();
 

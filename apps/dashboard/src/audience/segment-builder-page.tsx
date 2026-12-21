@@ -60,6 +60,7 @@ import { formatCount, formatDay } from "./format.ts";
 import {
   buildAttributeOptions,
   compileDraftDefinition,
+  compileDraftRule,
   countDraftRules,
   defaultRuleForAttribute,
   definitionToDraft,
@@ -209,11 +210,13 @@ const saveSegmentFailureMessage = (error: Error) =>
 
 const PickerRuleValueControl = ({
   context,
+  invalid,
   kind,
   onChange,
   value,
 }: {
   context: SegmentContextData;
+  invalid: boolean;
   kind: "address_flag" | "list" | "tag" | "opted_out" | "boolean";
   onChange: (value: string) => void;
   value: string;
@@ -244,6 +247,7 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         emptyMessage="No matching lists"
+        invalid={invalid}
         itemPlural="lists"
         itemSingular="list"
         label="List"
@@ -265,6 +269,7 @@ const PickerRuleValueControl = ({
     return (
       <SearchablePicker
         emptyMessage="No matching tags"
+        invalid={invalid}
         itemPlural="tags"
         itemSingular="tag"
         label="Tag"
@@ -287,6 +292,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        invalid={invalid}
         label="Opt-out value"
         mode="single"
         onSelect={onChange}
@@ -306,6 +312,7 @@ const PickerRuleValueControl = ({
 
     return (
       <SearchablePicker
+        invalid={invalid}
         label="Address flag value"
         mode="single"
         onSelect={onChange}
@@ -324,6 +331,7 @@ const PickerRuleValueControl = ({
 
   return (
     <SearchablePicker
+      invalid={invalid}
       label="Boolean value"
       mode="single"
       onSelect={onChange}
@@ -338,10 +346,12 @@ const PickerRuleValueControl = ({
 
 const RuleValueControl = ({
   context,
+  invalid,
   onChange,
   rule,
 }: {
   context: SegmentContextData;
+  invalid: boolean;
   onChange: (value: string) => void;
   rule: DraftRule;
 }) => {
@@ -361,6 +371,7 @@ const RuleValueControl = ({
     return (
       <PickerRuleValueControl
         context={context}
+        invalid={invalid}
         kind={kind}
         onChange={onChange}
         value={rule.value}
@@ -368,12 +379,16 @@ const RuleValueControl = ({
     );
   }
 
+  const ariaInvalid = invalid || undefined;
+  const invalidRing = invalid ? " !ring-kumo-danger" : "";
+
   if (kind === "days") {
     return (
       <div className="flex items-center gap-2">
         <Input
+          aria-invalid={ariaInvalid}
           aria-label="Days"
-          className="h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+          className={`h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
           max={MAX_SEGMENT_RELATIVE_DAYS}
           min={1}
           onChange={(event) => onChange(event.target.value)}
@@ -391,8 +406,9 @@ const RuleValueControl = ({
   if (kind === "count" || kind === "number") {
     return (
       <Input
+        aria-invalid={ariaInvalid}
         aria-label="Value"
-        className="h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        className={`h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         min={kind === "count" ? 0 : undefined}
         onChange={(event) => onChange(event.target.value)}
         placeholder={kind === "count" ? "1" : "0"}
@@ -406,8 +422,9 @@ const RuleValueControl = ({
   if (kind === "date") {
     return (
       <Input
+        aria-invalid={ariaInvalid}
         aria-label="Date"
-        className="h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg"
+        className={`h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         onChange={(event) => onChange(event.target.value)}
         type="date"
         value={rule.value}
@@ -417,8 +434,9 @@ const RuleValueControl = ({
 
   return (
     <Input
+      aria-invalid={ariaInvalid}
       aria-label="Value"
-      className="h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg"
+      className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
       onChange={(event) => onChange(event.target.value)}
       placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
       type="text"
@@ -1108,10 +1126,23 @@ const RuleRow = ({
     );
   }
 
+  const ruleInvalid = showValidation && !compileDraftRule(rule, context).ok;
+
+  const isUnknownAttribute = rule.attribute.startsWith("field:")
+    ? !context.fields.some((field) => `field:${field.key}` === rule.attribute)
+    : !attributeOptions.some((option) => option.id === rule.attribute);
+
+  const hasValueControl =
+    valueInputKind(rule.attribute, rule.operator, context.fields) !== "none";
+
+  const attributeInvalid =
+    ruleInvalid && (isUnknownAttribute || !hasValueControl);
+
   return (
     <div className="relative flex flex-col items-stretch gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
       <SearchablePicker
         emptyMessage="No matching attributes"
+        invalid={attributeInvalid}
         itemPlural="attributes"
         itemSingular="attribute"
         label="Attribute"
@@ -1144,6 +1175,7 @@ const RuleRow = ({
 
       <RuleValueControl
         context={context}
+        invalid={ruleInvalid && !isUnknownAttribute}
         onChange={(value) => onChange({ ...rule, value })}
         rule={rule}
       />
@@ -1327,7 +1359,7 @@ const MatchingContactsCard = ({
   } else if (preview.isFetching && preview.data === undefined) {
     subtitle = "Evaluating…";
   } else if (preview.data !== undefined) {
-    subtitle = `${formatCount(preview.data.emailable)} emailable (excludes suppressed, opted-out, unsubscribed, and pending-only)`;
+    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
   }
 
   const body = () => {
@@ -1448,31 +1480,12 @@ const MatchingContactsCard = ({
   );
 };
 
-const focusFirstInvalidControl = (
-  form: HTMLFormElement,
-  nameInput: HTMLInputElement | null
-) => {
+const focusFirstInvalidControl = (form: HTMLFormElement) => {
   const firstInvalid = form.querySelector<HTMLElement>(
-    '[aria-invalid="true"]:not(:disabled)'
+    '[aria-invalid="true"]:not(:disabled), [data-invalid]:not(:disabled)'
   );
 
-  if (firstInvalid !== null) {
-    firstInvalid.focus();
-
-    return;
-  }
-
-  const ruleInputs = form.querySelectorAll<HTMLInputElement>(
-    "input:not(:disabled)"
-  );
-
-  for (const input of ruleInputs) {
-    if (input !== nameInput && input.value.trim() === "") {
-      input.focus();
-
-      return;
-    }
-  }
+  firstInvalid?.focus();
 };
 
 const SegmentBuilderView = ({
@@ -1521,7 +1534,7 @@ const SegmentBuilderView = ({
       return;
     }
 
-    focusFirstInvalidControl(formRef.current, nameInputRef.current);
+    focusFirstInvalidControl(formRef.current);
   }, [invalidSubmitCount]);
 
   const totalRules = countDraftRules(draft);

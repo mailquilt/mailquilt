@@ -76,27 +76,34 @@ describe(ImportSuppressionsDialog, () => {
   });
 
   it("keeps the CSV dropzone accessible on mobile viewports", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
-    );
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
 
-    renderWithOrganizations(
-      <ImportSuppressionsDialog
-        finalFocus={{ current: null }}
-        onOpenChange={() => {}}
-        open
-        organization={organization}
-      />
-    );
+    try {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+      );
 
-    const dropButton = await screen.findByRole("button", {
-      name: "Drop a CSV file here",
-    });
+      renderWithOrganizations(
+        <ImportSuppressionsDialog
+          finalFocus={{ current: null }}
+          onOpenChange={() => {}}
+          open
+          organization={organization}
+        />
+      );
 
-    const dropzone = dropButton.closest(".mq-dropzone");
+      const dropButton = await screen.findByRole("button", {
+        name: "Tap to choose a CSV file",
+      });
 
-    expect(dropzone).not.toBeNull();
-    expect(dropzone?.className).not.toContain("max-sm:hidden");
-    expect(screen.getByText("Tap to choose a CSV file")).toBeTruthy();
+      const dropzone = dropButton.closest(".mq-dropzone");
+
+      expect(dropzone).not.toBeNull();
+      expect(dropzone?.className).not.toContain("max-sm:hidden");
+      expect(screen.getByText("Tap to choose a CSV file")).toBeTruthy();
+      expect(screen.queryByText("Drop a CSV file here")).toBeNull();
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
   });
 });

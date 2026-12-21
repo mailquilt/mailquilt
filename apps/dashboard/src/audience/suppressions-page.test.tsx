@@ -411,7 +411,15 @@ describe("suppressions page", () => {
         ).join("\n"),
       },
     });
-    submitDialog("Suppress 251 addresses");
+    expect(
+      screen.getByText(
+        "251 addresses entered — suppress up to 250 at a time, or import them from a CSV."
+      )
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Suppress 251 addresses" })
+    ).toBeNull();
+    submitDialog("Suppress addresses");
 
     await expect(
       screen.findByText(
