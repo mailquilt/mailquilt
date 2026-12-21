@@ -29,7 +29,7 @@ const Bounces = () => {
 
   return (
     <BouncesPage
-      key={active.id}
+      key={`${active.id}:${providerConnectionId}`}
       organization={active}
       providerConnectionId={providerConnectionId}
     />

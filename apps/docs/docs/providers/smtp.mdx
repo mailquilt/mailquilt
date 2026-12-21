@@ -1,6 +1,6 @@
 ---
 title: Connect SMTP
-description: Connect Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare Email, Microsoft 365, or any custom SMTP relay to Mailquilt with STARTTLS/TLS verification and rate limiting.
+description: Connect a custom SMTP relay or self-hosted MTA to Mailquilt with STARTTLS/TLS verification, rate limiting, immediate 5xx bounce classification, IMAP bounce polling, and signed feedback webhooks.
 ---
 
 Mailquilt can send Campaigns through any standard SMTP server—either a hosted relay using Mailquilt's one-click presets or your own self-hosted mail transfer agent.
@@ -52,8 +52,10 @@ In **Providers → Connect a provider → SMTP**, click any preset to pre-fill i
 During Campaign delivery, Mailquilt distinguishes temporary SMTP deferrals from permanent refusals:
 
 - **Deferred (`4xx` replies or failed initial connection):** Mailquilt leaves the message queued and retries on the batch's next delivery with exponential backoff across up to 5 queue retries (roughly 15–23 minutes).
-- **Permanent recipient refusal (`5xx`):** Recorded as `failed` with the server's reply; Mailquilt continues sending to the remaining recipients in the batch.
+- **Permanent recipient refusal (`5xx`):** Recorded as `failed` with the server's reply; Mailquilt continues sending to the remaining recipients in the batch. Recognized recipient-level replies are classified as bounces immediately (`5.1.1`, `5.1.2`, `5.1.3`, `5.1.6`, and `5.1.10` as hard bounces; `5.2.2` and `5.3.1` as soft bounces; plus explicit allowlisted recipient-invalid or mailbox-full phrases on `550`/`551`/`552`/`553` when no enhanced status code is present). Policy, authentication, and relay refusals (`5.7.x` and ambiguous errors) stay plain `failed` so a sender or relay issue never suppresses valid subscribers.
 - **Server-level failure (TLS error, authentication failure, or dropped mid-send connection):** Fails the rest of the batch immediately so a broken server cannot stall the queue for minutes per recipient.
+
+Because a synchronous `5xx` rejection happens before the SMTP server accepts the message, it is not counted in `sent` (and never billed as an accepted send on hosted installs). It still records the bounce Suppression, updates Contact engagement, counts toward `bounced` (`delivered` is calculated as `sent - (bounced - syncBounced)` so it is never double-subtracted), and counts toward auto-pause using `sent + syncBounced` as the denominator.
 
 ## Local SMTP relays and SSRF protection
 
@@ -63,18 +65,179 @@ Every outbound SMTP connection passes through Mailquilt's `OutboundGuard`, which
 - On **self-hosted installs**, RFC 1918 private networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) and loopback addresses are **allowed by default** so you can connect to an internal relay or Mailpit. Set `BLOCK_PRIVATE_NETWORKS=true` in `.env` if you want to block internal network targets too.
 - On **hosted installs** (`MAILQUILT_HOSTED=true`), private networks and loopback addresses are always blocked.
 
-## Bounce handling on plain SMTP
+## Bounces, complaints, and metrics
 
-<Callout type="note" title="Send-only in P1">
-  Plain SMTP connections do not ingest bounces or complaints automatically in P1
-  (SMTP bounce-mailbox polling and native adapters with webhooks for Postmark,
-  Mailgun, Resend, SendGrid, and Brevo are planned for Phase 2).
+Plain SMTP works immediately for engagement tracking and synchronous bounce classification. To track delayed bounces and spam complaints—and unlock **Sample-first sending** and live async **Auto-pause**—configure either an **IMAP bounce mailbox** (Option 1) or a **signed feedback webhook** (Option 2).
+
+| Capability | Plain SMTP | With IMAP mailbox or feedback webhook |
+| --- | --- | --- |
+| Opens (`/t/o`), clicks (`/t/c`), per-link clicks, unsubscribes, Contact engagement | Yes | Yes |
+| Immediate synchronous SMTP `5xx` bounce classification & Suppression | Yes | Yes |
+| Delayed asynchronous bounces (DSN) | No | Yes |
+| Spam complaints (ARF / webhook) | No | Yes |
+| **Sample-first sending** & live async **Auto-pause** | No (`feedbackTracked: false`) | Yes (`feedbackTracked: true`) |
+
+<Callout type="warning" title="Using a hosted SMTP relay?">
+  Hosted SMTP relays—Amazon SES SMTP, Mailgun SMTP, Postmark SMTP, and SendGrid
+  SMTP—rewrite `Return-Path` to their own bounce domains, so IMAP bounce polling
+  will not catch their bounces. Use their native API connections ([Amazon
+  SES](/providers/amazon-ses), [Mailgun](/providers/mailgun),
+  [Postmark](/providers/postmark), or [SendGrid](/providers/sendgrid)) for
+  real-time webhooks and 1-click setup.
 </Callout>
 
-When sending through plain SMTP in P1:
+### Option 1: IMAP bounce mailbox polling
 
-- Export bounced or complained addresses from your SMTP provider periodically and import them on **Audience → Suppressions** (CSV upload runs client-side in batches of 250, or add them via `POST /api/organizations/:organizationId/suppressions`).
-- If you need automatic bounce and complaint Suppressions today, use [Amazon SES](/providers/amazon-ses).
+Best for self-hosted MTAs (Postfix, Stalwart, Mailcow, Exim, or custom relays) where you control `Return-Path` and can route bounce messages into a dedicated mailbox.
+
+<Steps>
+  <Step title="Open Bounces and complaints">
+    Go to **Deliverability → Providers**, open the **More (`…`)** menu on your
+    SMTP connection, and choose **Bounces and complaints**.
+  </Step>
+
+  <Step title="Configure IMAP server and credentials">
+    Enter the mailbox **Host**, **Port**, **Encryption** (`TLS`, `STARTTLS`, or
+    `None`), **Username**, **Password**, and **Folder** (defaults to `INBOX`).
+    Credentials are encrypted at rest and write-only.
+
+    Click **Verify mailbox** to confirm connectivity before saving. Mailquilt
+    connects through `OutboundGuard` with TLS 1.2 minimum, opens the folder
+    read-only with `EXAMINE`, and fetches messages with bounded `BODY.PEEK`—it
+    never marks messages as read, moves them, or deletes them.
+
+  </Step>
+
+  <Step title="Optional: Set a Return path and enable signed VERP">
+    To survive relays that strip custom headers or rewrite `Message-ID`, set a
+    **Return path** address and turn on **VERP**. Your mail server must support
+    plus-addressing (`local+<token>@domain`) and deliver those messages into the
+    polled IMAP folder.
+
+    When enabled, Mailquilt sets the SMTP `MAIL FROM` envelope sender to:
+
+    ```text
+    <local>+<keyVersion>-<target>-<hmacTag>@<domain>
+    ```
+
+    The token uses a compact lowercase HKDF-signed `smtp-verp` tag (80-bit
+    Crockford base32 HMAC bound to your Organization without exposing its ID),
+    keeping SPF aligned on your own domain.
+
+  </Step>
+</Steps>
+
+Once saved, Mailquilt polls the mailbox automatically:
+
+- **Schedule:** every **2 minutes** through `pg-boss` (`schedule-smtp-bounce-polls` / `poll-smtp-bounces`), capped at 1 MiB per parsed message.
+- **Manual check:** use **Check now** on **Bounces and complaints** (rate-limited to 10 requests per 10 minutes).
+- **Failure handling:** consecutive poll errors back off exponentially (up to 60 minutes) and email Organization owners after **3 consecutive failures**.
+
+#### What Mailquilt parses and how it correlates
+
+Mailquilt parses RFC 3464 DSN bounces (`multipart/report; report-type=delivery-status`) and RFC 5965 ARF complaints (`multipart/report; report-type=feedback-report`), ignoring `Auto-Submitted: auto-replied` out-of-office messages. Each report is correlated in order:
+
+1. **Signed VERP token** extracted from envelope recipient headers (`Delivered-To`, `X-Original-To`, `X-Envelope-To`, `Original-Recipient`, `To`, or ARF `Original-Mail-From`).
+2. **Automatic `X-Mailquilt-Feedback` header** (signed, IDs only—sent on Campaigns, Automations, Transactional Messages, and double opt-in confirmations).
+3. **Bracket-normalized `Message-ID`** from the embedded original message (or `Original-Message-ID` from a DSN block).
+
+Before recording any bounce or complaint, Mailquilt checks the report's recipient address (`Final-Recipient` for DSN; `Original-Rcpt-To` or embedded `To` for ARF) case-insensitively against the recorded send recipient. Mismatched addresses (such as forwarding or alias bounces) are ignored so they never suppress an unrelated Contact.
+
+<Callout type="note" title="About ISP complaint feedback loops (ARF)">
+  Receiving ARF spam complaints over IMAP generally requires a dedicated sending
+  IP and explicit enrollment in each mailbox provider's feedback loop (FBL)
+  program. Shared SMTP relays rarely forward FBL reports to customer mailboxes.
+</Callout>
+
+### Option 2: Signed feedback webhook (`POST /api/webhooks/smtp`)
+
+Use the signed feedback webhook when your MTA, bounce script (for example Postfix, Stalwart, Haraka, or Postal), or relay bridge can push parsed bounce and complaint events over HTTP. It works even when the SMTP connection has no login credentials (`credentials: null`).
+
+#### Setup endpoints
+
+Open **Providers → More (`…`) → Bounces and complaints** to copy your connection's notifications URL and save a signing secret, or use the API directly with an Organization owner or admin session (the bounce-mailbox and webhook setup endpoints are session-only and cannot be called with `mq_` API keys; saving or removing the secret requires a sign-in within the last 10 minutes):
+
+- **Get notifications URL:** `GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url`
+- **Save or rotate signing secret:** `PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret` with `{ "signingSecret": "<16-1000 printable ASCII chars>" }`
+- **Remove signing secret:** `DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret`
+
+The signing secret is stored write-only under row-bound AES-256-GCM encryption separately from SMTP login credentials.
+
+#### Request contract
+
+Every `POST` to your signed `/api/webhooks/smtp?token=…` URL must meet these rules:
+
+- **Headers:**
+  - `x-mailquilt-timestamp`: Unix timestamp in seconds (accepted within **±15 minutes** of server time).
+  - `x-mailquilt-signature`: HMAC-SHA-256 hex digest of `${timestamp}.${rawBody}` using your signing secret. Both `v1=<64-hex>` and bare `<64-hex>` are accepted.
+- **Body limit:** 256 KiB (`413` if exceeded).
+- **Batch size:** 1–100 events per request.
+- **Accepted JSON shapes:** a single event object, a top-level JSON array of events, or `{ "events": [ ... ] }`.
+- **Event fields:**
+  - `eventId` (required): unique string (1–256 chars, no CR/LF/NUL). Deduplicated per connection for **24 hours** (`smtp-webhook:<providerConnectionId>:<eventId>`).
+  - `kind` (required): `"hard-bounce"`, `"soft-bounce"`, or `"complaint"`.
+  - `recipient` (required): the bounced or complaining email address (verified case-insensitively against the recorded recipient).
+  - `feedbackToken` or `messageId` (at least one required): the `X-Mailquilt-Feedback` header value, the VERP token, or the sent `Message-ID`.
+- **Responses:** `200` accepted, `403` invalid/expired signature, malformed payload, or no secret configured, `404` unknown URL token, `413` body exceeds 256 KiB.
+
+#### Signing example
+
+```ts send-smtp-feedback.ts
+import { createHmac } from "node:crypto";
+
+const webhookUrl = process.env.MAILQUILT_SMTP_WEBHOOK_URL!;
+const signingSecret = process.env.MAILQUILT_SMTP_WEBHOOK_SECRET!;
+
+const rawBody = JSON.stringify({
+  events: [
+    {
+      eventId: "dsn-2026-0001",
+      kind: "hard-bounce",
+      recipient: "alex@example.com",
+      messageId: "<abc123@mail.example.com>",
+    },
+  ],
+});
+
+const timestamp = String(Math.floor(Date.now() / 1000));
+const signature = createHmac("sha256", signingSecret)
+  .update(`${timestamp}.${rawBody}`)
+  .digest("hex");
+
+const response = await fetch(webhookUrl, {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    "x-mailquilt-timestamp": timestamp,
+    "x-mailquilt-signature": `v1=${signature}`,
+  },
+  body: rawBody,
+});
+
+if (!response.ok) {
+  throw new Error(
+    `Webhook failed: ${response.status} ${await response.text()}`
+  );
+}
+```
+
+```bash curl-example.sh
+PAYLOAD='{"eventId":"dsn-2026-0001","kind":"hard-bounce","recipient":"alex@example.com","messageId":"<abc123@mail.example.com>"}'
+TIMESTAMP=$(date +%s)
+SIGNATURE=$(printf '%s.%s' "$TIMESTAMP" "$PAYLOAD" \
+  | openssl dgst -sha256 -hmac "$MAILQUILT_SMTP_WEBHOOK_SECRET" -hex \
+  | awk '{print $NF}')
+
+curl -i -X POST "$MAILQUILT_SMTP_WEBHOOK_URL" \
+  -H "content-type: application/json" \
+  -H "x-mailquilt-timestamp: $TIMESTAMP" \
+  -H "x-mailquilt-signature: v1=$SIGNATURE" \
+  -d "$PAYLOAD"
+```
+
+### Manual Suppression import fallback
+
+If you send through plain SMTP without an IMAP mailbox or feedback webhook, export bounced or complained addresses from your relay and import them on **Audience → Suppressions** (or add them via `POST /api/organizations/:organizationId/suppressions`).
 
 ## Next steps
 
@@ -88,7 +251,7 @@ When sending through plain SMTP in P1:
     Campaigns.
   </Card>
   <Card title="Amazon SES" href="/providers/amazon-ses" icon="cloud">
-    Want automatic bounce and complaint Suppressions? Connect Amazon SES with
-    SNS.
+    Using Amazon SES? Connect the native adapter for 1-click CloudFormation
+    setup and automatic SNS bounce and complaint webhooks.
   </Card>
 </CardGroup>

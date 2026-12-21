@@ -1,15 +1,17 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { BouncesPage } from "./bounces-page.tsx";
 
@@ -64,6 +66,68 @@ const POSTMARK_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/postmark-noti
 const POSTMARK_SETUP_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/setup`;
 
 const POSTMARK_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/postmark-webhooks/secret`;
+
+const SMTP_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/smtp-notifications-url`;
+
+const SMTP_BOUNCE_MAILBOX_URL = `${CONNECTIONS}/:providerConnectionId/smtp-bounce-mailbox`;
+
+const SMTP_BOUNCE_VERIFY_URL = `${SMTP_BOUNCE_MAILBOX_URL}/verify`;
+
+const SMTP_BOUNCE_POLL_URL = `${SMTP_BOUNCE_MAILBOX_URL}/poll`;
+
+const SMTP_WEBHOOK_SECRET_URL = `${CONNECTIONS}/:providerConnectionId/smtp-webhooks/signing-secret`;
+
+const SMTP_ADDRESS =
+  "https://mail.acme.example/api/webhooks/smtp?token=1.smtp.sig";
+
+const SMTP_MAILBOX_HEALTHY = {
+  consecutiveFailures: 0,
+  createdAt: "2026-12-20T09:00:00.000Z",
+  folder: "INBOX",
+  host: "imap.acme.example",
+  lastError: null,
+  lastPolledAt: null,
+  nextPollAt: null,
+  port: 993,
+  returnPath: "bounces@acme.example",
+  security: "tls",
+  updatedAt: "2026-12-20T09:00:00.000Z",
+  useVerp: true,
+};
+
+interface SmtpTestMailbox {
+  readonly consecutiveFailures: number;
+  readonly createdAt: string;
+  readonly folder: string;
+  readonly host: string;
+  readonly lastError: string | null;
+  readonly lastPolledAt: string | null;
+  readonly nextPollAt: string | null;
+  readonly port: number;
+  readonly returnPath: string | null;
+  readonly security: string;
+  readonly updatedAt: string;
+  readonly useVerp: boolean;
+}
+
+interface SmtpTestConnection {
+  readonly bounceMailbox: SmtpTestMailbox | null;
+  readonly createdAt: string;
+  readonly defaultForCampaigns: boolean;
+  readonly defaultForTransactional: boolean;
+  readonly emailsPerMinute: number | null;
+  readonly from: { readonly email: string; readonly name: string | null };
+  readonly id: string;
+  readonly name: string;
+  readonly provider: string;
+  readonly signsIn: boolean;
+  readonly smtp: {
+    readonly host: string;
+    readonly port: number;
+    readonly security: string;
+  };
+  readonly webhookConfigured: boolean;
+}
 
 const SENDGRID_ADDRESS_URL = `${CONNECTIONS}/:providerConnectionId/sendgrid-notifications-url`;
 
@@ -167,6 +231,59 @@ const renderBounces = (id: string) =>
     />
   );
 
+const MailboxSaveBody = Schema.Struct({
+  folder: Schema.String,
+  host: Schema.String,
+  port: Schema.Number,
+  returnPath: Schema.NullOr(Schema.String),
+  security: Schema.String,
+  useVerp: Schema.Boolean,
+});
+
+const decodeMailboxSaveBody = Schema.decodeUnknownSync(MailboxSaveBody);
+
+const SAVE_ERROR_STATUS = {
+  BillingAccountReadOnly: 403,
+  CredentialsRequired: 422,
+  RateLimited: 429,
+  RecentSignInRequired: 403,
+} as const;
+
+type SaveErrorPayload =
+  | { readonly _tag: "RecentSignInRequired" }
+  | { readonly _tag: "RateLimited"; readonly retryAfterSeconds: number }
+  | { readonly _tag: "CredentialsRequired" }
+  | { readonly _tag: "BillingAccountReadOnly" };
+
+const findPollingSummary = (expected: string) =>
+  screen.findByText(
+    (_content, element) =>
+      element?.getAttribute("aria-live") === "polite" &&
+      element.textContent === expected
+  );
+
+const SmtpConnectionSwitcher = ({
+  firstId,
+  secondId,
+}: {
+  firstId: string;
+  secondId: string;
+}) => {
+  const [selectedId, setSelectedId] = useState(firstId);
+
+  return (
+    <>
+      <button onClick={() => setSelectedId(secondId)} type="button">
+        Switch connection
+      </button>
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(selectedId)}
+      />
+    </>
+  );
+};
+
 describe("the steps for an SES connection's bounces and complaints", () => {
   it("gives the steps in the connection's Region, with its address hidden until shown", async () => {
     server.use(
@@ -265,29 +382,640 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     expect(document.body.textContent).not.toContain("Have SES report them");
   });
 
-  it("says an SMTP server has no such steps, without asking for an address", async () => {
-    let asked = false;
+  it("sets up, verifies, and saves an SMTP bounce mailbox with VERP gated on return path", async () => {
+    let savedConnection: SmtpTestConnection = POSTMARK;
+    let verifyCalls = 0;
+    let lastSavePayload: unknown;
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
-      http.get(ADDRESS_URL, () => {
-        asked = true;
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.post(SMTP_BOUNCE_VERIFY_URL, () => {
+        verifyCalls += 1;
 
-        return HttpResponse.json({ url: ADDRESS });
+        if (verifyCalls === 1) {
+          return HttpResponse.json(
+            {
+              _tag: "SendFailed",
+              detail: "IMAP authentication failed",
+              reason: "auth",
+            },
+            { status: 502 }
+          );
+        }
+
+        return HttpResponse.json({
+          folder: "INBOX",
+          messageCount: 3,
+          uidValidity: 42,
+        });
+      }),
+      http.put(SMTP_BOUNCE_MAILBOX_URL, async ({ request }) => {
+        lastSavePayload = await request.json();
+        savedConnection = {
+          ...savedConnection,
+          bounceMailbox: SMTP_MAILBOX_HEALTHY,
+        };
+
+        return HttpResponse.json(savedConnection);
       })
     );
     renderBounces(POSTMARK.id);
 
-    await screen.findByRole("heading", {
-      name: "This page is for Amazon SES, Mailgun, Postmark, and SendGrid connections",
+    await screen.findByText("No bounce mailbox configured");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up bounce mailbox" })
+    );
+
+    const verpSwitch = screen.getByRole("switch", {
+      name: "Unique bounce address per email (VERP)",
     });
 
-    expect(asked).toBeFalsy();
-    expect(document.body.textContent).toContain(
-      "SMTP servers don’t report bounces to Mailquilt yet"
+    expect(verpSwitch.hasAttribute("disabled")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "imap.acme.example" },
+    });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "bounces@acme.example" },
+    });
+    fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), {
+      target: { value: "super-secret-imap" },
+    });
+    fireEvent.change(screen.getByLabelText("Return path (optional)"), {
+      target: { value: "bounces@acme.example" },
+    });
+
+    expect(verpSwitch.hasAttribute("disabled")).toBeFalsy();
+    expect(document.body.textContent).toContain("bounces+<token>@acme.example");
+    fireEvent.click(verpSwitch);
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify mailbox" }));
+    await screen.findByText("IMAP authentication failed");
+
+    fireEvent.click(screen.getByRole("button", { name: "Verify mailbox" }));
+    await screen.findByText("Connected to INBOX (3 messages)");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save bounce mailbox" })
     );
-    expect(screen.queryByRole("link", { name: "Edit Postmark" })).toBeNull();
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+    expect(document.body.textContent).toContain("Not checked yet");
+    expect(lastSavePayload).toMatchObject({
+      folder: "INBOX",
+      host: "imap.acme.example",
+      port: 993,
+      returnPath: "bounces@acme.example",
+      security: "tls",
+      useVerp: true,
+    });
+  });
+
+  it("polls, edits (requiring new sign-in on host change), and removes a configured SMTP bounce mailbox", async () => {
+    let savedConnection: SmtpTestConnection = {
+      ...POSTMARK,
+      bounceMailbox: SMTP_MAILBOX_HEALTHY,
+    };
+
+    let pollCalls = 0;
+    let removeCalls = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.post(SMTP_BOUNCE_POLL_URL, () => {
+        pollCalls += 1;
+
+        return HttpResponse.json({
+          hasMore: true,
+          processed: 4,
+          recorded: 2,
+          skipped: 2,
+        });
+      }),
+      http.delete(SMTP_BOUNCE_MAILBOX_URL, () => {
+        removeCalls += 1;
+        savedConnection = {
+          ...savedConnection,
+          bounceMailbox: null,
+        };
+
+        return HttpResponse.json(savedConnection);
+      })
+    );
+    renderBounces(POSTMARK.id);
+
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    await screen.findByText("Checked INBOX");
+    expect(document.body.textContent).toContain(
+      "Recorded 2 events from 4 messages. More messages waiting."
+    );
+    expect(pollCalls).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+
+    const keepRadio = screen.getByRole("radio", {
+      name: /Keep the saved username and password/u,
+    });
+
+    expect(keepRadio.getAttribute("aria-checked")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "imap2.acme.example" },
+    });
+    expect(
+      screen
+        .getByRole("radio", { name: /Enter a new username and password/u })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove bounce mailbox" })
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Remove mailbox" }));
+    await screen.findByText("No bounce mailbox configured");
+    expect(removeCalls).toBe(1);
+  });
+
+  it("shows failing SMTP bounce mailbox error banner and failed checks badge", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json([
+          {
+            ...POSTMARK,
+            bounceMailbox: {
+              ...SMTP_MAILBOX_HEALTHY,
+              consecutiveFailures: 3,
+              lastError: "IMAP login rejected: invalid credentials",
+            },
+          },
+        ])
+      ),
+      http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
+    );
+    renderBounces(POSTMARK.id);
+
+    await screen.findByText("Bounce mailbox needs attention");
+    expect(screen.getByText("3 failed checks")).toBeTruthy();
+    expect(
+      screen.getByText("IMAP login rejected: invalid credentials")
+    ).toBeTruthy();
+  });
+
+  it("sets up, rotates, and removes an SMTP feedback webhook with address retry and validation", async () => {
+    let savedConnection = POSTMARK;
+    let shouldFailUrl = true;
+    let savedSecret: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () =>
+        shouldFailUrl
+          ? HttpResponse.error()
+          : HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.put(SMTP_WEBHOOK_SECRET_URL, async ({ request }) => {
+        savedSecret = await request.json();
+        savedConnection = { ...savedConnection, webhookConfigured: true };
+
+        return HttpResponse.json(savedConnection);
+      }),
+      http.delete(SMTP_WEBHOOK_SECRET_URL, () => {
+        savedConnection = { ...savedConnection, webhookConfigured: false };
+
+        return HttpResponse.json(savedConnection);
+      })
+    );
+    renderBounces(POSTMARK.id);
+
+    await screen.findByText("No feedback webhook configured");
+    fireEvent.click(screen.getByRole("button", { name: "Set up webhook" }));
+
+    const failed = await screen.findByRole("alert");
+
+    expect(failed.textContent).toContain("The address didn’t load.");
+    shouldFailUrl = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show the address" })
+    );
+    await expect(screen.findByText(SMTP_ADDRESS)).resolves.toBeTruthy();
+
+    fireEvent.change(
+      screen.getByLabelText("Signing secret", { selector: "input" }),
+      { target: { value: "too-short" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save signing secret" })
+    );
+    await screen.findByText("Use at least 16 characters.");
+
+    fireEvent.change(
+      screen.getByLabelText("Signing secret", { selector: "input" }),
+      { target: { value: "test-aaaa-aaaa-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save signing secret" })
+    );
+
+    await screen.findByText("Feedback webhook configured");
+    expect(savedSecret).toStrictEqual({
+      signingSecret: "test-aaaa-aaaa-aaaa",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Payload and signature format" })
+    );
+    await screen.findByText(/x-mailquilt-timestamp/u);
+    expect(document.body.textContent).toContain("x-mailquilt-signature");
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate secret" }));
+    fireEvent.change(
+      screen.getByLabelText("New signing secret", { selector: "input" }),
+      { target: { value: "test-bbbb-bbbb-bbbb" } }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save new secret" }));
+    await screen.findByText("Rotated webhook signing secret");
+    expect(savedSecret).toStrictEqual({
+      signingSecret: "test-bbbb-bbbb-bbbb",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove feedback webhook" })
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Remove secret" }));
+    await screen.findByText("No feedback webhook configured");
+  });
+
+  it("resets SMTP bounce form state and credentials when switching connections", async () => {
+    const secondConnection = {
+      ...POSTMARK,
+      id: "pcn_01h455vb4pex5vsknk084sn02z",
+      name: "Second SMTP",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json([POSTMARK, secondConnection])
+      ),
+      http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
+    );
+
+    renderWithOrganizations(
+      <SmtpConnectionSwitcher
+        firstId={POSTMARK.id}
+        secondId={secondConnection.id}
+      />
+    );
+
+    await screen.findByText("No bounce mailbox configured");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up bounce mailbox" })
+    );
+    fireEvent.change(screen.getByLabelText("Host"), {
+      target: { value: "imap-first.acme.example" },
+    });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "first@acme.example" },
+    });
+    fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), {
+      target: { value: "first-secret-pass" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch connection" }));
+
+    await screen.findByText("No bounce mailbox configured");
+    expect(screen.queryByLabelText("Host")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up bounce mailbox" })
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe("");
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Password", {
+        selector: "input",
+      }).value
+    ).toBe("");
+  });
+
+  it("moves focus into setup, edit, and rotate forms when opened", async () => {
+    let savedConnection: SmtpTestConnection = POSTMARK;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () => HttpResponse.json({ url: SMTP_ADDRESS }))
+    );
+
+    const queryClient = createTestQueryClient();
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />,
+      { queryClient }
+    );
+
+    await screen.findByText("No bounce mailbox configured");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Set up bounce mailbox" })
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Host"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set up webhook" }));
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Signing secret", { selector: "input" })
+    );
+
+    savedConnection = {
+      ...POSTMARK,
+      bounceMailbox: SMTP_MAILBOX_HEALTHY,
+      webhookConfigured: true,
+    };
+    await queryClient.invalidateQueries();
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Host"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Rotate secret" }));
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("New signing secret", { selector: "input" })
+    );
+  });
+
+  it("clears failed remove errors on cancel and failed check errors after saving edited mailbox", async () => {
+    let savedConnection: SmtpTestConnection = {
+      ...POSTMARK,
+      bounceMailbox: SMTP_MAILBOX_HEALTHY,
+      webhookConfigured: true,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.delete(SMTP_BOUNCE_MAILBOX_URL, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      ),
+      http.delete(SMTP_WEBHOOK_SECRET_URL, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      ),
+      http.post(SMTP_BOUNCE_POLL_URL, () =>
+        HttpResponse.json(
+          { _tag: "RateLimited", retryAfterSeconds: 45 },
+          { status: 429 }
+        )
+      ),
+      http.put(SMTP_BOUNCE_MAILBOX_URL, async ({ request }) => {
+        const body = decodeMailboxSaveBody(await request.json());
+
+        savedConnection = {
+          ...savedConnection,
+          bounceMailbox: {
+            ...SMTP_MAILBOX_HEALTHY,
+            folder: body.folder,
+            returnPath: body.returnPath,
+            useVerp: body.useVerp,
+          },
+        };
+
+        return HttpResponse.json(savedConnection);
+      })
+    );
+
+    renderBounces(POSTMARK.id);
+
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove bounce mailbox" })
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Remove mailbox" }));
+    await screen.findByText(
+      /Removing the bounce mailbox requires a sign-in within the last 10 minutes/u
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove bounce mailbox" })
+    );
+    await screen.findByRole("alertdialog");
+    expect(
+      screen.queryByText(
+        /Removing the bounce mailbox requires a sign-in within the last 10 minutes/u
+      )
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove feedback webhook" })
+    );
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Remove secret" }));
+    await screen.findByText(
+      /Removing the webhook signing secret requires a sign-in within the last 10 minutes/u
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove feedback webhook" })
+    );
+    await screen.findByRole("alertdialog");
+    expect(
+      screen.queryByText(
+        /Removing the webhook signing secret requires a sign-in within the last 10 minutes/u
+      )
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    await screen.findByText(/Wait 45 seconds/u);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+    fireEvent.change(screen.getByLabelText("Folder"), {
+      target: { value: "Bounces" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await findPollingSummary("Polling Bounces on imap.acme.example");
+    expect(screen.queryByText(/Wait 45 seconds/u)).toBeNull();
+  });
+
+  it("clears returnPath and omits credentials when editing folder with saved sign-in", async () => {
+    let savedConnection: SmtpTestConnection = {
+      ...POSTMARK,
+      bounceMailbox: SMTP_MAILBOX_HEALTHY,
+    };
+
+    let lastSavePayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([savedConnection])),
+      http.get(SMTP_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.put(SMTP_BOUNCE_MAILBOX_URL, async ({ request }) => {
+        const raw: unknown = await request.json();
+        const body = decodeMailboxSaveBody(raw);
+
+        lastSavePayload = raw;
+        savedConnection = {
+          ...savedConnection,
+          bounceMailbox: {
+            ...SMTP_MAILBOX_HEALTHY,
+            folder: body.folder,
+            returnPath: body.returnPath,
+            useVerp: body.useVerp,
+          },
+        };
+
+        return HttpResponse.json(savedConnection);
+      })
+    );
+
+    renderBounces(POSTMARK.id);
+
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+    fireEvent.change(screen.getByLabelText("Folder"), {
+      target: { value: "Bounces" },
+    });
+    fireEvent.change(screen.getByLabelText("Return path (optional)"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await findPollingSummary("Polling Bounces on imap.acme.example");
+    expect(lastSavePayload).toStrictEqual({
+      folder: "Bounces",
+      host: "imap.acme.example",
+      port: 993,
+      returnPath: null,
+      security: "tls",
+      useVerp: false,
+    });
+    expect(lastSavePayload).not.toHaveProperty("credentials");
+  });
+
+  it("renders specific banners for RecentSignInRequired, RateLimited, CredentialsRequired, and BillingAccountReadOnly", async () => {
+    let saveError: SaveErrorPayload = { _tag: "RecentSignInRequired" };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json([
+          { ...POSTMARK, bounceMailbox: SMTP_MAILBOX_HEALTHY },
+        ])
+      ),
+      http.get(SMTP_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SMTP_ADDRESS })
+      ),
+      http.put(SMTP_BOUNCE_MAILBOX_URL, () =>
+        HttpResponse.json(saveError, {
+          status: SAVE_ERROR_STATUS[saveError._tag],
+        })
+      )
+    );
+
+    renderBounces(POSTMARK.id);
+
+    await findPollingSummary("Polling INBOX on imap.acme.example");
+    fireEvent.click(screen.getByRole("button", { name: "Edit settings" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await expect(
+      screen.findByText(
+        /Saving the bounce mailbox requires a sign-in within the last 10 minutes/u
+      )
+    ).resolves.toBeTruthy();
+
+    saveError = { _tag: "RateLimited", retryAfterSeconds: 30 };
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await expect(screen.findByText(/Wait 30 seconds/u)).resolves.toBeTruthy();
+
+    saveError = { _tag: "CredentialsRequired" };
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await expect(
+      screen.findByText(
+        "Changing the host, port, or encryption requires entering the username and password again."
+      )
+    ).resolves.toBeTruthy();
+
+    saveError = { _tag: "BillingAccountReadOnly" };
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await expect(
+      screen.findByText(
+        "This organization is read-only. Pick a plan in Billing to manage the bounce mailbox."
+      )
+    ).resolves.toBeTruthy();
+  });
+
+  it("does not request the SMTP notifications address for a member", async () => {
+    let asked = 0;
+
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(SMTP_ADDRESS_URL, () => {
+        asked += 1;
+
+        return HttpResponse.json(
+          { _tag: "InsufficientRole", required: "admin" },
+          { status: 403 }
+        );
+      })
+    );
+
+    renderWithOrganizations(
+      <BouncesPage
+        organization={memberOrg}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Admin access required" });
+    expect(asked).toBe(0);
   });
 
   it("does not request the notifications address and shows no error banner for a member", async () => {

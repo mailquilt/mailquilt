@@ -1,6 +1,12 @@
 import type { CampaignReport } from "@repo/domain";
 import { CampaignIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +30,55 @@ import {
 } from "./test-campaigns.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const memberOrganization = Schema.decodeUnknownSync(Organization)({
+  ...ACME,
+  role: "member",
+});
+
+const SMTP_WITH_BOUNCE_MAILBOX = {
+  ...POSTMARK,
+  bounceMailbox: {
+    consecutiveFailures: 0,
+    createdAt: "2026-11-22T09:00:00.000Z",
+    folder: "INBOX",
+    host: "imap.example.com",
+    lastError: null,
+    lastPolledAt: null,
+    nextPollAt: null,
+    port: 993,
+    returnPath: null,
+    security: "tls",
+    updatedAt: "2026-11-22T09:00:00.000Z",
+    useVerp: false,
+  },
+  defaultForCampaigns: true,
+  id: "pcn_01h455vb4pex5vsknk084sn02t",
+  name: "SMTP (IMAP bounces)",
+};
+
+const SMTP_WITH_WEBHOOK = {
+  ...POSTMARK,
+  defaultForCampaigns: true,
+  id: "pcn_01h455vb4pex5vsknk084sn02w",
+  name: "SMTP (webhook)",
+  webhookConfigured: true,
+};
+
+const SENDGRID_CONNECTION = {
+  createdAt: "2026-11-22T09:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional: true,
+  emailsPerMinute: null,
+  from: { email: "news@acme.example", name: "Acme News" },
+  id: "pcn_01h455vb4pex5vsknk084sn02v",
+  name: "SendGrid",
+  provider: "sendgrid",
+  sendgrid: {
+    webhookConfigured: true,
+    webhookId: null,
+  },
+};
 
 const SES_CONNECTION = {
   createdAt: "2026-11-22T09:00:00.000Z",
@@ -155,7 +210,7 @@ describe("sample-first sending and auto-pause UI", () => {
     });
   });
 
-  it("disables Sample-first with explanation on SMTP", async () => {
+  it("disables Sample-first on plain SMTP with a new-tab setup link for admins", async () => {
     server.use(
       ...ready({
         connections: [POSTMARK],
@@ -170,12 +225,100 @@ describe("sample-first sending and auto-pause UI", () => {
       name: "Sample-first sending",
     });
 
+    const setupLink = screen.getByRole("link", {
+      name: /Set up bounce tracking/u,
+    });
+
     expect(smtpToggle.dataset.disabled).toBeDefined();
     expect(
       screen.getByText(
-        "Available on Amazon SES, Mailgun, Postmark, and SendGrid connections, which report bounce and complaint feedback."
+        /Set up a bounce mailbox or feedback webhook on Postmark to enable sample-first sending\./u
       )
     ).toBeDefined();
+    expect(setupLink.getAttribute("href")).toBe(
+      `/providers/${POSTMARK.id}/bounces`
+    );
+    expect(setupLink.getAttribute("target")).toBe("_blank");
+    expect(setupLink.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("disables Sample-first on plain SMTP without a setup link for non-admin members", async () => {
+    server.use(
+      ...ready({
+        connections: [POSTMARK],
+        lists: [IMPORTED_LIST],
+        recipients: 4800,
+      })
+    );
+
+    renderWithOrganizations(
+      <NewCampaignPage organization={memberOrganization} />
+    );
+
+    const memberToggle = await screen.findByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    expect(memberToggle.dataset.disabled).toBeDefined();
+    expect(
+      screen.getByText(
+        "Ask an organization admin or owner to set up a bounce mailbox or feedback webhook on Postmark to enable sample-first sending."
+      )
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: /Set up bounce tracking/u })
+    ).toBeNull();
+  });
+
+  it.each([
+    { connection: SMTP_WITH_BOUNCE_MAILBOX, label: "SMTP with bounce mailbox" },
+    { connection: SMTP_WITH_WEBHOOK, label: "SMTP with webhook" },
+    { connection: SENDGRID_CONNECTION, label: "SendGrid" },
+  ])("unlocks Sample-first on $label", async ({ connection }) => {
+    server.use(
+      ...ready({
+        connections: [connection],
+        lists: [IMPORTED_LIST],
+        recipients: 4800,
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const toggle = await screen.findByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true")
+    );
+    expect(toggle.dataset.disabled).toBeUndefined();
+  });
+
+  it("reflects active Sample-first sending in SendCampaignDialog for feedback-capable SMTP", async () => {
+    const sampleDraft = {
+      ...DRAFT,
+      listIds: [IMPORTED_LIST.id],
+      providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+      sampleFirst: true,
+    };
+
+    server.use(
+      ...ready({
+        connections: [SMTP_WITH_BOUNCE_MAILBOX],
+        lists: [IMPORTED_LIST],
+        recipients: 4800,
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(sampleDraft))
+    );
+
+    renderCampaign();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+
+    await expect(
+      screen.findByRole("dialog", { name: "Send 240-contact sample first?" })
+    ).resolves.toBeDefined();
   });
 
   it("shows calm auto-skip note and disables Sample-first below 200 recipients on SES", async () => {
@@ -467,4 +610,195 @@ describe("sample-first sending and auto-pause UI", () => {
 
     await expect(within(dialog).findByRole("alert")).resolves.toBeDefined();
   });
+
+  it.each([
+    {
+      bounced: 10,
+      delivered: 90,
+      expectedAttempted: "100 attempted sends",
+      expectedRate: "10.0%",
+      expectedSampleAttempted: "100 attempted sample sends",
+      hardBounced: 10,
+      label: "mixed accepted and sync-bounced sends (90 sent + 10 sync)",
+      sent: 90,
+    },
+    {
+      bounced: 100,
+      delivered: 0,
+      expectedAttempted: "100 attempted sends",
+      expectedRate: "100.0%",
+      expectedSampleAttempted: "100 attempted sample sends",
+      hardBounced: 100,
+      label: "all-sync-bounced sends (0 sent + 100 sync)",
+      sent: 0,
+    },
+  ])(
+    "uses sent + syncBounced for hard-bounce rates on $label",
+    async ({
+      bounced,
+      delivered,
+      expectedAttempted,
+      expectedRate,
+      expectedSampleAttempted,
+      hardBounced,
+      sent,
+    }) => {
+      const evaluateAt = new Date(Date.now() + 18 * 60 * 1000).toISOString();
+
+      const reportBody = makeReport({
+        bounced,
+        complained: 0,
+        delivered,
+        failed: bounced,
+        hardBounced,
+        sent,
+      });
+
+      const holding = {
+        ...SENDING,
+        listIds: [IMPORTED_LIST.id],
+        providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+        recipients: { failed: bounced, sent, total: 4800 },
+        sampleEvaluateAt: evaluateAt,
+        sampleEvaluatedAt: null,
+        sampleFirst: true,
+        sampleSize: 240,
+        status: "sending",
+      };
+
+      server.use(
+        ...ready({
+          connections: [SMTP_WITH_BOUNCE_MAILBOX],
+          lists: [IMPORTED_LIST],
+          recipients: 4800,
+        }),
+        http.get(CAMPAIGN, () => HttpResponse.json(holding)),
+        http.get(REPORT_URL, () => HttpResponse.json(reportBody))
+      );
+
+      renderCampaign();
+
+      const sampleCard = await screen.findByRole("region", {
+        name: "Sample-first check in progress",
+      });
+
+      await waitFor(() =>
+        expect(sampleCard.textContent).toContain(`${expectedRate} hard bounces`)
+      );
+      cleanup();
+
+      const sampleFailed = {
+        ...SENDING,
+        listIds: [IMPORTED_LIST.id],
+        pauseDetail: `5% sample hard-bounce rate reached ${expectedRate}.`,
+        pauseReason: "sample-failed",
+        providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+        recipients: { failed: bounced, sent, total: 4800 },
+        sampleEvaluateAt: "2026-12-10T12:30:00.000Z",
+        sampleEvaluatedAt: "2026-12-10T12:30:01.000Z",
+        sampleFirst: true,
+        sampleSize: 240,
+        status: "paused",
+      };
+
+      server.use(
+        ...ready({
+          connections: [SMTP_WITH_BOUNCE_MAILBOX],
+          lists: [IMPORTED_LIST],
+          recipients: 4800,
+        }),
+        http.get(CAMPAIGN, () => HttpResponse.json(sampleFailed)),
+        http.get(REPORT_URL, () => HttpResponse.json(reportBody))
+      );
+
+      renderCampaign();
+
+      await expect(
+        screen.findByText(
+          `Paused after 5% sample check: hard-bounce rate reached ${expectedRate} (limit: 5%)`
+        )
+      ).resolves.toBeDefined();
+
+      const healthStrip = screen.getByRole("region", {
+        name: "Delivery health summary",
+      });
+
+      const hardBounceValue = within(healthStrip).getByText(
+        `${hardBounced} (${expectedRate})`
+      );
+
+      expect({
+        hasDangerClass: hardBounceValue.className.includes("text-kumo-danger"),
+        hasSampleCopy:
+          screen.queryByText(
+            new RegExp(
+              `${hardBounced} of ${expectedSampleAttempted} hard-bounced`,
+              "u"
+            )
+          ) !== null,
+        hasZeroRate: (hardBounceValue.textContent ?? "").includes("(0.0%)"),
+      }).toStrictEqual({
+        hasDangerClass: true,
+        hasSampleCopy: true,
+        hasZeroRate: false,
+      });
+      cleanup();
+
+      const hardBouncePaused = {
+        ...SENDING,
+        listIds: [IMPORTED_LIST.id],
+        pauseDetail: `Hard-bounce rate reached ${expectedRate}.`,
+        pauseReason: "hard-bounce-rate",
+        providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+        recipients: { failed: bounced, sent, total: 4800 },
+        status: "paused",
+      };
+
+      server.use(
+        ...ready({
+          connections: [SMTP_WITH_BOUNCE_MAILBOX],
+          lists: [IMPORTED_LIST],
+          recipients: 4800,
+        }),
+        http.get(CAMPAIGN, () => HttpResponse.json(hardBouncePaused)),
+        http.get(REPORT_URL, () => HttpResponse.json(reportBody))
+      );
+
+      renderCampaign();
+
+      await expect(
+        screen.findByText(
+          `Paused automatically: hard-bounce rate reached ${expectedRate} (limit: 5%)`
+        )
+      ).resolves.toBeDefined();
+
+      fireEvent.click(screen.getByRole("button", { name: "Resume sending" }));
+
+      const dialog = await screen.findByRole("alertdialog", {
+        name: "Resume despite high hard-bounce rate?",
+      });
+
+      expect({
+        dialogHasCount: (dialog.textContent ?? "").includes(
+          `(${hardBounced} of ${expectedAttempted})`
+        ),
+        dialogHasRate: (dialog.textContent ?? "").includes(
+          `${expectedRate} hard bounces`
+        ),
+        dialogHasZeroSent: (dialog.textContent ?? "").includes("of 0 sent"),
+        hasBannerCopy:
+          screen.queryByText(
+            new RegExp(
+              `${hardBounced} hard bounces arrived across ${expectedAttempted}`,
+              "u"
+            )
+          ) !== null,
+      }).toStrictEqual({
+        dialogHasCount: true,
+        dialogHasRate: true,
+        dialogHasZeroSent: false,
+        hasBannerCopy: true,
+      });
+    }
+  );
 });

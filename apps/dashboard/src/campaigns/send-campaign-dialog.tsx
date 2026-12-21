@@ -114,8 +114,8 @@ export const SendCampaignDialog = ({
   campaign,
   connectionName,
   count,
+  feedbackCapable = false,
   finalFocus,
-  isSes = false,
   lists,
   onExited,
   onOpenChange,
@@ -129,9 +129,9 @@ export const SendCampaignDialog = ({
   connectionName: string;
   /** How many it goes to now; undefined when it couldn't be counted. */
   count: number | undefined;
+  /** True when the Campaign's Provider Connection reports bounce and complaint feedback. */
+  feedbackCapable?: boolean;
   finalFocus: React.RefObject<HTMLElement | null>;
-  /** True when the Campaign's Provider Connection is Amazon SES. */
-  isSes?: boolean;
   lists: readonly List[];
   onExited: () => void;
   onOpenChange: (open: boolean) => void;
@@ -147,7 +147,7 @@ export const SendCampaignDialog = ({
   const failure = send.error;
 
   const sampleSize =
-    campaign.sampleFirst && isSes && count !== undefined
+    campaign.sampleFirst && feedbackCapable && count !== undefined
       ? computeSampleSize(count)
       : null;
 

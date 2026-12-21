@@ -10,6 +10,8 @@ import type {
   Sender,
   SendGridCredentials,
   SesCredentials,
+  SmtpBounceMailboxInput,
+  SmtpBounceMailboxVerifyInput,
   SmtpCredentials,
   SmtpServer,
 } from "@repo/domain";
@@ -807,5 +809,161 @@ export const useSaveSendGridPublicKey = (
           connection.id === saved.id ? saved : connection
         )
       ),
+  });
+};
+
+/** The permanent signed webhook URL for an SMTP Provider Connection. */
+export const useSmtpNotificationsUrl = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId,
+  { enabled = true }: { readonly enabled?: boolean } = {}
+) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.providerConnections.smtpNotificationsUrl({
+            params: { organizationId, providerConnectionId },
+          }),
+        signal
+      ),
+    queryKey: [
+      ...connectionsKey(organizationId),
+      providerConnectionId,
+      "smtp-notifications-url",
+    ],
+    retry: retryUnlessSignedOut,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** Saves or rotates the HMAC-SHA256 signing secret for an SMTP feedback webhook. */
+export const useSaveSmtpWebhookSecret = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (signingSecret: Redacted.Redacted<string>) =>
+      callApi((client) =>
+        client.providerConnections.saveSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: { signingSecret },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Removes the HMAC-SHA256 signing secret from an SMTP feedback webhook. */
+export const useRemoveSmtpWebhookSecret = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.removeSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Verifies IMAP connectivity for an SMTP bounce mailbox before saving. */
+export const useVerifySmtpBounceMailbox = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) =>
+  useMutation({
+    mutationFn: (payload: typeof SmtpBounceMailboxVerifyInput.Type) =>
+      callApi((client) =>
+        client.providerConnections.verifySmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload,
+        })
+      ),
+  });
+
+/** Creates or updates an SMTP connection's IMAP bounce mailbox settings. */
+export const useSaveSmtpBounceMailbox = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (payload: typeof SmtpBounceMailboxInput.Type) =>
+      callApi((client) =>
+        client.providerConnections.saveSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload,
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Removes an SMTP connection's IMAP bounce mailbox and saved credentials. */
+export const useRemoveSmtpBounceMailbox = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.removeSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (saved) =>
+      changeConnections((connections) =>
+        connections.map((connection) =>
+          connection.id === saved.id ? saved : connection
+        )
+      ),
+  });
+};
+
+/** Triggers an immediate poll of an SMTP connection's IMAP bounce mailbox. */
+export const usePollSmtpBounceMailbox = (
+  organizationId: OrganizationId,
+  providerConnectionId: ProviderConnectionId
+) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.providerConnections.pollSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: connectionsKey(organizationId),
+      });
+    },
   });
 };

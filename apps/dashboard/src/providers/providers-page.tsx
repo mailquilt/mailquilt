@@ -1,5 +1,4 @@
 import { Badge, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
-import { isFeedbackCapableProvider } from "@repo/domain";
 import type {
   Organization,
   ProviderConnection,
@@ -234,7 +233,7 @@ const ConnectionActions = ({
                 weight="bold"
               />
             </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+            <DropdownMenu.Content align="end" className="min-w-56 rounded-xl">
               {canMakeDefault ? (
                 <DropdownMenu.Item
                   disabled={makeDefault.isPending}
@@ -244,14 +243,12 @@ const ConnectionActions = ({
                   Make default for new Campaigns
                 </DropdownMenu.Item>
               ) : null}
-              {isFeedbackCapableProvider(connection.provider) ? (
-                <DropdownMenu.Item
-                  href={`/providers/${connection.id}/bounces`}
-                  icon={EnvelopeBlockIcon}
-                >
-                  Bounces and complaints
-                </DropdownMenu.Item>
-              ) : null}
+              <DropdownMenu.Item
+                href={`/providers/${connection.id}/bounces`}
+                icon={EnvelopeBlockIcon}
+              >
+                Bounces and complaints
+              </DropdownMenu.Item>
               <DropdownMenu.Item
                 href={`/providers/${connection.id}/edit`}
                 icon={PencilSimpleIcon}
@@ -303,34 +300,85 @@ const ConnectionBadges = ({
     <Badge variant="secondary">Default</Badge>
   ) : null;
 
+const smtpFeedbackSummary = (connection: ProviderConnection) => {
+  if (connection.provider !== "smtp") {
+    return null;
+  }
+
+  const mailbox = connection.bounceMailbox;
+
+  if (mailbox !== null && mailbox.consecutiveFailures > 0) {
+    return {
+      danger: true,
+      label: "Bounce mailbox check failing",
+    };
+  }
+
+  if (mailbox !== null && connection.webhookConfigured) {
+    return {
+      danger: false,
+      label: "Bounce mailbox and webhook",
+    };
+  }
+
+  if (mailbox !== null) {
+    return {
+      danger: false,
+      label: "Bounce mailbox",
+    };
+  }
+
+  if (connection.webhookConfigured) {
+    return {
+      danger: false,
+      label: "Feedback webhook",
+    };
+  }
+
+  return null;
+};
+
 const helper = createColumnHelper<typeof features, ConnectionRow>();
 
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.connection.name, {
-    cell: ({ row }) => (
-      <span className="flex items-center gap-3 py-2 max-sm:py-0">
-        <span
-          aria-hidden="true"
-          className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--mq-block-ink) text-kumo-inverse max-sm:hidden"
-        >
-          <EnvelopeSimpleIcon className="size-4" />
-        </span>
-        <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium wrap-anywhere text-kumo-strong">
-              {row.original.connection.name}
-            </span>
-            <ConnectionBadges connection={row.original.connection} />
+    cell: ({ row }) => {
+      const feedback = smtpFeedbackSummary(row.original.connection);
+
+      return (
+        <span className="flex items-center gap-3 py-2 max-sm:py-0">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--mq-block-ink) text-kumo-inverse max-sm:hidden"
+          >
+            <EnvelopeSimpleIcon className="size-4" />
           </span>
-          <span className="block text-sm text-kumo-subtle">
-            {PROVIDER_NAME[row.original.connection.provider]}, connected{" "}
-            <span className="whitespace-nowrap">
-              {formatDay(row.original.connection.createdAt)}
+          <span className="min-w-0">
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium wrap-anywhere text-kumo-strong">
+                {row.original.connection.name}
+              </span>
+              <ConnectionBadges connection={row.original.connection} />
             </span>
+            <span className="block text-sm text-kumo-subtle">
+              {PROVIDER_NAME[row.original.connection.provider]}, connected{" "}
+              <span className="whitespace-nowrap">
+                {formatDay(row.original.connection.createdAt)}
+              </span>
+            </span>
+            {feedback === null ? null : (
+              <span
+                className={`block text-sm ${
+                  feedback.danger ? "text-kumo-danger" : "text-kumo-subtle"
+                }`}
+              >
+                {feedback.label}
+              </span>
+            )}
           </span>
         </span>
-      </span>
-    ),
+      );
+    },
     header: "Name",
     id: "name",
   }),
@@ -445,9 +493,9 @@ const ConnectionsTable = ({ rows }: { rows: readonly ConnectionRow[] }) => {
 /**
  * The Organization's Provider Connections, in a bordered table like Contacts
  * and Lists: who each sends as, its server and security, Send test, and its
- * Edit and Delete, and for SES the steps that bring its bounces and
- * complaints to Mailquilt. A connection that was just connected or saved opens its test by
- * itself, as the next step.
+ * Edit, Bounces and complaints, and Delete actions across Amazon SES,
+ * Mailgun, Mailtrap, Postmark, SendGrid, and SMTP. A connection that was just
+ * connected or saved opens its test by itself, as the next step.
  */
 export const ProvidersPage = ({
   justConnected,

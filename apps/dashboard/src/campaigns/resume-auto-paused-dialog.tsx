@@ -17,6 +17,7 @@ import { formatCount } from "../audience/format.ts";
 import { domainOf } from "../domains/dns-records.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { stillToSend } from "./campaign-progress.tsx";
+import { bounceDenominatorOf } from "./campaign-report.tsx";
 import { useResumeCampaign } from "./campaigns-api.ts";
 import { movedOn } from "./cancel-campaign-dialog.tsx";
 import { dnsProblemOf } from "./send-campaign-dialog.tsx";
@@ -28,6 +29,7 @@ const dialogCopyFor = (
 ) => {
   const remaining = stillToSend(campaign);
   const sent = report?.sent ?? campaign.recipients.sent;
+  const bounceDenominator = bounceDenominatorOf(report, sent);
   const complained = report?.complained ?? 0;
   const hardBounced = report?.hardBounced ?? 0;
 
@@ -41,10 +43,15 @@ const dialogCopyFor = (
   }
 
   if (reason === "hard-bounce-rate") {
-    const rate = formatHardBounceRate(hardBounced, sent);
+    const rate = formatHardBounceRate(hardBounced, bounceDenominator);
+
+    const counted =
+      bounceDenominator === sent
+        ? `${formatCount(sent)} sent`
+        : `${formatCount(bounceDenominator)} attempted sends`;
 
     return {
-      description: `This campaign paused after hitting ${rate} hard bounces (${formatCount(hardBounced)} of ${formatCount(sent)} sent), above the 5% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      description: `This campaign paused after hitting ${rate} hard bounces (${formatCount(hardBounced)} of ${counted}), above the 5% limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
       title: "Resume despite high hard-bounce rate?",
     };
   }

@@ -4,7 +4,7 @@ import {
   formatComplaintRate,
   formatHardBounceRate,
   isAutoPauseReason,
-  isFeedbackCapableProvider,
+  isFeedbackCapableConnection,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
@@ -78,6 +78,7 @@ import {
 } from "./campaign-preview.tsx";
 import { CampaignProgress, stillToSend } from "./campaign-progress.tsx";
 import {
+  bounceDenominatorOf,
   CampaignHealthStrip,
   CampaignReportSection,
 } from "./campaign-report.tsx";
@@ -1255,6 +1256,52 @@ const MoreCampaignActions = ({
   </DropdownMenu>
 );
 
+const sampleFailedBannerCopy = ({
+  bounceDenominator,
+  complained,
+  hardBounced,
+  pauseDetail,
+  remaining,
+  sent,
+}: {
+  readonly bounceDenominator: number;
+  readonly complained: number;
+  readonly hardBounced: number;
+  readonly pauseDetail: string | null;
+  readonly remaining: number;
+  readonly sent: number;
+}) => {
+  const remainingWords = remaining === 1 ? "contact was" : "contacts were";
+
+  if (exceedsComplaintRateLimit(complained, sent)) {
+    const rate = formatComplaintRate(complained, sent);
+
+    return {
+      description: `${formatCount(complained)} of ${formatCount(sent)} sample recipients complained during the 30-minute check. The remaining ${formatCount(remaining)} ${remainingWords} never sent. Organization owners were notified.`,
+      title: `Paused after 5% sample check: complaint rate reached ${rate} (limit: 0.2%)`,
+    };
+  }
+
+  if (bounceDenominator > 0) {
+    const rate = formatHardBounceRate(hardBounced, bounceDenominator);
+
+    const sampleScope =
+      bounceDenominator === sent
+        ? `${formatCount(sent)} sample recipients`
+        : `${formatCount(bounceDenominator)} attempted sample sends`;
+
+    return {
+      description: `${formatCount(hardBounced)} of ${sampleScope} hard-bounced during the 30-minute check. The remaining ${formatCount(remaining)} ${remainingWords} never sent. Organization owners were notified.`,
+      title: `Paused after 5% sample check: hard-bounce rate reached ${rate} (limit: 5%)`,
+    };
+  }
+
+  return {
+    description: `${pauseDetail ?? "The 5% sample did not pass deliverability checks."} The remaining ${formatCount(remaining)} ${remainingWords} never sent. Organization owners were notified.`,
+    title: "Paused after 5% sample check",
+  };
+};
+
 const autoPauseBannerCopy = (
   reason: AutoPauseReason,
   campaign: Campaign,
@@ -1262,6 +1309,7 @@ const autoPauseBannerCopy = (
 ) => {
   const remaining = stillToSend(campaign);
   const sent = report?.sent ?? campaign.recipients.sent;
+  const bounceDenominator = bounceDenominatorOf(report, sent);
   const complained = report?.complained ?? 0;
   const hardBounced = report?.hardBounced ?? 0;
 
@@ -1275,38 +1323,27 @@ const autoPauseBannerCopy = (
   }
 
   if (reason === "hard-bounce-rate") {
-    const rate = formatHardBounceRate(hardBounced, sent);
+    const rate = formatHardBounceRate(hardBounced, bounceDenominator);
+
+    const across =
+      bounceDenominator === sent
+        ? `${formatCount(sent)} sent emails`
+        : `${formatCount(bounceDenominator)} attempted sends`;
 
     return {
-      description: `${formatCount(hardBounced)} hard ${hardBounced === 1 ? "bounce" : "bounces"} arrived across ${formatCount(sent)} sent emails. Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+      description: `${formatCount(hardBounced)} hard ${hardBounced === 1 ? "bounce" : "bounces"} arrived across ${across}. Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
       title: `Paused automatically: hard-bounce rate reached ${rate} (limit: 5%)`,
     };
   }
 
-  const complaintFailed = exceedsComplaintRateLimit(complained, sent);
-
-  if (complaintFailed) {
-    const rate = formatComplaintRate(complained, sent);
-
-    return {
-      description: `${formatCount(complained)} of ${formatCount(sent)} sample recipients complained during the 30-minute check. The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
-      title: `Paused after 5% sample check: complaint rate reached ${rate} (limit: 0.2%)`,
-    };
-  }
-
-  if (sent > 0) {
-    const rate = formatHardBounceRate(hardBounced, sent);
-
-    return {
-      description: `${formatCount(hardBounced)} of ${formatCount(sent)} sample recipients hard-bounced during the 30-minute check. The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
-      title: `Paused after 5% sample check: hard-bounce rate reached ${rate} (limit: 5%)`,
-    };
-  }
-
-  return {
-    description: `${campaign.pauseDetail ?? "The 5% sample did not pass deliverability checks."} The remaining ${formatCount(remaining)} ${remaining === 1 ? "contact was" : "contacts were"} never sent. Organization owners were notified.`,
-    title: "Paused after 5% sample check",
-  };
+  return sampleFailedBannerCopy({
+    bounceDenominator,
+    complained,
+    hardBounced,
+    pauseDetail: campaign.pauseDetail,
+    remaining,
+    sent,
+  });
 };
 
 const AutoPauseBanner = ({
@@ -1585,8 +1622,8 @@ const CampaignView = ({
 
   const connectionName = connection?.name ?? "the provider";
 
-  const isSesConnection =
-    connection !== undefined && isFeedbackCapableProvider(connection.provider);
+  const feedbackCapable =
+    connection !== undefined && isFeedbackCapableConnection(connection);
 
   const inSampleCheck =
     campaign.status === "sending" &&
@@ -1902,6 +1939,8 @@ const CampaignView = ({
         ) : null}
         <CampaignReportSection
           campaign={campaign}
+          canManage={canManage}
+          connection={connection}
           organizationId={organization.id}
         />
         <div
@@ -1962,8 +2001,8 @@ const CampaignView = ({
         campaign={campaign}
         connectionName={connectionName}
         count={counted}
+        feedbackCapable={feedbackCapable}
         finalFocus={returnFocus}
-        isSes={isSesConnection}
         key={sending.key}
         lists={lists}
         onExited={sending.handleExited}

@@ -201,7 +201,7 @@ Shipped after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted 
 **Sending**
 
 - Native Provider adapters with bounce and complaint webhooks: Resend, Postmark, Mailgun, SendGrid, Brevo and more
-- Bounce-mailbox polling for plain SMTP
+- Bounce-mailbox polling for plain SMTP _(shipped: sync `5xx` bounce classification, IMAP DSN/ARF polling with opt-in VERP, and signed `POST /api/webhooks/smtp`; [ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md))_
 - Custom domains for public pages (beyond Tracking Domains)
 - Readiness check against the Gmail, Yahoo and Microsoft sender rules before sending
 - Automatic UTM tagging; resend to non-openers

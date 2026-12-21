@@ -12,7 +12,7 @@ import {
   computeSampleSize,
   ExcludedListIds,
   ExcludedSegmentIds,
-  isFeedbackCapableProvider,
+  isFeedbackCapableConnection,
   ListIdSchema,
   MailAddress,
   campaignHtmlBytes,
@@ -45,6 +45,7 @@ import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -185,12 +186,14 @@ const formatImportedAgo = (at: DateTime.Utc) => {
 };
 
 const sampleFirstDescription = ({
+  canManage,
   connection,
   effectiveChecked,
   importedLists,
   recipientCount,
   tooSmall,
 }: {
+  readonly canManage: boolean;
   readonly connection: ProviderConnection | undefined;
   readonly effectiveChecked: boolean;
   readonly importedLists: readonly List[];
@@ -198,11 +201,33 @@ const sampleFirstDescription = ({
   readonly tooSmall: boolean;
 }) => {
   if (connection === undefined) {
-    return "Choose an Amazon SES, Mailgun, Postmark, or SendGrid connection to enable sample-first sending.";
+    return "Choose a connection that reports bounces and complaints to enable sample-first sending.";
   }
 
-  if (!isFeedbackCapableProvider(connection.provider)) {
-    return "Available on Amazon SES, Mailgun, Postmark, and SendGrid connections, which report bounce and complaint feedback.";
+  if (!isFeedbackCapableConnection(connection)) {
+    if (canManage) {
+      return (
+        <>
+          Set up a bounce mailbox or feedback webhook on {connection.name} to
+          enable sample-first sending.{" "}
+          <a
+            className="hover:decoration-kumo-strong inline-flex items-center gap-1 rounded-sm font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            href={`/providers/${connection.id}/bounces`}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Set up bounce tracking
+            <ArrowSquareOutIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0"
+            />
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </>
+      );
+    }
+
+    return `Ask an organization admin or owner to set up a bounce mailbox or feedback webhook on ${connection.name} to enable sample-first sending.`;
   }
 
   if (tooSmall && recipientCount !== undefined) {
@@ -281,7 +306,7 @@ const defaultsFor = (
 
   const defaultSampleFirst =
     connection !== undefined &&
-    isFeedbackCapableProvider(connection.provider) &&
+    isFeedbackCapableConnection(connection) &&
     newlyImportedTargets(initialListIds, lists).length > 0;
 
   const values: typeof CampaignFormValues.Encoded = {
@@ -305,10 +330,10 @@ const defaultsFor = (
 
 const draftFrom = (
   value: typeof CampaignFormValues.Type,
-  isSesConnection: boolean,
+  feedbackCapable: boolean,
   campaign?: Campaign
 ) => {
-  const effectiveSampleFirst = isSesConnection && value.sampleFirst;
+  const effectiveSampleFirst = feedbackCapable && value.sampleFirst;
 
   const draft: Types.Mutable<typeof CampaignDraft.Type> = {
     excludedListIds: value.excludedListIds,
@@ -674,10 +699,12 @@ export const CampaignForm = ({
           (candidate) => candidate.id === value.providerConnectionId
         );
 
-        const isSesConnection =
-          chosen !== undefined && isFeedbackCapableProvider(chosen.provider);
+        const feedbackCapableConnection =
+          chosen !== undefined && isFeedbackCapableConnection(chosen);
 
-        onSubmit(draftFrom(decodeValues(value), isSesConnection, campaign));
+        onSubmit(
+          draftFrom(decodeValues(value), feedbackCapableConnection, campaign)
+        );
       }
     },
     // WARNING: the HTML's error and its field show only on the HTML tab, and focus moves to the first field with an error once this returns, so the tab must be drawn before then.
@@ -715,8 +742,8 @@ export const CampaignForm = ({
     (candidate) => candidate.id === connectionId
   );
 
-  const isSes =
-    connection !== undefined && isFeedbackCapableProvider(connection.provider);
+  const feedbackCapable =
+    connection !== undefined && isFeedbackCapableConnection(connection);
 
   const importedLists = useMemo(
     () => newlyImportedTargets(listIds, lists),
@@ -740,13 +767,13 @@ export const CampaignForm = ({
       : count.data;
 
   const tooSmallForSample =
-    isSes &&
+    feedbackCapable &&
     recipientCount !== undefined &&
     recipientCount < SAMPLE_FIRST_MIN_RECIPIENTS;
 
-  // WARNING: automatically enable Sample-first for new drafts targeting a newly imported List on Amazon SES until the member manually overrides the toggle; always clear it when switching to a non-SES Provider Connection.
+  // WARNING: automatically enable Sample-first for new drafts targeting a newly imported List on a feedback-capable connection until the member manually overrides the toggle; always clear it when switching to a connection without feedback tracking.
   useEffect(() => {
-    if (!isSes) {
+    if (!feedbackCapable) {
       if (form.getFieldValue("sampleFirst")) {
         form.setFieldValue("sampleFirst", false);
       }
@@ -763,7 +790,7 @@ export const CampaignForm = ({
     if (form.getFieldValue("sampleFirst") !== shouldDefaultOn) {
       form.setFieldValue("sampleFirst", shouldDefaultOn);
     }
-  }, [form, importedLists.length, isSes]);
+  }, [feedbackCapable, form, importedLists.length]);
 
   const connectionOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -961,7 +988,7 @@ export const CampaignForm = ({
         </form.Field>
       </SettingsSection>
       <SettingsSection
-        about="Sample-first sending protects newly imported lists on Amazon SES; tracking toggles stay off unless you turn them on."
+        about="Sample-first sending protects newly imported lists on connections that report bounces and complaints; tracking toggles stay off unless you turn them on."
         title="Delivery & tracking"
       >
         <div className="flex flex-col gap-4">
@@ -976,11 +1003,11 @@ export const CampaignForm = ({
             <form.Field name="sampleFirst">
               {(field) => {
                 const effectiveChecked =
-                  isSes && !tooSmallForSample && field.state.value;
+                  feedbackCapable && !tooSmallForSample && field.state.value;
 
                 return (
                   <div className="flex items-start justify-between gap-6 py-4">
-                    <div className="flex flex-col gap-1">
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <label
                         className="text-sm font-medium text-kumo-strong"
                         htmlFor={sampleFirstId}
@@ -993,6 +1020,7 @@ export const CampaignForm = ({
                         id={sampleFirstDescId}
                       >
                         {sampleFirstDescription({
+                          canManage,
                           connection,
                           effectiveChecked,
                           importedLists,
@@ -1001,12 +1029,12 @@ export const CampaignForm = ({
                         })}
                       </span>
                     </div>
-                    <div className="pt-0.5">
+                    <div className="shrink-0 pt-0.5">
                       <Switch
                         aria-describedby={sampleFirstDescId}
                         aria-labelledby={sampleFirstLabelId}
                         checked={effectiveChecked}
-                        disabled={!isSes || tooSmallForSample}
+                        disabled={!feedbackCapable || tooSmallForSample}
                         id={sampleFirstId}
                         onCheckedChange={(checked) => {
                           sampleFirstTouched.current = true;
@@ -1022,7 +1050,7 @@ export const CampaignForm = ({
             <form.Field name="trackOpens">
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">
-                  <div className="flex flex-col gap-1">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <label
                       className="text-sm font-medium text-kumo-strong"
                       htmlFor={trackOpensId}
@@ -1038,7 +1066,7 @@ export const CampaignForm = ({
                       Apple Mail Privacy Protection pre-fetches.
                     </span>
                   </div>
-                  <div className="pt-0.5">
+                  <div className="shrink-0 pt-0.5">
                     <Switch
                       aria-describedby={trackOpensDescId}
                       aria-labelledby={trackOpensLabelId}
@@ -1055,7 +1083,7 @@ export const CampaignForm = ({
             <form.Field name="trackClicks">
               {(field) => (
                 <div className="flex items-start justify-between gap-6 py-4">
-                  <div className="flex flex-col gap-1">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <label
                       className="text-sm font-medium text-kumo-strong"
                       htmlFor={trackClicksId}
@@ -1079,7 +1107,7 @@ export const CampaignForm = ({
                       stay untouched.
                     </span>
                   </div>
-                  <div className="pt-0.5">
+                  <div className="shrink-0 pt-0.5">
                     <Switch
                       aria-describedby={trackClicksDescId}
                       aria-labelledby={trackClicksLabelId}
