@@ -53,7 +53,9 @@ describe("crash", () => {
     fireEvent.click(screen.getByRole("button", { name: "Error details" }));
 
     await expect(screen.findByText(MESSAGE)).resolves.toBeDefined();
-    expect(screen.queryByRole("link", { name: "Go to Mailquilt" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to Mailquilt" }).getAttribute("href")
+    ).toBe("/");
   });
 
   it("keeps interactive crash controls outside role=alert", async () => {

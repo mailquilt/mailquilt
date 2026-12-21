@@ -352,7 +352,7 @@ const MagicLinkStep = ({
         >
           <Banner
             className="wrap-anywhere"
-            description="Open the link in your email to sign in. It expires shortly."
+            description="Open the link in your email to sign in. It expires in 5 minutes."
             title={`We sent a sign-in link to ${sentTo}.`}
           />
         </output>

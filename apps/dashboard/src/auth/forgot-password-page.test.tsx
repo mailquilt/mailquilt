@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { SignedOutPages } from "../layout/signed-out-pages.tsx";
@@ -106,7 +106,7 @@ const renderForgotPassword = ({
 };
 
 describe("forgot-password page", () => {
-  it("explains that password reset isn't set up when no System Mailer is configured", async () => {
+  it("explains that password reset isn't set up when Account emails aren't configured", async () => {
     renderForgotPassword({ magicLinkEnabled: false });
 
     await expect(
@@ -114,7 +114,7 @@ describe("forgot-password page", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "This Mailquilt doesn’t have a System Mailer configured yet, so it can’t send password reset emails. Ask your instance admin for help."
+        "This Mailquilt doesn’t have Account emails configured yet, so it can’t send password reset emails. Ask your instance admin for help."
       )
     ).toBeDefined();
     expect(screen.queryByLabelText("Email")).toBeNull();
@@ -182,12 +182,45 @@ describe("forgot-password page", () => {
       redirectTo: `${window.location.origin}/reset-password`,
     });
 
-    const statusOutput = screen.getByRole("status");
+    const [statusOutput] = screen.getAllByRole("status");
 
-    expect(statusOutput.textContent).toBe(
+    expect(statusOutput?.textContent).toBe(
       "If an account exists for ada@example.com, we sent a link to reset your password. The link works for one hour."
     );
     expect(document.activeElement).toBe(statusOutput);
+    expect({
+      backHref: screen
+        .getByRole("link", { name: "Back to sign in" })
+        .getAttribute("href"),
+      resendDisabled: screen
+        .getByRole("button", { name: /^Resend reset link in \d+s$/u })
+        .hasAttribute("disabled"),
+    }).toStrictEqual({
+      backHref: "/sign-in",
+      resendDisabled: true,
+    });
+  });
+
+  it("offers an inbox deep-link for known providers on confirmation", async () => {
+    server.use(
+      http.post("*/api/auth/request-password-reset", () =>
+        HttpResponse.json({ status: true })
+      )
+    );
+
+    renderForgotPassword({ magicLinkEnabled: true });
+
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ada@gmail.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+    const inboxLink = await screen.findByRole("link", { name: "Open Gmail" });
+
+    expect(inboxLink.getAttribute("href")).toBe(
+      "https://mail.google.com/mail/u/ada%40gmail.com/"
+    );
+    expect(inboxLink.getAttribute("rel")).toBe("noopener noreferrer");
     expect(
       screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href")
     ).toBe("/sign-in");
@@ -309,5 +342,83 @@ describe("forgot-password page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 
     await expect(screen.findByText(UNREACHABLE_MESSAGE)).resolves.toBeDefined();
+  });
+
+  it("keeps focus off document.body when resend succeeds or hits 429", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+
+    try {
+      let attempt = 0;
+
+      server.use(
+        http.post("*/api/auth/request-password-reset", () => {
+          attempt += 1;
+
+          if (attempt === 3) {
+            return HttpResponse.json(
+              { message: "Too many requests" },
+              { status: 429 }
+            );
+          }
+
+          return HttpResponse.json({ status: true });
+        })
+      );
+
+      renderForgotPassword({ magicLinkEnabled: true });
+
+      fireEvent.change(await screen.findByLabelText("Email"), {
+        target: { value: "ada@example.com" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+      await screen.findByRole("heading", { name: "Check your email" });
+
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+
+      const firstResend = await screen.findByRole("button", {
+        name: "Resend reset link",
+      });
+
+      firstResend.focus();
+      fireEvent.click(firstResend);
+
+      await expect(
+        screen.findByText(
+          "We sent another link if an account exists for ada@example.com."
+        )
+      ).resolves.toBeDefined();
+      expect({
+        disabled: screen
+          .getByRole("button", { name: /^Resend reset link in \d+s$/u })
+          .hasAttribute("disabled"),
+        movedFocus: document.activeElement !== document.body,
+      }).toStrictEqual({ disabled: true, movedFocus: true });
+
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+
+      const secondResend = await screen.findByRole("button", {
+        name: "Resend reset link",
+      });
+
+      secondResend.focus();
+      fireEvent.click(secondResend);
+
+      await expect(
+        screen.findByText("Too many attempts. Try again later.")
+      ).resolves.toBeDefined();
+      expect({
+        disabled: screen
+          .getByRole("button", { name: /^Resend reset link in \d+s$/u })
+          .hasAttribute("disabled"),
+        movedFocus: document.activeElement !== document.body,
+      }).toStrictEqual({ disabled: true, movedFocus: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

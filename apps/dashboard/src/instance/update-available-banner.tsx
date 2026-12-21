@@ -30,7 +30,7 @@ const writeDismissedVersion = (version: string) => {
  */
 export const UpdateAvailableBanner = () => {
   const status = useInstanceStatus();
-  const isSelfHosted = status.data?.hosted !== true;
+  const isSelfHosted = status.data?.hosted === false;
   const update = useUpdateCheck(isSelfHosted);
 
   const noticeRef = useRef<HTMLElement>(null);

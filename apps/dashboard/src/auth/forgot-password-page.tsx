@@ -18,6 +18,11 @@ import {
   turnstileFetchOptions,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
+import {
+  inboxFor,
+  RESEND_COOLDOWN_SECONDS,
+  useCountdown,
+} from "./check-inbox.tsx";
 import { TurnstileWidget } from "./turnstile-widget.tsx";
 
 const ResetRequest = Schema.Struct({ email: EmailAddress });
@@ -27,7 +32,7 @@ const TURNSTILE_REQUIRED_MESSAGE =
 
 const PasswordResetUnavailable = () => (
   <SignedOutOnly>
-    <AuthHeading description="This Mailquilt doesn’t have a System Mailer configured yet, so it can’t send password reset emails. Ask your instance admin for help.">
+    <AuthHeading description="This Mailquilt doesn’t have Account emails configured yet, so it can’t send password reset emails. Ask your instance admin for help.">
       Password reset isn’t set up
     </AuthHeading>
     <p className="text-base text-kumo-subtle">
@@ -38,6 +43,216 @@ const PasswordResetUnavailable = () => (
     </p>
   </SignedOutOnly>
 );
+
+const ResetEmailSent = ({
+  email,
+  onTryDifferentEmail,
+  turnstileSiteKey,
+}: {
+  readonly email: string;
+  readonly onTryDifferentEmail: () => void;
+  readonly turnstileSiteKey: string | null;
+}) => {
+  const countdown = useCountdown(RESEND_COOLDOWN_SECONDS);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileError, setTurnstileError] = useState<string | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+  const sentOutputRef = useRef<HTMLOutputElement>(null);
+  const resendStatusRef = useRef<HTMLOutputElement>(null);
+
+  useEffect(() => {
+    sentOutputRef.current?.focus();
+  }, []);
+
+  const handleToken = useCallback((token: string | null) => {
+    setTurnstileToken(token);
+
+    if (token !== null) {
+      setTurnstileError(null);
+    }
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setResetSignal((count) => count + 1);
+  }, []);
+
+  const resend = useMutation({
+    mutationFn: (token: string | null) =>
+      authClient.requestPasswordReset({
+        email,
+        fetchOptions: turnstileFetchOptions(token),
+        redirectTo: `${window.location.origin}/reset-password`,
+      }),
+    onError: () => {
+      if (turnstileSiteKey) {
+        resetTurnstile();
+      }
+
+      resendStatusRef.current?.focus();
+    },
+    onSuccess: (result) => {
+      if (result.error) {
+        if (turnstileSiteKey) {
+          resetTurnstile();
+        }
+
+        if (result.error.status === 429) {
+          countdown.restart();
+        }
+
+        resendStatusRef.current?.focus();
+
+        return;
+      }
+
+      countdown.restart();
+
+      if (turnstileSiteKey) {
+        resetTurnstile();
+      }
+
+      resendStatusRef.current?.focus();
+    },
+  });
+
+  const inbox = inboxFor(email);
+  const waiting = countdown.remaining > 0;
+  const resendError = resend.data?.error;
+
+  const resendStatusMessage =
+    resend.isSuccess && !resendError && !resend.isPending
+      ? `We sent another link if an account exists for ${email}.`
+      : "";
+
+  let resendProblem: React.ReactNode = null;
+
+  if (resendError) {
+    resendProblem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        key={resend.submittedAt}
+        role="alert"
+        title={authErrorMessage(resendError)}
+        variant="error"
+      />
+    );
+  } else if (resend.isError) {
+    resendProblem = (
+      <Banner
+        icon={<WarningCircleIcon />}
+        key={resend.submittedAt}
+        role="alert"
+        title={UNREACHABLE_MESSAGE}
+        variant="error"
+      />
+    );
+  }
+
+  return (
+    <>
+      <AuthHeading
+        description={
+          <output className="outline-none" ref={sentOutputRef} tabIndex={-1}>
+            If an account exists for{" "}
+            <strong className="font-medium wrap-anywhere text-kumo-strong">
+              {email}
+            </strong>
+            , we sent a link to reset your password. The link works for one
+            hour.
+          </output>
+        }
+      >
+        Check your email
+      </AuthHeading>
+      <div className="flex flex-col gap-3">
+        {inbox ? (
+          <LinkButton
+            className="w-full justify-center max-sm:h-11"
+            href={inbox.url}
+            rel="noopener noreferrer"
+            target="_blank"
+            variant="primary"
+          >
+            Open {inbox.name}
+          </LinkButton>
+        ) : (
+          <LinkButton
+            className="w-full justify-center max-sm:h-11"
+            href="/sign-in"
+            variant="primary"
+          >
+            Back to sign in
+          </LinkButton>
+        )}
+        {resendProblem}
+        {turnstileSiteKey ? (
+          <TurnstileWidget
+            error={turnstileError}
+            onToken={handleToken}
+            resetSignal={resetSignal}
+            siteKey={turnstileSiteKey}
+          />
+        ) : null}
+        <BusyButton
+          busy={resend.isPending}
+          busyLabel="Sending…"
+          className="w-full justify-center max-sm:h-11"
+          disabled={waiting}
+          onClick={() => {
+            if (resend.isPending || waiting) {
+              return;
+            }
+
+            if (turnstileSiteKey && !turnstileToken) {
+              setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+
+              return;
+            }
+
+            resend.mutate(turnstileToken);
+          }}
+          type="button"
+          variant="secondary"
+        >
+          {waiting
+            ? `Resend reset link in ${countdown.remaining}s`
+            : "Resend reset link"}
+        </BusyButton>
+        <output
+          className={
+            resendStatusMessage === ""
+              ? "sr-only outline-none"
+              : "block text-sm wrap-anywhere text-kumo-subtle outline-none"
+          }
+          ref={resendStatusRef}
+          tabIndex={-1}
+        >
+          {resendStatusMessage}
+        </output>
+        <Button
+          className="w-full justify-center max-sm:h-11"
+          onClick={onTryDifferentEmail}
+          type="button"
+          variant="secondary"
+        >
+          Try a different email
+        </Button>
+      </div>
+      <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
+        Not there after a minute? Check your spam and promotions folders.
+        {inbox ? (
+          <>
+            {" "}
+            <Link className="font-medium" href="/sign-in">
+              Back to sign in
+            </Link>
+          </>
+        ) : null}
+      </p>
+    </>
+  );
+};
 
 const ForgotPasswordForm = ({
   turnstileSiteKey,
@@ -50,13 +265,10 @@ const ForgotPasswordForm = ({
   const [resetSignal, setResetSignal] = useState(0);
 
   const emailInputRef = useRef<HTMLInputElement>(null);
-  const sentOutputRef = useRef<HTMLOutputElement>(null);
   const focusEmailOnReturnRef = useRef(false);
 
   useEffect(() => {
     if (sentTo !== null) {
-      sentOutputRef.current?.focus();
-
       return;
     }
 
@@ -127,51 +339,20 @@ const ForgotPasswordForm = ({
 
   if (sentTo !== null) {
     return (
-      <>
-        <AuthHeading
-          description={
-            <output className="outline-none" ref={sentOutputRef} tabIndex={-1}>
-              If an account exists for{" "}
-              <strong className="font-medium wrap-anywhere text-kumo-strong">
-                {sentTo}
-              </strong>
-              , we sent a link to reset your password. The link works for one
-              hour.
-            </output>
-          }
-        >
-          Check your email
-        </AuthHeading>
-        <div className="flex flex-col gap-3">
-          <LinkButton
-            className="w-full justify-center max-sm:h-11"
-            href="/sign-in"
-            variant="primary"
-          >
-            Back to sign in
-          </LinkButton>
-          <Button
-            className="w-full justify-center max-sm:h-11"
-            onClick={() => {
-              focusEmailOnReturnRef.current = true;
-              setSentTo(null);
-              requestReset.reset();
-              setTurnstileError(null);
+      <ResetEmailSent
+        email={sentTo}
+        onTryDifferentEmail={() => {
+          focusEmailOnReturnRef.current = true;
+          setSentTo(null);
+          requestReset.reset();
+          setTurnstileError(null);
 
-              if (turnstileSiteKey) {
-                resetTurnstile();
-              }
-            }}
-            type="button"
-            variant="secondary"
-          >
-            Try a different email
-          </Button>
-        </div>
-        <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
-          Not there after a minute? Check your spam and promotions folders.
-        </p>
-      </>
+          if (turnstileSiteKey) {
+            resetTurnstile();
+          }
+        }}
+        turnstileSiteKey={turnstileSiteKey}
+      />
     );
   }
 

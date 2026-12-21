@@ -15,16 +15,52 @@ import {
 /** Better Auth allows 3 verification emails a minute per IP; one a minute keeps well inside it. */
 export const RESEND_COOLDOWN_SECONDS = 60;
 
-const GMAIL_SEARCH = encodeURIComponent(
-  `subject:"${VERIFICATION_EMAIL_SUBJECT}" in:anywhere`
-);
+const VERIFICATION_EMAIL_STORAGE_KEY = "mailquilt.verificationEmail";
+
+/** Reads the remembered verification email from sessionStorage, if available. */
+export const readVerificationEmail = () => {
+  try {
+    const value = sessionStorage.getItem(VERIFICATION_EMAIL_STORAGE_KEY);
+
+    return value && value.length > 0 ? value : undefined;
+  } catch {
+    void 0;
+  }
+};
+
+/** Stores the email awaiting verification in sessionStorage so refreshes keep it. */
+export const rememberVerificationEmail = (email: string) => {
+  try {
+    sessionStorage.setItem(VERIFICATION_EMAIL_STORAGE_KEY, email);
+  } catch {
+    void 0;
+  }
+};
+
+/** Clears the remembered verification email after verification or leaving the flow. */
+export const clearVerificationEmail = () => {
+  try {
+    sessionStorage.removeItem(VERIFICATION_EMAIL_STORAGE_KEY);
+  } catch {
+    void 0;
+  }
+};
 
 const INBOX_BUTTONS_FOR_COMMON_PROVIDERS = [
   {
     domains: ["gmail.com", "googlemail.com"],
     name: "Gmail",
-    url: (email: string) =>
-      `https://mail.google.com/mail/u/${encodeURIComponent(email)}/#search/${GMAIL_SEARCH}`,
+    url: (email: string, subject?: string) => {
+      const base = `https://mail.google.com/mail/u/${encodeURIComponent(email)}/`;
+
+      if (subject === undefined) {
+        return base;
+      }
+
+      const search = encodeURIComponent(`subject:"${subject}" in:anywhere`);
+
+      return `${base}#search/${search}`;
+    },
   },
   {
     domains: ["outlook.com", "hotmail.com", "live.com", "msn.com"],
@@ -43,17 +79,28 @@ const INBOX_BUTTONS_FOR_COMMON_PROVIDERS = [
   },
 ] as const;
 
-const inboxFor = (email: string) => {
+/** Finds a direct webmail link for common email providers, with optional Gmail subject search. */
+export const inboxFor = (email: string, subject?: string) => {
   const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 
-  return INBOX_BUTTONS_FOR_COMMON_PROVIDERS.find((inbox) =>
+  const provider = INBOX_BUTTONS_FOR_COMMON_PROVIDERS.find((inbox) =>
     inbox.domains.some((known) => known === domain)
   );
+
+  if (!provider) {
+    return;
+  }
+
+  return {
+    name: provider.name,
+    url: provider.url(email, subject),
+  };
 };
 
 const MS_PER_SECOND = 1000;
 
-const useCountdown = (seconds: number) => {
+/** Counts down from `seconds` to 0, restarting only when `restart()` is called. */
+export const useCountdown = (seconds: number) => {
   const [deadline, setDeadline] = useState(
     () => Date.now() + seconds * MS_PER_SECOND
   );
@@ -105,7 +152,14 @@ const ResendLink = ({ email }: { email: string }) => {
         disabled={waiting}
         onClick={() =>
           send.mutate(email, {
-            onSettled: () => {
+            onError: (error) => {
+              outputRef.current?.focus();
+
+              if (error instanceof Error && error.cause === 429) {
+                countdown.restart();
+              }
+            },
+            onSuccess: () => {
               outputRef.current?.focus();
               countdown.restart();
             },
@@ -129,14 +183,14 @@ const ResendLink = ({ email }: { email: string }) => {
 };
 
 const Sent = ({ email }: { email: string }) => {
-  const inbox = inboxFor(email);
+  const inbox = inboxFor(email, VERIFICATION_EMAIL_SUBJECT);
 
   return (
     <div className="flex flex-col gap-3">
       {inbox ? (
         <LinkButton
           className="w-full justify-center max-sm:h-11"
-          href={inbox.url(email)}
+          href={inbox.url}
           rel="noopener noreferrer"
           target="_blank"
           variant="primary"
@@ -183,7 +237,11 @@ export const CheckInbox = ({
     {email ? <Sent email={email} /> : <SendLinkForm onSent={onSent} />}
     <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
       Not there after a minute? Check your spam and promotions folders, or{" "}
-      <Link className="font-medium" href="/sign-up">
+      <Link
+        className="font-medium"
+        href="/sign-up"
+        onClick={clearVerificationEmail}
+      >
         use a different address
       </Link>
       .

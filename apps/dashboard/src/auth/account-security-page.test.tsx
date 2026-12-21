@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -159,8 +159,15 @@ describe("Account security page", () => {
     renderPage({ activeTab: "sessions" });
 
     await expect(screen.findByText("Current session")).resolves.toBeDefined();
-    expect(screen.getByText("macOS · Safari")).toBeDefined();
-    expect(screen.getByText("iOS · Mobile Safari")).toBeDefined();
+    expect({
+      desktop: screen.getByText("macOS · Safari").textContent,
+      lastActiveCount: screen.getAllByText(/Last active /u).length,
+      mobile: screen.getByText("iOS · Mobile Safari").textContent,
+    }).toStrictEqual({
+      desktop: "macOS · Safari",
+      lastActiveCount: 2,
+      mobile: "iOS · Mobile Safari",
+    });
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke iOS · Mobile Safari" })
@@ -170,6 +177,14 @@ describe("Account security page", () => {
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke other sessions" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Revoke other sessions",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Revoke other sessions" })
     );
     await screen.findByText("Revoked all other sessions");
     expect(revokedOthers).toBeTruthy();
@@ -540,6 +555,14 @@ describe("Account security page", () => {
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke other sessions" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Revoke other sessions",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Revoke other sessions" })
     );
 
     await expect.poll(() => revokeOthersCalls).toBe(1);

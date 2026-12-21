@@ -7,6 +7,7 @@ import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { clearRemembered } from "../organizations/organizations.tsx";
 import { authClient, authErrorMessage, refreshSession } from "./auth-client.ts";
+import { clearVerificationEmail } from "./check-inbox.tsx";
 import {
   clearSignInReturnPath,
   safeNextPath,
@@ -85,6 +86,7 @@ const SignOutAndReturnButton = ({
     },
     onSuccess: () => {
       clearRemembered();
+      clearVerificationEmail();
       clearSignInReturnPath();
       queryClient.clear();
 

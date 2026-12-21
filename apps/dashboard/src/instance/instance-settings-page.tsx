@@ -4,6 +4,7 @@ import {
   Button,
   ClipboardText,
   Collapsible,
+  Input,
   LayerCard,
   Link,
   LinkButton,
@@ -31,14 +32,29 @@ import type {
 import { useForm } from "@tanstack/react-form";
 import { useLocation } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { formatCount } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import {
+  CaretLeftIcon,
+  CaretRightIcon,
+  MagnifyingGlassIcon,
+  WarningCircleIcon,
+  WarningIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -798,15 +814,111 @@ const organizationStatusDetail = (org: InstanceOrganization) => {
   return org.trackingDomain;
 };
 
+const ORGANIZATIONS_PAGE_SIZE = 5;
+
+type OrganizationStatusFilter = "active" | "all" | "suspended";
+
+const ORGANIZATION_STATUS_FILTER_OPTIONS: readonly OrganizationStatusFilter[] =
+  ["all", "active", "suspended"];
+
+const ORGANIZATION_STATUS_FILTER_ITEMS: Record<
+  OrganizationStatusFilter,
+  string
+> = {
+  active: "Active",
+  all: "All statuses",
+  suspended: "Suspended",
+};
+
+const isOrganizationStatusFilter = (
+  value: unknown
+): value is OrganizationStatusFilter =>
+  typeof value === "string" &&
+  ORGANIZATION_STATUS_FILTER_OPTIONS.some((option) => option === value);
+
 const InstanceOrganizationsSection = () => {
   const orgsQuery = useInstanceOrganizations();
   const unsuspend = useUnsuspendOrganization();
   const toasts = useConfirmationToast();
+  const [search, setSearch] = useState("");
+
+  const [statusFilter, setStatusFilter] =
+    useState<OrganizationStatusFilter>("all");
+
+  const [page, setPage] = useState(0);
   const [target, setTarget] = useState<InstanceOrganization | null>(null);
   const suspendDialog = useDialog();
   const suspendTriggerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const pagerRef = useRef<HTMLDivElement>(null);
+  const pagerPressedRef = useRef(false);
 
   const organizations = orgsQuery.data ?? [];
+  const normalizedQuery = search.trim().toLowerCase();
+
+  const filtered = organizations.filter((org) => {
+    const suspended = org.suspendedAt !== null;
+
+    if (statusFilter === "active" && suspended) {
+      return false;
+    }
+
+    if (statusFilter === "suspended" && !suspended) {
+      return false;
+    }
+
+    if (normalizedQuery === "") {
+      return true;
+    }
+
+    const nameMatch = org.name.toLowerCase().includes(normalizedQuery);
+    const idMatch = org.id.toLowerCase().includes(normalizedQuery);
+
+    const domainMatch =
+      org.trackingDomain?.toLowerCase().includes(normalizedQuery) ?? false;
+
+    const reasonMatch =
+      org.suspendedReason?.toLowerCase().includes(normalizedQuery) ?? false;
+
+    return nameMatch || idMatch || domainMatch || reasonMatch;
+  });
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filtered.length / ORGANIZATIONS_PAGE_SIZE)
+  );
+
+  const safePage = Math.min(page, totalPages - 1);
+  const atFirstPage = safePage === 0;
+  const atLastPage = safePage >= totalPages - 1;
+  const pageStart = safePage * ORGANIZATIONS_PAGE_SIZE;
+
+  const pageRows = filtered.slice(
+    pageStart,
+    pageStart + ORGANIZATIONS_PAGE_SIZE
+  );
+
+  const rangeStart = filtered.length === 0 ? 0 : pageStart + 1;
+  const rangeEnd = pageStart + pageRows.length;
+
+  // WARNING: reaching the first or last page disables the arrow just pressed, so move focus to the opposite enabled arrow before the browser drops it to document.body.
+  useEffect(() => {
+    const focused = document.activeElement;
+
+    const lostFocus =
+      focused === document.body ||
+      (focused instanceof HTMLButtonElement &&
+        focused.disabled &&
+        pagerRef.current?.contains(focused) === true);
+
+    if (pagerPressedRef.current && (atFirstPage || atLastPage) && lostFocus) {
+      pagerRef.current
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        ?.focus();
+    }
+
+    pagerPressedRef.current = false;
+  }, [atFirstPage, atLastPage]);
 
   const body = (() => {
     if (loadingFirstTime(orgsQuery)) {
@@ -840,6 +952,46 @@ const InstanceOrganizationsSection = () => {
 
     return (
       <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <MagnifyingGlassIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
+            />
+            <Input
+              aria-label="Search organizations"
+              className="w-full pl-9 max-sm:text-lg pointer-coarse:text-lg"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(0);
+              }}
+              placeholder="Search by name, org_ ID, or tracking domain…"
+              ref={searchInputRef}
+              type="search"
+              value={search}
+            />
+          </div>
+          <div className="w-full shrink-0 sm:w-44">
+            <LabeledSelect
+              aria-label="Filter organizations by status"
+              className="w-full"
+              items={ORGANIZATION_STATUS_FILTER_ITEMS}
+              onValueChange={(next) => {
+                if (isOrganizationStatusFilter(next)) {
+                  setStatusFilter(next);
+                  setPage(0);
+                }
+              }}
+              value={statusFilter}
+            >
+              {ORGANIZATION_STATUS_FILTER_OPTIONS.map((option) => (
+                <LabeledSelect.Option key={option} value={option}>
+                  {ORGANIZATION_STATUS_FILTER_ITEMS[option]}
+                </LabeledSelect.Option>
+              ))}
+            </LabeledSelect>
+          </div>
+        </div>
         {unsuspend.isError ? (
           <Banner
             icon={<WarningCircleIcon />}
@@ -848,81 +1000,146 @@ const InstanceOrganizationsSection = () => {
             variant="error"
           />
         ) : null}
-        <LayerCard className="overflow-hidden">
-          <div className="divide-y divide-kumo-hairline">
-            {organizations.map((org) => {
-              const suspended = org.suspendedAt !== null;
+        {filtered.length === 0 ? (
+          <LayerCard className="px-4 py-8 text-center">
+            <p className="text-sm text-kumo-subtle">
+              No organizations match your search or status filter.
+            </p>
+            <div className="mt-3">
+              <Button
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("all");
+                  setPage(0);
+                  searchInputRef.current?.focus();
+                }}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Clear filters
+              </Button>
+            </div>
+          </LayerCard>
+        ) : (
+          <LayerCard className="overflow-hidden">
+            <div className="divide-y divide-kumo-hairline">
+              {pageRows.map((org) => {
+                const suspended = org.suspendedAt !== null;
 
-              const unsuspending =
-                unsuspend.isPending && unsuspend.variables === org.id;
+                const unsuspending =
+                  unsuspend.isPending && unsuspend.variables === org.id;
 
-              return (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                  key={org.id}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium break-words text-kumo-strong">
-                        {org.name}
-                      </span>
-                      {suspended ? (
-                        <Badge variant="error">Suspended</Badge>
-                      ) : null}
-                    </div>
-                    {organizationStatusDetail(org) === null ? null : (
+                return (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                    key={org.id}
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium break-words text-kumo-strong">
+                          {org.name}
+                        </span>
+                        {suspended ? (
+                          <Badge variant="error">Suspended</Badge>
+                        ) : null}
+                      </div>
                       <span className="text-xs break-words text-kumo-subtle">
-                        {organizationStatusDetail(org)}
+                        <span className="mq-inline-mono">{org.id}</span>
+                        {organizationStatusDetail(org) === null
+                          ? null
+                          : ` · ${organizationStatusDetail(org)}`}
                       </span>
+                    </div>
+                    {suspended ? (
+                      <BusyButton
+                        aria-label={
+                          unsuspending
+                            ? `Unsuspending ${org.name}`
+                            : `Unsuspend ${org.name}`
+                        }
+                        busy={unsuspending}
+                        busyLabel="Unsuspending…"
+                        className="max-sm:h-9 max-sm:px-3"
+                        onClick={() => {
+                          if (!unsuspend.isPending) {
+                            unsuspend.mutate(org.id, {
+                              onSuccess: () =>
+                                toasts.add({
+                                  title: `Unsuspended ${org.name}`,
+                                }),
+                            });
+                          }
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="primary"
+                      >
+                        Unsuspend
+                      </BusyButton>
+                    ) : (
+                      <Button
+                        aria-label={`Suspend ${org.name}`}
+                        className="max-sm:h-9 max-sm:px-3"
+                        onClick={(event) => {
+                          suspendTriggerRef.current = event.currentTarget;
+                          setTarget(org);
+                          suspendDialog.setOpen(true);
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="secondary"
+                      >
+                        Suspend
+                      </Button>
                     )}
                   </div>
-                  {suspended ? (
-                    <BusyButton
-                      aria-label={
-                        unsuspending
-                          ? `Unsuspending ${org.name}`
-                          : `Unsuspend ${org.name}`
-                      }
-                      busy={unsuspending}
-                      busyLabel="Unsuspending…"
-                      className="max-sm:h-9 max-sm:px-3"
-                      onClick={() => {
-                        if (!unsuspend.isPending) {
-                          unsuspend.mutate(org.id, {
-                            onSuccess: () =>
-                              toasts.add({
-                                title: `Unsuspended ${org.name}`,
-                              }),
-                          });
-                        }
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="primary"
-                    >
-                      Unsuspend
-                    </BusyButton>
-                  ) : (
-                    <Button
-                      aria-label={`Suspend ${org.name}`}
-                      className="max-sm:h-9 max-sm:px-3"
-                      onClick={(event) => {
-                        suspendTriggerRef.current = event.currentTarget;
-                        setTarget(org);
-                        suspendDialog.setOpen(true);
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Suspend
-                    </Button>
-                  )}
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline px-4 py-2.5 text-xs text-kumo-subtle">
+              <span className="tabular-nums">
+                {formatCount(rangeStart)}–{formatCount(rangeEnd)} of{" "}
+                {formatCount(filtered.length)}{" "}
+                {filtered.length === 1 ? "organization" : "organizations"}
+              </span>
+              {totalPages > 1 ? (
+                <div className="flex items-center gap-1" ref={pagerRef}>
+                  <Button
+                    aria-label="Previous organizations page"
+                    className="size-7 justify-center px-0"
+                    disabled={atFirstPage}
+                    onClick={() => {
+                      pagerPressedRef.current = true;
+                      setPage((current) => Math.max(0, current - 1));
+                    }}
+                    size="xs"
+                    type="button"
+                    variant="secondary"
+                  >
+                    <CaretLeftIcon aria-hidden="true" className="size-3.5" />
+                  </Button>
+                  <Button
+                    aria-label="Next organizations page"
+                    className="size-7 justify-center px-0"
+                    disabled={atLastPage}
+                    onClick={() => {
+                      pagerPressedRef.current = true;
+                      setPage((current) =>
+                        Math.min(totalPages - 1, current + 1)
+                      );
+                    }}
+                    size="xs"
+                    type="button"
+                    variant="secondary"
+                  >
+                    <CaretRightIcon aria-hidden="true" className="size-3.5" />
+                  </Button>
                 </div>
-              );
-            })}
-          </div>
-        </LayerCard>
+              ) : null}
+            </div>
+          </LayerCard>
+        )}
       </div>
     );
   })();

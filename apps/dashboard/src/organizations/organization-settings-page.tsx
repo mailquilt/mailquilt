@@ -60,18 +60,20 @@ export type OrganizationSettingsTab =
 const BASE_SETTINGS_TABS: readonly {
   readonly id: OrganizationSettingsTab;
   readonly label: string;
+  readonly minRole?: "admin" | "owner";
 }[] = [
   { id: "general", label: "General" },
   { id: "members", label: "Members" },
-  { id: "api-keys", label: "API keys" },
-  { id: "incoming-webhooks", label: "Incoming webhooks" },
+  { id: "api-keys", label: "API keys", minRole: "admin" },
+  { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
-  { id: "security", label: "Security log" },
+  { id: "security", label: "Security log", minRole: "owner" },
 ];
 
 const HOSTED_SETTINGS_TABS: readonly {
   readonly id: OrganizationSettingsTab;
   readonly label: string;
+  readonly minRole?: "admin" | "owner";
 }[] = [...BASE_SETTINGS_TABS, { id: "billing", label: "Billing" }];
 
 const isOrganizationSettingsTab = (
@@ -504,6 +506,43 @@ const sentenceEnd = (name: string) => `${name.replace(TRAILING_PERIOD, "")}.`;
 
 const EMPTY_SECURITY_FILTER: SecurityEventsFilter = {};
 
+const buildSecurityFilter = (
+  cursor: PageCursor<SecurityEventId>,
+  kind: SecurityEventsFilter["kind"]
+) => {
+  if (kind === undefined) {
+    return { ...cursor } satisfies SecurityEventsFilter;
+  }
+
+  return { ...cursor, kind } satisfies SecurityEventsFilter;
+};
+
+const settingsHeaderCopy = (
+  currentTab: OrganizationSettingsTab,
+  organizationName: string
+) => {
+  if (currentTab === "billing") {
+    return {
+      description:
+        "Plan, usage, and invoices for the billing account linked to this organization.",
+      titleDetail: "Billing account",
+    };
+  }
+
+  return {
+    description: `These apply to everyone in ${sentenceEnd(organizationName)}`,
+    titleDetail: organizationName,
+  };
+};
+
+const visibleSettingsTabs = (role: Organization["role"], hosted: boolean) => {
+  const allTabs = hosted ? HOSTED_SETTINGS_TABS : BASE_SETTINGS_TABS;
+
+  return allTabs.filter(
+    (tab) => tab.minRole === undefined || hasOrgRole(role, tab.minRole)
+  );
+};
+
 const DeleteOrganizationDialog = ({
   finalFocus,
   onDeleted,
@@ -675,6 +714,76 @@ const ReturnToCampaignBanner = ({
   </div>
 );
 
+const SettingsTabPanel = ({
+  currentFilter,
+  currentTab,
+  hosted,
+  onDeleted,
+  onSecurityKindChange,
+  onSecurityPage,
+  organization,
+  trackingCnameTarget,
+}: {
+  readonly currentFilter: SecurityEventsFilter;
+  readonly currentTab: OrganizationSettingsTab;
+  readonly hosted: boolean;
+  readonly onDeleted?: () => void;
+  readonly onSecurityKindChange: (kind: SecurityEventsFilter["kind"]) => void;
+  readonly onSecurityPage: (cursor: PageCursor<SecurityEventId>) => void;
+  readonly organization: Organization;
+  readonly trackingCnameTarget?: string | null;
+}) => {
+  if (currentTab === "general") {
+    return (
+      <div>
+        <OrganizationNameSection
+          key={organization.id}
+          organization={organization}
+        />
+        <PostalAddressSection organization={organization} />
+        <TrackingDomainSection
+          hosted={hosted}
+          organization={organization}
+          trackingCnameTarget={trackingCnameTarget}
+        />
+        <DeleteOrganizationSection
+          onDeleted={onDeleted}
+          organization={organization}
+        />
+      </div>
+    );
+  }
+
+  if (currentTab === "members") {
+    return <MembersTab organization={organization} />;
+  }
+
+  if (currentTab === "api-keys") {
+    return <ApiKeysTab organization={organization} />;
+  }
+
+  if (currentTab === "incoming-webhooks") {
+    return <IncomingWebhooksTab organization={organization} />;
+  }
+
+  if (currentTab === "address-checks") {
+    return <AddressChecksTab organization={organization} />;
+  }
+
+  if (currentTab === "security") {
+    return (
+      <SecurityLogTab
+        filter={currentFilter}
+        onKindChange={onSecurityKindChange}
+        onPage={onSecurityPage}
+        organization={organization}
+      />
+    );
+  }
+
+  return hosted ? <OrganizationBillingTab organization={organization} /> : null;
+};
+
 /**
  * Tabbed Organization settings (Direction A: General, Members, API keys,
  * Security log). Defaults to `general` so `/settings` immediately shows
@@ -684,6 +793,7 @@ export const OrganizationSettingsPage = ({
   activeTab,
   hosted = false,
   onDeleted,
+  onSecurityFilterChange,
   onSecurityPage,
   onTabChange,
   organization,
@@ -697,6 +807,7 @@ export const OrganizationSettingsPage = ({
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
   readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
+  readonly onSecurityFilterChange?: (filter: SecurityEventsFilter) => void;
   readonly onSecurityPage?: (cursor: PageCursor<SecurityEventId>) => void;
   readonly onDeleted?: () => void;
   readonly trackingCnameTarget?: string | null;
@@ -706,11 +817,14 @@ export const OrganizationSettingsPage = ({
   const tabsId = useId();
   const tabsContainerRef = useRef<HTMLDivElement>(null);
 
-  const availableTabs = hosted ? HOSTED_SETTINGS_TABS : BASE_SETTINGS_TABS;
+  const availableTabs = visibleSettingsTabs(organization.role, hosted);
+
   const requestedTab = activeTab ?? localTab;
 
   const currentTab: OrganizationSettingsTab =
     !hosted && requestedTab === "billing" ? "general" : requestedTab;
+
+  const currentTabInList = availableTabs.some((tab) => tab.id === currentTab);
 
   useEffect(() => {
     const scrollActiveTabIntoView = () => {
@@ -756,7 +870,8 @@ export const OrganizationSettingsPage = ({
     };
   }, [currentTab, tabsId]);
 
-  const currentFilter = onSecurityPage ? securityFilter : localFilter;
+  const currentFilter =
+    onSecurityFilterChange || onSecurityPage ? securityFilter : localFilter;
 
   const selectTab = (tab: OrganizationSettingsTab) => {
     if (onTabChange) {
@@ -767,22 +882,29 @@ export const OrganizationSettingsPage = ({
   };
 
   const handleSecurityPage = (cursor: PageCursor<SecurityEventId>) => {
-    if (onSecurityPage) {
+    const nextFilter = buildSecurityFilter(cursor, currentFilter.kind);
+
+    if (onSecurityFilterChange) {
+      onSecurityFilterChange(nextFilter);
+    } else if (onSecurityPage) {
       onSecurityPage(cursor);
     } else {
-      setLocalFilter(cursor);
+      setLocalFilter(nextFilter);
     }
   };
 
-  const isBillingTab = currentTab === "billing";
+  const handleSecurityKindChange = (kind: SecurityEventsFilter["kind"]) => {
+    const nextFilter: SecurityEventsFilter = kind === undefined ? {} : { kind };
 
-  const headerDescription = isBillingTab
-    ? "Plan, usage, and invoices for the billing account linked to this organization."
-    : `These apply to everyone in ${sentenceEnd(organization.name)}`;
+    if (onSecurityFilterChange) {
+      onSecurityFilterChange(nextFilter);
+    } else {
+      setLocalFilter(nextFilter);
+    }
+  };
 
-  const headerTitleDetail = isBillingTab
-    ? "Billing account"
-    : organization.name;
+  const { description: headerDescription, titleDetail: headerTitleDetail } =
+    settingsHeaderCopy(currentTab, organization.name);
 
   const showReturnBanner =
     currentTab === "general" && returnToCampaign !== undefined;
@@ -828,56 +950,28 @@ export const OrganizationSettingsPage = ({
               ),
               value: tab.id,
             }))}
-            value={currentTab}
+            value={currentTabInList ? currentTab : ""}
             variant="underline"
           />
         </div>
         <div
-          aria-labelledby={`${tabsId}-tab-${currentTab}`}
+          aria-labelledby={
+            currentTabInList ? `${tabsId}-tab-${currentTab}` : undefined
+          }
           className="mt-6"
           id={`${tabsId}-panel-${currentTab}`}
           role="tabpanel"
         >
-          {currentTab === "general" ? (
-            <div>
-              <OrganizationNameSection
-                key={organization.id}
-                organization={organization}
-              />
-              <PostalAddressSection organization={organization} />
-              <TrackingDomainSection
-                hosted={hosted}
-                organization={organization}
-                trackingCnameTarget={trackingCnameTarget}
-              />
-              <DeleteOrganizationSection
-                onDeleted={onDeleted}
-                organization={organization}
-              />
-            </div>
-          ) : null}
-          {currentTab === "members" ? (
-            <MembersTab organization={organization} />
-          ) : null}
-          {currentTab === "api-keys" ? (
-            <ApiKeysTab organization={organization} />
-          ) : null}
-          {currentTab === "incoming-webhooks" ? (
-            <IncomingWebhooksTab organization={organization} />
-          ) : null}
-          {currentTab === "address-checks" ? (
-            <AddressChecksTab organization={organization} />
-          ) : null}
-          {currentTab === "security" ? (
-            <SecurityLogTab
-              filter={currentFilter}
-              onPage={handleSecurityPage}
-              organization={organization}
-            />
-          ) : null}
-          {hosted && currentTab === "billing" ? (
-            <OrganizationBillingTab organization={organization} />
-          ) : null}
+          <SettingsTabPanel
+            currentFilter={currentFilter}
+            currentTab={currentTab}
+            hosted={hosted}
+            onDeleted={onDeleted}
+            onSecurityKindChange={handleSecurityKindChange}
+            onSecurityPage={handleSecurityPage}
+            organization={organization}
+            trackingCnameTarget={trackingCnameTarget}
+          />
         </div>
       </div>
     </PageFrame>

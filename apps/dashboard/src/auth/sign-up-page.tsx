@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
+import { rememberVerificationEmail } from "./check-inbox.tsx";
 import { SignUpForm } from "./sign-up-form.tsx";
 
 const SignUpClosed = () => (
@@ -39,12 +40,14 @@ export const SignUpPage = () => {
         Create your account
       </AuthHeading>
       <SignUpForm
-        onSignedUp={(email) =>
-          navigate({
+        onSignedUp={(email) => {
+          rememberVerificationEmail(email);
+
+          return navigate({
             state: { verificationEmail: email },
             to: "/check-your-inbox",
-          })
-        }
+          });
+        }}
         turnstileSiteKey={turnstileSiteKey}
       />
       <p className="mt-6 text-center text-sm text-kumo-subtle">

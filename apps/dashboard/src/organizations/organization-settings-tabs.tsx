@@ -12,6 +12,7 @@ import {
   ApiKeyName,
   InvitationEmail,
   RoleSchema,
+  SecurityEventKindSchema,
 } from "@repo/domain";
 import type {
   ApiKey,
@@ -20,6 +21,7 @@ import type {
   Organization,
   Role,
   SecurityEventId,
+  SecurityEventKind,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
@@ -40,7 +42,12 @@ import {
 } from "../auth/recent-sign-in-notice.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { CopyIcon, WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import {
+  CaretDownIcon,
+  CopyIcon,
+  WarningCircleIcon,
+  WarningIcon,
+} from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -680,6 +687,8 @@ const PendingInvitationsSection = ({
                         resendInvitation.mutate(invitation.id, {
                           onSuccess: () =>
                             toasts.add({
+                              description:
+                                "The previous invitation link is no longer valid.",
                               title: `Resent invitation to ${invitation.email}`,
                             }),
                         });
@@ -731,13 +740,20 @@ const PendingInvitationsSection = ({
 
   return (
     <div className="flex flex-col gap-3">
-      <h2
-        className="text-sm font-semibold text-kumo-strong"
-        ref={headingRef}
-        tabIndex={-1}
-      >
-        Pending invitations ({invitations.length})
-      </h2>
+      <div className="flex flex-col gap-1">
+        <h2
+          className="text-sm font-semibold text-kumo-strong"
+          ref={headingRef}
+          tabIndex={-1}
+        >
+          Pending invitations ({invitations.length})
+        </h2>
+        {invitations.length > 0 ? (
+          <p className="text-xs text-kumo-subtle">
+            Resending sends a new 7-day link and invalidates the previous link.
+          </p>
+        ) : null}
+      </div>
       {mutationError ? (
         <ActionErrorBanner
           error={mutationError}
@@ -1464,6 +1480,67 @@ const RevokeApiKeyDialog = ({
   );
 };
 
+const ApiKeyRow = ({
+  apiKey,
+  onRevoke,
+}: {
+  readonly apiKey: ApiKey;
+  readonly onRevoke?: (apiKey: ApiKey, trigger: HTMLButtonElement) => void;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+    <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-sm font-medium break-words text-kumo-strong">
+          {apiKey.name}
+        </span>
+        <span className="font-mono text-xs text-kumo-subtle">
+          {apiKey.prefix}…
+        </span>
+        {apiKey.revokedAt === null ? null : (
+          <Badge variant="secondary">Revoked</Badge>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {apiKey.scopes.map((scope) => (
+          <Badge key={scope} variant="outline">
+            {scope}
+          </Badge>
+        ))}
+      </div>
+      <span className="text-xs text-kumo-subtle">
+        {apiKey.lastUsedAt
+          ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
+          : "Never used"}{" "}
+        ·{" "}
+        <span className="whitespace-nowrap">
+          Created {formatDate(apiKey.createdAt)}
+        </span>
+        {apiKey.revokedAt === null ? null : (
+          <>
+            {" "}
+            ·{" "}
+            <span className="whitespace-nowrap">
+              Revoked {formatDate(apiKey.revokedAt)}
+            </span>
+          </>
+        )}
+      </span>
+    </div>
+    {apiKey.revokedAt === null && onRevoke ? (
+      <Button
+        aria-label={`Revoke ${apiKey.name}`}
+        className="max-sm:h-9 max-sm:px-3"
+        onClick={(event) => onRevoke(apiKey, event.currentTarget)}
+        size="sm"
+        type="button"
+        variant="secondary"
+      >
+        Revoke
+      </Button>
+    ) : null}
+  </div>
+);
+
 /** Organization API keys tab (#37). */
 export const ApiKeysTab = ({
   organization,
@@ -1509,6 +1586,8 @@ export const ApiKeysTab = ({
     !canManage || isApiErrorTag(keysQuery.error, "InsufficientRole");
 
   const keys = keysQuery.data ?? [];
+  const activeKeys = keys.filter((apiKey) => apiKey.revokedAt === null);
+  const revokedKeys = keys.filter((apiKey) => apiKey.revokedAt !== null);
 
   let content: React.ReactNode;
 
@@ -1542,7 +1621,7 @@ export const ApiKeysTab = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-kumo-subtle">
             Scoped bearer tokens (600 req/min) for syncing contacts, lists, and
-            campaigns.
+            campaigns. Keys do not expire until revoked.
           </p>
           <Button
             onClick={() => createDialog.setOpen(true)}
@@ -1614,71 +1693,51 @@ export const ApiKeysTab = ({
           </section>
         ) : null}
 
-        {keys.length === 0 ? (
+        {activeKeys.length === 0 ? (
           <TableRegion label="API keys">
             <EmptyState
               description="Create a scoped bearer token to integrate Mailquilt with your backend."
-              title="No API keys yet"
+              title={
+                revokedKeys.length > 0
+                  ? "No active API keys"
+                  : "No API keys yet"
+              }
             />
           </TableRegion>
         ) : (
           <LayerCard className="overflow-hidden">
             <div className="divide-y divide-kumo-hairline">
-              {keys.map((apiKey) => (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+              {activeKeys.map((apiKey) => (
+                <ApiKeyRow
+                  apiKey={apiKey}
                   key={apiKey.id}
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-sm font-medium break-words text-kumo-strong">
-                        {apiKey.name}
-                      </span>
-                      <span className="font-mono text-xs text-kumo-subtle">
-                        {apiKey.prefix}…
-                      </span>
-                      {apiKey.revokedAt === null ? null : (
-                        <Badge variant="secondary">Revoked</Badge>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {apiKey.scopes.map((scope) => (
-                        <Badge key={scope} variant="outline">
-                          {scope}
-                        </Badge>
-                      ))}
-                    </div>
-                    <span className="text-xs text-kumo-subtle">
-                      {apiKey.lastUsedAt
-                        ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
-                        : "Never used"}{" "}
-                      ·{" "}
-                      <span className="whitespace-nowrap">
-                        Created {formatDate(apiKey.createdAt)}
-                      </span>
-                    </span>
-                  </div>
-                  {apiKey.revokedAt === null ? (
-                    <Button
-                      aria-label={`Revoke ${apiKey.name}`}
-                      className="max-sm:h-9 max-sm:px-3"
-                      onClick={(event) => {
-                        revokeTriggerRef.current = event.currentTarget;
-                        setKeyToRevoke(apiKey);
-                        revokeDialog.setOpen(true);
-                      }}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Revoke
-                    </Button>
-                  ) : null}
-                </div>
+                  onRevoke={(target, trigger) => {
+                    revokeTriggerRef.current = trigger;
+                    setKeyToRevoke(target);
+                    revokeDialog.setOpen(true);
+                  }}
+                />
               ))}
             </div>
           </LayerCard>
         )}
+
+        {revokedKeys.length > 0 ? (
+          <details className="group rounded-xl border border-kumo-hairline bg-kumo-elevated">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-medium text-kumo-default select-none hover:text-kumo-strong focus-visible:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus [&::-webkit-details-marker]:hidden">
+              <span>Revoked keys ({revokedKeys.length})</span>
+              <CaretDownIcon
+                aria-hidden="true"
+                className="size-4 text-kumo-subtle transition-transform group-open:rotate-180"
+              />
+            </summary>
+            <div className="divide-y divide-kumo-hairline border-t border-kumo-hairline bg-kumo-base">
+              {revokedKeys.map((apiKey) => (
+                <ApiKeyRow apiKey={apiKey} key={apiKey.id} />
+              ))}
+            </div>
+          </details>
+        ) : null}
       </div>
     );
   }
@@ -1743,18 +1802,63 @@ export const ApiKeysTab = ({
   );
 };
 
+const SECURITY_EVENT_KIND_FILTER_ITEMS: Record<
+  "all" | SecurityEventKind,
+  string
+> = {
+  all: "All event types",
+  api_key_created: "API key created",
+  api_key_revoked: "API key revoked",
+  contacts_exported: "Contacts exported",
+  incoming_webhook_created: "Incoming webhook created",
+  incoming_webhook_deleted: "Incoming webhook deleted",
+  incoming_webhook_secret_rotated: "Webhook secret rotated",
+  invitation_revoked: "Invitation revoked",
+  member_invited: "Member invited",
+  member_removed: "Member removed",
+  member_role_changed: "Member role changed",
+  organization_deleted: "Organization deleted",
+  organization_suspended: "Organization suspended",
+  organization_unsuspended: "Organization unsuspended",
+  provider_connection_created: "Provider added",
+  provider_connection_default_changed: "Default provider changed",
+  provider_connection_deleted: "Provider deleted",
+  provider_connection_updated: "Provider updated",
+  sending_domain_dns_published: "Sending domain DNS published",
+  sign_in: "Sign-in",
+  sign_in_failed: "Failed sign-in",
+  tracking_domain_dns_published: "Tracking domain DNS published",
+  two_factor_backup_codes_generated: "Backup codes generated",
+  two_factor_disabled: "Two-factor disabled",
+  two_factor_enabled: "Two-factor enabled",
+};
+
+const SECURITY_EVENT_KIND_OPTIONS: readonly ("all" | SecurityEventKind)[] = [
+  "all",
+  ...SecurityEventKindSchema.literals,
+];
+
+const isSecurityEventKindFilter = (
+  value: unknown
+): value is "all" | SecurityEventKind =>
+  typeof value === "string" &&
+  SECURITY_EVENT_KIND_OPTIONS.some((option) => option === value);
+
 /** 90-day Security event log tab (#35). */
 export const SecurityLogTab = ({
   filter,
+  onKindChange,
   onPage,
   organization,
 }: {
   readonly organization: Organization;
   readonly filter: SecurityEventsFilter;
+  readonly onKindChange?: (kind: SecurityEventKind | undefined) => void;
   readonly onPage: (cursor: PageCursor<SecurityEventId>) => void;
 }) => {
   const isOwner = hasOrgRole(organization.role, "owner");
   const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
+  const filterTriggerRef = useRef<HTMLElement | null>(null);
 
   const notOwner =
     !isOwner || isApiErrorTag(eventsQuery.error, "InsufficientRole");
@@ -1790,24 +1894,92 @@ export const SecurityLogTab = ({
   }
 
   const page = eventsQuery.data;
+  const activeKind: "all" | SecurityEventKind = filter.kind ?? "all";
+
+  const filterBar = (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-kumo-subtle">
+        Append-only 90-day audit trail of sensitive actions in{" "}
+        {sentenceEnd(organization.name)}
+      </p>
+      {onKindChange ? (
+        <div
+          className="w-full shrink-0 sm:w-60"
+          ref={(node) => {
+            filterTriggerRef.current =
+              node?.querySelector<HTMLElement>("button") ?? null;
+          }}
+        >
+          <LabeledSelect
+            aria-label="Filter by event type"
+            className="w-full"
+            items={SECURITY_EVENT_KIND_FILTER_ITEMS}
+            onValueChange={(next) => {
+              if (!isSecurityEventKindFilter(next)) {
+                return;
+              }
+
+              onKindChange(next === "all" ? undefined : next);
+            }}
+            value={activeKind}
+          >
+            {SECURITY_EVENT_KIND_OPTIONS.map((option) => (
+              <LabeledSelect.Option key={option} value={option}>
+                {SECURITY_EVENT_KIND_FILTER_ITEMS[option]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+        </div>
+      ) : null}
+    </div>
+  );
 
   if (!page || page.events.length === 0) {
+    if (filter.kind !== undefined) {
+      return (
+        <div className="flex flex-col gap-4">
+          {filterBar}
+          <TableRegion label="Security log">
+            <EmptyState
+              actions={
+                onKindChange ? (
+                  <Button
+                    onClick={() => {
+                      filterTriggerRef.current?.focus();
+                      onKindChange(undefined);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Clear filter
+                  </Button>
+                ) : undefined
+              }
+              description="No events of this type were recorded in the last 90 days."
+              title="No matching security events"
+            />
+          </TableRegion>
+        </div>
+      );
+    }
+
     return (
-      <TableRegion label="Security log">
-        <EmptyState
-          description="Sensitive actions in this organization appear here and are retained for 90 days."
-          title="No security events yet"
-        />
-      </TableRegion>
+      <div className="flex flex-col gap-4">
+        {onKindChange ? filterBar : null}
+        <TableRegion label="Security log">
+          <EmptyState
+            description="Sensitive actions in this organization appear here and are retained for 90 days."
+            title="No security events yet"
+          />
+        </TableRegion>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-kumo-subtle">
-        Append-only 90-day audit trail of sensitive actions in{" "}
-        {sentenceEnd(organization.name)}
-      </p>
+      {filterBar}
       <TableRegion
         bordered
         busy={eventsQuery.isFetching && !eventsQuery.isPending}
