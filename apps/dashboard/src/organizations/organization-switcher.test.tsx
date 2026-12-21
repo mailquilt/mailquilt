@@ -1,10 +1,90 @@
+import { Sidebar } from "@cloudflare/kumo";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AccountContext } from "../layout/session-gates.tsx";
 import { server } from "../test-setup.ts";
 import { OrganizationSwitcher } from "./organization-switcher.tsx";
-import { ACME, BOLT, renderWithOrganizations } from "./test-organizations.tsx";
+import {
+  ACME,
+  BOLT,
+  renderInAppRouter,
+  renderWithOrganizations,
+  TestOrganizationsProvider,
+} from "./test-organizations.tsx";
+
+const OWNER_USER_ID = "usr_01jq8m4k9v2x7m3n5p8q1r2s3t";
+const OTHER_OWNER_USER_ID = "usr_01jq8m4k9v2x7m3n5p8q1r2s3u";
+
+const instanceStatus = (hosted: boolean) => ({
+  hosted,
+  magicLinkEnabled: hosted,
+  setUp: true,
+  signUp: hosted ? "open" : "invite-only",
+  socialProviders: { github: false, google: false },
+  trackingCnameTarget: null,
+  turnstileSiteKey: null,
+});
+
+const billingPayload = (
+  overrides: Partial<{
+    extraOrganizations: number;
+    organizationCount: number;
+    organizationLimit: number;
+    ownerUserId: string;
+    plan: "pro" | "scale" | "agency";
+    status: "trialing" | "beta" | "active" | "past_due" | "read_only";
+  }> = {}
+) => ({
+  billingAccount: {
+    betaMonthlyLimit: null,
+    billingInterval: "monthly",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    deleteAfter: null,
+    extraOrganizations: overrides.extraOrganizations ?? 0,
+    extraVolumeBlocks: 0,
+    graceEndsAt: null,
+    hasProviderCustomer: true,
+    hasProviderSubscription: true,
+    highVolumeVerificationRequestedAt: null,
+    highVolumeVerifiedAt: null,
+    id: "bac_01jq8m4k9v2x7m3n5p8q1r2s3t",
+    monthlySendLimit: 1_000_000,
+    organizationCount: overrides.organizationCount ?? 1,
+    organizationLimit: overrides.organizationLimit ?? 1,
+    ownerUserId: overrides.ownerUserId ?? OWNER_USER_ID,
+    perOrganizationMonthlySendLimit: null,
+    plan: overrides.plan ?? "pro",
+    provider: "creem",
+    readOnlySince: null,
+    status: overrides.status ?? "active",
+    trialEndsAt: null,
+    updatedAt: "2026-12-15T00:00:00.000Z",
+  },
+  billingConfigured: true,
+  hosted: true,
+  usage: null,
+});
+
+const renderSwitcherAs = (userId: string) =>
+  renderInAppRouter(
+    <AccountContext
+      value={{
+        email: "ada@example.com",
+        id: userId,
+        instanceAdmin: false,
+        name: "Ada",
+      }}
+    >
+      <TestOrganizationsProvider>
+        <Sidebar.Provider>
+          <OrganizationSwitcher />
+          <main id="main" tabIndex={-1} />
+        </Sidebar.Provider>
+      </TestOrganizationsProvider>
+    </AccountContext>
+  );
 
 const PENDING_BOLT_INVITATION = {
   createdAt: "2026-12-09T10:00:00.000Z",
@@ -29,6 +109,9 @@ const openNewOrganization = async () => {
 describe("organization switcher", () => {
   beforeEach(() => {
     server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json(instanceStatus(false))
+      ),
       http.get("*/api/invitations/pending", () => HttpResponse.json([]))
     );
   });
@@ -337,5 +420,360 @@ describe("organization switcher", () => {
     });
 
     await expect.poll(() => document.activeElement).toBe(switcher);
+  });
+
+  it("stays inert without requesting billing on self-hosted installs", async () => {
+    let billingRequests = 0;
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () => {
+        billingRequests += 1;
+
+        return HttpResponse.json(billingPayload());
+      })
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+
+    await expect(
+      screen.findByRole("menuitem", { name: "New organization" })
+    ).resolves.toBeDefined();
+    expect(billingRequests).toBe(0);
+  });
+
+  it("surfaces hosted plan cap in the menu and dialog and closes to Billing when clicked", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            plan: "pro",
+          })
+        )
+      )
+    );
+
+    const router = renderSwitcherAs(OWNER_USER_ID);
+
+    const switcher = await screen.findByRole("button", {
+      name: "Organization: Acme Newsletter, Owner",
+    });
+
+    fireEvent.click(switcher);
+
+    const newItem = await screen.findByRole("menuitem", {
+      name: /New organization\s+1\/1\s+organizations used/u,
+    });
+
+    fireEvent.click(newItem);
+
+    await expect(
+      screen.findByText(
+        "You’re using 1 of 1 organization on your Pro plan. Upgrade to Agency in Settings → Billing to create more."
+      )
+    ).resolves.toBeDefined();
+
+    const billingLink = screen.getByRole("link", { name: "Open billing" });
+    expect(billingLink.getAttribute("href")).toBe("/settings?tab=billing");
+
+    fireEvent.click(billingLink);
+
+    await expect
+      .poll(
+        () =>
+          `${router.state.location.pathname}${router.state.location.searchStr}`
+      )
+      .toBe("/settings?tab=billing");
+    await expect
+      .poll(() => screen.queryByRole("dialog", { name: "New organization" }))
+      .toBeNull();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
+  });
+
+  it("surfaces remaining Agency organization quota and extra-org guidance when at cap", async () => {
+    let payload = billingPayload({
+      organizationCount: 2,
+      organizationLimit: 5,
+      plan: "agency",
+    });
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(payload)
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+2\/5\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "2 of 5 organizations used (3 remaining on your Agency plan)."
+      )
+    ).resolves.toBeDefined();
+
+    cleanup();
+    payload = billingPayload({
+      organizationCount: 5,
+      organizationLimit: 5,
+      plan: "agency",
+    });
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+5\/5\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "You’re using 5 of 5 organizations on your Agency plan. Add extra organizations in Settings → Billing to create another."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
+
+  it("flags read-only billing state, mounts a fresh alert on submit error, and disables Open billing while busy", async () => {
+    const submitGate = Promise.withResolvers<Response>();
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            plan: "pro",
+            status: "read_only",
+          })
+        )
+      ),
+      http.post("*/api/organizations", () => submitGate.promise)
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+Read-only\s+\(billing account\)/u,
+      })
+    );
+
+    const noticeText = await screen.findByText(
+      "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan."
+    );
+
+    const noticeBanner = noticeText.parentElement?.parentElement ?? null;
+    expect(noticeBanner?.getAttribute("role")).toBeNull();
+
+    fireEvent.change(await screen.findByLabelText("Organization name"), {
+      target: { value: "Bolt Weekly" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect
+      .poll(
+        () =>
+          screen
+            .queryByRole("button", { name: "Open billing" })
+            ?.hasAttribute("disabled") ?? false
+      )
+      .toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+
+    submitGate.resolve(
+      HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+    );
+
+    const alertNode = await screen.findByRole("alert");
+    expect(alertNode.textContent).toContain(
+      "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+    );
+    expect(noticeBanner?.isConnected).toBeFalsy();
+  });
+
+  it("omits another owner's quota and Open billing link while guiding the user to switch organizations", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            ownerUserId: OTHER_OWNER_USER_ID,
+            plan: "pro",
+          })
+        )
+      ),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "scale" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+
+    const newItem = await screen.findByRole("menuitem", {
+      name: "New organization",
+    });
+
+    fireEvent.click(newItem);
+    expect(screen.queryByText(/of 1 organization/u)).toBeNull();
+
+    fireEvent.change(await screen.findByLabelText("Organization name"), {
+      target: { value: "Bolt Weekly" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("omits Open billing when the user is not an owner on the active organization", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "admin" }])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            plan: "pro",
+          })
+        )
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Admin",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+1\/1\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("describes beta access cleanly instead of falling through to Pro", async () => {
+    let payload = billingPayload({
+      organizationCount: 1,
+      organizationLimit: 3,
+      plan: "pro",
+      status: "beta",
+    });
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(payload)
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+1\/3\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "1 of 3 organizations used (2 remaining in your beta access)."
+      )
+    ).resolves.toBeDefined();
+
+    cleanup();
+    payload = billingPayload({
+      organizationCount: 3,
+      organizationLimit: 3,
+      plan: "pro",
+      status: "beta",
+    });
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+3\/3\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "You’re using 3 of 3 organizations included in your beta access. Choose a paid plan in Settings → Billing to create more."
+      )
+    ).resolves.toBeDefined();
   });
 });
