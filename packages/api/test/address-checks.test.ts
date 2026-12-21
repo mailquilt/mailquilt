@@ -429,6 +429,32 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(roleContacts.contacts[0]?.addressFlags, [
             "role",
           ]);
+
+          yield* client.organizations.updateAddressCheckSettings({
+            params,
+            payload: {
+              disposableImport: "flag",
+              disposableSignup: "block",
+              mx: "block",
+              role: "block",
+            },
+          });
+
+          const blockedRoleRes = yield* postSignup(slug, {
+            email: "support@signup-valid.example",
+          });
+
+          assert.strictEqual(blockedRoleRes.status, 400);
+
+          const blockedRoleHtml = yield* Effect.promise(() =>
+            blockedRoleRes.text()
+          );
+
+          assert.include(
+            blockedRoleHtml,
+            "Shared or team email addresses (like info@ or support@) aren’t accepted. Please use a personal email address."
+          );
+          assert.notInclude(blockedRoleHtml.toLowerCase(), "role address");
         })
     );
   }

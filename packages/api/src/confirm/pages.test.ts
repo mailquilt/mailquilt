@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  brokenConfirmationLinkPage,
   confirmedPage,
   confirmSubscriptionPage,
   unsubscribedConfirmationPage,
@@ -73,5 +74,13 @@ describe("confirmation pages", () => {
       withOptOut.indexOf("You previously stopped all marketing email"),
       withOptOut.indexOf("Confirm subscription")
     );
+  });
+
+  it("mentions the 7-day expiry window and re-signup path on broken confirmation links", () => {
+    const html = brokenConfirmationLinkPage();
+
+    assert.include(html, "This confirmation link doesn’t work");
+    assert.include(html, "expire after 7 days");
+    assert.include(html, "Sign up again");
   });
 });

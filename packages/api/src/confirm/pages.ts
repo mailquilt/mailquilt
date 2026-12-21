@@ -1,4 +1,5 @@
 import { LinkButton } from "@cloudflare/kumo/components/button";
+import { CONFIRMATION_TOKEN_LIFETIME_DAYS } from "@repo/core";
 import type { ConfirmationPage, SubscriptionConfirmation } from "@repo/core";
 import { createElement as h, Fragment } from "react";
 
@@ -101,7 +102,7 @@ export const brokenConfirmationLinkPage = (footer?: PublicPageFooter) =>
     body: h(
       "p",
       null,
-      "It may have expired or been cut short when it was copied. Contact the sender if you still want to join."
+      `Confirmation links expire after ${CONFIRMATION_TOKEN_LIFETIME_DAYS} days, and this one may have expired or been cut short when it was copied. Sign up again or contact the sender if you still want to join.`
     ),
     footer,
     title: "This confirmation link doesn’t work",

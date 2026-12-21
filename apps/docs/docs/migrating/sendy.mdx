@@ -40,6 +40,25 @@ When uploading separate Sendy CSVs for the same list, upload them in any order�
 - Importing a `subscribed` row never re-subscribes an address already marked `unsubscribed` on that List, and never overrides a `hard-bounce` or `complaint` Suppression.
 - If you manage multiple Sendy brands for different clients, create one isolated **Organization** per brand in Mailquilt so Contacts, Sending Domains, Provider Connections, and Suppressions stay completely separated.
 
+## Import into Mailquilt
+
+<Steps>
+  <Step title="Prepare custom fields and target List">
+    Create any custom fields you want to preserve (such as `name`) under **Audience → Contacts → Custom fields**, and create your target List under **Audience → Lists** (with double opt-in off while importing existing subscribers).
+  </Step>
+
+<Step title="Upload your Sendy CSV exports">
+  Open **Audience → Contacts → Import**, choose **Sendy**, and upload your
+  exported `.csv` files. Upload **bounced**, **complained**, and
+  **unsubscribed** CSVs first so Suppressions and unsubscribes are recorded
+  before active subscribers.
+</Step>
+
+  <Step title="Confirm mapping and start">
+    Verify the email and custom field mappings, select your target List(s), and click **Start import**. Repeat for each remaining Sendy CSV export.
+  </Step>
+</Steps>
+
 ## Reusing your Amazon SES account
 
 Connect the same AWS account and Region under **Deliverability → Providers → Connect a provider → Amazon SES** (see [Amazon SES Setup](/providers/amazon-ses)). Mailquilt discovers your verified SES domain identities, configures SNS bounce and complaint webhooks per Provider Connection, and enforces DKIM and DMARC before every Campaign send.

@@ -9,6 +9,17 @@ Mailquilt can send Campaigns through any standard SMTP server—either a hosted 
 
 In **Providers → Connect a provider → SMTP**, click any preset to pre-fill its server settings, recommended rate, and username convention:
 
+<Callout
+  type="tip"
+  title="Prefer native integrations for Postmark, Mailgun, and SendGrid"
+>
+  If you use **Postmark**, **Mailgun**, or **SendGrid**, connect their native
+  API integration ([Postmark](/providers/postmark),
+  [Mailgun](/providers/mailgun), or [SendGrid](/providers/sendgrid)) instead of
+  SMTP relay. Native integrations include automatic bounce and complaint
+  webhooks and simpler setup.
+</Callout>
+
 | Provider | Host | Port | Encryption | Notes |
 | --- | --- | --- | --- | --- |
 | **Postmark** | `smtp.postmarkapp.com` | `587` | `STARTTLS` | Use your Server API token for both username and password. |

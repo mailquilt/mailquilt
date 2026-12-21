@@ -6,7 +6,7 @@ import {
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
 import { addressBlockedSignupMessage } from "@repo/domain";
-import type { EmailTypoSuggestion } from "@repo/domain";
+import type { AddressFlag, EmailTypoSuggestion } from "@repo/domain";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, UrlParams } from "effect/http";
 
@@ -155,6 +155,11 @@ const renderTypoSuggestion = (
     )
   );
 
+const signupBlockedMessage = (reason: AddressFlag) =>
+  reason === "role"
+    ? "Shared or team email addresses (like info@ or support@) aren’t accepted. Please use a personal email address."
+    : addressBlockedSignupMessage(reason);
+
 const submit = Effect.gen(function* handleSignupSubmit() {
   const slug = yield* slugParam;
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -220,12 +225,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       renderTypoSuggestion(slug, email, suggestion, footer)
     ),
     Effect.catchTag("AddressBlocked", (blocked) =>
-      renderFormError(
-        slug,
-        email,
-        addressBlockedSignupMessage(blocked.reason),
-        footer
-      )
+      renderFormError(slug, email, signupBlockedMessage(blocked.reason), footer)
     ),
     Effect.catchTag("CaptchaFailed", () =>
       renderFormError(

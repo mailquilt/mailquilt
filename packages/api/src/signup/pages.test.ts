@@ -160,4 +160,34 @@ describe("public signup pages", () => {
     assert.isAbove(emptySubmitIndex, -1);
     assert.isAbove(emptySlotIndex, emptySubmitIndex);
   });
+
+  it("adds spam-folder and 7-day expiry guidance only for double opt-in submissions", () => {
+    const doubleOptInHtml = submittedSignupPage(
+      sampleForm({ doubleOptIn: true, successMessage: null })
+    );
+
+    assert.include(
+      doubleOptInHtml,
+      "Check your email to confirm your subscription."
+    );
+    assert.include(doubleOptInHtml, "spam or junk folder");
+    assert.include(doubleOptInHtml, "expire after 7 days");
+    assert.notInclude(doubleOptInHtml.toLowerCase(), "we sent");
+
+    const customDoubleOptInHtml = submittedSignupPage(
+      sampleForm({ doubleOptIn: true, successMessage: "Thanks for joining." })
+    );
+
+    assert.include(customDoubleOptInHtml, "Thanks for joining.");
+    assert.include(customDoubleOptInHtml, "spam or junk folder");
+    assert.include(customDoubleOptInHtml, "expire after 7 days");
+
+    const singleOptInHtml = submittedSignupPage(
+      sampleForm({ doubleOptIn: false, successMessage: null })
+    );
+
+    assert.include(singleOptInHtml, "You’re subscribed.");
+    assert.notInclude(singleOptInHtml, "spam or junk folder");
+    assert.notInclude(singleOptInHtml, "expire after 7 days");
+  });
 });
