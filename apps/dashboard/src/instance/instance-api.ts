@@ -207,6 +207,15 @@ export const useUpdateSystemMailer = () => {
   });
 };
 
+/** Sends a test email through the active System Mailer (instance admin only). */
+export const useSendSystemMailerTestEmail = () =>
+  useMutation({
+    mutationFn: (to: string) =>
+      callApi((client) =>
+        client.instance.sendSystemMailerTestEmail({ payload: { to } })
+      ),
+  });
+
 /** Checks whether a newer Mailquilt release is available (instance admin only). */
 export const useUpdateCheck = (enabled: boolean) =>
   useQuery({

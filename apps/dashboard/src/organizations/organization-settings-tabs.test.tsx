@@ -46,6 +46,7 @@ describe("Organization settings tabs (Direction A)", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: null,
         })
@@ -321,7 +322,12 @@ describe("Organization settings tabs (Direction A)", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Delete organization" })
     );
-    const input = await screen.findByLabelText("Organization name");
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete organization",
+    });
+
+    const input = within(dialog).getByLabelText("Organization name");
     fireEvent.change(input, { target: { value: "Wrong Name" } });
 
     const confirmButton = screen
@@ -1152,6 +1158,7 @@ describe("Organization settings tabs (Direction A)", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: null,
         })
@@ -1281,6 +1288,7 @@ describe("Organization settings tabs (Direction A)", () => {
             setUp: true,
             signUp: "invite-only",
             socialProviders: { github: false, google: false },
+            telemetryEnvDisabled: false,
             trackingCnameTarget: null,
             turnstileSiteKey: null,
           });
@@ -1399,6 +1407,7 @@ describe("Organization settings tabs (Direction A)", () => {
             setUp: true,
             signUp: "invite-only",
             socialProviders: { github: false, google: false },
+            telemetryEnvDisabled: false,
             trackingCnameTarget: null,
             turnstileSiteKey: null,
           });

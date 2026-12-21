@@ -89,6 +89,7 @@ describe("Instance settings", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: null,
         })
@@ -885,5 +886,119 @@ describe("Instance settings", () => {
       envMailerWarning: null,
       savedSignUp: { signUp: "open" },
     });
+  });
+
+  it("warns that invitations, password resets, and sign-up confirmations require Account emails when unconfigured", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    expect(
+      section.getByText(
+        "Team invitations, password resets, and sign-up confirmations can’t be sent until you configure a provider."
+      )
+    ).toBeDefined();
+    expect(
+      section.queryByRole("button", { name: "Send test email" })
+    ).toBeNull();
+  });
+
+  it("sends a test email for saved and environment-configured Account emails", async () => {
+    const sentTo: unknown[] = [];
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: { ...SAVED, source: "environment" },
+    });
+    server.use(
+      http.post(`${SETTINGS}/system-mailer/test`, async ({ request }) => {
+        sentTo.push(await request.json());
+
+        return HttpResponse.json({ messageId: "msg_sys_123" });
+      })
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(section.getByRole("button", { name: "Send test email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Send a test email",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Send to"), {
+      target: { value: "admin@example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    await expect(
+      within(dialog).findByText("Account-email provider accepted the email")
+    ).resolves.toBeDefined();
+    expect(sentTo).toStrictEqual([{ to: "admin@example.com" }]);
+  });
+
+  it("re-focuses the outcome box on repeated test email sends", async () => {
+    let attempts = 0;
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: { ...SAVED, source: "environment" },
+    });
+    server.use(
+      http.post(`${SETTINGS}/system-mailer/test`, () => {
+        attempts += 1;
+
+        return HttpResponse.json({ messageId: `msg_sys_${attempts}` });
+      })
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(section.getByRole("button", { name: "Send test email" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Send a test email",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Send to"), {
+      target: { value: "admin@example.com" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    await within(dialog).findByText(
+      "Account-email provider accepted the email"
+    );
+
+    const firstOutcome =
+      within(dialog).getByRole("status").parentElement?.parentElement;
+
+    const sendAgain = within(dialog).getByRole("button", {
+      name: "Send again",
+    });
+
+    sendAgain.focus();
+    fireEvent.click(sendAgain);
+
+    await expect.poll(() => attempts).toBe(2);
+    await expect
+      .poll(() => {
+        const active = document.activeElement;
+
+        return (
+          active !== null &&
+          active !== firstOutcome &&
+          active.textContent?.includes(
+            "Account-email provider accepted the email"
+          ) === true
+        );
+      })
+      .toBeTruthy();
   });
 });

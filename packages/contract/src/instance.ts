@@ -4,6 +4,7 @@ import {
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
+  MailAddress,
   NewPassword,
   PersonName,
   SenderInput,
@@ -15,6 +16,7 @@ import {
   SmtpServer,
   SuspensionReason,
   SystemMailerSesAccount,
+  TestEmailSent,
   UpdateCheck,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -27,6 +29,7 @@ import {
   OrganizationNotFoundError,
   PasswordCompromisedError,
   RateLimitedError,
+  SendFailedError,
   SetupClosedError,
   SignInRequiredError,
   SystemMailerFromEnvironmentError,
@@ -116,6 +119,22 @@ export class InstanceApi extends HttpApiGroup.make("instance")
           SesSystemMailerChanges,
         ]),
         success: InstanceSettings,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "sendSystemMailerTestEmail",
+      "/instance/settings/system-mailer/test",
+      {
+        error: [
+          SignInRequiredError,
+          InstanceAdminRequiredError,
+          SendFailedError,
+          RateLimitedError,
+        ],
+        payload: Schema.Struct({ to: MailAddress }),
+        success: TestEmailSent,
       }
     )
   )

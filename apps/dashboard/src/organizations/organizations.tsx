@@ -454,7 +454,7 @@ export const useCreateOrganization = () => {
     mutationFn: (name: string) =>
       callApi((client) => client.organizations.create({ payload: { name } })),
     onSuccess: async (created) => {
-      // WARNING: record that the new Organization has no Provider Connections or Sending Domains before choosing it, or Home swaps to its loader and loses the setup step's focus move.
+      // WARNING: record that the new Organization has no Provider Connections, Sending Domains, Contacts, or Campaigns before choosing it, or Home swaps to its loader and loses the setup step's focus move.
       await Promise.all([
         updateQueryData<readonly Organization[]>(
           queryClient,
@@ -475,6 +475,28 @@ export const useCreateOrganization = () => {
           queryClient,
           sendingDomainsKey(created.id),
           []
+        ),
+        updateQueryData(
+          queryClient,
+          ["organizations", created.id, "audience", "contacts", {}],
+          {
+            contacts: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          }
+        ),
+        updateQueryData(
+          queryClient,
+          ["organizations", created.id, "campaigns", "overview"],
+          {
+            delivered: { campaigns: 0, sent: 0, total: 0 },
+            drafts: 0,
+            hasActiveCampaign: false,
+            nextScheduled: null,
+            total: 0,
+          }
         ),
       ]);
       choose(created.id);
@@ -498,6 +520,26 @@ const useKeepOrganization = () => {
           organization.id === saved.id ? saved : organization
         )
     );
+};
+
+/**
+ * Renames the Organization and writes the saved Organization into the cached
+ * list immediately so the sidebar switcher and page headers reflect the new
+ * name without a reload.
+ */
+export const useUpdateOrganizationName = (organizationId: OrganizationId) => {
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (name: string) =>
+      callApi((client) =>
+        client.organizations.updateName({
+          params: { organizationId },
+          payload: { name },
+        })
+      ),
+    onSuccess: keep,
+  });
 };
 
 /**

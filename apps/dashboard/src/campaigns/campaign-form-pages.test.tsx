@@ -1000,6 +1000,7 @@ describe("writing and editing a campaign", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: "track.mailquilt.test",
           turnstileSiteKey: null,
         });
@@ -1041,6 +1042,7 @@ describe("writing and editing a campaign", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: "track.mailquilt.test",
           turnstileSiteKey: null,
         });

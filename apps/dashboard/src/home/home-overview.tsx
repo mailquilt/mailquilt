@@ -39,6 +39,7 @@ import { LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 
 const EMPTY_CONTACT_SEARCH: ContactSearch = {};
@@ -174,13 +175,91 @@ const domainSummary = (blockedCount: number, totalCount: number) => {
   return totalCount === 0 ? "No domains added" : "All domains passing";
 };
 
+const MissingProviderBanner = ({
+  canManage,
+}: {
+  readonly canManage: boolean;
+}) => (
+  <Banner icon={<WarningIcon />} variant="alert">
+    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="leading-snug font-medium">
+          No sending provider connected
+        </p>
+        <p className="text-sm leading-snug">
+          {canManage
+            ? "Connect a sending provider so campaigns and test emails can send."
+            : "Ask an organization admin or owner to connect a sending provider before sending campaigns."}
+        </p>
+      </div>
+      {canManage ? (
+        <LinkButton href="/providers/new" size="sm" variant="secondary">
+          Connect provider
+        </LinkButton>
+      ) : null}
+    </div>
+  </Banner>
+);
+
+const MissingPostalAddressBanner = ({
+  canManage,
+}: {
+  readonly canManage: boolean;
+}) => (
+  <Banner icon={<WarningIcon />} variant="alert">
+    <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="leading-snug font-medium">
+          Postal address required before sending
+        </p>
+        <p className="text-sm leading-snug">
+          {canManage
+            ? "Add your organization’s postal address in Settings. Campaigns can’t be sent without it."
+            : "Ask an organization admin or owner to add a postal address in Settings before sending campaigns."}
+        </p>
+      </div>
+      {canManage ? (
+        <LinkButton href="/settings" size="sm" variant="secondary">
+          Add postal address
+        </LinkButton>
+      ) : null}
+    </div>
+  </Banner>
+);
+
 const DomainAlertBanner = ({
   blocked,
+  canManage,
   connections,
+  domainCount,
 }: {
   readonly blocked: readonly SendingDomain[];
+  readonly canManage: boolean;
   readonly connections: readonly ProviderConnection[];
+  readonly domainCount: number;
 }) => {
+  if (domainCount === 0) {
+    return (
+      <Banner icon={<WarningIcon />} variant="alert">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="leading-snug font-medium">No sending domain added</p>
+            <p className="text-sm leading-snug">
+              {canManage
+                ? "Add and verify a sending domain with passing DKIM and DMARC records so campaigns can send."
+                : "Ask an organization admin or owner to add and verify a sending domain before sending campaigns."}
+            </p>
+          </div>
+          {canManage ? (
+            <LinkButton href="/domains/new" size="sm" variant="secondary">
+              Add sending domain
+            </LinkButton>
+          ) : null}
+        </div>
+      </Banner>
+    );
+  }
+
   const first = blocked.at(0);
 
   if (first === undefined) {
@@ -418,49 +497,63 @@ const SendingSetupCard = ({
         </Link>
       </LayerCard.Secondary>
       <LayerCard.Primary className="gap-0 p-0">
-        <ul className="divide-y divide-kumo-hairline">
-          {defaultProvider === undefined ? null : (
-            <li className="flex items-start justify-between gap-3 px-4 py-3">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <Link
-                  className="truncate text-sm font-medium text-kumo-strong hover:underline"
-                  to="/providers"
-                >
-                  {defaultProvider.name}
-                </Link>
-                <span className="truncate text-xs text-kumo-subtle">
-                  {rateSummary(defaultProvider)}
-                </span>
-              </div>
-              {defaultProvider.defaultForCampaigns ? (
-                <Badge variant="secondary">Default</Badge>
-              ) : null}
-            </li>
-          )}
-
-          {visibleDomains.map((domain) => {
-            const status = statusOf(domain);
-            const warnings = warningsIn(recordsOf(domain, connections));
-
-            return (
-              <li
-                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3"
-                key={domain.id}
-              >
-                <Link
-                  className="min-w-0 truncate text-sm font-medium text-kumo-strong hover:underline"
-                  params={{ sendingDomainId: domain.id }}
-                  to="/domains/$sendingDomainId"
-                >
-                  {domain.domain}
-                </Link>
-                <span className="shrink-0">
-                  <DomainStatusLabel status={status} warnings={warnings} />
-                </span>
+        {defaultProvider === undefined && visibleDomains.length === 0 ? (
+          <p className="px-4 py-5 text-sm text-kumo-subtle">
+            No sending provider or domains configured yet.
+          </p>
+        ) : (
+          <ul className="divide-y divide-kumo-hairline">
+            {defaultProvider === undefined ? null : (
+              <li className="flex items-start justify-between gap-3 px-4 py-3">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <Link
+                    className="truncate text-sm font-medium text-kumo-strong hover:underline"
+                    to="/providers"
+                  >
+                    {defaultProvider.name}
+                  </Link>
+                  <span className="truncate text-xs text-kumo-subtle">
+                    {rateSummary(defaultProvider)}
+                  </span>
+                </div>
+                {defaultProvider.defaultForCampaigns ||
+                defaultProvider.defaultForTransactional ? (
+                  <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                    {defaultProvider.defaultForCampaigns ? (
+                      <Badge variant="secondary">Campaigns default</Badge>
+                    ) : null}
+                    {defaultProvider.defaultForTransactional ? (
+                      <Badge variant="outline">Transactional default</Badge>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
-            );
-          })}
-        </ul>
+            )}
+
+            {visibleDomains.map((domain) => {
+              const status = statusOf(domain);
+              const warnings = warningsIn(recordsOf(domain, connections));
+
+              return (
+                <li
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3"
+                  key={domain.id}
+                >
+                  <Link
+                    className="min-w-0 truncate text-sm font-medium text-kumo-strong hover:underline"
+                    params={{ sendingDomainId: domain.id }}
+                    to="/domains/$sendingDomainId"
+                  >
+                    {domain.domain}
+                  </Link>
+                  <span className="shrink-0">
+                    <DomainStatusLabel status={status} warnings={warnings} />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </LayerCard.Primary>
     </LayerCard>
   );
@@ -659,6 +752,8 @@ export const HomeOverview = ({
     suppressedTotal: suppressions.data?.total ?? 0,
   });
 
+  const canManage = hasOrgRole(organization.role, "admin");
+
   return (
     <PageFrame>
       <PageHeader
@@ -678,7 +773,18 @@ export const HomeOverview = ({
       />
 
       <div className="flex flex-col gap-6">
-        <DomainAlertBanner blocked={blockedDomains} connections={connections} />
+        {connections.length === 0 ? (
+          <MissingProviderBanner canManage={canManage} />
+        ) : null}
+        {organization.postalAddress === null ? (
+          <MissingPostalAddressBanner canManage={canManage} />
+        ) : null}
+        <DomainAlertBanner
+          blocked={blockedDomains}
+          canManage={canManage}
+          connections={connections}
+          domainCount={domains.length}
+        />
 
         <LayerCard className="overflow-hidden">
           <div className="grid grid-cols-2 divide-y divide-kumo-hairline lg:grid-cols-4 lg:divide-x lg:divide-y-0">

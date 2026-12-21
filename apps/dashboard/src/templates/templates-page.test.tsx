@@ -103,6 +103,7 @@ const instanceStatusHandler = (imageUploadsEnabled = true) =>
       setUp: true,
       signUp: "invite-only",
       socialProviders: { github: false, google: false },
+      telemetryEnvDisabled: false,
       trackingCnameTarget: null,
       turnstileSiteKey: null,
     })
@@ -1612,6 +1613,7 @@ describe("templates dashboard UI", () => {
           setUp: true,
           signUp: "invite-only",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: null,
         });

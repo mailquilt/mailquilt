@@ -14,6 +14,7 @@ import {
   providerTestEmailContent,
   securityAlertEmailContent,
   securityAlertEmailSubject,
+  systemMailerTestEmailContent,
   TEST_EMAIL_SUBJECT,
   VERIFICATION_EMAIL_SUBJECT,
 } from "./system-email.ts";
@@ -157,6 +158,22 @@ describe("system email rendering", () => {
     assert.include(
       testEmail.text,
       'It was sent through your provider connection "Main <SMTP> & "Relay"" (Amazon SES, eu-west-1).'
+    );
+  });
+
+  it("renders system mailer test emails with escaped provider details and plain-text parity", () => {
+    const testEmail = systemMailerTestEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      providerDetail: "SMTP <relay.example>:587",
+    });
+
+    assert.strictEqual(testEmail.subject, TEST_EMAIL_SUBJECT);
+    assert.notInclude(testEmail.html, "<relay.example>");
+    assert.include(testEmail.html, "SMTP &lt;relay.example&gt;:587");
+    assert.include(testEmail.html, "Account emails work");
+    assert.include(
+      testEmail.text,
+      "account-email provider (SMTP <relay.example>:587)"
     );
   });
 

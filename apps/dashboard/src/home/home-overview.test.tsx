@@ -675,4 +675,47 @@ describe(HomeOverview, () => {
 
     await expect(screen.findByText("12")).resolves.toBeDefined();
   });
+
+  it("aligns default provider badges with /providers labels", async () => {
+    mockOverviewApis([ACME_DOMAIN]);
+
+    renderWithOrganizations(
+      <HomeOverview firstName="Ada" organization={organization} />
+    );
+
+    await expect(screen.findByText("Campaigns default")).resolves.toBeDefined();
+    expect(screen.getByText("Transactional default")).toBeDefined();
+    expect(screen.queryByText("Default")).toBeNull();
+  });
+
+  it("shows alert banners when a mature organization lacks a provider, sending domain, or postal address", async () => {
+    mockOverviewApis([]);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <HomeOverview firstName="Ada" organization={boltOrganization} />
+    );
+
+    await expect(
+      screen.findByRole("link", { name: "Connect provider" })
+    ).resolves.toHaveProperty("pathname", "/providers/new");
+    expect(
+      screen
+        .getByRole("link", { name: "Add postal address" })
+        .getAttribute("href")
+    ).toBe("/settings");
+    expect(
+      screen
+        .getByRole("link", { name: "Add sending domain" })
+        .getAttribute("href")
+    ).toBe("/domains/new");
+    expect(
+      screen.getByText("No sending provider or domains configured yet.")
+    ).toBeDefined();
+  });
 });

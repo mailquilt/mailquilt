@@ -1,6 +1,10 @@
 import { assert, layer } from "@effect/vitest";
 import { SesOutbox, SmtpOutbox } from "@repo/core/testing";
-import { MAX_PASSWORD_LENGTH, SIGN_UP_CLOSED } from "@repo/domain";
+import {
+  MAX_PASSWORD_LENGTH,
+  SIGN_UP_CLOSED,
+  TEST_EMAIL_LIMIT,
+} from "@repo/domain";
 import { Effect, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -100,6 +104,7 @@ layer(
             setUp: false,
             signUp: "invite-only",
             socialProviders: { github: false, google: false },
+            telemetryEnvDisabled: false,
             trackingCnameTarget: "mailquilt.test",
             turnstileSiteKey: null,
           }
@@ -822,6 +827,112 @@ layer(
             sent[0]?.settings.account.region,
             ENVIRONMENT_SES.region
           );
+
+          const recipient = uniqueEmail();
+
+          const testSent = yield* admin.instance.sendSystemMailerTestEmail({
+            payload: { to: recipient },
+          });
+
+          assert.isString(testSent.messageId);
+          assert.isTrue(
+            (yield* sesOutbox.sent).some(
+              (entry) => entry.email.to === recipient
+            )
+          );
+        })
+    );
+  }
+);
+
+layer(makeTestApp({ systemMailer: "smtp" }), { timeout: "2 minutes" })(
+  "sending a System Mailer test email",
+  (test) => {
+    test.effect(
+      "returns SendFailed when unconfigured, rejects non-admins, sends through saved SMTP, and enforces the rate limit",
+      () =>
+        Effect.gen(function* systemMailerTestFlow() {
+          const admin = yield* adminClient;
+          const outbox = yield* SmtpOutbox;
+          const recipient = uniqueEmail();
+
+          const unconfigured = yield* admin.instance
+            .sendSystemMailerTestEmail({ payload: { to: recipient } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(unconfigured._tag, "SendFailed");
+
+          if (unconfigured._tag === "SendFailed") {
+            assert.strictEqual(unconfigured.reason, "unavailable");
+          }
+
+          yield* admin.instance.updateSystemMailer({
+            payload: {
+              credentials: {
+                password: Redacted.make(PASSWORD),
+                username: Redacted.make(USERNAME),
+              },
+              from: FROM,
+              smtp: SMTP,
+            },
+          });
+
+          const member = yield* signedInClient;
+
+          const nonAdmin = yield* member.instance
+            .sendSystemMailerTestEmail({ payload: { to: recipient } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(nonAdmin._tag, "InstanceAdminRequired");
+
+          const sent = yield* admin.instance.sendSystemMailerTestEmail({
+            payload: { to: recipient },
+          });
+
+          assert.isString(sent.messageId);
+          assert.isTrue(
+            (yield* outbox.sent).some((entry) => entry.email.to === recipient)
+          );
+
+          const initialAttempts = 2;
+
+          for (
+            let count = initialAttempts;
+            count < TEST_EMAIL_LIMIT.max;
+            count += 1
+          ) {
+            yield* admin.instance.sendSystemMailerTestEmail({
+              payload: { to: recipient },
+            });
+          }
+
+          const limited = yield* admin.instance
+            .sendSystemMailerTestEmail({ payload: { to: recipient } })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(limited._tag, "RateLimited");
+
+          const cookie = yield* InstanceAdminCookie;
+
+          const limitedResponse = yield* send(
+            "POST",
+            "/api/instance/settings/system-mailer/test",
+            {
+              body: { to: recipient },
+              headers: { cookie },
+            }
+          );
+
+          assert.strictEqual(limitedResponse.status, 429);
+          assert.strictEqual(
+            limitedResponse.headers.get("RateLimit-Limit"),
+            String(TEST_EMAIL_LIMIT.max)
+          );
+          assert.strictEqual(
+            limitedResponse.headers.get("RateLimit-Remaining"),
+            "0"
+          );
+          assert.isNotNull(limitedResponse.headers.get("Retry-After"));
         })
     );
   }

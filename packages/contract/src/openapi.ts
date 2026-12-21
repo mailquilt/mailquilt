@@ -171,6 +171,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "incomingWebhooks.update",
   "instance.listBillingAccounts",
   "instance.listOrganizations",
+  "instance.sendSystemMailerTestEmail",
   "instance.setBillingAccountBeta",
   "instance.setBillingAccountHighVolumeVerification",
   "instance.settings",
@@ -201,6 +202,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.list",
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.updateAddressCheckSettings",
+  "organizations.updateName",
   "organizations.updatePostalAddress",
   "organizations.updateTrackingDomain",
   "organizations.verifyTrackingDomain",
@@ -399,6 +401,13 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Permanently deletes an Organization and all of its data. Requires owner role and a sign-in within the last 10 minutes.",
       summary: "Delete an Organization",
+    },
+  ],
+  [
+    "organizations.updateName",
+    {
+      description: "Renames an Organization. Requires admin or owner role.",
+      summary: "Rename an Organization",
     },
   ],
   [
@@ -1638,6 +1647,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Configures the instance's System Mailer (SMTP or Amazon SES) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
       summary: "Update System Mailer",
+    },
+  ],
+  [
+    "instance.sendSystemMailerTestEmail",
+    {
+      description:
+        "Sends a test email through the active System Mailer (environment or saved settings). Rate-limited per user and restricted to the instance admin.",
+      summary: "Send System Mailer test email",
     },
   ],
   [

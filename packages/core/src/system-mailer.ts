@@ -8,6 +8,10 @@ import {
   magicLinkEmailContent,
   passwordResetEmailContent,
   securityAlertEmailContent,
+  SendFailed,
+  systemMailerTestEmailContent,
+  TEST_EMAIL_LIMIT,
+  TestEmailSent,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
@@ -31,9 +35,11 @@ import {
 } from "effect";
 
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
+import { CurrentUser } from "./current-user.ts";
 import { Instance } from "./instance.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicUrl } from "./public-url.ts";
+import { consumeRateLimit } from "./rate-limiter.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -56,6 +62,36 @@ export class SystemMailer extends Context.Service<
   { readonly send: (email: SystemEmail) => Effect.Effect<void> }
 >()("@repo/core/SystemMailer") {}
 
+const sendWithSystemMailerTarget = (
+  target: SystemMailerTarget,
+  email: SystemEmail
+) =>
+  Effect.gen(function* sendDirectSystemEmail() {
+    const smtp = yield* SmtpProvider;
+    const ses = yield* SesProvider;
+    const outgoing = { ...email, from: target.from };
+
+    if (target.provider === "ses") {
+      return yield* ses.send(
+        {
+          account: {
+            authMode: "access-key",
+            configurationSetName: null,
+            region: target.ses.region,
+            roleArn: null,
+          },
+          credentials: target.credentials,
+        },
+        outgoing
+      );
+    }
+
+    return yield* smtp.send(
+      { credentials: target.credentials, server: target.smtp },
+      outgoing
+    );
+  });
+
 /**
  * The System Mailer: sends through the provider set by environment
  * variables (SMTP or Amazon SES), or else the one saved
@@ -72,29 +108,11 @@ export const SystemMailerLive = Layer.effect(
     const smtp = yield* SmtpProvider;
     const ses = yield* SesProvider;
 
-    const sendWith = (target: SystemMailerTarget, email: SystemEmail) => {
-      const outgoing = { ...email, from: target.from };
-
-      if (target.provider === "ses") {
-        return ses.send(
-          {
-            account: {
-              authMode: "access-key",
-              configurationSetName: null,
-              region: target.ses.region,
-              roleArn: null,
-            },
-            credentials: target.credentials,
-          },
-          outgoing
-        );
-      }
-
-      return smtp.send(
-        { credentials: target.credentials, server: target.smtp },
-        outgoing
+    const sendWith = (target: SystemMailerTarget, email: SystemEmail) =>
+      sendWithSystemMailerTarget(target, email).pipe(
+        Effect.provideService(SmtpProvider, smtp),
+        Effect.provideService(SesProvider, ses)
       );
-    };
 
     return {
       send: (email) =>
@@ -387,4 +405,75 @@ export const sendBillingUsageAlertEmail = (input: {
     });
 
     yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+const SYSTEM_MAILER_TEST_EMAIL_RULE = {
+  max: TEST_EMAIL_LIMIT.max,
+  window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
+};
+
+const systemMailerDetailOf = (target: SystemMailerTarget) =>
+  target.provider === "ses"
+    ? `Amazon SES, ${target.ses.region}`
+    : `${target.smtp.host}:${target.smtp.port}`;
+
+/**
+ * Sends a test email to `to` through the active System Mailer (environment
+ * variables take precedence over saved settings). Rate-limited using the
+ * shared per-user `TEST_EMAIL_LIMIT` quota.
+ */
+export const sendSystemMailerTestEmail = (to: string) =>
+  Effect.gen(function* sendAccountEmailTest() {
+    const user = yield* CurrentUser;
+
+    yield* consumeRateLimit(
+      `test-email:user:${user.id}`,
+      SYSTEM_MAILER_TEST_EMAIL_RULE
+    );
+
+    const fromEnvironment = yield* SystemMailerConfig;
+    const instance = yield* Instance;
+
+    const mailer = yield* Option.isSome(fromEnvironment)
+      ? Effect.succeed(fromEnvironment)
+      : instance.systemMailerWithCredentials.pipe(
+          catchNonInterruptCause(() =>
+            Effect.fail(
+              new SendFailed({
+                detail:
+                  "The account-email provider's credentials couldn't be read. Re-enter them and try again.",
+                reason: "failed",
+              })
+            )
+          )
+        );
+
+    if (Option.isNone(mailer)) {
+      return yield* new SendFailed({
+        detail:
+          "Account emails aren't configured yet. Save a provider or set SYSTEM_MAILER_* environment variables first.",
+        reason: "unavailable",
+      });
+    }
+
+    const appOrigin = yield* resolveAppOrigin;
+
+    const rendered = systemMailerTestEmailContent({
+      appOrigin,
+      providerDetail: systemMailerDetailOf(mailer.value),
+    });
+
+    const sent = yield* sendWithSystemMailerTarget(mailer.value, {
+      html: rendered.html,
+      subject: rendered.subject,
+      text: rendered.text,
+      to,
+    }).pipe(
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
+    );
+
+    return new TestEmailSent({ messageId: sent.messageId });
   });

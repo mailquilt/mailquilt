@@ -344,6 +344,9 @@ const API_ENDPOINT_AUTH = {
   "POST /api/instance/organizations/:organizationId/unsuspend": {
     access: "session-only",
   },
+  "POST /api/instance/settings/system-mailer/test": {
+    access: "session-only",
+  },
   "POST /api/instance/setup": { access: "public" },
   "POST /api/invitations/accept": { access: "session-only" },
   "POST /api/invitations/accept-new-account": { access: "public" },
@@ -564,6 +567,9 @@ const API_ENDPOINT_AUTH = {
     scopes: ["lists:write"],
   },
   "PUT /api/organizations/:organizationId/members/:memberId/role": {
+    access: "session-only",
+  },
+  "PUT /api/organizations/:organizationId/name": {
     access: "session-only",
   },
   "PUT /api/organizations/:organizationId/postal-address": {

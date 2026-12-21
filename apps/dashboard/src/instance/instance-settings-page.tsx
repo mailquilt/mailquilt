@@ -2,26 +2,40 @@ import {
   Badge,
   Banner,
   Button,
+  ClipboardText,
+  Collapsible,
   LayerCard,
   Link,
   LinkButton,
   Radio,
   Switch,
 } from "@cloudflare/kumo";
-import { SignUpPolicySchema, SuspensionReason } from "@repo/domain";
+import {
+  InstanceAdminRequired,
+  MailAddress,
+  RateLimited,
+  SendFailed,
+  SignInRequired,
+  SignUpPolicySchema,
+  SuspensionReason,
+  TEST_EMAIL_LIMIT,
+  TEST_EMAIL_SUBJECT,
+} from "@repo/domain";
 import type {
   InstanceOrganization,
   InstanceSettings,
   SignUpPolicy,
   SystemMailerSettings,
+  TestEmailSent,
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useLocation } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
@@ -32,6 +46,7 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -45,6 +60,7 @@ import {
   useInstanceOrganizations,
   useInstanceSettings,
   useInstanceStatus,
+  useSendSystemMailerTestEmail,
   useSuspendOrganization,
   useUnsuspendOrganization,
   useUpdateSignUp,
@@ -298,6 +314,221 @@ const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
   ) satisfies SystemMailerToSave;
 };
 
+const SystemMailerTestSchema = Schema.Struct({ to: MailAddress });
+
+const SECONDS_PER_MINUTE = 60;
+
+const TEST_RESULT_BOX =
+  "mq-fade-in flex gap-3 rounded-lg bg-kumo-elevated px-3.5 py-3 ring ring-kumo-hairline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
+
+const focusOnMount = (element: HTMLElement | null) => {
+  element?.focus({ preventScroll: true });
+  element?.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+    block: "nearest",
+  });
+};
+
+const systemMailerTestFailureOf = (error: Error) => {
+  if (error instanceof SendFailed) {
+    return {
+      detail: error.detail,
+      title:
+        error.reason === "unavailable"
+          ? "Account emails aren’t configured yet"
+          : "Mailquilt couldn’t send the test email",
+    };
+  }
+
+  if (error instanceof RateLimited) {
+    const minutes = Math.max(
+      1,
+      Math.ceil(error.retryAfterSeconds / SECONDS_PER_MINUTE)
+    );
+
+    return {
+      detail: `Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+      title: `You’ve sent ${TEST_EMAIL_LIMIT.max} test emails in the last ${TEST_EMAIL_LIMIT.minutes} minutes`,
+    };
+  }
+
+  if (error instanceof InstanceAdminRequired) {
+    return {
+      detail: "Only the instance administrator can send this test email.",
+      title: "Admin access required",
+    };
+  }
+
+  if (error instanceof SignInRequired) {
+    return {
+      detail: "Sign in again, then try again.",
+      title: "You’ve been signed out",
+    };
+  }
+
+  return {
+    detail: "Check your connection, then try again.",
+    title: "Mailquilt couldn’t reach the server",
+  };
+};
+
+type SystemMailerTestOutcome =
+  | {
+      readonly attempt: number;
+      readonly kind: "sent";
+      readonly sent: TestEmailSent;
+      readonly to: string;
+    }
+  | {
+      readonly attempt: number;
+      readonly kind: "failed";
+      readonly error: Error;
+    };
+
+const SystemMailerTestEmailDialog = ({
+  defaultTo,
+  finalFocus,
+  mailer,
+  onExited,
+  onOpenChange,
+  open,
+}: {
+  readonly defaultTo: string;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly mailer: SystemMailerSettings;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+}) => {
+  const send = useSendSystemMailerTestEmail();
+  const formId = useId();
+  const toRef = useRef<HTMLInputElement>(null);
+  const [outcome, setOutcome] = useState<SystemMailerTestOutcome>();
+  const done = outcome !== undefined;
+
+  const form = useForm({
+    defaultValues: { to: defaultTo },
+    onSubmit: ({ value }) => {
+      if (send.isPending) {
+        return;
+      }
+
+      const { to } = Schema.decodeSync(SystemMailerTestSchema)(value);
+      const attempt = (outcome?.attempt ?? 0) + 1;
+
+      send.mutate(to, {
+        onError: (error) => setOutcome({ attempt, error, kind: "failed" }),
+        onSuccess: (sent) => setOutcome({ attempt, kind: "sent", sent, to }),
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(SystemMailerTestSchema) },
+  });
+
+  const failure =
+    outcome?.kind === "failed"
+      ? systemMailerTestFailureOf(outcome.error)
+      : null;
+
+  return (
+    <ActionDialog
+      actionLabel={done ? "Send again" : "Send"}
+      busy={send.isPending}
+      description={`One email through ${PROVIDER_NAME[mailer.provider]}, from ${mailer.from.email}, so you can confirm account emails arrive.`}
+      dismissLabel={done ? "Close" : "Cancel"}
+      finalFocus={finalFocus}
+      formId={formId}
+      initialFocus={toRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Send a test email"
+    >
+      <div className="flex flex-col gap-4">
+        <form
+          id={formId}
+          noValidate
+          onSubmit={(event) => submitForm(event, form)}
+        >
+          <form.Field name="to">
+            {(field) => (
+              <FormField
+                autoComplete="email"
+                className="w-full max-sm:h-11 pointer-coarse:h-11"
+                field={field}
+                inputMode="email"
+                label="Send to"
+                ref={toRef}
+                size="base"
+                type="email"
+              />
+            )}
+          </form.Field>
+        </form>
+        <div
+          className={`min-w-0 transition-opacity duration-150 ease-out-strong empty:hidden ${send.isPending ? "opacity-50" : ""}`}
+        >
+          {outcome?.kind === "sent" ? (
+            <div
+              className={TEST_RESULT_BOX}
+              key={outcome.attempt}
+              ref={focusOnMount}
+              tabIndex={-1}
+            >
+              <span aria-hidden="true" className="mq-done-block" />
+              <div className="min-w-0 flex-1">
+                <output className="flex flex-col gap-0.5 text-base">
+                  <strong className="font-medium text-kumo-strong">
+                    Account-email provider accepted the email
+                  </strong>
+                  <span className="text-pretty text-kumo-subtle">
+                    It should reach {outcome.to} within a minute, titled “
+                    {TEST_EMAIL_SUBJECT}”. If it doesn’t, check the spam folder.
+                  </span>
+                </output>
+                <Collapsible className="mt-1">
+                  <Collapsible.DefaultTrigger>
+                    Message ID
+                  </Collapsible.DefaultTrigger>
+                  <Collapsible.DefaultPanel>
+                    <div className="w-0 min-w-full">
+                      <ClipboardText
+                        className="w-full"
+                        labels={{ copyAction: "Copy message ID" }}
+                        text={outcome.sent.messageId}
+                      />
+                    </div>
+                  </Collapsible.DefaultPanel>
+                </Collapsible>
+              </div>
+            </div>
+          ) : null}
+          {outcome?.kind === "failed" && failure !== null ? (
+            <div
+              className={TEST_RESULT_BOX}
+              key={outcome.attempt}
+              ref={focusOnMount}
+              role="alert"
+              tabIndex={-1}
+            >
+              <QuiltSlot className="mt-0.5 size-4.5 shrink-0" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <h3 className="text-base font-semibold text-kumo-strong">
+                  {failure.title}
+                </h3>
+                <p className="rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-sm wrap-anywhere text-kumo-strong">
+                  {failure.detail}
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </ActionDialog>
+  );
+};
+
 const SystemMailerSection = ({
   mailer,
 }: {
@@ -305,6 +536,9 @@ const SystemMailerSection = ({
 }) => {
   const update = useUpdateSystemMailer();
   const toasts = useConfirmationToast();
+  const account = useContext(AccountContext);
+  const testDialog = useDialog();
+  const testButtonRef = useRef<HTMLButtonElement>(null);
   const [saveCount, setSaveCount] = useState(0);
   const formContainerRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef(false);
@@ -325,12 +559,36 @@ const SystemMailerSection = ({
   }, [saveCount]);
 
   const about =
-    "Mailquilt sends its own emails through this provider, such as the link that confirms a new account’s address. Campaigns never use it.";
+    "Mailquilt sends its own emails through this provider, such as team invitations, password resets, and sign-up confirmations. Campaigns never use it.";
+
+  const testDialogNode =
+    mailer === null ? null : (
+      <SystemMailerTestEmailDialog
+        defaultTo={account?.email ?? ""}
+        finalFocus={testButtonRef}
+        key={testDialog.key}
+        mailer={mailer}
+        onExited={testDialog.handleExited}
+        onOpenChange={testDialog.handleOpenChange}
+        open={testDialog.open}
+      />
+    );
 
   if (mailer?.source === "environment") {
     return (
       <SettingsSection about={about} title="Account emails">
         <SetByEnvironment mailer={mailer} />
+        <div className="flex justify-start">
+          <Button
+            onClick={() => testDialog.setOpen(true)}
+            ref={testButtonRef}
+            type="button"
+            variant="secondary"
+          >
+            Send test email
+          </Button>
+        </div>
+        {testDialogNode}
       </SettingsSection>
     );
   }
@@ -339,12 +597,29 @@ const SystemMailerSection = ({
     <SettingsSection about={about} title="Account emails">
       {mailer === null ? (
         <Banner
-          description="People who sign up can’t confirm their address until you configure a provider."
+          description="Team invitations, password resets, and sign-up confirmations can’t be sent until you configure a provider."
           icon={<WarningIcon />}
           title="Account emails aren’t being sent."
           variant="alert"
         />
-      ) : null}
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+          <p className="text-sm text-pretty text-kumo-subtle">
+            Send a test email to confirm {PROVIDER_NAME[mailer.provider]} can
+            deliver account emails.
+          </p>
+          <Button
+            className="shrink-0"
+            onClick={() => testDialog.setOpen(true)}
+            ref={testButtonRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Send test email
+          </Button>
+        </div>
+      )}
       <div ref={formContainerRef}>
         <ConnectionForm
           busy={update.isPending}
@@ -389,6 +664,7 @@ const SystemMailerSection = ({
           submitLabel={mailer === null ? "Save provider" : "Save changes"}
         />
       </div>
+      {testDialogNode}
     </SettingsSection>
   );
 };

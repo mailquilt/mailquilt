@@ -64,7 +64,8 @@ const SETUP_STEPS: readonly SetupStep[] = [
     about: "Write it, choose who gets it, and send it.",
     built: true,
     title: "Send your first campaign",
-    youllNeed: "a list with subscribed contacts, and a template or email HTML.",
+    youllNeed:
+      "a list with subscribed contacts, a template or email HTML, and your organization’s postal address.",
   },
 ];
 
@@ -93,20 +94,42 @@ const NameOrganization = () => {
   const [justCreated, setJustCreated] = useState(false);
 
   if (active) {
+    const canManage = hasOrgRole(active.role, "admin");
+
     return (
-      <p
-        className="mt-1 flex items-start gap-2 text-base text-kumo-default outline-none"
-        ref={justCreated ? focusWhenShown : undefined}
-        tabIndex={-1}
-      >
-        <span className="flex h-lh items-center">
-          <OrganizationPatch className="size-3.5" organizationId={active.id} />
-        </span>
-        <span className="min-w-0 break-words">
-          <span className="font-medium text-kumo-strong">{active.name}</span> is
-          ready, and you’re {YOUR_ROLE[active.role]}.
-        </span>
-      </p>
+      <>
+        <p
+          className="mt-1 flex items-start gap-2 text-base text-kumo-default outline-none"
+          ref={justCreated ? focusWhenShown : undefined}
+          tabIndex={-1}
+        >
+          <span className="flex h-lh items-center">
+            <OrganizationPatch
+              className="size-3.5"
+              organizationId={active.id}
+            />
+          </span>
+          <span className="min-w-0 break-words">
+            <span className="font-medium text-kumo-strong">{active.name}</span>{" "}
+            is ready, and you’re {YOUR_ROLE[active.role]}.
+          </span>
+        </p>
+        {active.postalAddress === null ? (
+          <p className="mt-1.5 text-sm text-pretty text-kumo-subtle">
+            {canManage ? (
+              <>
+                Before sending your first campaign,{" "}
+                <Link className={INLINE_LINK} to="/settings">
+                  add your postal address
+                </Link>
+                .
+              </>
+            ) : (
+              "Ask an organization admin or owner to add a postal address before sending your first campaign."
+            )}
+          </p>
+        ) : null}
+      </>
     );
   }
 
@@ -249,15 +272,38 @@ const CampaignDone = ({ state }: { state: StepState }) =>
     </p>
   ) : null;
 
-const CampaignAction = () => (
-  <LinkButton
-    className="mt-3.5 w-fit"
-    href="/campaigns/new"
-    icon={PlusIcon}
-    variant="primary"
-  >
-    Create a campaign
-  </LinkButton>
+const CampaignAction = ({
+  canManage,
+  missingPostalAddress,
+}: {
+  readonly canManage: boolean;
+  readonly missingPostalAddress: boolean;
+}) => (
+  <div className="mt-3.5 flex flex-col items-start gap-2.5">
+    {missingPostalAddress ? (
+      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+        {canManage ? (
+          <>
+            Campaigns require a postal address in the footer.{" "}
+            <Link className={INLINE_LINK} to="/settings">
+              Add your postal address
+            </Link>{" "}
+            before you send.
+          </>
+        ) : (
+          "Campaigns require a postal address in the footer. Ask an organization admin or owner to add one in Settings."
+        )}
+      </p>
+    ) : null}
+    <LinkButton
+      className="w-fit"
+      href="/campaigns/new"
+      icon={PlusIcon}
+      variant="primary"
+    >
+      Create a campaign
+    </LinkButton>
+  </div>
 );
 
 const YoullNeed = ({ children }: { children: string }) => (
@@ -390,11 +436,13 @@ const StepDoneDetail = ({
 const StepNextAction = ({
   canManage,
   index,
+  missingPostalAddress,
   state,
   unreadyDomain,
 }: {
   canManage: boolean;
   index: number;
+  missingPostalAddress: boolean;
   state: StepState;
   unreadyDomain?: SendingDomain;
 }) => {
@@ -415,7 +463,12 @@ const StepNextAction = ({
   }
 
   if (index === 4) {
-    return <CampaignAction />;
+    return (
+      <CampaignAction
+        canManage={canManage}
+        missingPostalAddress={missingPostalAddress}
+      />
+    );
   }
 
   return null;
@@ -427,6 +480,7 @@ const StepRow = ({
   contactCount,
   index,
   last,
+  missingPostalAddress,
   readyDomain,
   state,
   step,
@@ -435,6 +489,7 @@ const StepRow = ({
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
+  missingPostalAddress: boolean;
   readyDomain?: string;
   unreadyDomain?: SendingDomain;
   index: number;
@@ -492,6 +547,7 @@ const StepRow = ({
         <StepNextAction
           canManage={canManage}
           index={index}
+          missingPostalAddress={missingPostalAddress}
           state={state}
           unreadyDomain={unreadyDomain}
         />
@@ -538,6 +594,126 @@ const waitingForData = (query: {
   loadingFirstTime(query) ||
   (query.isPlaceholderData && query.errorUpdatedAt === 0);
 
+interface SetupProgress {
+  readonly connectedProvider?: string;
+  readonly contactCount?: number;
+  readonly doneCount: number;
+  readonly failed?: {
+    readonly retry: () => void;
+    readonly retrying: boolean;
+  };
+  readonly isMature: boolean;
+  readonly readyDomain?: string;
+  readonly unreadyDomain?: SendingDomain;
+}
+
+const resolveAudienceProgress = ({
+  audienceQueries,
+  connectedProvider,
+  hasAudienceData,
+  isMature,
+  readyDomain,
+  contactsTotal,
+  hasActiveCampaign,
+}: {
+  readonly audienceQueries: readonly {
+    readonly isError: boolean;
+    readonly isFetching: boolean;
+    readonly refetch: () => Promise<object>;
+  }[];
+  readonly connectedProvider: string;
+  readonly contactsTotal: number;
+  readonly hasActiveCampaign: boolean;
+  readonly hasAudienceData: boolean;
+  readonly isMature: boolean;
+  readonly readyDomain: string;
+}) => {
+  if (!hasAudienceData) {
+    return isMature
+      ? ({
+          connectedProvider,
+          doneCount: 3,
+          isMature: true,
+          readyDomain,
+        } satisfies SetupProgress)
+      : ({
+          connectedProvider,
+          doneCount: 3,
+          failed: retryFailedQueries(audienceQueries),
+          isMature: false,
+          readyDomain,
+        } satisfies SetupProgress);
+  }
+
+  if (contactsTotal === 0) {
+    return {
+      connectedProvider,
+      doneCount: 3,
+      isMature,
+      readyDomain,
+    } satisfies SetupProgress;
+  }
+
+  return {
+    connectedProvider,
+    contactCount: contactsTotal,
+    doneCount: hasActiveCampaign ? 5 : 4,
+    isMature,
+    readyDomain,
+  } satisfies SetupProgress;
+};
+
+const audienceStatusOf = (
+  contacts: {
+    readonly data: { readonly total: number } | null | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+  },
+  campaignOverview: {
+    readonly data:
+      | { readonly hasActiveCampaign: boolean; readonly total: number }
+      | undefined;
+    readonly errorUpdatedAt: number;
+    readonly isError: boolean;
+    readonly isPending: boolean;
+    readonly isPlaceholderData: boolean;
+  }
+) => {
+  const campaignOverviewReady =
+    !waitingForData(campaignOverview) &&
+    !failedWithoutRealData(campaignOverview) &&
+    campaignOverview.data !== undefined;
+
+  const contactsReady =
+    !waitingForData(contacts) &&
+    !failedWithoutRealData(contacts) &&
+    contacts.data !== undefined &&
+    contacts.data !== null;
+
+  const hasActiveCampaign =
+    campaignOverviewReady && campaignOverview.data.hasActiveCampaign;
+
+  if (!(contactsReady && campaignOverviewReady)) {
+    return {
+      contactsTotal: 0,
+      hasActiveCampaign,
+      hasAudienceData: false,
+      isMature: hasActiveCampaign,
+    };
+  }
+
+  return {
+    contactsTotal: contacts.data.total,
+    hasActiveCampaign,
+    hasAudienceData: true,
+    isMature:
+      hasActiveCampaign ||
+      (contacts.data.total > 0 && campaignOverview.data.total > 0),
+  };
+};
+
 /**
  * How many setup steps are done, the first connected provider's name, and
  * the first Sending Domain that can send (or, while none can, the first
@@ -559,30 +735,28 @@ export const useSetupProgress = () => {
     retryWhenFailed: false,
   });
 
-  const first = connections.data?.[0];
-  const ready = findReadyDomain(domains.data);
-
-  const checkAudienceAndCampaigns =
-    active !== null && first !== undefined && ready !== undefined;
-
   const contacts = useContactPage(
     organizationId,
     EMPTY_CONTACT_SEARCH,
-    checkAudienceAndCampaigns
+    active !== null
   );
 
-  const campaignOverview = useCampaignOverview(
-    organizationId,
-    checkAudienceAndCampaigns
-  );
+  const campaignOverview = useCampaignOverview(organizationId, active !== null);
 
   if (!active) {
-    return { doneCount: 0 };
+    return { doneCount: 0, isMature: false } satisfies SetupProgress;
   }
 
   const setupQueries = [connections, domains] as const;
+  const audienceQueries = [contacts, campaignOverview] as const;
 
-  if (setupQueries.some(loadingFirstTime)) {
+  const { contactsTotal, hasActiveCampaign, hasAudienceData, isMature } =
+    audienceStatusOf(contacts, campaignOverview);
+
+  if (
+    setupQueries.some(loadingFirstTime) ||
+    audienceQueries.some(waitingForData)
+  ) {
     return;
   }
 
@@ -591,68 +765,71 @@ export const useSetupProgress = () => {
     connections.data === undefined ||
     domains.data === undefined
   ) {
-    return {
-      doneCount: 1,
-      failed: retryFailedQueries(setupQueries),
-    };
+    return isMature
+      ? ({ doneCount: 1, isMature: true } satisfies SetupProgress)
+      : ({
+          doneCount: 1,
+          failed: retryFailedQueries(setupQueries),
+          isMature: false,
+        } satisfies SetupProgress);
   }
+
+  const [first] = connections.data;
 
   if (first === undefined) {
-    return { doneCount: 1 };
+    if (!isMature && !hasAudienceData) {
+      return {
+        doneCount: 1,
+        failed: retryFailedQueries(audienceQueries),
+        isMature: false,
+      } satisfies SetupProgress;
+    }
+
+    return { doneCount: 1, isMature } satisfies SetupProgress;
   }
 
+  const ready = findReadyDomain(domains.data);
+
   if (ready === undefined) {
+    if (!isMature && !hasAudienceData) {
+      return {
+        connectedProvider: first.name,
+        doneCount: 2,
+        failed: retryFailedQueries(audienceQueries),
+        isMature: false,
+        unreadyDomain: domains.data.at(0),
+      } satisfies SetupProgress;
+    }
+
     return {
       connectedProvider: first.name,
       doneCount: 2,
+      isMature,
       unreadyDomain: domains.data.at(0),
-    };
+    } satisfies SetupProgress;
   }
 
-  const audienceQueries = [contacts, campaignOverview] as const;
-
-  if (audienceQueries.some(waitingForData)) {
-    return;
-  }
-
-  if (
-    audienceQueries.some(failedWithoutRealData) ||
-    contacts.data === undefined ||
-    contacts.data === null ||
-    campaignOverview.data === undefined
-  ) {
-    return {
-      connectedProvider: first.name,
-      doneCount: 3,
-      failed: retryFailedQueries(audienceQueries),
-      readyDomain: ready.domain,
-    };
-  }
-
-  const contactCount = contacts.data.total;
-
-  if (contactCount === 0) {
-    return {
-      connectedProvider: first.name,
-      doneCount: 3,
-      readyDomain: ready.domain,
-    };
-  }
-
-  const sentCampaign = campaignOverview.data.hasActiveCampaign;
-
-  return {
+  return resolveAudienceProgress({
+    audienceQueries,
     connectedProvider: first.name,
-    contactCount,
-    doneCount: sentCampaign ? 5 : 4,
+    contactsTotal,
+    hasActiveCampaign,
+    hasAudienceData,
+    isMature,
     readyDomain: ready.domain,
-  };
+  });
 };
 
 /** The five steps from a new account to the first Campaign, in order. */
 export const SetupSteps = () => {
   const { active } = useOrganizations();
   const canManage = active !== null && hasOrgRole(active.role, "admin");
+  const missingPostalAddress = active !== null && active.postalAddress === null;
+
+  const progress: SetupProgress = useSetupProgress() ?? {
+    doneCount: 1,
+    isMature: false,
+  };
 
   const {
     connectedProvider,
@@ -661,9 +838,7 @@ export const SetupSteps = () => {
     failed,
     readyDomain,
     unreadyDomain,
-  } = useSetupProgress() ?? {
-    doneCount: 1,
-  };
+  } = progress;
 
   if (failed !== undefined) {
     return (
@@ -687,13 +862,14 @@ export const SetupSteps = () => {
           canManage={canManage}
           connectedProvider={connectedProvider}
           contactCount={contactCount}
-          readyDomain={readyDomain}
-          unreadyDomain={unreadyDomain}
           index={index}
           key={step.title}
           last={index === SETUP_STEPS.length - 1}
+          missingPostalAddress={missingPostalAddress}
+          readyDomain={readyDomain}
           state={stateOf(step, index, doneCount)}
           step={step}
+          unreadyDomain={unreadyDomain}
         />
       ))}
     </ol>

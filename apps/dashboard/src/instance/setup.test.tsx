@@ -118,17 +118,26 @@ const renderAt = (path: string, queryClient = createTestQueryClient()) => {
   return router;
 };
 
-const statusPayload = (status: { setUp: boolean; signUp: string }) => ({
+const statusPayload = (status: {
+  setUp: boolean;
+  signUp: string;
+  telemetryEnvDisabled?: boolean;
+}) => ({
   hosted: false,
   imageUploadsEnabled: false,
   magicLinkEnabled: false,
   socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
   trackingCnameTarget: null,
   turnstileSiteKey: null,
   ...status,
 });
 
-const answerStatus = (status: { setUp: boolean; signUp: string }) =>
+const answerStatus = (status: {
+  setUp: boolean;
+  signUp: string;
+  telemetryEnvDisabled?: boolean;
+}) =>
   server.use(
     http.get("*/api/instance", () => HttpResponse.json(statusPayload(status))),
     http.get("*/api/auth/get-session", () => HttpResponse.json(null))
@@ -537,6 +546,7 @@ describe("first-run setup", () => {
           setUp: false,
           signUp: "open",
           socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
           trackingCnameTarget: null,
           turnstileSiteKey: "0x4HOSTEDSETUPKEY",
         })
@@ -705,5 +715,24 @@ describe("first-run setup", () => {
 
     await screen.findByLabelText("Email");
     await expect.poll(() => router.state.location.searchStr).toBe("");
+  });
+
+  it("shows an env-disabled notice instead of a checked telemetry toggle when telemetryEnvDisabled is true", async () => {
+    answerStatus({
+      setUp: false,
+      signUp: "invite-only",
+      telemetryEnvDisabled: true,
+    });
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+
+    renderAt("/");
+
+    await expect(
+      screen.findByText("Anonymous usage telemetry is disabled")
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("checkbox", { name: "Send anonymous usage telemetry" })
+    ).toBeNull();
+    expect(screen.getByText("DISABLE_TELEMETRY")).toBeDefined();
   });
 });

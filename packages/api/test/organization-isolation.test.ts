@@ -265,6 +265,14 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { organizationId }: Target
   ) => client.organizations.get({ params: { organizationId } }),
+  "PUT /api/organizations/:organizationId/name": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.updateName({
+      params: { organizationId },
+      payload: { name: "Intruder Org" },
+    }),
   "PUT /api/organizations/:organizationId/postal-address": (
     client: Client,
     { organizationId }: Target

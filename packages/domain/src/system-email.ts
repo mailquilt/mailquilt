@@ -617,6 +617,34 @@ export const providerTestEmailContent = (input: {
   };
 };
 
+/** Renders the HTML and plain-text parts of an instance System Mailer test email. */
+export const systemMailerTestEmailContent = (input: {
+  readonly providerDetail: string;
+  readonly appOrigin?: string | null | undefined;
+}) => {
+  const subject = TEST_EMAIL_SUBJECT;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: `This test email was sent through your instance’s account-email provider (${escapeHtml(input.providerDetail)}). If you can read it, team invitations, password resets, and sign-up confirmations can be delivered.`,
+      heading: "Account emails work",
+      note: "Sent from Mailquilt Instance settings to verify your account-email provider.",
+      preheader: `Sent through your account-email provider (${input.providerDetail}).`,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: [
+      "This is a test email from Mailquilt.",
+      "",
+      `It was sent through your instance's account-email provider (${input.providerDetail}). If you can read it, team invitations, password resets, and sign-up confirmations can be delivered.`,
+    ].join("\n"),
+  };
+};
+
 const autoPauseReasonLabel = (reason: AutoPauseReason) => {
   if (reason === "complaint-rate") {
     return "Complaint rate exceeded 0.2%";

@@ -68,6 +68,14 @@ export class Organizations extends Context.Service<
       user: UserId,
       organization: OrganizationId
     ) => Effect.Effect<Option.Option<Role>>;
+    /** Renames the current Organization, rechecking acting admin/owner under lock. */
+    readonly updateName: (
+      name: string
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
     /** Saves the postal address every Campaign of the Organization ends with. */
     readonly updatePostalAddress: (
       postalAddress: string
@@ -294,6 +302,14 @@ export const asMemberOf =
       | Organizations
     >;
   };
+
+/** Renames the current Organization (admin or owner). */
+export const updateOrganizationName = (name: string) =>
+  Effect.gen(function* renameOrganization() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.updateName(name);
+  });
 
 /** Saves the postal address every Campaign of the Organization ends with. */
 export const updatePostalAddress = (postalAddress: string) =>
