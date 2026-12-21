@@ -155,6 +155,11 @@ const sendFailure = (
     return { ...byReason[reason], detail } satisfies Failure;
   }
 
+  const tlsFailureFor = (label: string) => ({
+    ...byReason.tls,
+    fix: `Mailquilt couldn’t establish a TLS connection to ${label}. Check your server’s outbound network, proxy, and TLS certificates, then try again.`,
+  });
+
   if (connection.provider === "mailgun") {
     const mailgunByReason: typeof byReason = {
       ...byReason,
@@ -163,17 +168,26 @@ const sendFailure = (
         fix: "Check the Mailgun API key, region (US or EU), and that the key has permission to send for this domain.",
         title: "Mailgun refused the API key or domain",
       },
+      blocked: {
+        ...byReason.blocked,
+        fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
+      },
       failed: {
         ...byReason.failed,
         detailLabel: "What went wrong",
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "Mailgun didn’t confirm it sent the email",
       },
+      "host-not-found": {
+        ...byReason["host-not-found"],
+        fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
+      },
       rejected: {
         ...byReason.rejected,
         fix: "Check that the sending domain is active in Mailgun and matches the sender address.",
         title: "Mailgun refused the email",
       },
+      tls: tlsFailureFor("Mailgun"),
       unavailable: {
         canEdit: false,
         detailLabel: "What went wrong",
@@ -197,17 +211,26 @@ const sendFailure = (
         fix: "Check the Postmark Server API token and verify it belongs to the server that owns this Message Stream.",
         title: "Postmark refused the Server API token",
       },
+      blocked: {
+        ...byReason.blocked,
+        fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
+      },
       failed: {
         ...byReason.failed,
         detailLabel: "What went wrong",
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "Postmark didn’t confirm it sent the email",
       },
+      "host-not-found": {
+        ...byReason["host-not-found"],
+        fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
+      },
       rejected: {
         ...byReason.rejected,
         fix: "Check that the sender signature is verified in Postmark, the Message Stream ID exists, and the recipient isn’t suppressed in Postmark.",
         title: "Postmark refused the email",
       },
+      tls: tlsFailureFor("Postmark"),
       unavailable: {
         canEdit: false,
         detailLabel: "What went wrong",
@@ -231,17 +254,26 @@ const sendFailure = (
         fix: "Check the SendGrid API key and confirm it has the Mail Send (mail.send) permission.",
         title: "SendGrid refused the API key",
       },
+      blocked: {
+        ...byReason.blocked,
+        fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
+      },
       failed: {
         ...byReason.failed,
         detailLabel: "What went wrong",
         fix: "It may still arrive. Check the inbox before you send again.",
         title: "SendGrid didn’t confirm it sent the email",
       },
+      "host-not-found": {
+        ...byReason["host-not-found"],
+        fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
+      },
       rejected: {
         ...byReason.rejected,
         fix: "Check that the sender address uses an authenticated domain or verified single sender in SendGrid.",
         title: "SendGrid refused the email",
       },
+      tls: tlsFailureFor("SendGrid"),
       unavailable: {
         canEdit: false,
         detailLabel: "What went wrong",
@@ -264,11 +296,31 @@ const sendFailure = (
       fix: "Check the access key ID and secret access key in AWS IAM, that the key may send email through SES, and that sending isn’t paused in the SES console.",
       title: "SES refused to send for this account",
     },
+    blocked: {
+      ...byReason.blocked,
+      fix: `Mailquilt doesn’t connect to internal addresses. Check the connection’s Region and your server’s DNS resolver for ${host}.`,
+    },
     failed: {
       ...byReason.failed,
       detailLabel: "What went wrong",
       fix: "It may still arrive. Check the inbox before you send again.",
       title: "SES didn’t confirm it sent the email",
+    },
+    "host-not-found": {
+      ...byReason["host-not-found"],
+      fix: `Check the connection’s Region and that your server’s DNS resolver can reach ${host}.`,
+    },
+    rejected: {
+      ...byReason.rejected,
+      fix: "Check that the sender address or domain is verified in Amazon SES, and that the recipient is verified if your account is still in the SES sandbox.",
+      title: "SES refused the email",
+    },
+    tls: tlsFailureFor("Amazon SES"),
+    unavailable: {
+      canEdit: false,
+      detailLabel: "What went wrong",
+      fix: "Amazon SES is temporarily unavailable or throttling requests. Try again shortly.",
+      title: "Amazon SES couldn’t accept the email right now",
     },
     unreachable: {
       ...byReason.unreachable,

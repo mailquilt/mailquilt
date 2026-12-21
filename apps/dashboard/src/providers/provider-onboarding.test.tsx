@@ -1394,6 +1394,9 @@ describe("provider and domain onboarding assistants", () => {
         domain: "mg.acme.example",
       });
     });
+
+    await screen.findByText("Domain added");
+    expect(screen.getByRole("button", { name: "View domain" })).toBeTruthy();
   });
 
   it("shows a calm Domain sending key detected notice when Mailgun inspection cannot list domains or configure webhooks", async () => {
@@ -1801,5 +1804,60 @@ describe("provider and domain onboarding assistants", () => {
       name: /Launch CloudFormation in eu-west-1/iu,
     });
     expect(payloads).toStrictEqual([{ region: "eu-west-1" }]);
+  });
+
+  it("offers Switch to native Postmark when selecting the Postmark SMTP preset and preserves entered name and sender", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    const nameInput = await screen.findByLabelText<HTMLInputElement>("Name");
+
+    expect(nameInput.getAttribute("placeholder")).toBe("SMTP relay");
+
+    const fromInput = screen.getByLabelText<HTMLInputElement>("From email");
+
+    fireEvent.change(fromInput, { target: { value: "news@acme.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Postmark" }));
+
+    expect(nameInput.value).toBe("Postmark");
+
+    const switchButton = await screen.findByRole("button", {
+      name: "Switch to native Postmark",
+    });
+
+    fireEvent.click(switchButton);
+
+    await screen.findByLabelText("Server API token", { selector: "input" });
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
+      "Postmark"
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("From email").value).toBe(
+      "news@acme.example"
+    );
+  });
+
+  it("renders Mailgun Sending domain below API key discovery", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Mailgun$/u);
+
+    const apiKeyInput = screen.getByLabelText("Mailgun API key", {
+      selector: "input",
+    });
+
+    const sendingDomainInput = screen.getByLabelText("Sending domain");
+
+    expect(apiKeyInput.compareDocumentPosition(sendingDomainInput)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
   });
 });

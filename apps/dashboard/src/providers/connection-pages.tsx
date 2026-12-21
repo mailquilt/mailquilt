@@ -349,7 +349,21 @@ export const ConnectPage = ({
 
                     finish();
                   },
-                  onSuccess: () => finish(),
+                  onSuccess: (added) => {
+                    toasts.add({
+                      action: {
+                        label: "View domain",
+                        onClick: () =>
+                          navigate({
+                            params: { sendingDomainId: added.id },
+                            to: "/domains/$sendingDomainId",
+                          }),
+                      },
+                      description: `${added.domain} was added with ${added.dkimSelectors.length} discovered DKIM ${added.dkimSelectors.length === 1 ? "selector" : "selectors"}.`,
+                      title: "Domain added",
+                    });
+                    finish();
+                  },
                 });
 
                 return;

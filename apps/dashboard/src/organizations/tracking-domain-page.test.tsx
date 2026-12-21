@@ -1200,4 +1200,95 @@ describe(TrackingDomainPage, () => {
     await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("toggles between shortened and full CNAME host name on TrackingDomainPage", async () => {
+    const cloudflareOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhill.co.uk",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:01:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhill.co.uk",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([cloudflareOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const toggle = await screen.findByRole("button", {
+      name: "Show full host name",
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Copy the CNAME name" }).closest("dd")
+        ?.textContent
+    ).toBe("track");
+
+    fireEvent.click(toggle);
+
+    expect(
+      screen.getByRole("button", { name: "Copy the CNAME name" }).closest("dd")
+        ?.textContent
+    ).toBe("track.fernhill.co.uk");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shorten for Cloudflare" })
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Copy the CNAME name" }).closest("dd")
+        ?.textContent
+    ).toBe("track");
+  });
+
+  it("toggles visibility of the one-time Cloudflare API token on the tracking domain dialog", async () => {
+    const unverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const input = within(dialog).getByLabelText(
+      "One-time Cloudflare API token"
+    );
+
+    expect(input.getAttribute("type")).toBe("password");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    expect(input.getAttribute("type")).toBe("text");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Hide token" }));
+    expect(input.getAttribute("type")).toBe("password");
+  });
 });

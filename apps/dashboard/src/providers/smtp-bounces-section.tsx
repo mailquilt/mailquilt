@@ -1177,6 +1177,71 @@ const WebhookPayloadCollapsible = () => (
   </Collapsible>
 );
 
+const WEBHOOK_SECRET_BYTE_LENGTH = 24;
+
+const generateWebhookSecret = () => {
+  const bytes = new Uint8Array(WEBHOOK_SECRET_BYTE_LENGTH);
+
+  crypto.getRandomValues(bytes);
+
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+
+/**
+ * Label-row action for user-supplied webhook signing secrets (SMTP and
+ * Postmark) that generates a 48-character random hex secret and offers a
+ * one-click copy so it can be pasted into the sending service.
+ */
+export const GenerateSecretAction = ({
+  onGenerate,
+  value,
+}: {
+  readonly onGenerate: (secret: string) => void;
+  readonly value: string;
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const trimmed = value.trim();
+
+    if (trimmed === "" || navigator.clipboard === undefined) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(trimmed);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      {value.trim() === "" ? null : (
+        <button
+          className="cursor-pointer rounded-sm text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          onClick={handleCopy}
+          type="button"
+        >
+          {copied ? "Copied" : "Copy secret"}
+        </button>
+      )}
+      <button
+        className="cursor-pointer rounded-sm text-xs font-medium text-kumo-strong underline decoration-kumo-line underline-offset-2 hover:text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        onClick={() => {
+          setCopied(false);
+          onGenerate(generateWebhookSecret());
+        }}
+        type="button"
+      >
+        Generate secret
+      </button>
+    </span>
+  );
+};
+
 const WebhookSecretForm = ({
   connection,
   onCancel,
@@ -1244,6 +1309,12 @@ const WebhookSecretForm = ({
             }
             field={field}
             label={rotating ? "New signing secret" : "Signing secret"}
+            labelAction={
+              <GenerateSecretAction
+                onGenerate={(secret) => field.handleChange(secret)}
+                value={String(field.state.value ?? "")}
+              />
+            }
             ref={secretInputRef}
             size="base"
           />

@@ -1517,4 +1517,52 @@ describe("providers page", () => {
 
     expect(dialog.textContent).toContain("webhooks aren’t set up yet");
   });
+
+  it("tailors SES unavailable and tls test-email errors instead of showing SMTP copy", async () => {
+    let attempt = 0;
+
+    withConnections([SES]);
+    server.use(
+      http.post(TEST_EMAILS, () => {
+        attempt += 1;
+
+        return HttpResponse.json(
+          {
+            _tag: "SendFailed",
+            detail:
+              attempt === 1
+                ? "SES returned 503 ServiceUnavailable"
+                : "TLS handshake failed",
+            reason: attempt === 1 ? "unavailable" : "tls",
+          },
+          { status: 502 }
+        );
+      })
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Send test for SES/u })
+    );
+    fireEvent.change(await screen.findByLabelText("Send to"), {
+      target: { value: "ada@acme.example" },
+    });
+    fireEvent.submit(
+      screen.getByLabelText("Send to").closest("form") ?? document.body
+    );
+
+    const firstAlert = await screen.findByRole("alert");
+
+    expect(firstAlert.textContent).toContain(
+      "Amazon SES couldn’t accept the email right now"
+    );
+    expect(firstAlert.textContent).not.toContain("SMTP");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send again" }));
+
+    await expect
+      .poll(() => screen.getByRole("alert").textContent)
+      .toContain("TLS connection to Amazon SES");
+    expect(screen.getByRole("alert").textContent).not.toContain("STARTTLS");
+  });
 });

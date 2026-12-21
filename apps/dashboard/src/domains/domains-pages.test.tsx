@@ -1305,4 +1305,98 @@ describe("Sending Domains in the dashboard", () => {
       "/campaigns/cmp_01h455vb4pex5vsknk084sn02q"
     );
   });
+
+  it("shows specific SPF warning reasons on DomainsPage", async () => {
+    const missingSpf = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        spf: {
+          name: "acme.example",
+          problem: "missing" as const,
+          record: null,
+          status: "warn" as const,
+        },
+        status: "warning" as const,
+      },
+      domain: "missing-spf.example",
+      id: "sdm_01h455vb4pex5vsknk084sn021",
+    };
+
+    const severalSpf = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        spf: {
+          name: "acme.example",
+          problem: "several" as const,
+          record: null,
+          status: "warn" as const,
+        },
+        status: "warning" as const,
+      },
+      domain: "several-spf.example",
+      id: "sdm_01h455vb4pex5vsknk084sn022",
+    };
+
+    server.use(
+      organizations,
+      http.get(DOMAINS, () => HttpResponse.json([missingSpf, severalSpf]))
+    );
+    renderWithOrganizations(<DomainsPage organization={organization} />);
+
+    await screen.findByText(/No SPF record found/u);
+    expect(screen.getByText(/Multiple SPF records found/u)).toBeDefined();
+    expect(screen.queryByText(/SPF needs a look/u)).toBeNull();
+  });
+
+  it("toggles visibility of the one-time Cloudflare API token on the domain DNS dialog", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+    renderDomain();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add records to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    const input = within(dialog).getByLabelText(
+      "One-time Cloudflare API token"
+    );
+
+    expect(input.getAttribute("type")).toBe("password");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    expect(input.getAttribute("type")).toBe("text");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Hide token" }));
+    expect(input.getAttribute("type")).toBe("password");
+  });
+
+  it("lists provider DKIM selector examples on AddDomainPage", async () => {
+    server.use(organizations);
+    renderWithOrganizations(<AddDomainPage organization={organization} />);
+
+    const selectorInput = await screen.findByLabelText("Selector 1");
+    const descriptionId = selectorInput.getAttribute("aria-describedby") ?? "";
+
+    const description = document.querySelector(
+      `#${descriptionId}`
+    )?.textContent;
+
+    for (const provider of [
+      "Mailgun",
+      "Postmark",
+      "SendGrid",
+      "Resend",
+      "Brevo",
+      "Cloudflare Email",
+    ]) {
+      expect(description).toContain(provider);
+    }
+  });
 });

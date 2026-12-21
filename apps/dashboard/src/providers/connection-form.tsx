@@ -765,7 +765,7 @@ const NAME_EXAMPLE: Record<Provider, string> = {
   postmark: "Postmark",
   sendgrid: "SendGrid",
   ses: "SES",
-  smtp: "Postmark",
+  smtp: "SMTP relay",
 };
 
 const RATE_DESCRIPTION: Record<Provider, string> = {
@@ -1814,6 +1814,57 @@ export const ConnectionForm = ({
     />
   );
 
+  const switchToProvider = (
+    provider: Provider,
+    preservePresetName = false,
+    field?: AnyFieldApi
+  ) => {
+    const applied = preservePresetName
+      ? {
+          emailsPerMinute: presetApplied.current.emailsPerMinute,
+          username: presetApplied.current.username,
+        }
+      : presetApplied.current;
+
+    clearUntouchedPresetValues(
+      applied,
+      (name) => form.getFieldValue(name),
+      (name, nextValue) => form.setFieldValue(name, nextValue)
+    );
+    presetApplied.current = {};
+    setActivePresetId(undefined);
+    setupSessionIdRef.current = undefined;
+    setSetupSession(undefined);
+    setMailgunInspection(undefined);
+    setSendGridInspection(undefined);
+    setSessionFailure(undefined);
+    clearAutoFilledConfigSet();
+    clearDiscoveredDomain();
+
+    if (field === undefined) {
+      form.setFieldValue("provider", provider);
+    } else {
+      field.handleChange(provider);
+    }
+
+    onProviderChange?.();
+  };
+
+  const handleProviderChange = (
+    field: AnyFieldApi,
+    value: string | null | undefined
+  ) => {
+    if (value === null || value === undefined) {
+      return;
+    }
+
+    switchToProvider(
+      Schema.decodeUnknownSync(ProviderSchema)(value),
+      false,
+      field
+    );
+  };
+
   const smtpSections = (
     <>
       <Part
@@ -1863,6 +1914,9 @@ export const ConnectionForm = ({
               presetApplied.current = nextApplied;
               setActivePresetId(preset.id);
             }}
+            onSwitchToNative={(nativeProvider) =>
+              switchToProvider(nativeProvider, true)
+            }
           />
         ) : null}
         <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
@@ -2343,43 +2397,6 @@ export const ConnectionForm = ({
             );
           }}
         </form.Field>
-        <form.Field
-          listeners={{
-            onChange: () => {
-              requireNewMailgunKeyIfTargetChanged();
-            },
-          }}
-          name="mailgunDomain"
-          validators={CHECKS.mailgunDomain}
-        >
-          {(field) => (
-            <FormField
-              autoCapitalize="none"
-              autoComplete="off"
-              className={FIELD}
-              description="Must match a verified sending domain in your Mailgun account."
-              field={field}
-              label="Sending domain"
-              placeholder="mg.example.com"
-              size="base"
-              spellCheck={false}
-            />
-          )}
-        </form.Field>
-        {isMailgun(connection) ? (
-          <form.Subscribe
-            selector={(state) => ({
-              domain: state.values.mailgunDomain,
-              region: state.values.mailgunRegion,
-            })}
-          >
-            {({ domain, region }) =>
-              mailgunDomainChanged(connection, region, domain) ? (
-                <WebhookResetWarning secretLabel="webhook signing key" />
-              ) : null
-            }
-          </form.Subscribe>
-        ) : null}
       </Part>
       <Part
         about="Stored encrypted. Mailquilt never shows it again, not even to you."
@@ -2463,6 +2480,49 @@ export const ConnectionForm = ({
             ) : null
           }
         </form.Subscribe>
+      </Part>
+      <Part
+        about="Pick a discovered domain above, or enter one verified in Mailgun."
+        nested={nested}
+        title="Domain"
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              requireNewMailgunKeyIfTargetChanged();
+            },
+          }}
+          name="mailgunDomain"
+          validators={CHECKS.mailgunDomain}
+        >
+          {(field) => (
+            <FormField
+              autoCapitalize="none"
+              autoComplete="off"
+              className={FIELD}
+              description="Must match a verified sending domain in your Mailgun account."
+              field={field}
+              label="Sending domain"
+              placeholder="mg.example.com"
+              size="base"
+              spellCheck={false}
+            />
+          )}
+        </form.Field>
+        {isMailgun(connection) ? (
+          <form.Subscribe
+            selector={(state) => ({
+              domain: state.values.mailgunDomain,
+              region: state.values.mailgunRegion,
+            })}
+          >
+            {({ domain, region }) =>
+              mailgunDomainChanged(connection, region, domain) ? (
+                <WebhookResetWarning secretLabel="webhook signing key" />
+              ) : null
+            }
+          </form.Subscribe>
+        ) : null}
       </Part>
       <WebhookSetupPart nested={nested} show={chooseProvider}>
         <form.Field name="autoConfigureWebhook">
@@ -2723,34 +2783,6 @@ export const ConnectionForm = ({
     sendgrid: sendGridSections,
     ses: sesSections,
     smtp: smtpSections,
-  };
-
-  const handleProviderChange = (
-    field: AnyFieldApi,
-    value: string | null | undefined
-  ) => {
-    if (value === null || value === undefined) {
-      return;
-    }
-
-    const provider = Schema.decodeUnknownSync(ProviderSchema)(value);
-
-    clearUntouchedPresetValues(
-      presetApplied.current,
-      (name) => form.getFieldValue(name),
-      (name, nextValue) => form.setFieldValue(name, nextValue)
-    );
-    presetApplied.current = {};
-    setActivePresetId(undefined);
-    setupSessionIdRef.current = undefined;
-    setSetupSession(undefined);
-    setMailgunInspection(undefined);
-    setSendGridInspection(undefined);
-    setSessionFailure(undefined);
-    clearAutoFilledConfigSet();
-    clearDiscoveredDomain();
-    field.handleChange(provider);
-    onProviderChange?.();
   };
 
   return (

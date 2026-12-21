@@ -100,15 +100,16 @@ const verifyErrorMessage = (error: Error) => {
   });
 };
 
-const relativeRecordName = (
+const recordNameForDisplay = (
   trackingDomain: string,
-  check: Organization["trackingDomainLastCheck"]
+  check: Organization["trackingDomainLastCheck"],
+  showFull: boolean
 ) =>
   formatRecordNameForHost(
     trackingDomain,
     check?.dnsZoneApex,
     check?.dnsHost,
-    false
+    showFull
   );
 
 const checkedLineFor = ({
@@ -204,15 +205,22 @@ const CnameRecordBlock = ({
   cnameTarget,
   firstCheckRunning,
   lastCheck,
+  showFullName = false,
   trackingDomain,
 }: {
   readonly cnameTarget: string | null;
   readonly firstCheckRunning: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
+  readonly showFullName?: boolean;
   readonly trackingDomain: string;
 }) => {
   const showWrongTargetBanner = lastCheck?.problem === "wrong-target";
-  const recordName = relativeRecordName(trackingDomain, lastCheck);
+
+  const recordName = recordNameForDisplay(
+    trackingDomain,
+    lastCheck,
+    showFullName
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5">
@@ -752,10 +760,17 @@ const UnverifiedTrackingDomainSteps = ({
   readonly updating: boolean;
   readonly verifyError: Error | null;
 }) => {
+  const [showFullName, setShowFullName] = useState(false);
   const detectedHost = lastCheck?.dnsHost;
   const hostMeta = dnsHostMeta(detectedHost);
   const isCloudflare = detectedHost === "cloudflare";
   const isWrongTarget = lastCheck?.problem === "wrong-target";
+
+  const canShorten =
+    hostMeta.appendsOrigin &&
+    lastCheck?.dnsZoneApex !== null &&
+    lastCheck?.dnsZoneApex !== undefined &&
+    recordNameForDisplay(trackingDomain, lastCheck, false) !== trackingDomain;
 
   let dnsHostHeading = "Using Cloudflare DNS?";
 
@@ -838,21 +853,38 @@ const UnverifiedTrackingDomainSteps = ({
                 {dnsHostDescription}
               </p>
             </div>
-            <Button
-              onClick={onOpenCloudflare}
-              ref={cloudflareButtonRef}
-              size="sm"
-              type="button"
-              variant={isCloudflare && !isWrongTarget ? "primary" : "secondary"}
-            >
-              Add CNAME to Cloudflare
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canShorten ? (
+                <Button
+                  onClick={() => setShowFullName((current) => !current)}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  {showFullName
+                    ? `Shorten for ${hostMeta.label}`
+                    : "Show full host name"}
+                </Button>
+              ) : null}
+              <Button
+                onClick={onOpenCloudflare}
+                ref={cloudflareButtonRef}
+                size="sm"
+                type="button"
+                variant={
+                  isCloudflare && !isWrongTarget ? "primary" : "secondary"
+                }
+              >
+                Add CNAME to Cloudflare
+              </Button>
+            </div>
           </div>
 
           <CnameRecordBlock
             cnameTarget={cnameTarget}
             firstCheckRunning={firstCheckRunning}
             lastCheck={lastCheck}
+            showFullName={showFullName}
             trackingDomain={trackingDomain}
           />
 

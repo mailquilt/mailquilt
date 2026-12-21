@@ -69,7 +69,10 @@ import {
   useSmtpNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
-import { SmtpBouncesSection } from "./smtp-bounces-section.tsx";
+import {
+  GenerateSecretAction,
+  SmtpBouncesSection,
+} from "./smtp-bounces-section.tsx";
 
 const BODY = "text-base text-pretty text-(--mq-body)";
 
@@ -880,6 +883,12 @@ const PostmarkBounces = ({
               className={SIGNING_KEY_FIELD}
               field={field}
               label="Postmark webhook secret"
+              labelAction={
+                <GenerateSecretAction
+                  onGenerate={(secret) => field.handleChange(secret)}
+                  value={String(field.state.value ?? "")}
+                />
+              }
               size="base"
             />
           )}
