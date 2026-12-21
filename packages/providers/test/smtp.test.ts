@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import type { AddressInfo, Socket } from "node:net";
 import { createServer as createTlsServer } from "node:tls";
 
-import { assert, layer } from "@effect/vitest";
+import { assert, describe, it, layer } from "@effect/vitest";
 import type { OutgoingEmail, SmtpSettings } from "@repo/core";
 import { OutboundGuard, outboundGuardLayer, SmtpProvider } from "@repo/core";
 import type { SmtpSecurity } from "@repo/domain";
@@ -20,7 +20,7 @@ import { AddressResolver, Dns, NetAddress } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import { MAX_FAILURE_DETAIL_LENGTH } from "../src/failure-detail.ts";
-import { smtpProviderLayer } from "../src/smtp.ts";
+import { classifySmtpSyncBounce, smtpProviderLayer } from "../src/smtp.ts";
 import { providerContract } from "./contract.ts";
 import {
   CERTIFICATE_HOST,
@@ -145,9 +145,9 @@ const failedFor = (
   Effect.gen(function* sendFailedForGood() {
     const error = yield* sendWith(smtp, email, options).pipe(Effect.flip);
 
-    if (error._tag === "SendDeferred") {
+    if (error._tag !== "SendFailed") {
       return assert.fail(
-        `Expected a failure for good, got ${error.failed.detail}`
+        `Expected a plain SendFailed, got ${error._tag}: ${error.failed.detail}`
       );
     }
 
@@ -171,8 +171,11 @@ const deferredFor = (
   Effect.gen(function* sendDeferred() {
     const error = yield* sendWith(smtp, email, options).pipe(Effect.flip);
 
-    if (error._tag === "SendFailed") {
-      return assert.fail(`Expected a deferral, got ${error.detail}`);
+    if (error._tag !== "SendDeferred") {
+      const detail =
+        error._tag === "SendBounced" ? error.failed.detail : error.detail;
+
+      return assert.fail(`Expected a deferral, got ${detail}`);
     }
 
     return error;
@@ -223,6 +226,52 @@ const toLocal = (port: number) =>
     credentials: Option.none(),
     server: { host: LOCAL_HOST, port, security: "none" },
   }) satisfies SmtpSettings;
+
+const localSmtpLayer = smtpProviderLayer().pipe(
+  Layer.provide(outboundGuardLayer({ blockPrivateNetworks: false })),
+  Layer.provide(AddressResolver.layer()),
+  Layer.provide(
+    Dns.layerStatic({
+      hosts: {
+        [LOCAL_HOST]: ["127.0.0.1"],
+      },
+    }).pipe(Layer.orDie)
+  )
+);
+
+const sendLocal = (smtp: SmtpSettings, email: OutgoingEmail) =>
+  Effect.gen(function* sendOverLocalSmtp() {
+    const provider = yield* SmtpProvider;
+
+    return yield* provider.send(smtp, email);
+  }).pipe(Effect.provide(localSmtpLayer));
+
+const bouncedLocal = (smtp: SmtpSettings, email: OutgoingEmail) =>
+  Effect.gen(function* bounceOverLocalSmtp() {
+    const error = yield* sendLocal(smtp, email).pipe(Effect.flip);
+
+    if (error._tag !== "SendBounced") {
+      const detail =
+        error._tag === "SendDeferred" ? error.failed.detail : error.detail;
+
+      return assert.fail(`Expected SendBounced, got ${error._tag}: ${detail}`);
+    }
+
+    return error;
+  });
+
+const failedLocal = (smtp: SmtpSettings, email: OutgoingEmail) =>
+  Effect.gen(function* failOverLocalSmtp() {
+    const error = yield* sendLocal(smtp, email).pipe(Effect.flip);
+
+    if (error._tag !== "SendFailed") {
+      return assert.fail(
+        `Expected plain SendFailed, got ${error._tag}: ${error.failed.detail}`
+      );
+    }
+
+    return error;
+  });
 
 const everythingOk = (command: string) =>
   command === "QUIT" ? "221 Bye" : "250 OK";
@@ -724,7 +773,7 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
   );
 
   test.effect(
-    "truncates oversized SMTP failure replies in SendFailed details",
+    "truncates oversized SMTP failure replies in bounce details",
     () =>
       Effect.gen(function* oversizedReply() {
         const port = yield* scriptedServer(
@@ -735,15 +784,16 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
           (socket) => socket.write("250 OK\r\n")
         );
 
-        const error = yield* failedFor(
+        const error = yield* bouncedLocal(
           toLocal(port),
           emailTo("oversized-reply@example.com")
         );
 
-        assert.strictEqual(error.reason, "rejected");
-        assert.isAtMost(error.detail.length, MAX_FAILURE_DETAIL_LENGTH);
-        assert.isTrue(error.detail.endsWith("…"));
-        assert.include(error.detail, "550 5.1.1 Mailbox unavailable");
+        assert.strictEqual(error.kind, "hard-bounce");
+        assert.strictEqual(error.failed.reason, "rejected");
+        assert.isAtMost(error.failed.detail.length, MAX_FAILURE_DETAIL_LENGTH);
+        assert.isTrue(error.failed.detail.endsWith("…"));
+        assert.include(error.failed.detail, "550 5.1.1 Mailbox unavailable");
       })
   );
 
@@ -883,4 +933,387 @@ layer(MailpitsLive, { timeout: "2 minutes" })("SMTP Provider", (test) => {
         yield* verifyWith(toLocal(nonAuthPort));
       })
   );
+});
+
+describe("SMTP synchronous bounce classification", () => {
+  it.effect("classifies RCPT TO 550 5.1.1 as a hard bounce", () =>
+    Effect.gen(function* rcptHardBounce() {
+      const port = yield* scriptedServer(
+        (command) =>
+          command === "RCPT" ? "550 5.1.1 User unknown" : everythingOk(command),
+        (socket) => socket.write("250 OK\r\n")
+      );
+
+      const error = yield* bouncedLocal(
+        toLocal(port),
+        emailTo("unknown@example.com")
+      );
+
+      assert.strictEqual(error.kind, "hard-bounce");
+      assert.strictEqual(error.failed.reason, "rejected");
+    })
+  );
+
+  it.effect("classifies RCPT TO 550 5.1.2 as a hard bounce", () =>
+    Effect.gen(function* rcptBadHost() {
+      const port = yield* scriptedServer(
+        (command) =>
+          command === "RCPT"
+            ? "550 5.1.2 Bad destination host"
+            : everythingOk(command),
+        (socket) => socket.write("250 OK\r\n")
+      );
+
+      const error = yield* bouncedLocal(
+        toLocal(port),
+        emailTo("bad-host@example.invalid")
+      );
+
+      assert.strictEqual(error.kind, "hard-bounce");
+      assert.strictEqual(error.failed.reason, "rejected");
+    })
+  );
+
+  it.effect("classifies RCPT TO 552 5.2.2 as a soft bounce", () =>
+    Effect.gen(function* rcptMailboxFull() {
+      const port = yield* scriptedServer(
+        (command) =>
+          command === "RCPT" ? "552 5.2.2 Mailbox full" : everythingOk(command),
+        (socket) => socket.write("250 OK\r\n")
+      );
+
+      const error = yield* bouncedLocal(
+        toLocal(port),
+        emailTo("full@example.com")
+      );
+
+      assert.strictEqual(error.kind, "soft-bounce");
+      assert.strictEqual(error.failed.reason, "rejected");
+    })
+  );
+
+  it.effect("leaves RCPT TO 550 5.7.1 relay denial as plain SendFailed", () =>
+    Effect.gen(function* rcptRelayDenied() {
+      const port = yield* scriptedServer(
+        (command) =>
+          command === "RCPT"
+            ? "550 5.7.1 Relay access denied"
+            : everythingOk(command),
+        (socket) => socket.write("250 OK\r\n")
+      );
+
+      const error = yield* failedLocal(
+        toLocal(port),
+        emailTo("relay@example.com")
+      );
+
+      assert.strictEqual(error.reason, "rejected");
+    })
+  );
+
+  it.effect("leaves MAIL FROM 550 5.1.1 rejection as plain SendFailed", () =>
+    Effect.gen(function* mailFromRejected() {
+      const port = yield* scriptedServer(
+        (command) =>
+          command === "MAIL"
+            ? "550 5.1.1 Sender rejected"
+            : everythingOk(command),
+        (socket) => socket.write("250 OK\r\n")
+      );
+
+      const error = yield* failedLocal(
+        toLocal(port),
+        emailTo("sender-fail@example.com")
+      );
+
+      assert.strictEqual(error.reason, "rejected");
+    })
+  );
+
+  it.effect("classifies DATA end 550 5.1.1 rejection as a hard bounce", () =>
+    Effect.gen(function* dataEndHardBounce() {
+      const port = yield* scriptedServer(everythingOk, (socket) => {
+        socket.write("550 5.1.1 Recipient rejected\r\n");
+      });
+
+      const error = yield* bouncedLocal(
+        toLocal(port),
+        emailTo("data-reject@example.com")
+      );
+
+      assert.strictEqual(error.kind, "hard-bounce");
+      assert.strictEqual(error.failed.reason, "rejected");
+    })
+  );
+
+  it.effect(
+    "classifies plain 550 User unknown on RCPT TO as hard bounce and plain 550 Relay denied as SendFailed",
+    () =>
+      Effect.gen(function* plainRcptReplies() {
+        const unknownPort = yield* scriptedServer(
+          (command) =>
+            command === "RCPT" ? "550 User unknown" : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const relayPort = yield* scriptedServer(
+          (command) =>
+            command === "RCPT" ? "550 Relay denied" : everythingOk(command),
+          (socket) => socket.write("250 OK\r\n")
+        );
+
+        const bounced = yield* bouncedLocal(
+          toLocal(unknownPort),
+          emailTo("plain-unknown@example.com")
+        );
+
+        assert.strictEqual(bounced.kind, "hard-bounce");
+        assert.strictEqual(bounced.failed.reason, "rejected");
+
+        const failed = yield* failedLocal(
+          toLocal(relayPort),
+          emailTo("plain-relay@example.com")
+        );
+
+        assert.strictEqual(failed.reason, "rejected");
+      })
+  );
+
+  it.effect(
+    "sends custom envelopeFrom as MAIL FROM while keeping the From header intact",
+    () =>
+      Effect.gen(function* customEnvelopeFrom() {
+        const commands: string[] = [];
+        let receivedData = "";
+
+        const port = yield* localServer((socket) => {
+          let message: string | undefined;
+
+          socket.write("220 local.test ESMTP\r\n");
+          socket.on("data", (chunk) => {
+            const text = chunk.toString();
+
+            if (message !== undefined) {
+              message += text;
+
+              if (message.includes(END_OF_DATA)) {
+                receivedData = message;
+                message = undefined;
+                socket.write("250 OK\r\n");
+              }
+
+              return;
+            }
+
+            for (const line of text.split("\r\n").filter(Boolean)) {
+              commands.push(line);
+              const command = line.split(" ")[0]?.toUpperCase() ?? "";
+
+              if (command === "DATA") {
+                message = "";
+                socket.write("354 Go ahead\r\n");
+              } else {
+                socket.write(`${everythingOk(command)}\r\n`);
+              }
+            }
+          });
+        });
+
+        yield* sendLocal(toLocal(port), {
+          ...emailTo("member@example.com"),
+          envelopeFrom: "bounce+tok@feedback.acme.example",
+        });
+
+        const mailFromCommand = commands.find((line) =>
+          line.toUpperCase().startsWith("MAIL FROM:")
+        );
+
+        assert.strictEqual(
+          mailFromCommand,
+          "MAIL FROM:<bounce+tok@feedback.acme.example>"
+        );
+        assert.include(receivedData, "From: news@acme.example");
+      })
+  );
+
+  it("classifies enhanced status codes, non-bounce commands, and plain quota replies", () => {
+    const cases: readonly {
+      readonly name: string;
+      readonly error: Parameters<typeof classifySmtpSyncBounce>[0];
+      readonly expected: ReturnType<typeof classifySmtpSyncBounce>;
+    }[] = [
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 5.1.3 Bad destination mailbox address syntax",
+          responseCode: 550,
+        },
+        expected: "hard-bounce",
+        name: "5.1.3 bad syntax",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 5.1.6 Mailbox has moved",
+          responseCode: 550,
+        },
+        expected: "hard-bounce",
+        name: "5.1.6 moved mailbox",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 5.1.10 Recipient address has null MX",
+          responseCode: 550,
+        },
+        expected: "hard-bounce",
+        name: "5.1.10 null MX",
+      },
+      {
+        error: {
+          command: "DATA",
+          response: "552 5.3.1 Mail system full",
+          responseCode: 552,
+        },
+        expected: "soft-bounce",
+        name: "5.3.1 mail system full",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 5.1.7 Bad sender mailbox address syntax",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "5.1.7 bad sender",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 5.7.26 Unauthenticated email",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "5.7.26 policy/auth",
+      },
+      {
+        error: {
+          command: "CONN",
+          response: "554 5.1.1 Rejected",
+          responseCode: 554,
+        },
+        expected: null,
+        name: "CONN 554",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "552 Mailbox full",
+          responseCode: 552,
+        },
+        expected: "soft-bounce",
+        name: "plain 552 quota",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Client [10.5.1.1] blocked",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "IPv4 containing 5.1.1 must not match enhanced status code",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Rejected from 203.5.1.2",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "IPv4 containing 5.1.2 must not match enhanced status code",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response:
+            "553 sorry, that domain isn't in my list of allowed rcpthosts",
+          responseCode: 553,
+        },
+        expected: null,
+        name: "qmail rcpthosts refusal stays SendFailed",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Administrative prohibition",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "Exim administrative prohibition stays SendFailed",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Sender daily quota exceeded",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "sender daily quota stays SendFailed",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "552 Message size exceeds fixed maximum message size",
+          responseCode: 552,
+        },
+        expected: null,
+        name: "plain 552 message size stays SendFailed",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Zugriff verweigert",
+          responseCode: 550,
+        },
+        expected: null,
+        name: "ambiguous non-English 550 stays SendFailed",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response:
+            "550-5.1.1 The email account that you tried to reach does not exist\r\n550 5.1.1 Please check the recipient address",
+          responseCode: 550,
+        },
+        expected: "hard-bounce",
+        name: "multi-line 550-5.1.1 enhanced code",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Recipient quota exceeded",
+          responseCode: 550,
+        },
+        expected: "soft-bounce",
+        name: "plain 550 recipient quota exceeded",
+      },
+      {
+        error: {
+          command: "RCPT TO",
+          response: "550 Mailbox unavailable",
+          responseCode: 550,
+        },
+        expected: "hard-bounce",
+        name: "plain 550 allowlisted mailbox unavailable",
+      },
+    ];
+
+    for (const testCase of cases) {
+      assert.strictEqual(
+        classifySmtpSyncBounce(testCase.error),
+        testCase.expected,
+        testCase.name
+      );
+    }
+  });
 });

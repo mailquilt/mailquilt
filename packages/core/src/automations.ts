@@ -49,6 +49,10 @@ import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import { Scheduler } from "./scheduler.ts";
 import { requireReadySendingDomainCached } from "./sending-domains.ts";
 import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "./smtp-feedback-token.ts";
+import {
   injectOpenPixel,
   openTrackingUrl,
   rewriteLinksForTracking,
@@ -408,7 +412,8 @@ const buildAutomationStepEmail = (
   run: LoadedAutomationRun,
   step: AutomationSendStep,
   claim: Extract<SendStepClaimResult, { readonly _tag: "claimed" }>,
-  hosted: boolean
+  hosted: boolean,
+  attachSmtpFeedback: boolean
 ) =>
   Effect.gen(function* renderAutomationStepEmail() {
     const organizationId = yield* currentOrganizationId;
@@ -479,12 +484,26 @@ const buildAutomationStepEmail = (
       html = injectOpenPixel(html, openUrl);
     }
 
+    const baseHeaders = unsubscribeHeaders(unsubscribe);
+
+    const headers = attachSmtpFeedback
+      ? {
+          ...baseHeaders,
+          [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(organizationId, {
+            automationRunId: run.runId,
+            automationStepId: step.id,
+            contactId: run.contactId,
+            kind: "automation",
+          }),
+        }
+      : baseHeaders;
+
     const email: Types.Mutable<OutgoingEmail> = {
       from: {
         email: step.fromEmail,
         name: step.fromName,
       },
-      headers: unsubscribeHeaders(unsubscribe),
+      headers,
       html,
       subject,
       text: withFooterText(plainBody, footer),
@@ -662,7 +681,13 @@ const executeSendStep = (
       active = reloaded.opened;
     }
 
-    const email = yield* buildAutomationStepEmail(run, step, claim, hosted);
+    const email = yield* buildAutomationStepEmail(
+      run,
+      step,
+      claim,
+      hosted,
+      active.provider === "smtp"
+    );
 
     const sentOutcome = yield* sendThrough(active, email).pipe(
       Effect.matchEffect({
@@ -683,6 +708,23 @@ const executeSendStep = (
                 detail: error.failed.detail,
                 runId: run.runId,
                 stepId: step.id,
+                versionId: run.versionId,
+              })
+              .pipe(Effect.as(false));
+          }
+
+          if (error._tag === "SendBounced") {
+            return automations
+              .recordSendStepFailed({
+                automationId: run.automationId,
+                detail: error.failed.detail,
+                runId: run.runId,
+                stepId: step.id,
+                syncBounce: {
+                  contactEmail: claim.contactEmail,
+                  contactId: run.contactId,
+                  kind: error.kind,
+                },
                 versionId: run.versionId,
               })
               .pipe(Effect.as(false));

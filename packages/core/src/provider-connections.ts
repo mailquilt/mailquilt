@@ -72,6 +72,8 @@ import {
   recordSecurityEvent,
   withSecurityEventTransaction,
 } from "./security-events.ts";
+import type { SendBounced } from "./send-bounced.ts";
+import type { SendDeferred } from "./send-deferred.ts";
 import { buildSendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
@@ -102,6 +104,20 @@ const providerErrorCategoryOf = (reason: string) => {
   }
 
   return "other" as const;
+};
+
+const providerTestErrorCategoryOf = (
+  error: SendFailed | SendDeferred | SendBounced
+) => {
+  if (error._tag === "SendDeferred") {
+    return "deferred" as const;
+  }
+
+  if (error._tag === "SendBounced") {
+    return providerErrorCategoryOf(error.failed.reason);
+  }
+
+  return providerErrorCategoryOf(error.reason);
 };
 
 /** Where a new SMTP Provider Connection sends, and what it signs in with, if anything. */
@@ -1121,16 +1137,16 @@ export const sendTestEmail = (id: ProviderConnectionId, to: string) =>
           event: "provider_test_email_sent",
           organizationId,
           properties: {
-            error_category:
-              error._tag === "SendDeferred"
-                ? "deferred"
-                : providerErrorCategoryOf(error.reason),
+            error_category: providerTestErrorCategoryOf(error),
             provider: connection.provider,
             succeeded: false,
           },
         })
       ),
-      Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
     );
 
     yield* captureTelemetry({

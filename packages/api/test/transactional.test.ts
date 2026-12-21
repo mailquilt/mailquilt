@@ -4,6 +4,7 @@ import {
   pruneExpiredTransactionalIdempotencyKeys,
   QUEUE_RETRIES,
   SendDeferred,
+  SMTP_FEEDBACK_HEADER,
 } from "@repo/core";
 import type { SendTransactionalMessage } from "@repo/core";
 import { DnsZone, QueueInbox, SesOutbox, SmtpOutbox } from "@repo/core/testing";
@@ -161,7 +162,9 @@ layer(TestApp, { timeout: "2 minutes" })(
             "Reset for <b>Ada</b>Bcc: evil@example.com"
           );
           assert.strictEqual(delivered.email.replyTo, "help@inline.example");
-          assert.isUndefined(delivered.email.headers);
+          assert.deepStrictEqual(Object.keys(delivered.email.headers ?? {}), [
+            SMTP_FEEDBACK_HEADER,
+          ]);
           assert.include(delivered.email.html ?? "", "&lt;b&gt;Ada&lt;/b&gt;");
           assert.include(delivered.email.html ?? "", recipient);
           assert.include(delivered.email.html ?? "", "4829");

@@ -168,6 +168,7 @@ describe(sendConfirmationEmail, () => {
               );
             }),
           recordDelivery: () => Effect.void,
+          recordSyncBounce: () => Effect.void,
         });
 
         const connections = new Map<
@@ -268,6 +269,7 @@ describe(sendConfirmationEmail, () => {
               );
             }),
           recordDelivery: unused,
+          recordSyncBounce: unused,
         });
 
         const connectionsLayer = Layer.succeed(ProviderConnections, {
@@ -348,6 +350,7 @@ describe(sendConfirmationEmail, () => {
                 : Option.none();
             }),
           recordDelivery: unused,
+          recordSyncBounce: unused,
         });
 
         const connectionsLayer = Layer.succeed(ProviderConnections, {
@@ -418,6 +421,7 @@ describe(sendConfirmationEmail, () => {
             Effect.sync(() => {
               recorded.push(delivery);
             }),
+          recordSyncBounce: unused,
         });
 
         const connectionsLayer = Layer.succeed(ProviderConnections, {

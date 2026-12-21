@@ -5,12 +5,13 @@ import type { SendDeferred } from "./send-deferred.ts";
 
 /**
  * One email to hand to a Provider: its plain text, its HTML, or both, where
- * replies go when that isn't the sender, and any headers of its own, such as
- * `List-Unsubscribe`.
+ * replies go when that isn't the sender, an optional envelope sender
+ * (`MAIL FROM`), and any headers of its own, such as `List-Unsubscribe`.
  */
 export interface OutgoingEmail {
   readonly from: typeof Sender.Type;
   readonly to: string;
+  readonly envelopeFrom?: string;
   readonly replyTo?: string;
   readonly subject: string;
   readonly text?: string;
@@ -26,15 +27,16 @@ export interface SentEmail {
 /**
  * What every Provider adapter does: send one email with a Provider
  * Connection's settings, failing with `SendDeferred` when it can be tried
- * again later and `SendFailed` when it can't. Each Provider is its own port, such as
+ * again later, `SendFailed` when it can't, and optional Provider-specific
+ * errors such as SMTP's `SendBounced`. Each Provider is its own port, such as
  * `SmtpProvider`, so each runtime provides the adapters that run on it. Use
  * cases don't call one directly: they send with `sendThrough` (ADR 0015).
  * The notifications a Provider sends back are read by a port of their own,
  * such as `SesNotifications`.
  */
-export interface Provider<Settings> {
+export interface Provider<Settings, ExtraError = never> {
   readonly send: (
     settings: Settings,
     email: OutgoingEmail
-  ) => Effect.Effect<SentEmail, SendFailed | SendDeferred>;
+  ) => Effect.Effect<SentEmail, SendFailed | SendDeferred | ExtraError>;
 }

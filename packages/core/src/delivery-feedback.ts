@@ -4,6 +4,7 @@ import { Context, Effect } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
 import { Organizations } from "./organizations.ts";
+import type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
 import { sendCampaignAutoPausedEmail } from "./system-mailer.ts";
 
 /**
@@ -13,10 +14,11 @@ import { sendCampaignAutoPausedEmail } from "./system-mailer.ts";
  */
 export type ProviderFeedbackKind = "hard-bounce" | "soft-bounce" | "complaint";
 
-/** One bounce or complaint, about the email the Provider gave `providerMessageId`. */
-export interface ProviderFeedback {
+/** One bounce or complaint matched by the Provider's message ID. */
+interface ProviderMessageFeedback {
   readonly kind: ProviderFeedbackKind;
   readonly providerMessageId: string;
+  readonly expectedRecipient?: string;
 }
 
 /** One unsubscribe reported by a Provider, optionally tied to `providerMessageId`. */
@@ -24,6 +26,18 @@ export interface ProviderUnsubscribe {
   readonly providerMessageId: string | null;
   readonly recipient: string;
 }
+
+/** One bounce or complaint matched directly by a verified signed feedback target. */
+interface TargetedProviderFeedback {
+  readonly kind: ProviderFeedbackKind;
+  readonly target: DeliveryFeedbackTarget;
+  readonly expectedRecipient: string;
+}
+
+/** One bounce or complaint, matched by Provider message ID or signed feedback target. */
+export type ProviderFeedback =
+  | ProviderMessageFeedback
+  | TargetedProviderFeedback;
 
 /** A webhook event that has been checked, kept until `expiresAt` so a second copy is known. */
 interface ReceivedWebhookEvent {
@@ -35,7 +49,7 @@ interface ReceivedWebhookEvent {
 export type SesFeedbackKind = ProviderFeedbackKind;
 
 /** Alias retained for Amazon SES SNS consumers. */
-export type SesFeedback = ProviderFeedback;
+export type SesFeedback = ProviderMessageFeedback;
 
 /**
  * Returned once when an automatic deliverability guardrail atomically moves a

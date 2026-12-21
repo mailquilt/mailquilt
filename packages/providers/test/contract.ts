@@ -1,6 +1,11 @@
 import { assert } from "@effect/vitest";
 import type { Vitest } from "@effect/vitest";
-import type { OutgoingEmail, SendDeferred, SentEmail } from "@repo/core";
+import type {
+  OutgoingEmail,
+  SendBounced,
+  SendDeferred,
+  SentEmail,
+} from "@repo/core";
 import type { SendFailed } from "@repo/domain";
 import { Array as Arr, Effect } from "effect";
 
@@ -14,7 +19,7 @@ import type { ReceivedEmail } from "./mailpit.ts";
 export interface ProviderUnderTest {
   readonly send: (
     email: OutgoingEmail
-  ) => Effect.Effect<SentEmail, SendFailed | SendDeferred>;
+  ) => Effect.Effect<SentEmail, SendFailed | SendDeferred | SendBounced>;
   readonly received: (to: string) => Effect.Effect<readonly ReceivedEmail[]>;
 }
 

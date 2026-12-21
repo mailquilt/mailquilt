@@ -1,5 +1,13 @@
-import { currentOrganizationId, DeliveryFeedback } from "@repo/core";
-import type { AutoPausedCampaign, ProviderFeedbackKind } from "@repo/core";
+import {
+  currentOrganizationId,
+  DeliveryFeedback,
+  messageIdCandidates,
+} from "@repo/core";
+import type {
+  AutoPausedCampaign,
+  DeliveryFeedbackTarget,
+  ProviderFeedbackKind,
+} from "@repo/core";
 import {
   CampaignIdSchema,
   evaluateDeliveryHealth,
@@ -12,14 +20,18 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { contactConsentEvents } from "./schema.ts";
-
-const SOFT_BOUNCES_TO_SUPPRESS = 3;
-
-const SOFT_BOUNCE_DAYS = 7;
+import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
 
 const POSTMARK_TEST_PROBE_MESSAGE_ID = "00000000-0000-0000-0000-000000000000";
+
+const matchesExpectedRecipient = (
+  email: string | null,
+  expectedRecipient: string | undefined
+) =>
+  expectedRecipient === undefined ||
+  (email !== null && email.toLowerCase() === expectedRecipient.toLowerCase());
 
 const EVENT_KIND = {
   complaint: "complained",
@@ -145,69 +157,6 @@ export const DeliveryFeedbackLive = Layer.effect(
       `);
     };
 
-    const suppressIfNeeded = (
-      organization: OrganizationId,
-      email: string,
-      kind: ProviderFeedbackKind
-    ) =>
-      Effect.gen(function* suppressAddress() {
-        const id = yield* newSuppressionId.pipe(
-          Effect.provideService(SecureRandom.SecureRandom, random)
-        );
-
-        if (kind !== "soft-bounce") {
-          yield* db.execute(sql`
-            insert into suppressions (id, organization_id, email, reason)
-            values (${id}, ${organization}, ${email}, ${kind})
-            on conflict (organization_id, lower(email)) do update
-              set reason = excluded.reason
-              where suppressions.reason in ('manual', 'unsubscribed')
-          `);
-
-          return;
-        }
-
-        // WARNING: counted by the address each bounced email went to, not the Contact, since a Suppression blocks an address.
-        yield* db.execute(sql`
-          insert into suppressions (id, organization_id, email, reason)
-          select ${id}, ${organization}, ${email}, 'soft-bounce'
-          where (
-            (
-              select count(*)
-              from campaign_recipients r
-              where r.organization_id = ${organization}
-                and r.soft_bounced_at is not null
-                and r.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-                and lower(r.email) = lower(${email})
-            ) + (
-              select count(*)
-              from confirmation_deliveries d
-              where d.organization_id = ${organization}
-                and d.soft_bounced_at is not null
-                and d.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-                and lower(d.email) = lower(${email})
-            ) + (
-              select count(*)
-              from transactional_messages t
-              where t.organization_id = ${organization}
-                and t.soft_bounced_at is not null
-                and t.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-                and lower(t.to_email) = lower(${email})
-            ) + (
-              select count(*)
-              from automation_deliveries a
-              where a.organization_id = ${organization}
-                and a.soft_bounced_at is not null
-                and a.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-                and lower(a.email) = lower(${email})
-            )
-          ) >= ${SOFT_BOUNCES_TO_SUPPRESS}
-          on conflict (organization_id, lower(email)) do update
-            set reason = excluded.reason
-            where suppressions.reason in ('manual', 'unsubscribed')
-        `);
-      });
-
     const markConfirmationDelivery = (
       organization: OrganizationId,
       delivery: ConfirmationDeliveryRow,
@@ -250,7 +199,13 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
 
         yield* markConfirmationDelivery(organization, delivery, kind);
-        yield* suppressIfNeeded(organization, delivery.email, kind);
+        yield* suppressAddressForFeedback(
+          db,
+          random,
+          organization,
+          delivery.email,
+          kind
+        );
       });
 
     const markTransactionalMessage = (
@@ -298,7 +253,13 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
 
         yield* markTransactionalMessage(organization, message, kind);
-        yield* suppressIfNeeded(organization, message.to_email, kind);
+        yield* suppressAddressForFeedback(
+          db,
+          random,
+          organization,
+          message.to_email,
+          kind
+        );
       });
 
     const markAutomationDelivery = (
@@ -398,7 +359,13 @@ export const DeliveryFeedbackLive = Layer.effect(
           `);
         }
 
-        yield* suppressIfNeeded(organization, delivery.email, kind);
+        yield* suppressAddressForFeedback(
+          db,
+          random,
+          organization,
+          delivery.email,
+          kind
+        );
       });
 
     // WARNING: an email has at most one event of each kind, tracked on the locked `campaign_recipients` row so duplicates stay idempotent even after `delivery_events` partitions drop, and a recipient who gets both a soft and a hard bounce only increments `bounced` once.
@@ -439,6 +406,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           readonly complained: number;
           readonly hard_bounced: number;
           readonly sent: number;
+          readonly sync_bounced: number;
         }>(sql`
           insert into campaign_totals (
             organization_id,
@@ -462,7 +430,7 @@ export const DeliveryFeedbackLive = Layer.effect(
               soft_bounced = campaign_totals.soft_bounced + excluded.soft_bounced,
               complained = campaign_totals.complained + excluded.complained,
               updated_at = now()
-          returning sent, hard_bounced, complained
+          returning sent, sync_bounced, hard_bounced, complained
         `);
 
         if (bouncedDelta > 0 || complainedDelta > 0) {
@@ -485,7 +453,13 @@ export const DeliveryFeedbackLive = Layer.effect(
         }
 
         if (recipient.email !== null) {
-          yield* suppressIfNeeded(organization, recipient.email, kind);
+          yield* suppressAddressForFeedback(
+            db,
+            random,
+            organization,
+            recipient.email,
+            kind
+          );
         }
 
         if (kind !== "hard-bounce" && kind !== "complaint") {
@@ -502,7 +476,7 @@ export const DeliveryFeedbackLive = Layer.effect(
           complained: totals.complained,
           enforceMinSent: true,
           hardBounced: totals.hard_bounced,
-          sent: totals.sent,
+          sent: totals.sent + totals.sync_bounced,
         });
 
         if (breach === null) {
@@ -756,6 +730,251 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
       });
 
+    const recordByTarget = (
+      organization: OrganizationId,
+      target: DeliveryFeedbackTarget,
+      expectedRecipient: string,
+      kind: ProviderFeedbackKind
+    ) =>
+      Effect.gen(function* recordFeedbackByTarget() {
+        if (target.kind === "campaign") {
+          const { rows: recipients } = yield* db.execute<RecipientRow>(sql`
+            select
+              campaign_id,
+              contact_id,
+              email,
+              provider_message_id,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            from campaign_recipients
+            where organization_id = ${organization}
+              and campaign_id = ${target.campaignId}
+              and contact_id = ${target.contactId}
+            for no key update
+          `);
+
+          const [recipient] = recipients;
+
+          if (
+            recipient === undefined ||
+            !matchesExpectedRecipient(recipient.email, expectedRecipient)
+          ) {
+            return Option.none<AutoPausedCampaign>();
+          }
+
+          return yield* recordFor(organization, recipient, kind);
+        }
+
+        if (target.kind === "automation") {
+          const { rows: automationRows } =
+            yield* db.execute<AutomationDeliveryRow>(sql`
+              select
+                run_id,
+                step_id,
+                contact_id,
+                email,
+                provider_message_id,
+                hard_bounced_at,
+                soft_bounced_at,
+                complained_at
+              from automation_deliveries
+              where organization_id = ${organization}
+                and run_id = ${target.automationRunId}
+                and step_id = ${target.automationStepId}
+                and contact_id = ${target.contactId}
+              for no key update
+            `);
+
+          const [delivery] = automationRows;
+
+          if (
+            delivery !== undefined &&
+            matchesExpectedRecipient(delivery.email, expectedRecipient)
+          ) {
+            yield* recordForAutomation(organization, delivery, kind);
+          }
+
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        if (target.kind === "transactional") {
+          const { rows: transactionalRows } =
+            yield* db.execute<TransactionalMessageRow>(sql`
+              select
+                id,
+                to_email,
+                hard_bounced_at,
+                soft_bounced_at,
+                complained_at
+              from transactional_messages
+              where organization_id = ${organization}
+                and id = ${target.messageId}
+              for no key update
+            `);
+
+          const [txRow] = transactionalRows;
+
+          if (
+            txRow !== undefined &&
+            matchesExpectedRecipient(txRow.to_email, expectedRecipient)
+          ) {
+            yield* recordForTransactional(organization, txRow, kind);
+          }
+
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const { rows: confirmations } =
+          yield* db.execute<ConfirmationDeliveryRow>(sql`
+            select
+              provider_message_id,
+              email,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            from confirmation_deliveries
+            where organization_id = ${organization}
+              and contact_id = ${target.contactId}
+              and lower(email) = lower(${expectedRecipient})
+              and provider_message_id not like 'sync-bounce:%'
+            order by created_at desc, provider_message_id desc
+            limit 1
+            for no key update
+          `);
+
+        if (confirmations[0] !== undefined) {
+          yield* recordForConfirmation(organization, confirmations[0], kind);
+        }
+
+        return Option.none<AutoPausedCampaign>();
+      });
+
+    const recordByMessageId = (
+      organization: OrganizationId,
+      providerMessageId: string,
+      expectedRecipient: string | undefined,
+      kind: ProviderFeedbackKind
+    ) =>
+      Effect.gen(function* recordFeedbackByMessageId() {
+        const candidates = messageIdCandidates(providerMessageId);
+
+        if (candidates.length === 0) {
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const candidateList = sql.join(
+          candidates.map((candidate) => sql`${candidate}`),
+          sql`, `
+        );
+
+        // WARNING: the recipient's row is locked in a statement of its own, so a second copy of this bounce in another SNS message waits here, and its check below then sees this one's event.
+        const { rows: recipients } = yield* db.execute<RecipientRow>(sql`
+          select
+            campaign_id,
+            contact_id,
+            email,
+            provider_message_id,
+            hard_bounced_at,
+            soft_bounced_at,
+            complained_at
+          from campaign_recipients
+          where organization_id = ${organization}
+            and provider_message_id in (${candidateList})
+          limit 1
+          for no key update
+        `);
+
+        const [recipient] = recipients;
+
+        if (recipient !== undefined) {
+          if (!matchesExpectedRecipient(recipient.email, expectedRecipient)) {
+            return Option.none<AutoPausedCampaign>();
+          }
+
+          return yield* recordFor(organization, recipient, kind);
+        }
+
+        const { rows: confirmations } =
+          yield* db.execute<ConfirmationDeliveryRow>(sql`
+            select
+              provider_message_id,
+              email,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            from confirmation_deliveries
+            where organization_id = ${organization}
+              and provider_message_id in (${candidateList})
+            limit 1
+            for no key update
+          `);
+
+        const [confirmation] = confirmations;
+
+        if (confirmation !== undefined) {
+          if (matchesExpectedRecipient(confirmation.email, expectedRecipient)) {
+            yield* recordForConfirmation(organization, confirmation, kind);
+          }
+
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const { rows: transactionalRows } =
+          yield* db.execute<TransactionalMessageRow>(sql`
+            select
+              id,
+              to_email,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            from transactional_messages
+            where organization_id = ${organization}
+              and provider_message_id in (${candidateList})
+            limit 1
+            for no key update
+          `);
+
+        const [txRow] = transactionalRows;
+
+        if (txRow !== undefined) {
+          if (matchesExpectedRecipient(txRow.to_email, expectedRecipient)) {
+            yield* recordForTransactional(organization, txRow, kind);
+          }
+
+          return Option.none<AutoPausedCampaign>();
+        }
+
+        const { rows: automationRows } =
+          yield* db.execute<AutomationDeliveryRow>(sql`
+            select
+              run_id,
+              step_id,
+              contact_id,
+              email,
+              provider_message_id,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at
+            from automation_deliveries
+            where organization_id = ${organization}
+              and provider_message_id in (${candidateList})
+            limit 1
+            for no key update
+          `);
+
+        const [automationRow] = automationRows;
+
+        if (
+          automationRow !== undefined &&
+          matchesExpectedRecipient(automationRow.email, expectedRecipient)
+        ) {
+          yield* recordForAutomation(organization, automationRow, kind);
+        }
+
+        return Option.none<AutoPausedCampaign>();
+      });
+
     return {
       claimMessage: (message) =>
         db
@@ -794,104 +1013,21 @@ export const DeliveryFeedbackLive = Layer.effect(
                 return Option.none<AutoPausedCampaign>();
               }
 
-              // WARNING: the recipient's row is locked in a statement of its own, so a second copy of this bounce in another SNS message waits here, and its check below then sees this one's event.
-              const { rows: recipients } = yield* db.execute<RecipientRow>(sql`
-                select
-                  campaign_id,
-                  contact_id,
-                  email,
-                  provider_message_id,
-                  hard_bounced_at,
-                  soft_bounced_at,
-                  complained_at
-                from campaign_recipients
-                where organization_id = ${organization}
-                  and provider_message_id = ${feedback.providerMessageId}
-                limit 1
-                for no key update
-              `);
-
-              const [recipient] = recipients;
-
-              if (recipient !== undefined) {
-                return yield* recordFor(organization, recipient, feedback.kind);
-              }
-
-              const { rows: confirmations } =
-                yield* db.execute<ConfirmationDeliveryRow>(sql`
-                  select
-                    provider_message_id,
-                    email,
-                    hard_bounced_at,
-                    soft_bounced_at,
-                    complained_at
-                  from confirmation_deliveries
-                  where organization_id = ${organization}
-                    and provider_message_id = ${feedback.providerMessageId}
-                  limit 1
-                  for no key update
-                `);
-
-              if (confirmations[0] !== undefined) {
-                yield* recordForConfirmation(
+              if ("target" in feedback) {
+                return yield* recordByTarget(
                   organization,
-                  confirmations[0],
+                  feedback.target,
+                  feedback.expectedRecipient,
                   feedback.kind
                 );
-
-                return Option.none<AutoPausedCampaign>();
               }
 
-              const { rows: transactionalRows } =
-                yield* db.execute<TransactionalMessageRow>(sql`
-                  select
-                    id,
-                    to_email,
-                    hard_bounced_at,
-                    soft_bounced_at,
-                    complained_at
-                  from transactional_messages
-                  where organization_id = ${organization}
-                    and provider_message_id = ${feedback.providerMessageId}
-                  limit 1
-                  for no key update
-                `);
-
-              if (transactionalRows[0] !== undefined) {
-                yield* recordForTransactional(
-                  organization,
-                  transactionalRows[0],
-                  feedback.kind
-                );
-
-                return Option.none<AutoPausedCampaign>();
-              }
-
-              const { rows: automationRows } =
-                yield* db.execute<AutomationDeliveryRow>(sql`
-                  select
-                    run_id,
-                    step_id,
-                    contact_id,
-                    email,
-                    provider_message_id,
-                    hard_bounced_at,
-                    soft_bounced_at,
-                    complained_at
-                  from automation_deliveries
-                  where organization_id = ${organization}
-                    and provider_message_id = ${feedback.providerMessageId}
-                  limit 1
-                  for no key update
-                `);
-
-              yield* recordForAutomation(
+              return yield* recordByMessageId(
                 organization,
-                automationRows[0],
+                feedback.providerMessageId,
+                feedback.expectedRecipient,
                 feedback.kind
               );
-
-              return Option.none<AutoPausedCampaign>();
             })
           )
           .pipe(Effect.orDie),

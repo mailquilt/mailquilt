@@ -1,14 +1,17 @@
 import { Confirmations, currentOrganizationId } from "@repo/core";
 import {
   EMPTY_CONSENT_PROOF,
+  newSuppressionId,
   ProviderConnectionIdSchema,
   SubscriptionStatusSchema,
 } from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { contactConsentEvents, contacts } from "./schema.ts";
+import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
@@ -39,6 +42,7 @@ export const ConfirmationsLive = Layer.effect(
   Confirmations,
   Effect.gen(function* confirmationsRepository() {
     const db = yield* Database;
+    const random = yield* SecureRandom.SecureRandom;
 
     return {
       // WARNING: lock the Contact row before touching Subscriptions to match `PreferencesLive.subscribe` and prevent 40P01 deadlocks; confirming a pending Subscription, recording consent, and lifting an Opt-out happen together in one transaction.
@@ -268,6 +272,60 @@ export const ConfirmationsLive = Layer.effect(
             on conflict (organization_id, provider_message_id) do nothing
           `);
         }).pipe(Effect.orDie),
+
+      recordSyncBounce: ({ contactId, email, kind }) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordConfirmationSyncBounce() {
+              const organization = yield* currentOrganizationId;
+
+              const suffix = yield* newSuppressionId.pipe(
+                Effect.provideService(SecureRandom.SecureRandom, random)
+              );
+
+              const syntheticMessageId = `sync-bounce:${suffix}`;
+              const isHardBounce = kind === "hard-bounce";
+              const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
+              const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
+
+              const { rows } = yield* db.execute<{
+                readonly email: string;
+              }>(sql`
+                insert into confirmation_deliveries (
+                  organization_id,
+                  provider_message_id,
+                  contact_id,
+                  email,
+                  hard_bounced_at,
+                  soft_bounced_at
+                )
+                select
+                  ${organization},
+                  ${syntheticMessageId},
+                  c.id,
+                  ${email},
+                  ${hardBouncedAtSql},
+                  ${softBouncedAtSql}
+                from contacts as c
+                where c.organization_id = ${organization}
+                  and c.id = ${contactId}
+                returning email
+              `);
+
+              const [row] = rows;
+
+              if (row !== undefined) {
+                yield* suppressAddressForFeedback(
+                  db,
+                  random,
+                  organization,
+                  row.email,
+                  kind
+                );
+              }
+            })
+          )
+          .pipe(Effect.orDie),
     };
   })
 );

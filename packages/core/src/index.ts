@@ -141,7 +141,19 @@ export { BatchDeferred } from "./batch-deferred.ts";
 
 export { BatchStillSending } from "./batch-still-sending.ts";
 
+export { SendBounced } from "./send-bounced.ts";
+
+export type { SyncBounceKind } from "./send-bounced.ts";
+
 export { SendDeferred } from "./send-deferred.ts";
+
+export {
+  messageIdCandidates,
+  SMTP_FEEDBACK_HEADER,
+  verifySmtpFeedbackToken,
+} from "./smtp-feedback-token.ts";
+
+export type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
 
 export { Scheduler } from "./scheduler.ts";
 

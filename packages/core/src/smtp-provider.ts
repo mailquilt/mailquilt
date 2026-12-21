@@ -3,6 +3,7 @@ import { Context } from "effect";
 import type { Effect, Option } from "effect";
 
 import type { Provider } from "./provider-port.ts";
+import type { SendBounced } from "./send-bounced.ts";
 
 /** Where an SMTP Provider Connection sends, and what it signs in with, if anything. */
 export interface SmtpSettings {
@@ -12,12 +13,13 @@ export interface SmtpSettings {
 
 /**
  * Port: sends through an SMTP server and verifies its connection, TLS, and
- * credentials before saving. Plain SMTP has no webhook bounce ingestion in P1
- * (ADR 0022); bounce-mailbox polling is planned for P2.
+ * credentials before saving. Synchronous recipient bounce replies fail with
+ * `SendBounced`; async bounce-mailbox polling and webhooks are detailed in
+ * ADR 0030.
  */
 export class SmtpProvider extends Context.Service<
   SmtpProvider,
-  Provider<SmtpSettings> & {
+  Provider<SmtpSettings, SendBounced> & {
     /**
      * Opens a connection through `OutboundGuard`, negotiates TLS and optional
      * SMTP AUTH, and closes without sending mail.

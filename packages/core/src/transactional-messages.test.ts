@@ -19,6 +19,7 @@ import {
   SendingDomains,
 } from "./sending-domains.ts";
 import { RecordingSesProviderLive } from "./ses-outbox.ts";
+import { SignedTokens } from "./signed-tokens.ts";
 import { RecordingSmtpProviderLive } from "./smtp-outbox.ts";
 import {
   deliverTransactionalMessage,
@@ -124,6 +125,9 @@ describe("Transactional Messages review regressions", () => {
 
         const env = Layer.mergeAll(
           Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
           messagesLayer,
           connectionsLayer,
           RecordingSmtpProviderLive,

@@ -133,9 +133,9 @@ export const SystemMailerLive = Layer.effect(
                   "System Mailer couldn't send an account email",
                   {
                     reason:
-                      error._tag === "SendDeferred"
-                        ? error.failed.reason
-                        : error.reason,
+                      error._tag === "SendFailed"
+                        ? error.reason
+                        : error.failed.reason,
                   }
                 );
               }

@@ -30,6 +30,7 @@ import {
   templates,
   transactionalMessages,
 } from "./schema.ts";
+import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
 
@@ -561,28 +562,74 @@ export const TransactionalMessagesLive = Layer.effect(
             );
         }).pipe(Effect.orDie),
 
-      recordFailed: (id, failure, at) =>
-        Effect.gen(function* recordTransactionalFailed() {
-          const organization = yield* currentOrganizationId;
-          const atDate = DateTime.toDateUtc(at);
+      recordFailed: (id, failure, at, syncBounce) => {
+        if (syncBounce === undefined) {
+          return Effect.gen(function* recordTransactionalFailed() {
+            const organization = yield* currentOrganizationId;
+            const atDate = DateTime.toDateUtc(at);
 
-          yield* db
-            .update(transactionalMessages)
-            .set({
-              claimedAt: null,
-              failedAt: atDate,
-              failureDetail: failure.detail,
-              failureReason: failure.reason,
-              status: "failed",
-              updatedAt: atDate,
+            yield* db
+              .update(transactionalMessages)
+              .set({
+                claimedAt: null,
+                failedAt: atDate,
+                failureDetail: failure.detail,
+                failureReason: failure.reason,
+                status: "failed",
+                updatedAt: atDate,
+              })
+              .where(
+                and(
+                  inOrganization(organization, id),
+                  eq(transactionalMessages.status, "sending")
+                )
+              );
+          }).pipe(Effect.orDie);
+        }
+
+        return db
+          .transaction(() =>
+            Effect.gen(function* recordTransactionalSyncBounce() {
+              const organization = yield* currentOrganizationId;
+              const atDate = DateTime.toDateUtc(at);
+
+              const bounceTimestamps =
+                syncBounce === "hard-bounce"
+                  ? { hardBouncedAt: atDate }
+                  : { softBouncedAt: atDate };
+
+              const [updated] = yield* db
+                .update(transactionalMessages)
+                .set({
+                  claimedAt: null,
+                  failedAt: atDate,
+                  failureDetail: failure.detail,
+                  failureReason: failure.reason,
+                  status: "failed",
+                  updatedAt: atDate,
+                  ...bounceTimestamps,
+                })
+                .where(
+                  and(
+                    inOrganization(organization, id),
+                    eq(transactionalMessages.status, "sending")
+                  )
+                )
+                .returning({ toEmail: transactionalMessages.toEmail });
+
+              if (updated !== undefined) {
+                yield* suppressAddressForFeedback(
+                  db,
+                  random,
+                  organization,
+                  updated.toEmail,
+                  syncBounce
+                );
+              }
             })
-            .where(
-              and(
-                inOrganization(organization, id),
-                eq(transactionalMessages.status, "sending")
-              )
-            );
-        }).pipe(Effect.orDie),
+          )
+          .pipe(Effect.orDie);
+      },
 
       recordSent: (id, providerMessageId, at) =>
         Effect.gen(function* recordTransactionalSent() {

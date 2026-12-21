@@ -28,7 +28,12 @@ import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
+import type { SyncBounceKind } from "./send-bounced.ts";
 import type { SendTransactionalMessage } from "./send-transactional-message.ts";
+import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "./smtp-feedback-token.ts";
 
 const MINUTE_MILLIS = 60_000;
 
@@ -163,7 +168,8 @@ export class TransactionalMessages extends Context.Service<
     readonly recordFailed: (
       id: TransactionalMessageId,
       failure: SendFailed,
-      at: DateTime.Utc
+      at: DateTime.Utc,
+      syncBounce?: SyncBounceKind
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /** Returns a claimed message to `queued` so pg-boss can retry after a transient deferral. */
     readonly putBack: (
@@ -397,6 +403,18 @@ export const deliverTransactionalMessage = (
       email.replyTo = row.replyTo;
     }
 
+    if (active.provider === "smtp") {
+      email.headers = {
+        [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+          message.organizationId,
+          {
+            kind: "transactional",
+            messageId: row.id,
+          }
+        ),
+      };
+    }
+
     yield* sendThrough(active, email).pipe(
       Effect.matchEffect({
         onFailure: (error) => {
@@ -410,6 +428,14 @@ export const deliverTransactionalMessage = (
             return DateTime.now.pipe(
               Effect.flatMap((at) =>
                 messages.recordFailed(row.id, error.failed, at)
+              )
+            );
+          }
+
+          if (error._tag === "SendBounced") {
+            return DateTime.now.pipe(
+              Effect.flatMap((at) =>
+                messages.recordFailed(row.id, error.failed, at, error.kind)
               )
             );
           }

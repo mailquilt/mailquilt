@@ -1,0 +1,2 @@
+ALTER TABLE "campaign_totals" ADD COLUMN "sync_bounced" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "campaign_totals" ADD CONSTRAINT "campaign_totals_sync_bounced_check" CHECK ("sync_bounced" >= 0 and "sync_bounced" <= "bounced");
