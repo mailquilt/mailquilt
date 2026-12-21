@@ -74,4 +74,29 @@ describe(ImportSuppressionsDialog, () => {
       "row_number,column,value\r\n3,email,'=CMD()\r\n4,email,'+bad\r\n5,email,'-minus\r\n6,email,'@at\r\n"
     );
   });
+
+  it("keeps the CSV dropzone accessible on mobile viewports", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    renderWithOrganizations(
+      <ImportSuppressionsDialog
+        finalFocus={{ current: null }}
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+      />
+    );
+
+    const dropButton = await screen.findByRole("button", {
+      name: "Drop a CSV file here",
+    });
+
+    const dropzone = dropButton.closest(".mq-dropzone");
+
+    expect(dropzone).not.toBeNull();
+    expect(dropzone?.className).not.toContain("max-sm:hidden");
+    expect(screen.getByText("Tap to choose a CSV file")).toBeTruthy();
+  });
 });

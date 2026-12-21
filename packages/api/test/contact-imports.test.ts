@@ -208,7 +208,7 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         assert.strictEqual(completed.totalRows, 8);
         assert.strictEqual(completed.processedRows, 8);
         assert.strictEqual(completed.createdCount, 1);
-        assert.strictEqual(completed.updatedCount, 2);
+        assert.strictEqual(completed.updatedCount, 1);
         assert.strictEqual(completed.skippedCount, 5);
         assert.isNotNull(completed.completedAt);
 

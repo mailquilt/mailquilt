@@ -189,7 +189,12 @@ describe("suppressions page", () => {
     fireEvent.change(await screen.findByLabelText("Email addresses"), {
       target: { value: "ada@example.com\nlucia.ferreira@" },
     });
-    submitDialog("Suppress 1 address");
+    expect(
+      screen.getByText(
+        "1 valid, 1 invalid — fix invalid entries before suppressing."
+      )
+    ).toBeTruthy();
+    submitDialog("Suppress addresses");
 
     await expect(
       screen.findByText("“lucia.ferreira@” isn’t an email address.")
@@ -742,5 +747,27 @@ describe("suppressions page", () => {
     ).toStrictEqual({
       search: "ada@example.com",
     });
+  });
+
+  it("mentions unsubscribed contacts when removing a suppression fails with SuppressionNotRemovable", async () => {
+    withSuppressions(() => [ADA]);
+    server.use(
+      http.delete(`${SUPPRESSIONS}/:suppressionId`, () =>
+        HttpResponse.json({ _tag: "SuppressionNotRemovable" }, { status: 409 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Remove suppression of ada@example.com",
+      })
+    );
+    submitDialog("Remove suppression");
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This suppression came from a bounce, spam complaint, or unsubscribed contact and can’t be removed."
+    );
   });
 });

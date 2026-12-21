@@ -17,7 +17,7 @@ const removeSuppressionFailureMessage = (error: Error) =>
         "You don’t have permission to remove suppressions in this organization.",
       OrganizationNotFound: "This organization is no longer available.",
       SuppressionNotRemovable:
-        "This suppression came from a bounce or spam complaint and can’t be removed.",
+        "This suppression came from a bounce, spam complaint, or unsubscribed contact and can’t be removed.",
     },
   });
 

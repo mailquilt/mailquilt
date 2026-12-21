@@ -6,6 +6,7 @@ import {
   ContactFieldName,
   ContactFieldTypeSchema,
   MAX_CONTACT_FIELD_KEY_LENGTH,
+  MAX_CONTACT_FIELD_TEXT_LENGTH,
   MAX_CONTACT_FIELDS,
 } from "@repo/domain";
 import type {
@@ -71,6 +72,11 @@ const FIELD_TYPE_OPTIONS = FIELD_TYPES.map((type) => ({
   label: FIELD_TYPE_LABELS[type],
   value: type,
 }));
+
+const FIELD_TYPE_HINTS: Partial<Record<ContactFieldType, string>> = {
+  date: "Dates must use YYYY-MM-DD format.",
+  text: `Text values can be up to ${MAX_CONTACT_FIELD_TEXT_LENGTH} characters.`,
+};
 
 const NewFieldSchema = Schema.Struct({
   key: ContactFieldKey,
@@ -152,6 +158,7 @@ const AddFieldDialog = ({
   const create = useCreateContactField(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const typeHintId = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   const [keyEdited, setKeyEdited] = useState(false);
@@ -278,22 +285,36 @@ const AddFieldDialog = ({
           )}
         </form.Field>
         <form.Field name="type">
-          {(field) => (
-            <LabeledSelect
-              className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              items={FIELD_TYPE_OPTIONS}
-              label="Field type"
-              onValueChange={(next) => {
-                const chosen = FIELD_TYPES.find((item) => item === next);
+          {(field) => {
+            const typeHint = FIELD_TYPE_HINTS[field.state.value];
 
-                if (chosen !== undefined) {
-                  clearCreateError();
-                  field.handleChange(chosen);
-                }
-              }}
-              value={field.state.value}
-            />
-          )}
+            return (
+              <div className="flex flex-col gap-1.5">
+                <LabeledSelect
+                  aria-describedby={
+                    typeHint === undefined ? undefined : typeHintId
+                  }
+                  className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+                  items={FIELD_TYPE_OPTIONS}
+                  label="Field type"
+                  onValueChange={(next) => {
+                    const chosen = FIELD_TYPES.find((item) => item === next);
+
+                    if (chosen !== undefined) {
+                      clearCreateError();
+                      field.handleChange(chosen);
+                    }
+                  }}
+                  value={field.state.value}
+                />
+                {typeHint === undefined ? null : (
+                  <p className="text-sm text-kumo-subtle" id={typeHintId}>
+                    {typeHint}
+                  </p>
+                )}
+              </div>
+            );
+          }}
         </form.Field>
       </form>
     </ActionDialog>
@@ -325,6 +346,8 @@ const EditFieldForm = ({
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(EditFieldSchema) },
   });
+
+  const typeHint = FIELD_TYPE_HINTS[target.type];
 
   return (
     <form
@@ -360,6 +383,9 @@ const EditFieldForm = ({
           />
         )}
       </form.Field>
+      {typeHint === undefined ? null : (
+        <p className="text-sm text-kumo-subtle">{typeHint}</p>
+      )}
     </form>
   );
 };

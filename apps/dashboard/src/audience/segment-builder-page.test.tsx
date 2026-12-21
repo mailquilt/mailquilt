@@ -166,7 +166,11 @@ describe("Segment builder pages", () => {
     await expect(
       screen.findByText("ada@lovelace.example")
     ).resolves.toBeDefined();
-    expect(screen.getByText("1 emailable (subscribed)")).toBeDefined();
+    expect(
+      screen.getByText(
+        "1 emailable (excludes suppressed, opted-out, unsubscribed, and pending-only)"
+      )
+    ).toBeDefined();
     expect(screen.getByText("1 of 25 rules (max depth 2)")).toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -819,5 +823,69 @@ describe("Segment builder pages", () => {
     await screen.findByLabelText("Event name");
 
     expect(webhookRequests).toBe(0);
+  });
+
+  it("focuses the segment name input when saving without a name", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    const nameInput = screen.getByLabelText("Name");
+
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it("focuses the first invalid event input when saving with invalid event rules", async () => {
+    server.use(...mockBuilderEndpoints());
+
+    renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+    await screen.findByText("ada@lovelace.example");
+
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Event check" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Search attribute" }),
+      { target: { value: "Event" } }
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Event" }));
+
+    const eventNameInput = screen.getByLabelText("Event name");
+
+    fireEvent.change(eventNameInput, { target: { value: "Bad Event!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(eventNameInput);
+    });
+  });
+
+  it("renders a single Save segment button at the bottom of the form on narrow viewports", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+
+    try {
+      server.use(...mockBuilderEndpoints());
+
+      renderWithOrganizations(<NewSegmentPage organization={organization} />);
+
+      await screen.findByText("ada@lovelace.example");
+
+      const saveButtons = screen.getAllByRole("button", {
+        name: "Save segment",
+      });
+
+      expect(saveButtons).toHaveLength(1);
+      expect(saveButtons[0]?.closest(".mq-form-end")).not.toBeNull();
+    } finally {
+      window.happyDOM?.setViewport({ height: 768, width: 1024 });
+    }
   });
 });

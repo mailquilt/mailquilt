@@ -109,7 +109,7 @@ export const SelectionBar = ({
       inert={!shown}
     >
       <span aria-live="polite" className="mq-selbar-count">
-        {shown ? count : lastCount} selected
+        {shown ? count : lastCount} selected on this page
       </span>
       {actions}
       <span aria-hidden="true" className="mq-selbar-sep" />

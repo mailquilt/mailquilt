@@ -42,6 +42,7 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
 import { hasOrgRole } from "../organizations/roles.ts";
 import {
@@ -81,6 +82,8 @@ import type {
 } from "./segment-summary.ts";
 
 const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
+
+const DESKTOP = "(min-width: 640px)";
 
 const BUILDER_SUBTITLE =
   "Evaluated live whenever you browse this segment or start a campaign.";
@@ -1324,7 +1327,7 @@ const MatchingContactsCard = ({
   } else if (preview.isFetching && preview.data === undefined) {
     subtitle = "Evaluating…";
   } else if (preview.data !== undefined) {
-    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed)`;
+    subtitle = `${formatCount(preview.data.emailable)} emailable (excludes suppressed, opted-out, unsubscribed, and pending-only)`;
   }
 
   const body = () => {
@@ -1445,6 +1448,33 @@ const MatchingContactsCard = ({
   );
 };
 
+const focusFirstInvalidControl = (
+  form: HTMLFormElement,
+  nameInput: HTMLInputElement | null
+) => {
+  const firstInvalid = form.querySelector<HTMLElement>(
+    '[aria-invalid="true"]:not(:disabled)'
+  );
+
+  if (firstInvalid !== null) {
+    firstInvalid.focus();
+
+    return;
+  }
+
+  const ruleInputs = form.querySelectorAll<HTMLInputElement>(
+    "input:not(:disabled)"
+  );
+
+  for (const input of ruleInputs) {
+    if (input !== nameInput && input.value.trim() === "") {
+      input.focus();
+
+      return;
+    }
+  }
+};
+
 const SegmentBuilderView = ({
   context,
   eventNameSuggestions,
@@ -1459,6 +1489,7 @@ const SegmentBuilderView = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const create = useCreateSegment(organization.id);
+  const isDesktop = useMediaQuery(DESKTOP);
 
   const update = useUpdateSegment(
     organization.id,
@@ -1467,6 +1498,8 @@ const SegmentBuilderView = ({
 
   const deleting = useDialog();
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const nameInputId = useId();
   const formId = useId();
 
@@ -1479,7 +1512,17 @@ const SegmentBuilderView = ({
   );
 
   const [validationError, setValidationError] = useState<string | undefined>();
+  const [nameInvalid, setNameInvalid] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
+  const [invalidSubmitCount, setInvalidSubmitCount] = useState(0);
+
+  useEffect(() => {
+    if (invalidSubmitCount === 0 || formRef.current === null) {
+      return;
+    }
+
+    focusFirstInvalidControl(formRef.current, nameInputRef.current);
+  }, [invalidSubmitCount]);
 
   const totalRules = countDraftRules(draft);
   const canAddMore = totalRules < MAX_SEGMENT_PREDICATES;
@@ -1659,14 +1702,18 @@ const SegmentBuilderView = ({
     const parsedName = decodeSegmentName(name);
 
     if (parsedName._tag === "None") {
+      setNameInvalid(true);
       setValidationError(
         name.trim() === ""
           ? "Enter a segment name."
           : `Use at most ${MAX_SEGMENT_NAME_LENGTH} characters for the segment name.`
       );
+      nameInputRef.current?.focus();
 
       return;
     }
+
+    setNameInvalid(false);
 
     if (!compiled.ok) {
       setShowValidation(true);
@@ -1675,6 +1722,7 @@ const SegmentBuilderView = ({
           ? "Fix the highlighted event rules before saving this segment."
           : compiled.error
       );
+      setInvalidSubmitCount((count) => count + 1);
 
       return;
     }
@@ -1713,40 +1761,42 @@ const SegmentBuilderView = ({
     validationError ??
     (apiError === null ? undefined : saveSegmentFailureMessage(apiError));
 
+  const saveButton = (
+    <Button aria-busy={busy} form={formId} type="submit" variant="primary">
+      {busy ? "Saving…" : "Save segment"}
+    </Button>
+  );
+
+  const headerActions =
+    segment === undefined && !isDesktop ? undefined : (
+      <>
+        {segment === undefined ? null : (
+          <>
+            <LinkButton
+              href={`/campaigns/new?segmentId=${segment.id}`}
+              variant="secondary"
+            >
+              Use in campaign
+            </LinkButton>
+            <Button
+              onClick={() => deleting.setOpen(true)}
+              ref={deleteButtonRef}
+              type="button"
+              variant="secondary"
+            >
+              Delete
+            </Button>
+          </>
+        )}
+        {isDesktop ? saveButton : null}
+      </>
+    );
+
   return (
     <PageFrame>
       <div className="mq-capped flex flex-col gap-5">
         <PageHeader
-          actions={
-            <>
-              {segment === undefined ? null : (
-                <>
-                  <LinkButton
-                    href={`/campaigns/new?segmentId=${segment.id}`}
-                    variant="secondary"
-                  >
-                    Use in campaign
-                  </LinkButton>
-                  <Button
-                    onClick={() => deleting.setOpen(true)}
-                    ref={deleteButtonRef}
-                    type="button"
-                    variant="secondary"
-                  >
-                    Delete
-                  </Button>
-                </>
-              )}
-              <Button
-                aria-busy={busy}
-                form={formId}
-                type="submit"
-                variant="primary"
-              >
-                {busy ? "Saving…" : "Save segment"}
-              </Button>
-            </>
-          }
+          actions={headerActions}
           crumbs={CRUMBS}
           description={BUILDER_SUBTITLE}
           title={headingTitle}
@@ -1758,6 +1808,7 @@ const SegmentBuilderView = ({
           id={formId}
           noValidate
           onSubmit={handleSave}
+          ref={formRef}
         >
           {errorBanner === undefined ? null : (
             <Banner role="alert" title={errorBanner} variant="error" />
@@ -1774,6 +1825,7 @@ const SegmentBuilderView = ({
                   Name
                 </label>
                 <Input
+                  aria-invalid={nameInvalid || undefined}
                   aria-labelledby={`${nameInputId}-label`}
                   autoComplete="off"
                   className="h-9 max-w-xs flex-1 text-sm max-sm:text-lg pointer-coarse:text-lg"
@@ -1781,9 +1833,11 @@ const SegmentBuilderView = ({
                   maxLength={MAX_SEGMENT_NAME_LENGTH}
                   onChange={(event) => {
                     setName(event.target.value);
+                    setNameInvalid(false);
                     setValidationError(undefined);
                   }}
                   placeholder="Active wholesale readers"
+                  ref={nameInputRef}
                   type="text"
                   value={name}
                 />
@@ -1880,6 +1934,7 @@ const SegmentBuilderView = ({
               </div>
             </LayerCard.Primary>
           </LayerCard>
+          {isDesktop ? null : <div className="mq-form-end">{saveButton}</div>}
         </form>
 
         <MatchingContactsCard

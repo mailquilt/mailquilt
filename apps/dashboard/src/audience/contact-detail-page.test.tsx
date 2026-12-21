@@ -447,6 +447,10 @@ describe("Contact detail page", () => {
       name: "Edit email address",
     });
 
+    expect(dialog.textContent).toContain(
+      "existing suppressions remain attached to the previous email address"
+    );
+
     const input = within(dialog).getByLabelText("Email address");
 
     fireEvent.change(input, { target: { value: "alex@fernhillcoffee.com" } });

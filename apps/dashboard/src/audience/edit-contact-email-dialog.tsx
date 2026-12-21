@@ -164,7 +164,7 @@ export const EditContactEmailDialog = ({
     <ActionDialog
       actionLabel="Save email"
       busy={update.isPending}
-      description="Subscriptions, custom fields, and opt-out stay on this contact. Past campaign records keep the old address."
+      description="Subscriptions, custom fields, and opt-out stay on this contact. Past campaign records and any existing suppressions remain attached to the previous email address."
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={emailInput}

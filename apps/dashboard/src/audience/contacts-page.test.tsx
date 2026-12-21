@@ -497,7 +497,7 @@ describe("contacts page", () => {
 
     const bar = screen.getByRole("region", { name: "Selected contacts" });
 
-    expect(bar.textContent).toContain("1 selected");
+    expect(bar.textContent).toContain("1 selected on this page");
     expect(screen.getByRole("button", { name: "List" })).toBeTruthy();
 
     fireEvent.click(

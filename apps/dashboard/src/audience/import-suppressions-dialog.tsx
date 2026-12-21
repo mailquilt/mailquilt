@@ -495,7 +495,7 @@ export const ImportSuppressionsDialog = ({
               <Banner role="alert" title={step.refused} variant="error" />
             )}
             <div
-              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:hidden"
+              className="mq-dropzone relative flex flex-col items-center justify-center gap-1 px-6 py-8 text-center max-sm:py-6"
               data-dragging={dragging ? "" : undefined}
               data-invalid={step.refused === undefined ? undefined : ""}
               onDragLeave={(event) => {
@@ -527,13 +527,17 @@ export const ImportSuppressionsDialog = ({
                 className="pointer-events-none size-7 text-kumo-subtle"
               />
               <p className="pointer-events-none mt-3 text-base font-medium text-kumo-strong">
-                Drop a CSV file here
+                <span className="max-sm:hidden">Drop a CSV file here</span>
+                <span className="sm:hidden">Tap to choose a CSV file</span>
               </p>
               <p
                 className="pointer-events-none text-sm text-kumo-subtle"
                 id={dropzoneHintId}
               >
-                or click to choose. Up to 10 MB.
+                <span className="max-sm:hidden">
+                  or click to choose. Up to 10 MB.
+                </span>
+                <span className="sm:hidden">Up to 10 MB.</span>
               </p>
               <button
                 aria-describedby={dropzoneHintId}
@@ -543,10 +547,6 @@ export const ImportSuppressionsDialog = ({
                 type="button"
               />
             </div>
-            <p className="text-base text-pretty text-kumo-default sm:hidden">
-              Choose the CSV file exported from the tool you used before, up to
-              10 MB.
-            </p>
             <p className="text-sm text-pretty text-kumo-subtle">
               Mailquilt uses the column named {EMAIL_HEADER_EXAMPLES}, or else
               the first column of addresses. You can change it once the file is

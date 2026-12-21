@@ -1169,5 +1169,66 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database, stages 16,500 rows across three imports, and verifies bounded multi-batch deletion.
       30_000
     );
+
+    test.effect(
+      "counts distinct created and updated contacts when a single batch contains duplicate emails",
+      () =>
+        Effect.gen(function* verifyDuplicateBatchCounts() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          yield* Effect.gen(function* seedExistingContact() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values ('cnt_01h455vb4pex5vsknk084sn0aa', ${ORG_ID}, 'existing@example.com')
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          const createdImport = yield* Effect.gen(function* stageAndStart() {
+            const contactImports = yield* ContactImports;
+
+            const staged = yield* contactImports.createFromStream(
+              "duplicates.csv",
+              Stream.make(
+                new TextEncoder().encode(
+                  [
+                    "email",
+                    "new@example.com",
+                    "NEW@example.com",
+                    "new@EXAMPLE.com",
+                    "existing@example.com",
+                    "EXISTING@example.com",
+                  ].join("\n")
+                )
+              )
+            );
+
+            yield* contactImports.start(
+              staged.id,
+              [],
+              { emailColumn: 0, fields: {} },
+              () => Effect.void
+            );
+
+            yield* contactImports.processNextBatch(
+              staged.id,
+              CONTACT_IMPORT_BATCH_SIZE,
+              () => Effect.succeed(new Map()),
+              () => Effect.void
+            );
+
+            return yield* contactImports.get(staged.id);
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.strictEqual(createdImport.status, "completed");
+          assert.strictEqual(createdImport.totalRows, 5);
+          assert.strictEqual(createdImport.createdCount, 1);
+          assert.strictEqual(createdImport.updatedCount, 1);
+          assert.strictEqual(createdImport.skippedCount, 0);
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database to verify duplicate-email counts in a single import batch.
+      30_000
+    );
   }
 );
