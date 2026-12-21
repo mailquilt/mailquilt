@@ -278,6 +278,18 @@ const SEARCH_CASES = [
     {},
   ],
   [
+    "a protocol-relative sign-in next redirect",
+    "/sign-in?next=//evil.example",
+    "/sign-in",
+    {},
+  ],
+  [
+    "a valid settings sign-in next redirect",
+    "/sign-in?next=%2Fsettings%3Ftab%3Dmembers",
+    "/sign-in?next=%2Fsettings%3Ftab%3Dmembers",
+    { next: "/settings?tab=members" },
+  ],
+  [
     "a valid sign-in next redirect",
     "/sign-in?next=%2Finvitations%2Faccept",
     "/sign-in?next=%2Finvitations%2Faccept",

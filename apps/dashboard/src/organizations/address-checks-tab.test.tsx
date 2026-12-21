@@ -271,22 +271,56 @@ describe("Organization settings: Address checks tab", () => {
     });
   });
 
-  it("pauses and dims policies, rotates API key via dialog, and disconnects via confirmation dialog", async () => {
-    const patches: unknown[] = [];
+  it("persists pause immediately with rollback on error, rotates API key via dialog, and disconnects via confirmation dialog", async () => {
+    const PatchBodySchema = Schema.Struct({
+      apiKey: Schema.optionalKey(Schema.String),
+      enabled: Schema.optionalKey(Schema.Boolean),
+    });
+
+    type PatchBody = typeof PatchBodySchema.Type;
+
+    const patches: PatchBody[] = [];
+    let currentIntegration = CONNECTED_ZEROBOUNCE;
+    let failNextPatch = true;
     let disconnected = false;
+    let releaseFirstPatch: (() => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- holds the first PATCH open to assert aria-busy on the Switch.
+    const firstPatchGate = new Promise<void>((resolve) => {
+      releaseFirstPatch = resolve;
+    });
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(ADDRESS_CHECKS_URL, () => HttpResponse.json(DEFAULT_SETTINGS)),
       http.get(ADDRESS_VERIFICATION_URL, () =>
-        HttpResponse.json(CONNECTED_ZEROBOUNCE)
+        HttpResponse.json(currentIntegration)
       ),
       http.patch(ADDRESS_VERIFICATION_URL, async ({ request }) => {
-        const body = await request.json();
+        const body = Schema.decodeUnknownSync(PatchBodySchema)(
+          await request.json()
+        );
 
         patches.push(body);
 
-        return HttpResponse.json(CONNECTED_ZEROBOUNCE);
+        if (failNextPatch) {
+          failNextPatch = false;
+          await firstPatchGate;
+
+          return HttpResponse.json(
+            { _tag: "AddressVerificationUnavailable" },
+            { status: 503 }
+          );
+        }
+
+        if (body.enabled !== undefined) {
+          currentIntegration = {
+            ...currentIntegration,
+            enabled: body.enabled,
+          };
+        }
+
+        return HttpResponse.json(currentIntegration);
       }),
       http.delete(ADDRESS_VERIFICATION_URL, () => {
         disconnected = true;
@@ -304,23 +338,49 @@ describe("Organization settings: Address checks tab", () => {
 
     await screen.findByText("Subprocessor disclosure");
 
-    fireEvent.click(screen.getByRole("switch", { name: "Enable ZeroBounce" }));
+    const importSwitch = screen.getByRole("switch", {
+      name: "Verify during Contact imports",
+    });
 
-    expect(
-      screen.getByText(
-        "Paused: save changes to stop sending addresses to ZeroBounce."
-      )
-    ).toBeTruthy();
+    fireEvent.click(importSwitch);
 
-    const zbSaveButton = screen
-      .getAllByRole("button", { name: "Save changes" })
-      .at(-1);
+    const masterSwitch = screen.getByRole("switch", {
+      name: "Enable ZeroBounce",
+    });
 
-    if (zbSaveButton !== undefined) {
-      fireEvent.click(zbSaveButton);
-    }
+    fireEvent.click(masterSwitch);
 
-    await screen.findByText("Saved ZeroBounce settings");
+    await expect
+      .poll(() => masterSwitch.getAttribute("aria-busy"))
+      .toBe("true");
+    releaseFirstPatch?.();
+
+    await screen.findByRole("alert");
+
+    expect({
+      masterChecked: masterSwitch.getAttribute("aria-checked"),
+      pausedLabel: screen.queryByText("Paused"),
+      policyDirty: screen.getByText("You have unsaved ZeroBounce settings.")
+        .textContent,
+    }).toStrictEqual({
+      masterChecked: "true",
+      pausedLabel: null,
+      policyDirty: "You have unsaved ZeroBounce settings.",
+    });
+
+    fireEvent.click(masterSwitch);
+
+    await screen.findByText("Paused ZeroBounce");
+
+    expect({
+      footer: screen.getByText(
+        "Paused: you have unsaved ZeroBounce policy changes."
+      ).textContent,
+      masterChecked: masterSwitch.getAttribute("aria-checked"),
+    }).toStrictEqual({
+      footer: "Paused: you have unsaved ZeroBounce policy changes.",
+      masterChecked: "false",
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "Rotate API key" }));
 
@@ -351,11 +411,15 @@ describe("Organization settings: Address checks tab", () => {
     await screen.findByText("Disconnected ZeroBounce");
     await screen.findByText("Direct customer-owned subprocessor");
 
-    expect(patches).toContainEqual(expect.objectContaining({ enabled: false }));
-    expect(patches).toContainEqual(
-      expect.objectContaining({ apiKey: "test-key-two" })
-    );
-    expect(disconnected).toBeTruthy();
+    expect({
+      disconnected,
+      enabledPatch: patches.find((patch) => patch.enabled !== undefined),
+      rotatePatch: patches.find((patch) => patch.apiKey !== undefined),
+    }).toMatchObject({
+      disconnected: true,
+      enabledPatch: { enabled: false },
+      rotatePatch: { apiKey: "test-key-two" },
+    });
   });
 
   it("renders a read-only connected ZeroBounce view for members without secret or disconnect controls", async () => {

@@ -9,17 +9,29 @@ import { useEffect } from "react";
  * a lazy route chunk is still loading.
  */
 export const Redirect = ({
+  href,
   replace = true,
   search,
   to,
 }: {
+  readonly href?: string;
   readonly replace?: boolean;
   readonly search?: NavigateOptions["search"];
-  readonly to: NonNullable<NavigateOptions["to"]>;
+  readonly to?: NonNullable<NavigateOptions["to"]>;
 }) => {
   const navigate = useNavigate();
 
   useEffect(() => {
+    if (href !== undefined) {
+      void navigate({ href, replace });
+
+      return;
+    }
+
+    if (to === undefined) {
+      return;
+    }
+
     if (search === undefined) {
       void navigate({ replace, to });
 
@@ -27,7 +39,7 @@ export const Redirect = ({
     }
 
     void navigate({ replace, search, to });
-  }, [navigate, replace, search, to]);
+  }, [href, navigate, replace, search, to]);
 
   return null;
 };

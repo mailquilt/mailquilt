@@ -642,12 +642,12 @@ const AddressVerificationSwitchRow = ({
 
 const connectedFooterMessage = ({
   canManage,
-  draftEnabled,
+  enabled,
   isDirty,
   vendor,
 }: {
   readonly canManage: boolean;
-  readonly draftEnabled: boolean;
+  readonly enabled: boolean;
   readonly isDirty: boolean;
   readonly vendor: AddressVerificationVendorInfo;
 }) => {
@@ -655,9 +655,9 @@ const connectedFooterMessage = ({
     return `Only an organization admin or owner can configure ${vendor.name}.`;
   }
 
-  if (!draftEnabled) {
+  if (!enabled) {
     return isDirty
-      ? `Paused: save changes to stop sending addresses to ${vendor.name}.`
+      ? `Paused: you have unsaved ${vendor.name} policy changes.`
       : `Paused: no addresses are sent to ${vendor.name} while paused.`;
   }
 
@@ -671,7 +671,6 @@ const connectedFooterMessage = ({
 const ConnectedAddressVerificationBody = ({
   canManage,
   disconnectButtonRef,
-  draftEnabled,
   draftSettings,
   integration,
   isDirty,
@@ -681,12 +680,12 @@ const ConnectedAddressVerificationBody = ({
   onSettingsChange,
   rotateButtonRef,
   saving,
+  toggling,
   updateError,
   vendor,
 }: {
   readonly canManage: boolean;
   readonly disconnectButtonRef: React.RefObject<HTMLButtonElement | null>;
-  readonly draftEnabled: boolean;
   readonly draftSettings: AddressVerificationSettings;
   readonly integration: AddressVerificationIntegration;
   readonly isDirty: boolean;
@@ -698,14 +697,15 @@ const ConnectedAddressVerificationBody = ({
   ) => void;
   readonly rotateButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly saving: boolean;
+  readonly toggling: boolean;
   readonly updateError: Error | null;
   readonly vendor: AddressVerificationVendorInfo;
 }) => {
-  const subControlsDisabled = !draftEnabled || saving;
+  const subControlsDisabled = !integration.enabled || saving || toggling;
 
   const footerMessage = connectedFooterMessage({
     canManage,
-    draftEnabled,
+    enabled: integration.enabled,
     isDirty,
     vendor,
   });
@@ -759,11 +759,11 @@ const ConnectedAddressVerificationBody = ({
 
       <div
         className={
-          draftEnabled
+          integration.enabled
             ? "divide-y divide-kumo-hairline"
             : "divide-y divide-kumo-hairline opacity-55"
         }
-        data-paused={draftEnabled ? undefined : ""}
+        data-paused={integration.enabled ? undefined : ""}
       >
         <AddressVerificationSwitchRow
           canManage={canManage}
@@ -886,33 +886,39 @@ const resolveDraftSettings = (
     runOnSignups: draft.runOnSignups ?? saved.runOnSignups,
   }) satisfies AddressVerificationSettings;
 
-const hasIntegrationChanges = (
-  saved: AddressVerificationIntegration,
-  currentEnabled: boolean,
+const hasSettingsChanges = (
+  saved: AddressVerificationSettings,
   currentSettings: AddressVerificationSettings
 ) =>
-  currentEnabled !== saved.enabled ||
-  currentSettings.runOnImports !== saved.settings.runOnImports ||
-  currentSettings.runOnSignups !== saved.settings.runOnSignups ||
-  currentSettings.onlyUnmailed !== saved.settings.onlyUnmailed ||
-  currentSettings.actionOnInvalid !== saved.settings.actionOnInvalid ||
-  currentSettings.actionOnCatchAll !== saved.settings.actionOnCatchAll;
+  currentSettings.runOnImports !== saved.runOnImports ||
+  currentSettings.runOnSignups !== saved.runOnSignups ||
+  currentSettings.onlyUnmailed !== saved.onlyUnmailed ||
+  currentSettings.actionOnInvalid !== saved.actionOnInvalid ||
+  currentSettings.actionOnCatchAll !== saved.actionOnCatchAll;
+
+const headerToggleLabel = (enabled: boolean, toggling: boolean) => {
+  if (toggling) {
+    return enabled ? "Pausing…" : "Resuming…";
+  }
+
+  return enabled ? "Enabled" : "Paused";
+};
 
 const AddressVerificationHeaderControl = ({
   canManage,
-  currentEnabled,
   integration,
   masterSwitchId,
   onToggleEnabled,
   saving,
+  toggling,
   vendor,
 }: {
   readonly canManage: boolean;
-  readonly currentEnabled: boolean;
   readonly integration: AddressVerificationIntegration | null;
   readonly masterSwitchId: string;
   readonly onToggleEnabled: (checked: boolean) => void;
   readonly saving: boolean;
+  readonly toggling: boolean;
   readonly vendor: AddressVerificationVendorInfo | null;
 }) => {
   if (integration === null || vendor === null) {
@@ -937,14 +943,21 @@ const AddressVerificationHeaderControl = ({
         className="text-sm font-normal text-kumo-subtle"
         htmlFor={masterSwitchId}
       >
-        {currentEnabled ? "Enabled" : "Paused"}
+        {headerToggleLabel(integration.enabled, toggling)}
       </label>
       <Switch
+        aria-disabled={toggling || saving || undefined}
         aria-label={`Enable ${vendor.name}`}
-        checked={currentEnabled}
-        disabled={saving}
+        checked={integration.enabled}
         id={masterSwitchId}
-        onCheckedChange={onToggleEnabled}
+        onCheckedChange={(checked) => {
+          if (toggling || saving) {
+            return;
+          }
+
+          onToggleEnabled(checked);
+        }}
+        transitioning={toggling}
       />
     </div>
   );
@@ -961,6 +974,7 @@ export const AddressVerificationIntegrationCard = ({
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
   const integrationQuery = useAddressVerificationIntegration(organization.id);
+  const toggle = useUpdateAddressVerification(organization.id);
   const update = useUpdateAddressVerification(organization.id);
   const toasts = useConfirmationToast();
   const masterSwitchId = useId();
@@ -974,8 +988,6 @@ export const AddressVerificationIntegrationCard = ({
     useState<AddressVerificationVendorInfo>(() =>
       addressVerificationVendorInfo("zerobounce")
     );
-
-  const [draftEnabled, setDraftEnabled] = useState<boolean | undefined>();
 
   const [draftSettings, setDraftSettings] = useState<
     Partial<AddressVerificationSettings>
@@ -1034,9 +1046,6 @@ export const AddressVerificationIntegrationCard = ({
 
   const dialogVendor = connectedVendor ?? lastDialogVendor;
 
-  const currentEnabled =
-    integration === null ? false : (draftEnabled ?? integration.enabled);
-
   const currentSettings =
     integration === null
       ? null
@@ -1045,23 +1054,50 @@ export const AddressVerificationIntegrationCard = ({
   const isDirty =
     integration !== null &&
     currentSettings !== null &&
-    hasIntegrationChanges(integration, currentEnabled, currentSettings);
+    hasSettingsChanges(integration.settings, currentSettings);
+
+  const handleToggleEnabled = (checked: boolean) => {
+    if (toggle.isPending || update.isPending || connectedVendor === null) {
+      return;
+    }
+
+    if (toggle.isError) {
+      toggle.reset();
+    }
+
+    update.reset();
+
+    toggle.mutate(
+      { enabled: checked },
+      {
+        onSuccess: () => {
+          toasts.add({
+            title: checked
+              ? `Resumed ${connectedVendor.name}`
+              : `Paused ${connectedVendor.name}`,
+          });
+        },
+      }
+    );
+  };
 
   const handleSave = () => {
     if (
       !isDirty ||
       update.isPending ||
+      toggle.isPending ||
       currentSettings === null ||
       connectedVendor === null
     ) {
       return;
     }
 
+    toggle.reset();
+
     update.mutate(
-      { enabled: currentEnabled, settings: currentSettings },
+      { settings: currentSettings },
       {
         onSuccess: () => {
-          setDraftEnabled(undefined);
           setDraftSettings({});
           toasts.add({ title: `Saved ${connectedVendor.name} settings` });
         },
@@ -1070,8 +1106,11 @@ export const AddressVerificationIntegrationCard = ({
   };
 
   const handleDisconnected = () => {
-    setDraftEnabled(undefined);
     setDraftSettings({});
+
+    if (toggle.isError) {
+      toggle.reset();
+    }
 
     if (update.isError) {
       update.reset();
@@ -1094,7 +1133,17 @@ export const AddressVerificationIntegrationCard = ({
     disconnectDialog.setOpen(true);
   };
 
-  const statusDotClass = currentEnabled ? "bg-(--mq-ok)" : "bg-(--mq-warn)";
+  const statusDotClass = integration?.enabled
+    ? "bg-(--mq-ok)"
+    : "bg-(--mq-warn)";
+
+  let updateError: Error | null = null;
+
+  if (toggle.isError) {
+    updateError = toggle.error;
+  } else if (update.isError) {
+    updateError = update.error;
+  }
 
   return (
     <>
@@ -1114,17 +1163,11 @@ export const AddressVerificationIntegrationCard = ({
           </span>
           <AddressVerificationHeaderControl
             canManage={canManage}
-            currentEnabled={currentEnabled}
             integration={integration}
             masterSwitchId={masterSwitchId}
-            onToggleEnabled={(checked) => {
-              if (update.isError) {
-                update.reset();
-              }
-
-              setDraftEnabled(checked);
-            }}
+            onToggleEnabled={handleToggleEnabled}
             saving={update.isPending}
+            toggling={toggle.isPending}
             vendor={connectedVendor}
           />
         </LayerCard.Secondary>
@@ -1143,7 +1186,6 @@ export const AddressVerificationIntegrationCard = ({
           <ConnectedAddressVerificationBody
             canManage={canManage}
             disconnectButtonRef={disconnectButtonRef}
-            draftEnabled={currentEnabled}
             draftSettings={currentSettings}
             integration={integration}
             isDirty={isDirty}
@@ -1159,7 +1201,8 @@ export const AddressVerificationIntegrationCard = ({
             }}
             rotateButtonRef={rotateButtonRef}
             saving={update.isPending}
-            updateError={update.isError ? update.error : null}
+            toggling={toggle.isPending}
+            updateError={updateError}
             vendor={connectedVendor}
           />
         )}

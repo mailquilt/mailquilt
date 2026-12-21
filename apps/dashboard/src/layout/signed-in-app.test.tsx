@@ -17,9 +17,14 @@ import {
   screen,
 } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
+import {
+  peekSignInReturnPath,
+  saveSignInReturnPath,
+} from "../auth/next-path.ts";
 import {
   useCreateOrganization,
   useOrganizations,
@@ -981,5 +986,57 @@ describe("signed-in app loading", () => {
       screen.findByText(`Signed in as Grace in ${BOLT.name}`)
     ).resolves.toBeDefined();
     expect(screen.queryByText(/is no longer available\./u)).toBeNull();
+  });
+
+  it("preserves ?next= across StrictMode double renders without mutating sessionStorage during render", async () => {
+    saveSignInReturnPath("/settings?tab=api-keys");
+
+    server.use(
+      ...emptyOrgEndpoints,
+      http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
+      http.get("*/api/organizations", () => HttpResponse.json([]))
+    );
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/settings"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: () => (
+            <SignedInApp>
+              <div>Signed in page</div>
+            </SignedInApp>
+          ),
+          getParentRoute: () => root,
+          path: "/settings",
+        }),
+        createRoute({
+          component: SignInWithLocation,
+          getParentRoute: () => root,
+          path: "/sign-in",
+        }),
+      ]),
+    });
+
+    render(
+      <StrictMode>
+        <QueryClientProvider client={createQueryClient()}>
+          <LinkProvider component={RouterLink}>
+            <Toasty>
+              <RouterProvider router={router} />
+            </Toasty>
+          </LinkProvider>
+        </QueryClientProvider>
+      </StrictMode>
+    );
+
+    await expect(
+      screen.findByText("Sign in at /sign-in")
+    ).resolves.toBeDefined();
+    expect(router.state.location.href).toBe(
+      "/sign-in?next=%2Fsettings%3Ftab%3Dapi-keys"
+    );
+    expect(peekSignInReturnPath()).toBeNull();
   });
 });

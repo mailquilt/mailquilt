@@ -27,12 +27,17 @@ import { Option, Redacted, Schema } from "effect";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  isApiErrorTag,
   matchApiError,
   rateLimitedMessage,
   recentSignInMessage,
 } from "../api-errors.ts";
 import { formatCount, formatDateTime } from "../audience/format.ts";
 import { PasswordField } from "../auth/password-field.tsx";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "../auth/recent-sign-in-notice.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -266,6 +271,19 @@ const webhookErrorText = (error: Error, action: string) =>
       RecentSignInRequired: recentSignInMessage(action),
     },
   });
+
+const SmtpBounceErrorBanner = ({
+  error,
+  message,
+}: {
+  readonly error: Error;
+  readonly message: string;
+}) =>
+  isApiErrorTag(error, "RecentSignInRequired") ? (
+    <RecentSignInErrorBanner message={message} />
+  ) : (
+    <Banner role="alert" title={message} variant="error" />
+  );
 
 interface BounceMailboxFormValues {
   readonly folder: string;
@@ -837,11 +855,12 @@ const BounceMailboxForm = ({
         />
       ) : null}
 
+      <RecentSignInDisclosure action="Saving the bounce mailbox" />
+
       {save.isError ? (
-        <Banner
-          role="alert"
-          title={imapErrorText(save.error, "Saving the bounce mailbox")}
-          variant="error"
+        <SmtpBounceErrorBanner
+          error={save.error}
+          message={imapErrorText(save.error, "Saving the bounce mailbox")}
         />
       ) : null}
 
@@ -1031,10 +1050,9 @@ const BounceMailboxSection = ({
         </dl>
 
         {poll.isError ? (
-          <Banner
-            role="alert"
-            title={imapErrorText(poll.error, "Checking the bounce mailbox")}
-            variant="error"
+          <SmtpBounceErrorBanner
+            error={poll.error}
+            message={imapErrorText(poll.error, "Checking the bounce mailbox")}
           />
         ) : null}
 
@@ -1103,17 +1121,21 @@ const BounceMailboxSection = ({
         title="Remove bounce mailbox?"
       >
         <form
+          className="flex flex-col gap-3"
           id={removeFormId}
           onSubmit={(event) => {
             event.preventDefault();
             handleRemove();
           }}
         >
+          <RecentSignInDisclosure action="Removing the bounce mailbox" />
           {remove.isError ? (
-            <Banner
-              role="alert"
-              title={imapErrorText(remove.error, "Removing the bounce mailbox")}
-              variant="error"
+            <SmtpBounceErrorBanner
+              error={remove.error}
+              message={imapErrorText(
+                remove.error,
+                "Removing the bounce mailbox"
+              )}
             />
           ) : null}
         </form>
@@ -1227,14 +1249,14 @@ const WebhookSecretForm = ({
           />
         )}
       </form.Field>
+      <RecentSignInDisclosure action="Saving the webhook signing secret" />
       {saveSecret.isError ? (
-        <Banner
-          role="alert"
-          title={webhookErrorText(
+        <SmtpBounceErrorBanner
+          error={saveSecret.error}
+          message={webhookErrorText(
             saveSecret.error,
             "Saving the webhook signing secret"
           )}
-          variant="error"
         />
       ) : null}
       <div className="mq-form-end">
@@ -1419,20 +1441,21 @@ const FeedbackWebhookSection = ({
         title="Remove webhook signing secret?"
       >
         <form
+          className="flex flex-col gap-3"
           id={removeFormId}
           onSubmit={(event) => {
             event.preventDefault();
             handleRemove();
           }}
         >
+          <RecentSignInDisclosure action="Removing the webhook signing secret" />
           {remove.isError ? (
-            <Banner
-              role="alert"
-              title={webhookErrorText(
+            <SmtpBounceErrorBanner
+              error={remove.error}
+              message={webhookErrorText(
                 remove.error,
                 "Removing the webhook signing secret"
               )}
-              variant="error"
             />
           ) : null}
         </form>

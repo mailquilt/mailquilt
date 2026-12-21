@@ -286,7 +286,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     fireEvent.submit(dialog.querySelector("form") ?? dialog);
 
     await expect(
-      screen.findByText("Recent sign-in required")
+      within(dialog).findByRole("button", { name: "Sign out & return here" })
     ).resolves.toBeTruthy();
     expect(exportUrl).toContain("search=ada");
     expect(exportUrl).toContain("fieldKey=plan");

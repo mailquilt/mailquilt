@@ -235,7 +235,13 @@ describe("Account security page", () => {
 
     renderPage({ twoFactorEnabled: false });
 
-    fireEvent.change(await screen.findByLabelText("Current password"), {
+    await expect(
+      screen.findByText(
+        /Setting up two-factor authentication requires an account password/u
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
       target: { value: "any-password" },
     });
     fireEvent.click(
@@ -360,6 +366,12 @@ describe("Account security page", () => {
       throw new Error("Expected dialog confirm button");
     }
 
+    await expect(
+      screen.findByText(
+        "Disabling two-factor authentication requires a sign-in within the last 10 minutes."
+      )
+    ).resolves.toBeDefined();
+
     fireEvent.click(dialogConfirm);
 
     await expect(
@@ -367,6 +379,9 @@ describe("Account security page", () => {
         "This action requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
       )
     ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Sign out & return here" })
+    ).toBeDefined();
 
     fireEvent.click(dialogConfirm);
 
@@ -417,6 +432,41 @@ describe("Account security page", () => {
 
     await expect(screen.findByText("new1-2345")).resolves.toBeDefined();
     expect(screen.getByText("new6-7890")).toBeDefined();
+  });
+
+  it("shows recent sign-in disclosure and Sign out & return here in RegenerateCodesDialog on RECENT_SIGN_IN_REQUIRED", async () => {
+    server.use(
+      http.post("*/api/auth/two-factor/generate-backup-codes", () =>
+        HttpResponse.json(
+          {
+            code: "RECENT_SIGN_IN_REQUIRED",
+            message: "Recent sign-in required",
+          },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderPage({ twoFactorEnabled: true });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Regenerate backup codes" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Regenerating backup codes requires a sign-in within the last 10 minutes."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Sign out & return here" })
+    ).resolves.toBeDefined();
   });
 
   it("shows session revocation errors, clears stale sibling errors on success, and guards concurrent revocations", async () => {

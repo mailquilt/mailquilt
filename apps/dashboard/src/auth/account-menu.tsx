@@ -10,6 +10,7 @@ import {
 import type { Account } from "../layout/session-gates.tsx";
 import { ThemePicker } from "../theme/theme-picker.tsx";
 import { authClient, authErrorMessage } from "./auth-client.ts";
+import { clearSignInReturnPath } from "./next-path.ts";
 
 class SignOutError extends Error {
   readonly authError: {
@@ -94,6 +95,7 @@ export const AccountMenu = ({ account }: { account: Account }) => {
 
   const signOut = useMutation({
     mutationFn: async () => {
+      clearSignInReturnPath();
       const { error } = await authClient.signOut();
 
       if (error) {

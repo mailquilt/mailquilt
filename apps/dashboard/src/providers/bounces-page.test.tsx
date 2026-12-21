@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -825,12 +825,8 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Remove bounce mailbox" })
     );
-    await screen.findByRole("alertdialog");
-    expect(
-      screen.queryByText(
-        /Removing the bounce mailbox requires a sign-in within the last 10 minutes/u
-      )
-    ).toBeNull();
+    const removeMailboxDialog = await screen.findByRole("alertdialog");
+    expect(within(removeMailboxDialog).queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -852,12 +848,8 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Remove feedback webhook" })
     );
-    await screen.findByRole("alertdialog");
-    expect(
-      screen.queryByText(
-        /Removing the webhook signing secret requires a sign-in within the last 10 minutes/u
-      )
-    ).toBeNull();
+    const removeWebhookDialog = await screen.findByRole("alertdialog");
+    expect(within(removeWebhookDialog).queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();

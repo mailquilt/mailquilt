@@ -1,7 +1,13 @@
 import type { Organization } from "@repo/domain";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { callApi } from "../api.ts";
 import {
@@ -9,6 +15,10 @@ import {
   onSessionFetchStart,
   useRetryableSession,
 } from "../auth/auth-client.ts";
+import {
+  clearSignInReturnPath,
+  peekSignInReturnPath,
+} from "../auth/next-path.ts";
 import {
   clearRemembered,
   OrganizationsContext,
@@ -242,6 +252,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
       abortBootFetch();
       clearRemembered();
       queryClient.clear();
+      clearSignInReturnPath();
     } else if (sessionFailed && !sessionRetrying) {
       abortBootFetch();
     } else if (currentUserId !== null) {
@@ -288,6 +299,20 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     bootFetchRef.current = startBootOrganizationsFetch(false);
   }, [abortBootFetch, retrySessionCheck]);
 
+  const [pendingReturnPath, setPendingReturnPath] = useState<string | null>(
+    null
+  );
+
+  if (signedOut && pendingReturnPath === null) {
+    const next = peekSignInReturnPath();
+
+    if (next !== null) {
+      setPendingReturnPath(next);
+    }
+  } else if (session && pendingReturnPath !== null) {
+    setPendingReturnPath(null);
+  }
+
   if (sessionLoadingFirstTime || switchingAccounts) {
     return <FrameLoading />;
   }
@@ -304,7 +329,14 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!session) {
-    return <Redirect replace to="/sign-in" />;
+    const returnTo = pendingReturnPath ?? peekSignInReturnPath();
+
+    const signInHref =
+      returnTo === null
+        ? "/sign-in"
+        : `/sign-in?next=${encodeURIComponent(returnTo)}`;
+
+    return <Redirect href={signInHref} replace />;
   }
 
   if (organizationsLoading) {
