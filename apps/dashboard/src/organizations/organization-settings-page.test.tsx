@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { OrganizationSettingsPage } from "./organization-settings-page.tsx";
+import type { OrganizationSettingsTab } from "./organization-settings-page.tsx";
 import { useOrganizations } from "./organizations.tsx";
 import { BOLT, renderWithOrganizations } from "./test-organizations.tsx";
 
@@ -16,7 +17,7 @@ const Page = ({
   hosted,
   trackingCnameTarget,
 }: {
-  readonly activeTab?: "billing" | "general";
+  readonly activeTab?: OrganizationSettingsTab;
   readonly hosted?: boolean;
   readonly trackingCnameTarget?: string | null;
 } = {}) => {
@@ -584,14 +585,19 @@ describe("Organization settings", () => {
       )
     );
 
-    renderWithOrganizations(<Page />);
+    renderWithOrganizations(<Page activeTab="incoming-webhooks" />);
 
     await screen.findByRole("tab", { name: "General" });
     expect(screen.queryByRole("tab", { name: "API keys" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Incoming webhooks" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+    expect(screen.getByText("Incoming webhooks are restricted")).toBeDefined();
+    expect(
+      screen.getByRole("tabpanel").getAttribute("aria-labelledby")
+    ).toBeNull();
   });
 
-  it("shows API keys but hides Security log for organization admins", async () => {
+  it("shows API keys and Incoming webhooks but hides Security log for organization admins", async () => {
     server.use(
       http.get("*/api/organizations", () =>
         HttpResponse.json([{ ...BOLT, role: "admin" as const }])
@@ -602,6 +608,9 @@ describe("Organization settings", () => {
 
     await screen.findByRole("tab", { name: "General" });
     expect(screen.getByRole("tab", { name: "API keys" })).toBeDefined();
+    expect(
+      screen.getByRole("tab", { name: "Incoming webhooks" })
+    ).toBeDefined();
     expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
   });
 });

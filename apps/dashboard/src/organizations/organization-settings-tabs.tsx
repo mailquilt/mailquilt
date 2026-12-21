@@ -1858,6 +1858,7 @@ export const SecurityLogTab = ({
 }) => {
   const isOwner = hasOrgRole(organization.role, "owner");
   const eventsQuery = useSecurityEvents(organization.id, filter, isOwner);
+  const filterTriggerRef = useRef<HTMLElement | null>(null);
 
   const notOwner =
     !isOwner || isApiErrorTag(eventsQuery.error, "InsufficientRole");
@@ -1902,7 +1903,13 @@ export const SecurityLogTab = ({
         {sentenceEnd(organization.name)}
       </p>
       {onKindChange ? (
-        <div className="w-full shrink-0 sm:w-60">
+        <div
+          className="w-full shrink-0 sm:w-60"
+          ref={(node) => {
+            filterTriggerRef.current =
+              node?.querySelector<HTMLElement>("button") ?? null;
+          }}
+        >
           <LabeledSelect
             aria-label="Filter by event type"
             className="w-full"
@@ -1937,7 +1944,10 @@ export const SecurityLogTab = ({
               actions={
                 onKindChange ? (
                   <Button
-                    onClick={() => onKindChange(undefined)}
+                    onClick={() => {
+                      filterTriggerRef.current?.focus();
+                      onKindChange(undefined);
+                    }}
                     size="sm"
                     type="button"
                     variant="secondary"

@@ -65,7 +65,7 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "general", label: "General" },
   { id: "members", label: "Members" },
   { id: "api-keys", label: "API keys", minRole: "admin" },
-  { id: "incoming-webhooks", label: "Incoming webhooks" },
+  { id: "incoming-webhooks", label: "Incoming webhooks", minRole: "admin" },
   { id: "address-checks", label: "Address checks" },
   { id: "security", label: "Security log", minRole: "owner" },
 ];

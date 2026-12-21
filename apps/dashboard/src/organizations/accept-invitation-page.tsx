@@ -20,6 +20,7 @@ import {
   UNREACHABLE_MESSAGE,
   useRetryableSession,
 } from "../auth/auth-client.ts";
+import { clearVerificationEmail } from "../auth/check-inbox.tsx";
 import { PasswordField } from "../auth/password-field.tsx";
 import { SocialButtons } from "../auth/social-buttons.tsx";
 import type { SocialProvidersCapability } from "../auth/social-buttons.tsx";
@@ -471,6 +472,7 @@ export const AcceptInvitationPage = ({
     },
     onSuccess: () => {
       clearRemembered();
+      clearVerificationEmail();
       queryClient.clear();
 
       if (!accept.isPending) {

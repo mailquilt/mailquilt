@@ -2065,7 +2065,7 @@ describe("Organization Billing tab", () => {
     ).resolves.toBeDefined();
   });
 
-  it("shows steppers and under-usage warning when lowering extra volume blocks below current sends", async () => {
+  it("shows steppers, live soft-buffer warning, and keeps focus inside the dialog at stepper bounds", async () => {
     server.use(
       http.get(BILLING_URL, () =>
         HttpResponse.json(
@@ -2093,7 +2093,7 @@ describe("Organization Billing tab", () => {
                 organizationBreakdown: null,
                 periodEnd: "2027-01-01T00:00:00.000Z",
                 periodStart: "2026-12-01T00:00:00.000Z",
-                sentCount: 12_500_000,
+                sentCount: 10_500_000,
                 softBufferLimit: 22_000_000,
               },
             }
@@ -2110,12 +2110,133 @@ describe("Organization Billing tab", () => {
       name: "Extra send volume (+10M blocks)",
     });
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Decrease extra 10M blocks" })
+    const decreaseButton = within(dialog).getByRole("button", {
+      name: "Decrease extra 10M blocks",
+    });
+
+    const blocksInput = within(dialog).getByLabelText("Extra 10M blocks");
+
+    decreaseButton.focus();
+    fireEvent.click(decreaseButton);
+
+    expect({
+      decreaseDisabled: decreaseButton.hasAttribute("disabled"),
+      focusedInput: document.activeElement === blocksInput,
+    }).toStrictEqual({ decreaseDisabled: true, focusedInput: true });
+
+    const softBufferWarning = within(dialog).getByText(
+      /You’ve already sent 10,500,000 emails.*transactional emails and active automations continue through the 10% soft buffer up to 11,000,000 emails/u
     );
 
-    expect(
-      within(dialog).getByText(/You’ve already sent 12,500,000 emails/u)
-    ).toBeDefined();
+    expect(softBufferWarning.closest('[aria-live="polite"]')).not.toBeNull();
+
+    fireEvent.change(blocksInput, { target: { value: "99" } });
+
+    const increaseButton = within(dialog).getByRole("button", {
+      name: "Increase extra 10M blocks",
+    });
+
+    increaseButton.focus();
+    fireEvent.click(increaseButton);
+
+    expect({
+      focusedInput: document.activeElement === blocksInput,
+      increaseDisabled: increaseButton.hasAttribute("disabled"),
+    }).toStrictEqual({ focusedInput: true, increaseDisabled: true });
+  });
+
+  it("warns via aria-live=polite that all sends block when lowering extra volume blocks below the 110% soft buffer", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 0,
+              extraVolumeBlocks: 1,
+              highVolumeVerifiedAt: "2026-12-01T00:00:00.000Z",
+              monthlySendLimit: 20_000_000,
+              organizationCount: 1,
+              organizationLimit: 1,
+              perOrganizationMonthlySendLimit: null,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 20_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 11_500_000,
+                softBufferLimit: 22_000_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+
+    const hardStopDialog = await screen.findByRole("dialog", {
+      name: "Extra send volume (+10M blocks)",
+    });
+
+    fireEvent.click(
+      within(hardStopDialog).getByRole("button", {
+        name: "Decrease extra 10M blocks",
+      })
+    );
+
+    const hardStopWarning = within(hardStopDialog).getByText(
+      /You’ve already sent 11,500,000 emails.*11,000,000 soft buffer.*New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked/u
+    );
+
+    expect(hardStopWarning.closest('[aria-live="polite"]')).not.toBeNull();
+  });
+
+  it("announces the Extra organizations under-minimum warning via aria-live=polite", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            extraOrganizations: 2,
+            extraVolumeBlocks: 0,
+            monthlySendLimit: 1_000_000,
+            organizationCount: 6,
+            organizationLimit: 7,
+            perOrganizationMonthlySendLimit: 200_000,
+            plan: "agency",
+            status: "active",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra organizations",
+    });
+
+    fireEvent.change(within(dialog).getByLabelText("Extra organizations"), {
+      target: { value: "0" },
+    });
+
+    const warning = within(dialog).getByText(
+      /You currently have 6 organizations, which exceeds the 5-organization limit/u
+    );
+
+    expect(warning.closest('[aria-live="polite"]')).not.toBeNull();
   });
 });

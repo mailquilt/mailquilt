@@ -582,6 +582,10 @@ describe("Accept invitation page", () => {
 
     localStorage.setItem("mailquilt.organization", "org_123");
     sessionStorage.setItem("mailquilt.organization", "org_123");
+    sessionStorage.setItem(
+      "mailquilt.verificationEmail",
+      "wrong@fernhillcoffee.com"
+    );
 
     server.use(
       http.get("*/api/auth/get-session", () =>
@@ -624,9 +628,18 @@ describe("Accept invitation page", () => {
     await expect(
       screen.findByText("Sign in landed: /sign-in?next=%2Finvitations%2Faccept")
     ).resolves.toBeDefined();
-    expect(screen.queryByText("Home landed")).toBeNull();
-    expect(localStorage.getItem("mailquilt.organization")).toBeNull();
-    expect(sessionStorage.getItem("mailquilt.organization")).toBeNull();
-    expect(readPendingInvitationToken()).toBe("switch-invite-token");
+    expect({
+      homeLanded: screen.queryByText("Home landed"),
+      localOrg: localStorage.getItem("mailquilt.organization"),
+      pendingToken: readPendingInvitationToken(),
+      sessionOrg: sessionStorage.getItem("mailquilt.organization"),
+      verificationEmail: sessionStorage.getItem("mailquilt.verificationEmail"),
+    }).toStrictEqual({
+      homeLanded: null,
+      localOrg: null,
+      pendingToken: "switch-invite-token",
+      sessionOrg: null,
+      verificationEmail: null,
+    });
   });
 });

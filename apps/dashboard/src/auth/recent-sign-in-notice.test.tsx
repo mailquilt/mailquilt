@@ -93,6 +93,7 @@ describe("recent sign-in error banner", () => {
 
     localStorage.setItem("mailquilt.organization", "org_123");
     sessionStorage.setItem("mailquilt.organization", "org_123");
+    sessionStorage.setItem("mailquilt.verificationEmail", "ada@example.com");
 
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
@@ -118,10 +119,19 @@ describe("recent sign-in error banner", () => {
         "Sign in landed: /sign-in?next=%2Fsettings%3Ftab%3Dapi-keys"
       )
     ).resolves.toBeDefined();
-    expect(screen.queryByText("Home bounced")).toBeNull();
-    expect(localStorage.getItem("mailquilt.organization")).toBeNull();
-    expect(sessionStorage.getItem("mailquilt.organization")).toBeNull();
-    expect(peekSignInReturnPath()).toBeNull();
+    expect({
+      homeBounced: screen.queryByText("Home bounced"),
+      localOrg: localStorage.getItem("mailquilt.organization"),
+      returnPath: peekSignInReturnPath(),
+      sessionOrg: sessionStorage.getItem("mailquilt.organization"),
+      verificationEmail: sessionStorage.getItem("mailquilt.verificationEmail"),
+    }).toStrictEqual({
+      homeBounced: null,
+      localOrg: null,
+      returnPath: null,
+      sessionOrg: null,
+      verificationEmail: null,
+    });
   });
 
   it("shows an error alert and clears the return path when sign-out fails", async () => {

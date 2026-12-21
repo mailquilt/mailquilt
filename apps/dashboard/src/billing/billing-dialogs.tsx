@@ -108,7 +108,13 @@ const QuantityStepperField = ({
           className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
           disabled={decreaseDisabled}
           onClick={() => {
-            onChange(String(Math.max(min, current - 1)));
+            const next = Math.max(min, current - 1);
+
+            onChange(String(next));
+
+            if (next <= min) {
+              inputRef.current?.focus();
+            }
           }}
           type="button"
           variant="secondary"
@@ -134,7 +140,13 @@ const QuantityStepperField = ({
           className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
           disabled={increaseDisabled}
           onClick={() => {
-            onChange(String(Math.min(max, current + 1)));
+            const next = Math.min(max, current + 1);
+
+            onChange(String(next));
+
+            if (next >= max) {
+              inputRef.current?.focus();
+            }
           }}
           type="button"
           variant="secondary"
@@ -783,19 +795,21 @@ export const AdjustExtraOrganizationsDialog = ({
             />
           )}
         </form.Field>
-        {parsedCount !== null && parsedCount < minExtra ? (
-          <Banner icon={<WarningIcon />} variant="alert">
-            <p className="text-sm leading-snug text-pretty">
-              You currently have {formatCount(account.organizationCount)}{" "}
-              organizations, which exceeds the{" "}
-              {formatCount(AGENCY_BASE_ORGANIZATIONS + parsedCount)}
-              -organization limit. Keep at least {formatCount(
-                minExtra
-              )} extra{" "}
-              {minExtra === 1 ? "organization" : "organizations"}.
-            </p>
-          </Banner>
-        ) : null}
+        <div aria-live="polite" className="empty:hidden">
+          {parsedCount !== null && parsedCount < minExtra ? (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <p className="text-sm leading-snug text-pretty">
+                You currently have {formatCount(account.organizationCount)}{" "}
+                organizations, which exceeds the{" "}
+                {formatCount(AGENCY_BASE_ORGANIZATIONS + parsedCount)}
+                -organization limit. Keep at least {formatCount(
+                  minExtra
+                )} extra{" "}
+                {minExtra === 1 ? "organization" : "organizations"}.
+              </p>
+            </Banner>
+          ) : null}
+        </div>
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
           <dt className="text-kumo-subtle">Total organizations</dt>
           <dd className="font-medium text-kumo-strong tabular-nums">
@@ -925,13 +939,21 @@ export const AdjustVolumeBlocksDialog = ({
   const previewSends =
     INCLUDED_HIGH_VOLUME_SENDS + previewBlocks * EXTRA_BLOCK_SENDS;
 
+  const previewSoftBufferLimit = softBufferLimitFor(previewSends);
+
   const currentSentCount =
     usage === null ? null : (usage.combinedSentCount ?? usage.sentCount);
 
-  const reducingBelowUsage =
-    previewBlocks < account.extraVolumeBlocks &&
-    currentSentCount !== null &&
-    currentSentCount >= previewSends;
+  const reducingVolume =
+    previewBlocks < account.extraVolumeBlocks && currentSentCount !== null;
+
+  let usageWarningMessage: string | null = null;
+
+  if (reducingVolume && currentSentCount >= previewSoftBufferLimit) {
+    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which is at or above the ${formatCount(previewSoftBufferLimit)} soft buffer (${formatCount(previewSends)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked until the next billing period.`;
+  } else if (reducingVolume && currentSentCount >= previewSends) {
+    usageWarningMessage = `You’ve already sent ${formatCount(currentSentCount)} emails this billing period, which has reached the ${formatCount(previewSends)} monthly allowance. Starting or scheduling new campaigns will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(previewSoftBufferLimit)} emails until the next billing period.`;
+  }
 
   return (
     <ActionDialog
@@ -978,16 +1000,15 @@ export const AdjustVolumeBlocksDialog = ({
             />
           )}
         </form.Field>
-        {reducingBelowUsage ? (
-          <Banner icon={<WarningIcon />} variant="alert">
-            <p className="text-sm leading-snug text-pretty">
-              You’ve already sent {formatCount(currentSentCount)} emails this
-              billing period, which meets or exceeds the{" "}
-              {formatCount(previewSends)} monthly allowance. New campaigns will
-              pause until the next billing period.
-            </p>
-          </Banner>
-        ) : null}
+        <div aria-live="polite" className="empty:hidden">
+          {usageWarningMessage === null ? null : (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <p className="text-sm leading-snug text-pretty">
+                {usageWarningMessage}
+              </p>
+            </Banner>
+          )}
+        </div>
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
           <dt className="text-kumo-subtle">Monthly allowance</dt>
           <dd className="font-medium text-kumo-strong tabular-nums">

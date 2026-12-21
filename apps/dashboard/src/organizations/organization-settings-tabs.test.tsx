@@ -1793,4 +1793,73 @@ describe("Organization settings tabs (Direction A)", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("moves focus to the event type filter trigger when clearing the security log filter", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(
+        `*/api/organizations/${BOLT.id}/security-events`,
+        ({ request }) => {
+          const kind = new URL(request.url).searchParams.get("kind");
+
+          if (kind !== null) {
+            return HttpResponse.json({
+              events: [],
+              next: null,
+              previous: null,
+              start: 0,
+              total: 0,
+            });
+          }
+
+          return HttpResponse.json({
+            events: [
+              {
+                actorEmail: "ada@example.com",
+                actorUserId: "usr_01J00000000000000000000001",
+                id: "sec_01h455vb4pex5vsknk084sn02q",
+                ipAddress: "203.0.113.42",
+                kind: "api_key_created",
+                occurredAt: "2026-12-04T12:00:00.000Z",
+                summary: "Created API key “Shopify sync”.",
+              },
+            ],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="security" />);
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Filter by event type",
+    });
+
+    fireEvent.click(trigger);
+
+    const option = await screen.findByRole("option", {
+      name: "API key revoked",
+    });
+
+    // WARNING: Base UI's Select picks an option on pointer release, which happy-dom only sends when asked.
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.click(option);
+
+    const clearButton = await screen.findByRole("button", {
+      name: "Clear filter",
+    });
+
+    clearButton.focus();
+    fireEvent.click(clearButton);
+
+    expect(document.activeElement).toBe(trigger);
+    await expect(
+      screen.findByText("Created API key “Shopify sync”.")
+    ).resolves.toBeDefined();
+  });
 });

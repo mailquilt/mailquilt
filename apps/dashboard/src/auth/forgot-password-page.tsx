@@ -120,6 +120,11 @@ const ResetEmailSent = ({
   const waiting = countdown.remaining > 0;
   const resendError = resend.data?.error;
 
+  const resendStatusMessage =
+    resend.isSuccess && !resendError && !resend.isPending
+      ? `We sent another link if an account exists for ${email}.`
+      : "";
+
   let resendProblem: React.ReactNode = null;
 
   if (resendError) {
@@ -214,15 +219,17 @@ const ResetEmailSent = ({
             ? `Resend reset link in ${countdown.remaining}s`
             : "Resend reset link"}
         </BusyButton>
-        {resend.isSuccess && !resendError ? (
-          <output
-            className="block text-sm wrap-anywhere text-kumo-subtle outline-none"
-            ref={resendStatusRef}
-            tabIndex={-1}
-          >
-            We sent another link if an account exists for {email}.
-          </output>
-        ) : null}
+        <output
+          className={
+            resendStatusMessage === ""
+              ? "sr-only outline-none"
+              : "block text-sm wrap-anywhere text-kumo-subtle outline-none"
+          }
+          ref={resendStatusRef}
+          tabIndex={-1}
+        >
+          {resendStatusMessage}
+        </output>
         <Button
           className="w-full justify-center max-sm:h-11"
           onClick={onTryDifferentEmail}
