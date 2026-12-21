@@ -9,6 +9,7 @@ import {
   onSessionFetchStart,
   useRetryableSession,
 } from "../auth/auth-client.ts";
+import { consumeSignInReturnPath } from "../auth/next-path.ts";
 import {
   clearRemembered,
   OrganizationsContext,
@@ -304,7 +305,13 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!session) {
-    return <Redirect replace to="/sign-in" />;
+    const returnTo = consumeSignInReturnPath();
+
+    return returnTo === null ? (
+      <Redirect replace to="/sign-in" />
+    ) : (
+      <Redirect replace search={{ next: returnTo }} to="/sign-in" />
+    );
   }
 
   if (organizationsLoading) {

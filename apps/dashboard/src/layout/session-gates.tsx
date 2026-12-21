@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from "react";
 
 import { useRetryableSession } from "../auth/auth-client.ts";
+import { safeNextPath } from "../auth/next-path.ts";
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { AuthHeading } from "./auth-layout.tsx";
 import { BusyButton } from "./busy-button.tsx";
@@ -41,7 +42,7 @@ export const SignedOutOnly = ({
   redirectTo = "/",
 }: {
   children: React.ReactNode;
-  readonly redirectTo?: "/" | "/invitations/accept";
+  readonly redirectTo?: string;
 }) => {
   const {
     data: session,
@@ -59,7 +60,13 @@ export const SignedOutOnly = ({
   }
 
   if (session) {
-    return <Redirect replace to={redirectTo} />;
+    const safeDestination = safeNextPath(redirectTo) ?? "/";
+
+    return safeDestination === "/" ? (
+      <Redirect replace to="/" />
+    ) : (
+      <Redirect href={safeDestination} replace />
+    );
   }
 
   if (!settledSignedOut) {

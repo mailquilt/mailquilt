@@ -235,7 +235,11 @@ describe("Account security page", () => {
 
     renderPage({ twoFactorEnabled: false });
 
-    fireEvent.change(await screen.findByLabelText("Current password"), {
+    await expect(
+      screen.findByText(/don’t use password-based 2FA/u)
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
       target: { value: "any-password" },
     });
     fireEvent.click(
@@ -360,6 +364,12 @@ describe("Account security page", () => {
       throw new Error("Expected dialog confirm button");
     }
 
+    await expect(
+      screen.findByText(
+        "Disabling two-factor authentication requires a sign-in within the last 10 minutes."
+      )
+    ).resolves.toBeDefined();
+
     fireEvent.click(dialogConfirm);
 
     await expect(
@@ -367,6 +377,9 @@ describe("Account security page", () => {
         "This action requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
       )
     ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Sign out & return here" })
+    ).toBeDefined();
 
     fireEvent.click(dialogConfirm);
 

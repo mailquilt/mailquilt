@@ -256,10 +256,25 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect(
       screen.findByText("mq_live_3c10secretvalue1234567890")
     ).resolves.toBeDefined();
+
+    const copyButton = screen.getByRole("button", { name: "Copy key" });
+
+    await expect.poll(() => document.activeElement).toBe(copyButton);
     expect(createdPayload).toStrictEqual({
       name: "Analytics export",
       scopes: ["contacts:read"],
     });
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    const dismissDialog = await screen.findByRole("alertdialog", {
+      name: "Dismiss without copying?",
+    });
+
+    fireEvent.click(
+      within(dismissDialog).getByRole("button", { name: "Go back" })
+    );
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Revoke Shopify sync" })
@@ -271,6 +286,74 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect
       .poll(() => revokedKeyId)
       .toBe("key_01h455vb4pex5vsknk084sn02q");
+  });
+
+  it("groups all API key scopes with presets and allows one-click dismiss after copying", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(`*/api/organizations/${BOLT.id}/api-keys`, () =>
+        HttpResponse.json(
+          {
+            apiKey: {
+              createdAt: "2026-12-04T10:00:00.000Z",
+              id: "key_01h455vb4pex5vsknk084sn02r",
+              lastUsedAt: null,
+              name: "Transactional",
+              prefix: "mq_live_3c1",
+              revokedAt: null,
+              scopes: ["transactional:send", "transactional:read"],
+            },
+            token: "mq_live_3c10secretvalue1234567890",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create API key" })
+    );
+
+    const dialog = within(await screen.findByRole("dialog"));
+
+    expect({
+      checkboxCount: dialog.getAllByRole("checkbox").length,
+      groupVisible: dialog.queryByText("Contacts & Audience") !== null,
+      presetVisible: dialog.queryByText("Transactional sending") !== null,
+    }).toStrictEqual({
+      checkboxCount: 18,
+      groupVisible: true,
+      presetVisible: true,
+    });
+
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Transactional sending" })
+    );
+    expect(dialog.getByText("2 of 18 selected")).toBeDefined();
+
+    fireEvent.change(dialog.getByLabelText("Key name"), {
+      target: { value: "Transactional" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Create API key" }));
+
+    const copyButton = await screen.findByRole("button", { name: "Copy key" });
+
+    fireEvent.click(copyButton);
+    await screen.findByText("Copied API key");
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "mq_live_3c10secretvalue1234567890"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect({
+      dialog: screen.queryByRole("alertdialog"),
+      token: screen.queryByText("mq_live_3c10secretvalue1234567890"),
+    }).toStrictEqual({ dialog: null, token: null });
   });
 
   it("renders security events with actor, IP, and pagination", async () => {
@@ -411,10 +494,22 @@ describe("Organization settings tabs (Direction A)", () => {
 
     const alert = await screen.findByRole("alert");
 
-    expect(resendCalled).toBeTruthy();
-    expect(deleteCalled).toBeFalsy();
-    expect(alert.textContent).toContain("last 10 minutes");
-    expect(screen.getByText("invitee@example.com")).toBeDefined();
+    expect({
+      alertText: alert.textContent,
+      deleteCalled,
+      hasSignOutButton:
+        within(alert).queryByRole("button", {
+          name: "Sign out & return here",
+        }) !== null,
+      inviteStillVisible: screen.queryByText("invitee@example.com") !== null,
+      resendCalled,
+    }).toMatchObject({
+      alertText: expect.stringContaining("last 10 minutes"),
+      deleteCalled: false,
+      hasSignOutButton: true,
+      inviteStillVisible: true,
+      resendCalled: true,
+    });
   });
 
   it("clears a prior revoke error when resend succeeds and moves focus to Pending invitations when revoking succeeds", async () => {
@@ -504,9 +599,10 @@ describe("Organization settings tabs (Direction A)", () => {
     );
   });
 
-  it("updates member roles, surfaces LastOwnerRequired, and restores focus on owner self-demotion", async () => {
+  it("confirms owner self-demotion, reverts on cancel, surfaces LastOwnerRequired, and moves focus on success", async () => {
     let orgRole: "admin" | "owner" = "owner";
     let failLastOwner = true;
+    let roleUpdateCalls = 0;
 
     const members = [
       {
@@ -538,6 +634,8 @@ describe("Organization settings tabs (Direction A)", () => {
       http.put(
         `*/api/organizations/${BOLT.id}/members/:memberId/role`,
         ({ params }) => {
+          roleUpdateCalls += 1;
+
           if (failLastOwner) {
             return HttpResponse.json(
               { _tag: "LastOwnerRequired" },
@@ -577,12 +675,41 @@ describe("Organization settings tabs (Direction A)", () => {
     roleSelect.focus();
     await chooseRole("Admin");
 
+    const cancelDialog = await screen.findByRole("alertdialog", {
+      name: "Step down from owner?",
+    });
+
+    fireEvent.click(
+      within(cancelDialog).getByRole("button", { name: "Cancel" })
+    );
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
+    expect(roleUpdateCalls).toBe(0);
+    expect(roleSelect.textContent).toContain("Owner");
+
+    await chooseRole("Admin");
+
+    const lastOwnerDialog = await screen.findByRole("alertdialog", {
+      name: "Step down from owner?",
+    });
+
+    fireEvent.click(
+      within(lastOwnerDialog).getByRole("button", {
+        name: "Change to Admin",
+      })
+    );
+
     await expect(
-      screen.findByText("An organization must keep at least one owner.")
+      within(lastOwnerDialog).findByText(
+        "An organization must keep at least one owner."
+      )
     ).resolves.toBeDefined();
 
     failLastOwner = false;
-    await chooseRole("Admin");
+    fireEvent.click(
+      within(lastOwnerDialog).getByRole("button", {
+        name: "Change to Admin",
+      })
+    );
 
     await expect(
       screen.findByText("Changed Ada Lovelace to Admin")
@@ -590,7 +717,7 @@ describe("Organization settings tabs (Direction A)", () => {
     expect(document.activeElement?.textContent).toContain("Active members");
   });
 
-  it("submits member removal and self-leave confirmations", async () => {
+  it("submits member removal and redirects home on self-leave with focus on #main", async () => {
     const removedIds: string[] = [];
 
     server.use(
@@ -626,7 +753,18 @@ describe("Organization settings tabs (Direction A)", () => {
       )
     );
 
-    renderWithOrganizations(<Page initialTab="members" />);
+    const router = renderInAppRouter(
+      <AccountContext value={INSTANCE_ADMIN}>
+        <TestOrganizationsProvider>
+          <Sidebar.Provider>
+            <main id="main" tabIndex={-1}>
+              <Page initialTab="members" />
+            </main>
+          </Sidebar.Provider>
+        </TestOrganizationsProvider>
+      </AccountContext>,
+      { initialEntries: ["/settings?tab=members"] }
+    );
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Remove Grace Hopper" })
@@ -645,6 +783,11 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect
       .poll(() => removedIds)
       .toContain("mem_01h455vb4pex5vsknk084sn02q");
+    await screen.findByText(`Left ${BOLT.name}`);
+    await expect.poll(() => router.state.location.pathname).toBe("/");
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
   });
 
   it("renders restricted views for non-owners without firing unauthorized API key or security log requests", async () => {

@@ -2,14 +2,13 @@ import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { SignInCallbackErrorSchema } from "../../auth/auth-client.ts";
+import { SafeNextPath } from "../../auth/next-path.ts";
 import { SignInPage } from "../../auth/sign-in-page.tsx";
 import { droppedIfInvalid } from "../../search-in-url.ts";
 
 const SignInSearch = Schema.Struct({
   error: Schema.optionalKey(droppedIfInvalid(SignInCallbackErrorSchema)),
-  next: Schema.optionalKey(
-    droppedIfInvalid(Schema.Literal("/invitations/accept"))
-  ),
+  next: Schema.optionalKey(droppedIfInvalid(SafeNextPath)),
   twoFactorRedirect: Schema.optionalKey(
     droppedIfInvalid(Schema.Literals(["true", true]))
   ),

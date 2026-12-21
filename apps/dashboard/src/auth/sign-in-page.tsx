@@ -8,10 +8,7 @@ import { SignedOutOnly } from "../layout/session-gates.tsx";
 import type { SignInCallbackError } from "./auth-client.ts";
 import { SignInForm } from "./sign-in-form.tsx";
 
-const twoFactorSearch = (
-  next: "/invitations/accept" | undefined,
-  active: boolean
-) => {
+const twoFactorSearch = (next: string | undefined, active: boolean) => {
   if (next !== undefined && active) {
     return { next, twoFactorRedirect: true } as const;
   }
@@ -58,7 +55,7 @@ export const SignInPage = ({
   verified = false,
 }: {
   readonly callbackError?: SignInCallbackError | undefined;
-  readonly next?: "/invitations/accept" | undefined;
+  readonly next?: string | undefined;
   readonly twoFactorRedirect?: boolean;
   readonly verified?: boolean;
 }) => {

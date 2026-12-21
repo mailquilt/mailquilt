@@ -1,5 +1,9 @@
 import { Badge, Banner, Button, LayerCard, Tabs } from "@cloudflare/kumo";
-import { Password, SignInRequired } from "@repo/domain";
+import {
+  Password,
+  RECENT_SIGN_IN_REQUIRED,
+  SignInRequired,
+} from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -33,6 +37,10 @@ import {
 } from "./auth-client.ts";
 import { PasswordField } from "./password-field.tsx";
 import { encodeQrMatrix } from "./qr-code.ts";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "./recent-sign-in-notice.tsx";
 
 class SessionActionError extends Error {
   readonly authError: {
@@ -416,8 +424,9 @@ const EnableTwoFactorSection = ({
         >
           <p className="text-sm text-kumo-subtle">
             Confirm your current password to generate a QR code and backup
-            codes. Accounts created only with Google, GitHub, or a magic link
-            don’t have a password yet.
+            codes. Two-factor authentication applies only to accounts signed in
+            with a password; magic-link and social sign-in accounts don’t use
+            password-based 2FA.
           </p>
           <startForm.Field name="password">
             {(field) => (
@@ -741,7 +750,11 @@ const DisableTwoFactorDialog = ({
             />
           )}
         </form.Field>
-        {error ? (
+        <RecentSignInDisclosure action="Disabling two-factor authentication" />
+        {error && error.code === RECENT_SIGN_IN_REQUIRED ? (
+          <RecentSignInErrorBanner message={authErrorMessage(error)} />
+        ) : null}
+        {error && error.code !== RECENT_SIGN_IN_REQUIRED ? (
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"

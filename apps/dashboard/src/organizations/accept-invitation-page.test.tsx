@@ -571,4 +571,43 @@ describe("Accept invitation page", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("routes to /sign-in?next=/invitations/accept and remembers the token when switching accounts", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { id: "s", token: "t" },
+          user: {
+            email: "wrong@fernhillcoffee.com",
+            id: "u",
+            instanceAdmin: false,
+            name: "Wrong User",
+          },
+        })
+      ),
+      http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/invitations/preview", () =>
+        HttpResponse.json({
+          expiresAt: "2026-12-11T10:00:00.000Z",
+          organizationName: "Fernhill Coffee",
+          role: "admin",
+        })
+      ),
+      http.post("*/api/auth/sign-out", () =>
+        HttpResponse.json({ success: true })
+      )
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+    renderInvite("switch-invite-token");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use a different account" })
+    );
+
+    await expect(
+      screen.findByText("Sign in landed: /sign-in?next=%2Finvitations%2Faccept")
+    ).resolves.toBeDefined();
+    expect(readPendingInvitationToken()).toBe("switch-invite-token");
+  });
 });

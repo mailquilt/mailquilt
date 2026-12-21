@@ -471,11 +471,11 @@ export const AcceptInvitationPage = ({
       }
 
       void session.refetch();
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>("main")
-          ?.focus({ preventScroll: true })
-      );
+      void navigate({
+        replace: true,
+        search: { next: "/invitations/accept" },
+        to: "/sign-in",
+      });
     },
   });
 
