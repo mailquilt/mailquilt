@@ -9,7 +9,14 @@ import type {
   StepId,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -42,16 +49,21 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import {
   createDefaultStep,
-  deleteStepFromDefinition,
+  DEFAULT_SEND_SUBJECT,
+  getExitInsertionImpact,
+  getStepDeletionImpact,
   hasUnpublishedVersionChanges,
   insertStepAtSlot,
+  STEP_KIND_LABELS,
   updateStepInDefinition,
   validateDraftDefinition,
 } from "./automation-dag.ts";
 import type {
   AutomationLookup,
   DraftValidationIssue,
+  ExitInsertionImpact,
   InsertionSlot,
+  StepDeletionImpact,
   StepKind,
 } from "./automation-dag.ts";
 import { AutomationRunsView } from "./automation-runs-view.tsx";
@@ -79,6 +91,178 @@ interface ServerBannerError {
   readonly linkLabel?: string;
   readonly message: string;
 }
+
+interface PendingUndo {
+  readonly expectedDefinition: AutomationDefinition;
+  readonly generation: number;
+  readonly toastId: string;
+}
+
+interface PendingExitInsert {
+  readonly impact: ExitInsertionImpact;
+  readonly slot: InsertionSlot;
+}
+
+const UNDO_TOAST_TIMEOUT_MS = 8000;
+
+const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
+  count === 1 ? singular : plural;
+
+const formatStepCount = (count: number, noun = "step") =>
+  `${count} ${pluralize(count, noun)}`;
+
+const formatStepRemovalSummary = (
+  total: number,
+  sendCount: number,
+  branchCount: number,
+  noun = "step",
+  locationSuffix = ""
+) => {
+  const base = `${formatStepCount(total, noun)}${locationSuffix}`;
+  const extras: string[] = [];
+
+  if (sendCount > 0) {
+    extras.push(`${sendCount} Send email ${pluralize(sendCount, "step")}`);
+  }
+
+  if (branchCount > 0) {
+    extras.push(
+      `${branchCount} ${pluralize(branchCount, "branch", "branches")}`
+    );
+  }
+
+  return extras.length === 0
+    ? base
+    : `${base}, including ${extras.join(" and ")}`;
+};
+
+const pathLabelFor = (branch: "no" | "yes") =>
+  branch === "yes" ? "Yes" : "No";
+
+const inspectorTargetKey = (target: InspectorTarget | null) => {
+  if (target === null) {
+    return null;
+  }
+
+  return target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
+};
+
+const focusAfterDelete = (replacementStepId: StepId | null) => {
+  const replacementEl =
+    replacementStepId === null
+      ? null
+      : document.querySelector<HTMLElement>(
+          `[data-step-id="${replacementStepId}"]`
+        );
+
+  const triggerNode = document.querySelector<HTMLElement>(
+    "[data-trigger-node]"
+  );
+
+  return replacementEl ?? triggerNode;
+};
+
+const branchDeleteDescription = (impact: StepDeletionImpact) => {
+  const { branch } = impact;
+
+  if (branch === null) {
+    return "";
+  }
+
+  if (
+    branch.keptBranch !== null &&
+    branch.removedBranch !== null &&
+    branch.removedCount > 0
+  ) {
+    return `Deleting this branch keeps the ${pathLabelFor(branch.keptBranch)} path (${formatStepCount(branch.keptCount)}) connected and removes ${formatStepRemovalSummary(branch.removedCount, impact.removedSendCount, impact.removedBranchCount, "step", ` from the ${pathLabelFor(branch.removedBranch)} path`)}.`;
+  }
+
+  if (branch.keptBranch !== null) {
+    const keptText = `Deleting this branch keeps the ${pathLabelFor(branch.keptBranch)} path (${formatStepCount(branch.keptCount)}) connected.`;
+
+    if (branch.removedCount > 0) {
+      return `${keptText} It also removes ${formatStepRemovalSummary(branch.removedCount, impact.removedSendCount, impact.removedBranchCount)}.`;
+    }
+
+    if (branch.removedBranch !== null) {
+      return `${keptText} No other steps will be removed.`;
+    }
+
+    const emptyBranchName = branch.keptBranch === "yes" ? "No" : "Yes";
+
+    return `${keptText} The ${emptyBranchName} path is empty, so no other steps will be removed.`;
+  }
+
+  return `Deleting this branch removes ${formatStepRemovalSummary(impact.removedCount, impact.removedSendCount, impact.removedBranchCount)}.`;
+};
+
+const deleteStepDialogCopy = (impact: StepDeletionImpact) => {
+  if (impact.branch !== null) {
+    return {
+      actionLabel: "Delete step",
+      description: branchDeleteDescription(impact),
+      title: "Delete branch step",
+    };
+  }
+
+  if (impact.step.kind === "send") {
+    const trimmedSubject = impact.step.subject.trim();
+
+    const hasSubject =
+      trimmedSubject !== "" && trimmedSubject !== DEFAULT_SEND_SUBJECT;
+
+    return {
+      actionLabel: "Delete step",
+      description: hasSubject
+        ? `Delete “${trimmedSubject}” and its email content? Any step after it stays connected.`
+        : "Delete this email step and its custom content? Any step after it stays connected.",
+      title: "Delete email step",
+    };
+  }
+
+  return {
+    actionLabel: "Delete step",
+    description: `Deleting this step removes ${formatStepRemovalSummary(impact.removedCount, impact.removedSendCount, impact.removedBranchCount)}.`,
+    title: `Delete ${STEP_KIND_LABELS[impact.step.kind]} step`,
+  };
+};
+
+const deleteToastDescription = (impact: StepDeletionImpact) => {
+  if (impact.removedCount === 0) {
+    return null;
+  }
+
+  if (
+    impact.branch?.removedBranch !== null &&
+    impact.branch?.removedBranch !== undefined
+  ) {
+    return `Also removed ${formatStepCount(impact.branch.removedCount)} from the ${pathLabelFor(impact.branch.removedBranch)} path.`;
+  }
+
+  return `Also removed ${formatStepCount(impact.removedCount)}.`;
+};
+
+const exitInsertionLocationText = (slot: InsertionSlot) => {
+  if (slot.kind === "entry") {
+    return "after the trigger ends the automation immediately";
+  }
+
+  if (slot.kind === "yes") {
+    return "at the start of the Yes path ends that path early";
+  }
+
+  if (slot.kind === "no") {
+    return "at the start of the No path ends that path early";
+  }
+
+  return "here ends the automation early";
+};
+
+const exitInsertionDialogCopy = (pending: PendingExitInsert) => ({
+  actionLabel: "Insert Exit",
+  description: `Inserting an Exit step ${exitInsertionLocationText(pending.slot)} and removes ${formatStepRemovalSummary(pending.impact.prunedCount, pending.impact.prunedSendCount, pending.impact.prunedBranchCount, "downstream step")}.`,
+  title: "Insert Exit step",
+});
 
 const duplicateNameOf = (name: string) => {
   const suffix = " (copy)";
@@ -560,6 +744,100 @@ const DetailHeaderActions = ({
   );
 };
 
+const StepDestructiveDialogs = ({
+  deleteStepDialog,
+  deleteStepFinalFocusRef,
+  deleteStepFormId,
+  insertExitDialog,
+  insertExitFinalFocusRef,
+  insertExitFormId,
+  onConfirmDelete,
+  onConfirmExitInsert,
+  onExitedDelete,
+  onExitedExitInsert,
+  pendingDelete,
+  pendingExitInsert,
+}: {
+  readonly deleteStepDialog: ReturnType<typeof useDialog>;
+  readonly deleteStepFinalFocusRef: React.RefObject<HTMLElement | null>;
+  readonly deleteStepFormId: string;
+  readonly insertExitDialog: ReturnType<typeof useDialog>;
+  readonly insertExitFinalFocusRef: React.RefObject<HTMLElement | null>;
+  readonly insertExitFormId: string;
+  readonly onConfirmDelete: (impact: StepDeletionImpact) => void;
+  readonly onConfirmExitInsert: (pending: PendingExitInsert) => void;
+  readonly onExitedDelete: () => void;
+  readonly onExitedExitInsert: () => void;
+  readonly pendingDelete: StepDeletionImpact | null;
+  readonly pendingExitInsert: PendingExitInsert | null;
+}) => {
+  const deleteStepCopy =
+    pendingDelete === null ? null : deleteStepDialogCopy(pendingDelete);
+
+  const exitInsertCopy =
+    pendingExitInsert === null
+      ? null
+      : exitInsertionDialogCopy(pendingExitInsert);
+
+  return (
+    <>
+      <ActionDialog
+        actionLabel={deleteStepCopy?.actionLabel ?? "Delete step"}
+        busy={false}
+        description={deleteStepCopy?.description ?? ""}
+        destructive
+        finalFocus={deleteStepFinalFocusRef}
+        formId={deleteStepFormId}
+        key={deleteStepDialog.key}
+        onExited={onExitedDelete}
+        onOpenChange={deleteStepDialog.handleOpenChange}
+        open={deleteStepDialog.open}
+        title={deleteStepCopy?.title ?? "Delete step"}
+      >
+        <form
+          id={deleteStepFormId}
+          onSubmit={(event) => {
+            event.preventDefault();
+
+            if (pendingDelete === null) {
+              return;
+            }
+
+            onConfirmDelete(pendingDelete);
+          }}
+        />
+      </ActionDialog>
+
+      <ActionDialog
+        actionLabel={exitInsertCopy?.actionLabel ?? "Insert Exit"}
+        busy={false}
+        description={exitInsertCopy?.description ?? ""}
+        destructive
+        finalFocus={insertExitFinalFocusRef}
+        formId={insertExitFormId}
+        key={insertExitDialog.key}
+        onExited={onExitedExitInsert}
+        onOpenChange={insertExitDialog.handleOpenChange}
+        open={insertExitDialog.open}
+        title={exitInsertCopy?.title ?? "Insert Exit step"}
+      >
+        <form
+          id={insertExitFormId}
+          onSubmit={(event) => {
+            event.preventDefault();
+
+            if (pendingExitInsert === null) {
+              return;
+            }
+
+            onConfirmExitInsert(pendingExitInsert);
+          }}
+        />
+      </ActionDialog>
+    </>
+  );
+};
+
 const AutomationDetailWorkspace = ({
   automation,
   lookup,
@@ -612,12 +890,81 @@ const AutomationDetailWorkspace = ({
 
   const nodeTriggerRef = useRef<HTMLElement | null>(null);
   const moreMenuRef = useRef<HTMLButtonElement>(null);
+  const deleteStepFinalFocusRef = useRef<HTMLElement | null>(null);
+  const insertExitFinalFocusRef = useRef<HTMLElement | null>(null);
+
+  const draftDefinitionRef = useRef<AutomationDefinition>(
+    automation.draftDefinition
+  );
+
+  const draftGenerationRef = useRef(0);
+  const pendingUndoRef = useRef<PendingUndo | null>(null);
+  const selectedTargetRef = useRef<InspectorTarget | null>(null);
+
+  const [pendingFocusEffect, setPendingFocusEffect] = useState<
+    | { readonly kind: "delete"; readonly replacementStepId: StepId | null }
+    | { readonly kind: "insert"; readonly stepId: StepId }
+    | null
+  >(null);
+
+  const [pendingDelete, setPendingDelete] = useState<StepDeletionImpact | null>(
+    null
+  );
+
+  const [pendingExitInsert, setPendingExitInsert] =
+    useState<PendingExitInsert | null>(null);
 
   const archiveDialog = useDialog();
   const deleteDialog = useDialog();
+  const deleteStepDialog = useDialog();
+  const insertExitDialog = useDialog();
   const renameDialog = useDialog();
   const archiveFormId = useId();
   const deleteFormId = useId();
+  const deleteStepFormId = useId();
+  const insertExitFormId = useId();
+
+  useEffect(
+    () => () => {
+      const pending = pendingUndoRef.current;
+
+      if (pending !== null) {
+        pendingUndoRef.current = null;
+        toasts.close(pending.toastId);
+      }
+    },
+    [toasts]
+  );
+
+  useLayoutEffect(() => {
+    selectedTargetRef.current = selectedTarget;
+  }, [selectedTarget]);
+
+  useLayoutEffect(() => {
+    if (pendingFocusEffect === null) {
+      return;
+    }
+
+    if (pendingFocusEffect.kind === "insert") {
+      const insertedButton = document.querySelector<HTMLElement>(
+        `[data-step-id="${pendingFocusEffect.stepId}"]`
+      );
+
+      if (insertedButton !== null) {
+        nodeTriggerRef.current = insertedButton;
+      }
+
+      insertExitFinalFocusRef.current =
+        insertedButton ??
+        document.querySelector<HTMLElement>("[data-trigger-node]");
+
+      return;
+    }
+
+    deleteStepFinalFocusRef.current = focusAfterDelete(
+      pendingFocusEffect.replacementStepId
+    );
+  }, [pendingFocusEffect]);
 
   const { publishedVersion } = automation;
   const hasPublishedVersion = publishedVersion !== null;
@@ -648,22 +995,166 @@ const AutomationDetailWorkspace = ({
     setServerError(null);
   };
 
-  const applyDraftChange = (nextDefinition: AutomationDefinition) => {
-    setDraftDefinition(nextDefinition);
-    setIsDirty(true);
-    clearErrors();
-  };
+  const invalidatePendingUndo = () => {
+    const pending = pendingUndoRef.current;
 
-  const handleInsertStep = (slot: InsertionSlot, kind: StepKind) => {
-    if (readOnly) {
+    if (pending === null) {
       return;
     }
 
+    pendingUndoRef.current = null;
+    toasts.close(pending.toastId);
+  };
+
+  const applyDraftChange = (nextDefinition: AutomationDefinition) => {
+    draftDefinitionRef.current = nextDefinition;
+    draftGenerationRef.current += 1;
+    invalidatePendingUndo();
+    setDraftDefinition(nextDefinition);
+    setIsDirty(true);
+    clearErrors();
+
+    return draftGenerationRef.current;
+  };
+
+  const commitServerDefinition = (
+    nextName: string,
+    nextDefinition: AutomationDefinition
+  ) => {
+    draftDefinitionRef.current = nextDefinition;
+    draftGenerationRef.current += 1;
+    invalidatePendingUndo();
+    setDraftName(nextName);
+    setDraftDefinition(nextDefinition);
+    setIsDirty(false);
+  };
+
+  const restoreUndoSnapshot = ({
+    expectedDefinition,
+    generation,
+    previousDefinition,
+    previousIsDirty,
+    previousTarget,
+  }: {
+    readonly expectedDefinition: AutomationDefinition;
+    readonly generation: number;
+    readonly previousDefinition: AutomationDefinition;
+    readonly previousIsDirty: boolean;
+    readonly previousTarget: InspectorTarget | null;
+  }) => {
+    const pending = pendingUndoRef.current;
+
+    if (
+      pending === null ||
+      pending.generation !== generation ||
+      draftDefinitionRef.current !== expectedDefinition
+    ) {
+      invalidatePendingUndo();
+
+      return;
+    }
+
+    const sameTargetSelected =
+      previousTarget !== null &&
+      inspectorTargetKey(selectedTargetRef.current) ===
+        inspectorTargetKey(previousTarget);
+
+    pendingUndoRef.current = null;
+    draftDefinitionRef.current = previousDefinition;
+    draftGenerationRef.current += 1;
+    setDraftDefinition(previousDefinition);
+    setIsDirty(previousIsDirty);
+    clearErrors();
+    setInspectorError(null);
+    setSelectedTarget(previousTarget);
+
+    requestAnimationFrame(() => {
+      const targetEl =
+        previousTarget?.kind === "step"
+          ? document.querySelector<HTMLElement>(
+              `[data-step-id="${previousTarget.stepId}"]`
+            )
+          : document.querySelector<HTMLElement>("[data-trigger-node]");
+
+      if (previousTarget === null) {
+        targetEl?.focus();
+
+        return;
+      }
+
+      if (targetEl !== null) {
+        nodeTriggerRef.current = targetEl;
+      }
+
+      if (sameTargetSelected) {
+        const closeBtn = document.querySelector<HTMLElement>(
+          '[aria-label="Close inspector"]'
+        );
+
+        (closeBtn ?? targetEl)?.focus();
+      }
+    });
+  };
+
+  const performInsertStep = (
+    slot: InsertionSlot,
+    kind: StepKind,
+    options?: { readonly focusViaDialog?: boolean }
+  ) => {
+    const previousDefinition = draftDefinition;
+    const previousTarget = selectedTarget;
+    const previousIsDirty = isDirty;
+
     const newStep = createDefaultStep(kind, draftDefinition, slot, lookup);
     const nextDefinition = insertStepAtSlot(draftDefinition, slot, newStep);
-    applyDraftChange(nextDefinition);
+    const nextIds = new Set(nextDefinition.steps.map((step) => step.id));
+
+    const prunedSteps = draftDefinition.steps.filter(
+      (step) => !nextIds.has(step.id)
+    );
+
+    const nextGeneration = applyDraftChange(nextDefinition);
+    const prunedOnExit = kind === "exit" && prunedSteps.length > 0;
     setInspectorError(null);
-    setSelectedTarget({ kind: "step", stepId: newStep.id });
+    setSelectedTarget(
+      prunedOnExit ? null : { kind: "step", stepId: newStep.id }
+    );
+
+    if (prunedSteps.length > 0) {
+      const toastId = toasts.add({
+        action: {
+          label: "Undo",
+          onClick: () =>
+            restoreUndoSnapshot({
+              expectedDefinition: nextDefinition,
+              generation: nextGeneration,
+              previousDefinition,
+              previousIsDirty,
+              previousTarget,
+            }),
+        },
+        description: `Removed ${formatStepRemovalSummary(
+          prunedSteps.length,
+          prunedSteps.filter((step) => step.kind === "send").length,
+          prunedSteps.filter((step) => step.kind === "branch").length,
+          "downstream step"
+        )}.`,
+        timeout: UNDO_TOAST_TIMEOUT_MS,
+        title: "Inserted Exit step",
+      });
+
+      pendingUndoRef.current = {
+        expectedDefinition: nextDefinition,
+        generation: nextGeneration,
+        toastId,
+      };
+    }
+
+    if (options?.focusViaDialog) {
+      setPendingFocusEffect({ kind: "insert", stepId: newStep.id });
+
+      return;
+    }
 
     requestAnimationFrame(() => {
       const insertedButton = document.querySelector<HTMLElement>(
@@ -674,6 +1165,30 @@ const AutomationDetailWorkspace = ({
         nodeTriggerRef.current = insertedButton;
       }
     });
+  };
+
+  const handleInsertStep = (
+    slot: InsertionSlot,
+    kind: StepKind,
+    triggerEl?: HTMLElement | null
+  ) => {
+    if (readOnly) {
+      return;
+    }
+
+    if (kind === "exit") {
+      const impact = getExitInsertionImpact(draftDefinition, slot);
+
+      if (impact.prunedCount > 0) {
+        insertExitFinalFocusRef.current = triggerEl ?? null;
+        setPendingExitInsert({ impact, slot });
+        insertExitDialog.setOpen(true);
+
+        return;
+      }
+    }
+
+    performInsertStep(slot, kind);
   };
 
   const handleUpdateTrigger = (nextTrigger: AutomationTrigger) => {
@@ -695,22 +1210,66 @@ const AutomationDetailWorkspace = ({
     applyDraftChange(updateStepInDefinition(draftDefinition, nextStep));
   };
 
-  const handleDeleteStep = (stepId: StepId) => {
+  const performDeleteStep = (impact: StepDeletionImpact) => {
+    const previousDefinition = draftDefinition;
+    const previousTarget = selectedTarget;
+    const previousIsDirty = isDirty;
+
+    const nextGeneration = applyDraftChange(impact.nextDefinition);
+    setInspectorError(null);
+    setSelectedTarget(null);
+
+    const action = {
+      label: "Undo",
+      onClick: () =>
+        restoreUndoSnapshot({
+          expectedDefinition: impact.nextDefinition,
+          generation: nextGeneration,
+          previousDefinition,
+          previousIsDirty,
+          previousTarget,
+        }),
+    };
+
+    const title = `Deleted ${STEP_KIND_LABELS[impact.step.kind]} step`;
+    const description = deleteToastDescription(impact);
+
+    const toastId = toasts.add(
+      description === null
+        ? { action, timeout: UNDO_TOAST_TIMEOUT_MS, title }
+        : { action, description, timeout: UNDO_TOAST_TIMEOUT_MS, title }
+    );
+
+    pendingUndoRef.current = {
+      expectedDefinition: impact.nextDefinition,
+      generation: nextGeneration,
+      toastId,
+    };
+  };
+
+  const handleDeleteStep = (stepId: StepId, triggerEl?: HTMLElement | null) => {
     if (readOnly) {
       return;
     }
 
-    const nextDefinition = deleteStepFromDefinition(draftDefinition, stepId);
-    applyDraftChange(nextDefinition);
-    setInspectorError(null);
-    setSelectedTarget(null);
+    const impact = getStepDeletionImpact(draftDefinition, stepId);
+
+    if (impact === null) {
+      return;
+    }
+
+    if (impact.requiresConfirmation) {
+      deleteStepFinalFocusRef.current = triggerEl ?? null;
+      setPendingDelete(impact);
+      deleteStepDialog.setOpen(true);
+
+      return;
+    }
+
+    performDeleteStep(impact);
 
     requestAnimationFrame(() => {
-      const triggerButton = document.querySelector<HTMLElement>(
-        "[data-trigger-node]"
-      );
-
-      triggerButton?.focus();
+      focusAfterDelete(impact.replacementStepId)?.focus();
     });
   };
 
@@ -744,9 +1303,7 @@ const AutomationDetailWorkspace = ({
         providerConnectionId: automation.providerConnectionId,
       });
 
-      setDraftName(updated.name);
-      setDraftDefinition(updated.draftDefinition);
-      setIsDirty(false);
+      commitServerDefinition(updated.name, updated.draftDefinition);
       toasts.add({ title: "Saved automation draft" });
     } catch (error) {
       if (error instanceof Error) {
@@ -791,15 +1348,11 @@ const AutomationDetailWorkspace = ({
           providerConnectionId: automation.providerConnectionId,
         });
 
-        setDraftName(saved.name);
-        setDraftDefinition(saved.draftDefinition);
-        setIsDirty(false);
+        commitServerDefinition(saved.name, saved.draftDefinition);
       }
 
       const published = await publish.mutateAsync();
-      setDraftName(published.name);
-      setDraftDefinition(published.draftDefinition);
-      setIsDirty(false);
+      commitServerDefinition(published.name, published.draftDefinition);
 
       const ver = published.publishedVersion?.versionNumber;
 
@@ -839,9 +1392,7 @@ const AutomationDetailWorkspace = ({
           providerConnectionId: automation.providerConnectionId,
         });
 
-        setDraftName(updated.name);
-        setDraftDefinition(updated.draftDefinition);
-        setIsDirty(false);
+        commitServerDefinition(updated.name, updated.draftDefinition);
         setInspectorError(null);
         setSelectedTarget(null);
         setDiscarding(false);
@@ -862,9 +1413,7 @@ const AutomationDetailWorkspace = ({
       return;
     }
 
-    setDraftDefinition(automation.draftDefinition);
-    setDraftName(automation.name);
-    setIsDirty(false);
+    commitServerDefinition(automation.name, automation.draftDefinition);
     setInspectorError(null);
   };
 
@@ -1076,7 +1625,11 @@ const AutomationDetailWorkspace = ({
               readOnly={readOnly}
               returnFocusRef={nodeTriggerRef}
               suppressEscape={
-                renameDialog.open || archiveDialog.open || deleteDialog.open
+                renameDialog.open ||
+                archiveDialog.open ||
+                deleteDialog.open ||
+                deleteStepDialog.open ||
+                insertExitDialog.open
               }
               target={selectedTarget}
             />
@@ -1100,10 +1653,47 @@ const AutomationDetailWorkspace = ({
         onExited={renameDialog.handleExited}
         onOpenChange={renameDialog.handleOpenChange}
         onRename={(nextName) => {
+          draftGenerationRef.current += 1;
+          invalidatePendingUndo();
           setDraftName(nextName);
           setIsDirty(true);
         }}
         open={renameDialog.open}
+      />
+
+      <StepDestructiveDialogs
+        deleteStepDialog={deleteStepDialog}
+        deleteStepFinalFocusRef={deleteStepFinalFocusRef}
+        deleteStepFormId={deleteStepFormId}
+        insertExitDialog={insertExitDialog}
+        insertExitFinalFocusRef={insertExitFinalFocusRef}
+        insertExitFormId={insertExitFormId}
+        onConfirmDelete={(impact) => {
+          setPendingFocusEffect({
+            kind: "delete",
+            replacementStepId: impact.replacementStepId,
+          });
+          performDeleteStep(impact);
+          deleteStepDialog.setOpen(false);
+        }}
+        onConfirmExitInsert={(pending) => {
+          performInsertStep(pending.slot, "exit", {
+            focusViaDialog: true,
+          });
+          insertExitDialog.setOpen(false);
+        }}
+        onExitedDelete={() => {
+          setPendingDelete(null);
+          setPendingFocusEffect(null);
+          deleteStepDialog.handleExited();
+        }}
+        onExitedExitInsert={() => {
+          setPendingExitInsert(null);
+          setPendingFocusEffect(null);
+          insertExitDialog.handleExited();
+        }}
+        pendingDelete={pendingDelete}
+        pendingExitInsert={pendingExitInsert}
       />
 
       <ActionDialog
@@ -1131,6 +1721,8 @@ const AutomationDetailWorkspace = ({
 
             archive.mutate(automation.id, {
               onSuccess: () => {
+                draftGenerationRef.current += 1;
+                invalidatePendingUndo();
                 setSelectedTarget(null);
                 toasts.add({ title: `Archived ${draftName}` });
                 archiveDialog.setOpen(false);
@@ -1177,6 +1769,8 @@ const AutomationDetailWorkspace = ({
 
             remove.mutate(automation.id, {
               onSuccess: () => {
+                draftGenerationRef.current += 1;
+                invalidatePendingUndo();
                 toasts.add({ title: `Deleted ${draftName}` });
                 deleteDialog.setOpen(false);
                 void navigate({ to: "/automations" });

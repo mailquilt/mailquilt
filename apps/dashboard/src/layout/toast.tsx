@@ -1,5 +1,5 @@
-import { Toast, useKumoToastManager } from "@cloudflare/kumo";
-import { useEffect, useRef } from "react";
+import { Button, Toast, useKumoToastManager } from "@cloudflare/kumo";
+import { useEffect, useMemo, useRef } from "react";
 
 import { WarningCircleIcon } from "../icons/icons.tsx";
 
@@ -16,27 +16,50 @@ const ProblemMark = () => (
 const ToastBody = ({
   className,
   mark,
+  showAction = false,
 }: {
   className?: string;
   mark: React.ReactNode;
+  showAction?: boolean;
 }) => (
   <div className={`flex gap-3 ${className ?? ""}`}>
     {mark}
     <div className="flex min-w-0 flex-col gap-0.5">
       <Toast.Title className="text-base leading-5 font-semibold text-balance text-kumo-strong" />
       <Toast.Description className="text-sm leading-4.5 text-pretty text-kumo-subtle empty:hidden" />
+      {showAction ? (
+        <Toast.Action
+          className="mt-2 self-start"
+          render={<Button size="sm" type="button" variant="secondary" />}
+        />
+      ) : null}
     </div>
   </div>
 );
 
-const ConfirmationBody = () => <ToastBody mark={<DoneBlock />} />;
+const ConfirmationBody = () => <ToastBody mark={<DoneBlock />} showAction />;
 
 const ProblemBody = () => (
   <ToastBody className="mq-lasting-toast" mark={<ProblemMark />} />
 );
 
+let confirmationToastCounter = 0;
+
+const nextConfirmationToastId = () => {
+  confirmationToastCounter += 1;
+
+  return `confirmation-${confirmationToastCounter}`;
+};
+
+interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 interface ToastMessage {
+  readonly action?: ToastAction;
   readonly description?: string;
+  readonly timeout?: number;
   readonly title: string;
 }
 
@@ -44,16 +67,55 @@ interface ToastMessage {
  * Confirms something that's done and leaves you on the page, such as a save.
  * Kumo's toast system keeps the stacking, swipe, pause on hover and the
  * announcement to screen readers; the content is the done mark, a strong
- * title and at most one quiet line. It has no close button: it leaves on its
- * own.
+ * title, at most one quiet line, and an optional action (such as Undo). It has
+ * no close button: it leaves on its own or when `close` is called.
  */
 export const useConfirmationToast = () => {
   const toasts = useKumoToastManager();
+  const toastsRef = useRef(toasts);
 
-  return {
-    add: ({ description, title }: ToastMessage) =>
-      toasts.add({ content: <ConfirmationBody />, description, title }),
-  };
+  useEffect(() => {
+    toastsRef.current = toasts;
+  }, [toasts]);
+
+  return useMemo(
+    () => ({
+      add: ({ action, description, timeout, title }: ToastMessage) => {
+        const toastId = nextConfirmationToastId();
+
+        const options: Parameters<typeof toastsRef.current.add>[0] = {
+          content: <ConfirmationBody />,
+          description,
+          id: toastId,
+          title,
+        };
+
+        if (action !== undefined) {
+          options.actionProps = {
+            children: action.label,
+            onClick: () => {
+              toastsRef.current.close(toastId);
+              action.onClick();
+            },
+          };
+        }
+
+        if (timeout !== undefined) {
+          options.timeout = timeout;
+        }
+
+        toastsRef.current.add(options);
+
+        return toastId;
+      },
+      close: (toastId: string) => {
+        if (toastId !== "") {
+          toastsRef.current.close(toastId);
+        }
+      },
+    }),
+    []
+  );
 };
 
 /**

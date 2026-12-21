@@ -18,7 +18,10 @@ import {
   createDefaultStep,
   deleteStepFromDefinition,
   earlierSendStepsFor,
+  getExitInsertionImpact,
+  getStepDeletionImpact,
   insertStepAtSlot,
+  sendStepHasCustomContent,
   validateDraftDefinition,
 } from "./automation-dag.ts";
 
@@ -209,5 +212,334 @@ describe("automation DAG helpers", () => {
         "Send email step: Email content exceeds the 60 KB limit (document, HTML, and plain text combined).",
       stepId,
     });
+  });
+
+  it("detects customized send step content against starter defaults", () => {
+    const starter = createDefaultStep(
+      "send",
+      BASE_DEF,
+      { kind: "entry" },
+      LOOKUP
+    );
+
+    if (starter.kind !== "send") {
+      throw new Error("Expected starter send step");
+    }
+
+    const blankText = {
+      ...starter,
+      text: "   ",
+    };
+
+    const customSubject = {
+      ...starter,
+      subject: CampaignSubject.make("Welcome aboard"),
+    };
+
+    const customHtml = {
+      ...starter,
+      html: CampaignHtml.make("<p>Custom body</p>"),
+    };
+
+    const customText = { ...starter, text: "Plain text body" };
+
+    expect(sendStepHasCustomContent(starter)).toBeFalsy();
+    expect(sendStepHasCustomContent(blankText)).toBeFalsy();
+    expect(sendStepHasCustomContent(customSubject)).toBeTruthy();
+    expect(sendStepHasCustomContent(customHtml)).toBeTruthy();
+    expect(sendStepHasCustomContent(customText)).toBeTruthy();
+  });
+
+  it("treats a send step with a visual document as customized content", () => {
+    const starter = createDefaultStep(
+      "send",
+      BASE_DEF,
+      { kind: "entry" },
+      LOOKUP
+    );
+
+    if (starter.kind !== "send") {
+      throw new Error("Expected starter send step");
+    }
+
+    const document = Schema.decodeUnknownSync(TemplateDocument)(createEmail());
+
+    expect(sendStepHasCustomContent({ ...starter, document })).toBeTruthy();
+  });
+
+  it("computes branch deletion impact matching deleteStepFromDefinition for both, single, and empty paths", () => {
+    const b1 = StepIdSchema.make("branch_1");
+    const y1 = StepIdSchema.make("tag_yes");
+    const n1 = StepIdSchema.make("wait_no");
+    const n2 = StepIdSchema.make("send_no");
+
+    const bothPaths: AutomationDefinition = {
+      entryStepId: b1,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: n1,
+          yesStepId: y1,
+        },
+        { id: y1, kind: "add_tag", nextStepId: null, tagId: TAG_ID },
+        {
+          id: n1,
+          kind: "wait",
+          nextStepId: n2,
+          schedule: { amount: 1, kind: "duration", unit: "days" },
+        },
+        {
+          document: null,
+          fromEmail: MailAddress.make("hello@example.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Follow up</p>"),
+          id: n2,
+          kind: "send",
+          nextStepId: null,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Follow up"),
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const bothImpact = getStepDeletionImpact(bothPaths, b1);
+
+    expect(bothImpact?.branch).toStrictEqual({
+      keptBranch: "yes",
+      keptCount: 1,
+      removedBranch: "no",
+      removedCount: 2,
+    });
+    expect(bothImpact?.removedSendCount).toBe(1);
+    expect(bothImpact?.nextDefinition).toStrictEqual(
+      deleteStepFromDefinition(bothPaths, b1)
+    );
+    expect(bothImpact?.requiresConfirmation).toBeTruthy();
+    expect(bothImpact?.replacementStepId).toBe(y1);
+  });
+
+  it("reports single-branch retention for Yes-only and No-only branches and skips confirmation when empty", () => {
+    const b1 = StepIdSchema.make("branch_1");
+    const y1 = StepIdSchema.make("tag_yes");
+    const n1 = StepIdSchema.make("tag_no");
+
+    const yesOnly: AutomationDefinition = {
+      entryStepId: b1,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: null,
+          yesStepId: y1,
+        },
+        { id: y1, kind: "add_tag", nextStepId: null, tagId: TAG_ID },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const noOnly: AutomationDefinition = {
+      entryStepId: b1,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: n1,
+          yesStepId: null,
+        },
+        { id: n1, kind: "add_tag", nextStepId: null, tagId: TAG_ID },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const emptyBranch: AutomationDefinition = {
+      entryStepId: b1,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: null,
+          yesStepId: null,
+        },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    expect(getStepDeletionImpact(yesOnly, b1)?.branch).toStrictEqual({
+      keptBranch: "yes",
+      keptCount: 1,
+      removedBranch: null,
+      removedCount: 0,
+    });
+    expect(getStepDeletionImpact(noOnly, b1)?.branch).toStrictEqual({
+      keptBranch: "no",
+      keptCount: 1,
+      removedBranch: null,
+      removedCount: 0,
+    });
+    expect(
+      getStepDeletionImpact(yesOnly, b1)?.requiresConfirmation
+    ).toBeTruthy();
+    expect(
+      getStepDeletionImpact(noOnly, b1)?.requiresConfirmation
+    ).toBeTruthy();
+    expect(
+      getStepDeletionImpact(emptyBranch, b1)?.requiresConfirmation
+    ).toBeFalsy();
+  });
+
+  it("keeps convergent tail steps out of removed counts on branch deletion and exit insertion", () => {
+    const b1 = StepIdSchema.make("branch_1");
+    const y1 = StepIdSchema.make("tag_yes");
+    const n1 = StepIdSchema.make("tag_no");
+    const shared = StepIdSchema.make("exit_shared");
+
+    const convergent: AutomationDefinition = {
+      entryStepId: b1,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: n1,
+          yesStepId: y1,
+        },
+        { id: y1, kind: "add_tag", nextStepId: shared, tagId: TAG_ID },
+        { id: n1, kind: "add_tag", nextStepId: shared, tagId: TAG_ID },
+        { id: shared, kind: "exit" },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const deleteImpact = getStepDeletionImpact(convergent, b1);
+
+    const exitYesImpact = getExitInsertionImpact(convergent, {
+      kind: "yes",
+      stepId: b1,
+    });
+
+    expect(deleteImpact?.branch).toStrictEqual({
+      keptBranch: "yes",
+      keptCount: 2,
+      removedBranch: "no",
+      removedCount: 1,
+    });
+    expect(exitYesImpact.prunedSteps.map((s) => s.id)).toStrictEqual([y1]);
+  });
+
+  it("requires confirmation for customized send steps and skips confirmation for default send or wait steps", () => {
+    const starter = createDefaultStep(
+      "send",
+      BASE_DEF,
+      { kind: "entry" },
+      LOOKUP
+    );
+
+    if (starter.kind !== "send") {
+      throw new Error("Expected starter send step");
+    }
+
+    const custom = {
+      ...starter,
+      subject: CampaignSubject.make("Launch day"),
+    };
+
+    const starterDef = insertStepAtSlot(BASE_DEF, { kind: "entry" }, starter);
+    const customDef = insertStepAtSlot(BASE_DEF, { kind: "entry" }, custom);
+    const wait = createDefaultStep("wait", BASE_DEF, { kind: "entry" }, LOOKUP);
+    const waitDef = insertStepAtSlot(BASE_DEF, { kind: "entry" }, wait);
+
+    expect(
+      getStepDeletionImpact(starterDef, starter.id)?.requiresConfirmation
+    ).toBeFalsy();
+    expect(
+      getStepDeletionImpact(customDef, custom.id)?.requiresConfirmation
+    ).toBeTruthy();
+    expect(
+      getStepDeletionImpact(waitDef, wait.id)?.requiresConfirmation
+    ).toBeFalsy();
+  });
+
+  it("computes exact pruned downstream step counts for exit insertion across all slots", () => {
+    const s1 = StepIdSchema.make("send_1");
+    const b1 = StepIdSchema.make("branch_1");
+    const y1 = StepIdSchema.make("send_yes");
+    const n1 = StepIdSchema.make("tag_no");
+
+    const def: AutomationDefinition = {
+      entryStepId: s1,
+      steps: [
+        {
+          document: null,
+          fromEmail: MailAddress.make("hello@example.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Hi</p>"),
+          id: s1,
+          kind: "send",
+          nextStepId: b1,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Welcome"),
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        },
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: b1,
+          kind: "branch",
+          noStepId: n1,
+          yesStepId: y1,
+        },
+        {
+          document: null,
+          fromEmail: MailAddress.make("hello@example.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Yes</p>"),
+          id: y1,
+          kind: "send",
+          nextStepId: null,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Yes email"),
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        },
+        { id: n1, kind: "add_tag", nextStepId: null, tagId: TAG_ID },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const afterSend = getExitInsertionImpact(def, {
+      kind: "after",
+      stepId: s1,
+    });
+
+    const entryEmpty = getExitInsertionImpact(BASE_DEF, { kind: "entry" });
+    const entryFull = getExitInsertionImpact(def, { kind: "entry" });
+
+    const tailYes = getExitInsertionImpact(def, {
+      kind: "after",
+      stepId: y1,
+    });
+
+    expect([
+      afterSend.prunedCount,
+      afterSend.prunedBranchCount,
+      afterSend.prunedSendCount,
+    ]).toStrictEqual([3, 1, 1]);
+    expect(entryFull.prunedCount).toBe(4);
+    expect(entryEmpty.prunedCount).toBe(0);
+    expect(tailYes.prunedCount).toBe(0);
   });
 });

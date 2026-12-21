@@ -778,7 +778,11 @@ export const FlowchartCanvas = ({
   readonly definition: AutomationDefinition;
   readonly issues: readonly DraftValidationIssue[];
   readonly lookup: AutomationLookup;
-  readonly onInsertStep: (slot: InsertionSlot, kind: StepKind) => void;
+  readonly onInsertStep: (
+    slot: InsertionSlot,
+    kind: StepKind,
+    triggerEl?: HTMLElement | null
+  ) => void;
   readonly onSelectTarget: (
     target: InspectorTarget,
     triggerEl: HTMLElement | null
@@ -918,8 +922,9 @@ export const FlowchartCanvas = ({
   };
 
   const handleStepPick = (slot: InsertionSlot, kind: StepKind) => {
+    const triggerEl = pickerTriggerRef.current;
     setOpenPicker(null);
-    onInsertStep(slot, kind);
+    onInsertStep(slot, kind, triggerEl);
   };
 
   const chainContext: ChainContext = {

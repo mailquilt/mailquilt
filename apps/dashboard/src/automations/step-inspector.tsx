@@ -3028,7 +3028,10 @@ export const StepInspector = ({
   readonly definition: AutomationDefinition;
   readonly lookup: AutomationLookup;
   readonly onClose: () => void;
-  readonly onDeleteStep: (stepId: StepId) => void;
+  readonly onDeleteStep: (
+    stepId: StepId,
+    triggerEl?: HTMLElement | null
+  ) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange?: (message: string | null) => void;
@@ -3198,7 +3201,9 @@ export const StepInspector = ({
           {canDeleteStep ? (
             <Button
               className="border-(--mq-danger-border) text-kumo-danger hover:bg-(--mq-danger-bg) max-lg:h-11 max-lg:w-full max-lg:justify-center"
-              onClick={() => onDeleteStep(selectedStep.id)}
+              onClick={(event) =>
+                onDeleteStep(selectedStep.id, event.currentTarget)
+              }
               size="sm"
               type="button"
               variant="secondary"
