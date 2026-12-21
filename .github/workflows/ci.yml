@@ -170,6 +170,12 @@ jobs:
             fi
           '
       - run: docker compose -f compose.coolify.yaml config --quiet
+      - name: Verify compose.hosted.yaml overlay is valid Compose YAML
+        env:
+          PUBLIC_PAGES_URL: https://pages.example.com
+          TURNSTILE_SITE_KEY: test
+          TURNSTILE_SECRET_KEY: test
+        run: docker compose --env-file e2e/smoke.env -f compose.yaml -f compose.hosted.yaml config --quiet
       - run: bun run --filter e2e smoke
       - name: Verify experimental AOT Docker target builds as non-root without sourcemaps
         run: |
@@ -179,7 +185,7 @@ jobs:
           test -n "$uid" && test "$uid" -ne 0
           docker run --rm --entrypoint sh mailquilt-aot-check -eu -c '
             test -x /app/mailquilt-server
-            test -x /usr/local/bin/node
+            test ! -e /usr/local/bin/node
             if [ -e /app/apps/dashboard/dist/server ]; then
               echo "Unexpected /app/apps/dashboard/dist/server in AOT image" >&2
               exit 1

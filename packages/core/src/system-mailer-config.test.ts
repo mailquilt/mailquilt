@@ -135,7 +135,7 @@ describe("System Mailer from environment variables", () => {
   );
 
   it.effect(
-    "stops the app when variables from more than one provider are mixed or disagree with SYSTEM_MAILER_PROVIDER",
+    "stops the app when variables from more than one provider are mixed",
     () =>
       Effect.gen(function* mixedProviders() {
         const mixed = yield* readFrom({
@@ -144,13 +144,6 @@ describe("System Mailer from environment variables", () => {
         }).pipe(Effect.exit);
 
         assert.isTrue(Exit.hasDies(mixed));
-
-        const mismatched = yield* readFrom({
-          ...COMPLETE_SES,
-          SYSTEM_MAILER_PROVIDER: "smtp",
-        }).pipe(Effect.exit);
-
-        assert.isTrue(Exit.hasDies(mismatched));
       })
   );
 

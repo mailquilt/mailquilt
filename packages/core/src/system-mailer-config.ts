@@ -44,17 +44,12 @@ export class SystemMailerConfig extends Context.Service<
   Option.Option<SystemMailerTarget>
 >()("@repo/core/SystemMailerConfig") {}
 
-const SystemMailerProviderSchema = Schema.Literals(["smtp", "ses"]);
-
-type SystemMailerProvider = typeof SystemMailerProviderSchema.Type;
-
 const VARIABLES = {
   fromEmail: "SYSTEM_MAILER_FROM_EMAIL",
   fromName: "SYSTEM_MAILER_FROM_NAME",
   host: "SYSTEM_MAILER_SMTP_HOST",
   password: "SYSTEM_MAILER_SMTP_PASSWORD",
   port: "SYSTEM_MAILER_SMTP_PORT",
-  provider: "SYSTEM_MAILER_PROVIDER",
   security: "SYSTEM_MAILER_SMTP_SECURITY",
   sesAccessKeyId: "SYSTEM_MAILER_SES_ACCESS_KEY_ID",
   sesRegion: "SYSTEM_MAILER_SES_REGION",
@@ -69,41 +64,25 @@ const decodeSesCredentials = Schema.decodeUnknownOption(SesCredentials);
 const misconfigured = (problem: string) =>
   Effect.die(
     new Error(
-      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus either SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}) or Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}), optionally naming ${VARIABLES.provider} (smtp or ses). Leave them all unset to set the System Mailer on the instance settings page.`
+      `${problem}. Set ${VARIABLES.fromEmail} (and optionally ${VARIABLES.fromName}) plus either SMTP (${VARIABLES.host}, ${VARIABLES.port}, ${VARIABLES.security}) or Amazon SES (${VARIABLES.sesRegion}, ${VARIABLES.sesAccessKeyId}, ${VARIABLES.sesSecretAccessKey}). Leave them all unset to set the System Mailer on the instance settings page.`
     )
   );
 
 const anySome = (options: readonly Option.Option<unknown>[]) =>
   options.some((value) => Option.isSome(value));
 
-const resolveProvider = (
-  explicit: Option.Option<SystemMailerProvider>,
-  hasSmtp: boolean,
-  hasSes: boolean
-) => {
+const resolveProvider = (hasSmtp: boolean, hasSes: boolean) => {
   if (hasSmtp && hasSes) {
     return misconfigured(
       "SYSTEM_MAILER_ variables from more than one provider are set"
     );
   }
 
-  if (Option.isSome(explicit)) {
-    const chosen = explicit.value;
-
-    if ((chosen === "smtp" && hasSes) || (chosen === "ses" && hasSmtp)) {
-      return misconfigured(
-        `SYSTEM_MAILER_ variables do not match ${VARIABLES.provider}=${chosen}`
-      );
-    }
-
-    return Effect.succeed(chosen);
-  }
-
   if (hasSes) {
-    return Effect.succeed<SystemMailerProvider>("ses");
+    return Effect.succeed("ses" as const);
   }
 
-  return Effect.succeed<SystemMailerProvider>("smtp");
+  return Effect.succeed("smtp" as const);
 };
 
 /**
@@ -124,9 +103,6 @@ export const SystemMailerConfigFromEnv = Layer.effect(
       host: Config.option(Config.schema(SmtpHost, VARIABLES.host)),
       password: Config.option(Config.Redacted(VARIABLES.password)),
       port: Config.option(Config.schema(SmtpPort, VARIABLES.port)),
-      provider: Config.option(
-        Config.schema(SystemMailerProviderSchema, VARIABLES.provider)
-      ),
       security: Config.option(
         Config.schema(SmtpSecuritySchema, VARIABLES.security)
       ),
@@ -156,7 +132,7 @@ export const SystemMailerConfigFromEnv = Layer.effect(
       values.sesSecretAccessKey,
     ]);
 
-    const provider = yield* resolveProvider(values.provider, hasSmtp, hasSes);
+    const provider = yield* resolveProvider(hasSmtp, hasSes);
 
     if (Option.isNone(values.fromEmail)) {
       return yield* misconfigured("Some SYSTEM_MAILER_ variables are missing");
