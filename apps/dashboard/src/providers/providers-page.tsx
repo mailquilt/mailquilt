@@ -22,6 +22,7 @@ import {
   DotsThreeIcon,
   EnvelopeBlockIcon,
   EnvelopeSimpleIcon,
+  LightningIcon,
   LockSimpleIcon,
   LockSimpleOpenIcon,
   MegaphoneIcon,
@@ -41,6 +42,7 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { DeleteConnectionDialog } from "./delete-connection-dialog.tsx";
 import {
   useMakeCampaignDefault,
+  useMakeTransactionalDefault,
   useProviderConnections,
 } from "./providers-api.ts";
 import { TestEmailDialog } from "./test-email-dialog.tsx";
@@ -168,7 +170,8 @@ const features = tableFeatures({});
 
 // WARNING: TanStack renders each cell as a component, so new columns remount every row's open dialog; rows carry what the actions need and COLUMNS stays module-level.
 interface ConnectionRow {
-  readonly canMakeDefault: boolean;
+  readonly canMakeCampaignDefault: boolean;
+  readonly canMakeTransactionalDefault: boolean;
   readonly connection: ProviderConnection;
   readonly defaultTo: string;
   readonly intro?: string;
@@ -177,7 +180,8 @@ interface ConnectionRow {
 }
 
 const ConnectionActions = ({
-  canMakeDefault,
+  canMakeCampaignDefault,
+  canMakeTransactionalDefault,
   connection,
   defaultTo,
   intro,
@@ -191,12 +195,18 @@ const ConnectionActions = ({
   const testing = useDialog(intro !== undefined);
   const [testIntro, setTestIntro] = useState(intro);
   const makeDefault = useMakeCampaignDefault(organization.id);
+  const makeTransactionalDefault = useMakeTransactionalDefault(organization.id);
   const confirmations = useConfirmationToast();
   const canManage = hasOrgRole(organization.role, "admin");
 
   const problem = useProblemToast(
     `make-default-${connection.id}`,
-    canMakeDefault && canManage
+    canMakeCampaignDefault && canManage
+  );
+
+  const transactionalProblem = useProblemToast(
+    `make-transactional-default-${connection.id}`,
+    canMakeTransactionalDefault && canManage
   );
 
   const makeItDefault = () => {
@@ -214,6 +224,26 @@ const ConnectionActions = ({
         problem.clear();
         confirmations.add({
           title: `New Campaigns now start with ${connection.name}`,
+        });
+      },
+    });
+  };
+
+  const makeItTransactionalDefault = () => {
+    if (makeTransactionalDefault.isPending) {
+      return;
+    }
+
+    makeTransactionalDefault.mutate(connection.id, {
+      onError: (error) =>
+        transactionalProblem.show({
+          description: makeDefaultProblem(error),
+          title: `${connection.name} isn’t the default for transactional emails yet`,
+        }),
+      onSuccess: () => {
+        transactionalProblem.clear();
+        confirmations.add({
+          title: `Made ${connection.name} the default for transactional emails`,
         });
       },
     });
@@ -254,14 +284,23 @@ const ConnectionActions = ({
                 weight="bold"
               />
             </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" className="min-w-56 rounded-xl">
-              {canMakeDefault ? (
+            <DropdownMenu.Content align="end" className="min-w-64 rounded-xl">
+              {canMakeCampaignDefault ? (
                 <DropdownMenu.Item
                   disabled={makeDefault.isPending}
                   icon={MegaphoneIcon}
                   onClick={makeItDefault}
                 >
                   Make default for new Campaigns
+                </DropdownMenu.Item>
+              ) : null}
+              {canMakeTransactionalDefault ? (
+                <DropdownMenu.Item
+                  disabled={makeTransactionalDefault.isPending}
+                  icon={LightningIcon}
+                  onClick={makeItTransactionalDefault}
+                >
+                  Make default for Transactional
                 </DropdownMenu.Item>
               ) : null}
               <DropdownMenu.Item
@@ -316,10 +355,16 @@ const ConnectionBadges = ({
   connection,
 }: {
   connection: ProviderConnection;
-}) =>
-  connection.defaultForCampaigns ? (
-    <Badge variant="secondary">Default</Badge>
-  ) : null;
+}) => (
+  <>
+    {connection.defaultForCampaigns ? (
+      <Badge variant="secondary">Campaigns default</Badge>
+    ) : null}
+    {connection.defaultForTransactional ? (
+      <Badge variant="outline">Transactional default</Badge>
+    ) : null}
+  </>
+);
 
 const feedbackSummary = (connection: ProviderConnection) => {
   if (connection.provider === "ses") {
@@ -652,7 +697,8 @@ export const ProvidersPage = ({
     return (
       <ConnectionsTable
         rows={connected.map((connection) => ({
-          canMakeDefault: !connection.defaultForCampaigns,
+          canMakeCampaignDefault: !connection.defaultForCampaigns,
+          canMakeTransactionalDefault: !connection.defaultForTransactional,
           connection,
           defaultTo: testEmailTo,
           intro: introFor(connection, justConnected, justSaved),

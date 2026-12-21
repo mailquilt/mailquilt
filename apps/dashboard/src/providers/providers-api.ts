@@ -436,6 +436,30 @@ export const useMakeCampaignDefault = (organizationId: OrganizationId) => {
   });
 };
 
+/**
+ * Makes a connection the default for Transactional Messages, and every other
+ * not, in the cached list too.
+ */
+export const useMakeTransactionalDefault = (organizationId: OrganizationId) => {
+  const changeConnections = useChangeConnections(organizationId);
+
+  return useMutation({
+    mutationFn: (providerConnectionId: ProviderConnectionId) =>
+      callApi((client) =>
+        client.providerConnections.makeTransactionalDefault({
+          params: { organizationId, providerConnectionId },
+        })
+      ),
+    onSuccess: (made) =>
+      changeConnections((connections) =>
+        connections.map((connection) => ({
+          ...connection,
+          defaultForTransactional: connection.id === made.id,
+        }))
+      ),
+  });
+};
+
 /** Candidate credentials to inspect before saving a Provider Connection. */
 export type InspectConnectionInput =
   | {
