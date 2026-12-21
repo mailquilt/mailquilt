@@ -6,7 +6,7 @@ import { InstanceStatus } from "./instance-status.ts";
 const decodeStatus = Schema.decodeUnknownSync(InstanceStatus);
 
 describe("InstanceStatus schema", () => {
-  it("requires hosted, turnstileSiteKey, socialProviders, and magicLinkEnabled on decode", () => {
+  it("requires hosted, imageUploadsEnabled, turnstileSiteKey, socialProviders, and magicLinkEnabled on decode", () => {
     expect(() =>
       decodeStatus({
         setUp: true,
@@ -16,6 +16,7 @@ describe("InstanceStatus schema", () => {
 
     const decoded = decodeStatus({
       hosted: false,
+      imageUploadsEnabled: true,
       magicLinkEnabled: true,
       setUp: true,
       signUp: "open",
@@ -26,6 +27,7 @@ describe("InstanceStatus schema", () => {
 
     expect({ ...decoded }).toStrictEqual({
       hosted: false,
+      imageUploadsEnabled: true,
       magicLinkEnabled: true,
       setUp: true,
       signUp: "open",

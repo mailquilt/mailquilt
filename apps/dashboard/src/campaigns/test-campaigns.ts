@@ -123,6 +123,7 @@ export const ready = ({
   http.get("*/api/instance", () =>
     HttpResponse.json({
       hosted,
+      imageUploadsEnabled: false,
       magicLinkEnabled: false,
       setUp: true,
       signUp: "invite-only",

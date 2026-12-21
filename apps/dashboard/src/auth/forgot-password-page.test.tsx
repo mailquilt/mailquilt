@@ -32,6 +32,7 @@ const renderForgotPassword = ({
     http.get("*/api/instance", () =>
       HttpResponse.json({
         hosted: turnstileSiteKey !== null,
+        imageUploadsEnabled: false,
         magicLinkEnabled,
         setUp: true,
         signUp: "invite-only",

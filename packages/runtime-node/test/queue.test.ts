@@ -1033,7 +1033,7 @@ const consumerPorts = (
     Layer.mock(SendGridProvider, {}),
     Layer.mock(SignedTokens, {}),
     Layer.mock(SmtpProvider, {}),
-    Layer.mock(Storage, {}),
+    Layer.mock(Storage, { configured: false }),
     Layer.mock(SystemMailer, {}),
     Layer.mock(Automations, {}),
     Layer.mock(TransactionalMessages, {

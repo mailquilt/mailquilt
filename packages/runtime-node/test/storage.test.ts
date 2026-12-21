@@ -126,6 +126,7 @@ describe("S3 storage adapter", () => {
           const storage = yield* Storage;
           const key = "organizations/org_123/images/img_456";
 
+          assert.isTrue(storage.configured);
           yield* storage.put(key, body, "image/png");
           const got = yield* storage.get(key);
           yield* storage.delete(key);

@@ -9,6 +9,7 @@ describe("Storage adapters", () => {
     Effect.gen(function* testInMemoryStorage() {
       const storage = yield* Storage;
       const inspect = yield* InMemoryStorage;
+      assert.isTrue(storage.configured);
       const payload = new Uint8Array([1, 2, 3, 4]);
 
       yield* storage.put(
@@ -46,6 +47,7 @@ describe("Storage adapters", () => {
   it.effect("fails cleanly when storage is unconfigured", () =>
     Effect.gen(function* testUnconfiguredStorage() {
       const storage = yield* Storage;
+      assert.isFalse(storage.configured);
 
       const putError = yield* Effect.flip(
         storage.put("k", new Uint8Array([1]), "image/png")

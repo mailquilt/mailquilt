@@ -41,6 +41,7 @@ describe("Organization settings tabs (Direction A)", () => {
       http.get("*/api/instance", () =>
         HttpResponse.json({
           hosted: false,
+          imageUploadsEnabled: false,
           magicLinkEnabled: true,
           setUp: true,
           signUp: "invite-only",
@@ -1146,6 +1147,7 @@ describe("Organization settings tabs (Direction A)", () => {
       http.get("*/api/instance", () =>
         HttpResponse.json({
           hosted: false,
+          imageUploadsEnabled: false,
           magicLinkEnabled: false,
           setUp: true,
           signUp: "invite-only",
@@ -1274,6 +1276,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
           return HttpResponse.json({
             hosted: false,
+            imageUploadsEnabled: false,
             magicLinkEnabled: false,
             setUp: true,
             signUp: "invite-only",
@@ -1391,6 +1394,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
           return HttpResponse.json({
             hosted: false,
+            imageUploadsEnabled: false,
             magicLinkEnabled: false,
             setUp: true,
             signUp: "invite-only",

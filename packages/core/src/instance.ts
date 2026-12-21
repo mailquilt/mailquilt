@@ -21,6 +21,7 @@ import { Context, Effect, Option } from "effect";
 
 import { CurrentUser } from "./current-user.ts";
 import { InstanceAdmin } from "./instance-admin.ts";
+import { Storage } from "./storage.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {
@@ -175,9 +176,11 @@ export const setUpAndSignUp = Effect.gen(function* setUpAndSignUp() {
 export const instanceStatus = Effect.gen(function* instanceStatus() {
   const instance = yield* Instance;
   const envMailer = yield* SystemMailerConfig;
+  const storage = yield* Storage;
   const status = yield* instance.status;
 
   return new InstanceStatus({
+    imageUploadsEnabled: storage.configured,
     magicLinkEnabled: Option.isSome(envMailer) || status.hasSystemMailer,
     setUp: status.setUp,
     signUp: status.signUp,

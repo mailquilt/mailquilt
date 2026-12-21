@@ -10,9 +10,10 @@ const SocialProvidersStatus = Schema.Struct({
 /**
  * What anyone may know about the install before signing in: whether its
  * first-run setup has made the instance admin, who may sign up, and the
- * public sign-in capabilities (hosted mode, Turnstile site key, enabled
- * social providers, and whether a System Mailer is available for magic-link
- * and password-reset emails).
+ * public sign-in and media capabilities (hosted mode, Turnstile site key,
+ * enabled social providers, whether a System Mailer is available for
+ * magic-link and password-reset emails, and whether object storage is
+ * configured for template image uploads via `imageUploadsEnabled`).
  */
 export class InstanceStatus extends Schema.Class<InstanceStatus>(
   "InstanceStatus"
@@ -31,6 +32,10 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
     )
   ),
   magicLinkEnabled: Schema.Boolean,
+  /** Whether object storage (`S3_*`) is configured for uploading template images. */
+  imageUploadsEnabled: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
   /** Expected CNAME target hostname for custom Tracking Domains (`TRACKING_CNAME_TARGET` or `PUBLIC_PAGES_URL` host). */
   trackingCnameTarget: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))
