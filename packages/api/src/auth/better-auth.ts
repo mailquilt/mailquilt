@@ -64,6 +64,97 @@ import { logMessage } from "./log-message.ts";
  */
 export const CLIENT_IP_HEADER = "x-mailquilt-client-ip";
 
+const MAX_NEXT_PATH_LENGTH = 512;
+const MAX_ASCII_CONTROL_CODE = 0x1f;
+const ASCII_DEL_CODE = 0x7f;
+const DUMMY_NEXT_ORIGIN = "http://mailquilt.invalid";
+
+const BLOCKED_NEXT_PREFIXES = [
+  "/sign-in",
+  "/sign-up",
+  "/setup",
+  "/api/",
+] as const;
+
+const hasControlCharacter = (value: string) => {
+  for (const char of value) {
+    const code = char.codePointAt(0);
+
+    if (
+      code !== undefined &&
+      (code <= MAX_ASCII_CONTROL_CODE || code === ASCII_DEL_CODE)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const safeNextPath = (value: string) => {
+  if (value.length === 0 || value.length > MAX_NEXT_PATH_LENGTH) {
+    return null;
+  }
+
+  if (
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    hasControlCharacter(value)
+  ) {
+    return null;
+  }
+
+  const parsed = URL.parse(value, DUMMY_NEXT_ORIGIN);
+
+  if (
+    parsed === null ||
+    parsed.origin !== DUMMY_NEXT_ORIGIN ||
+    !parsed.pathname.startsWith("/") ||
+    parsed.pathname.startsWith("//")
+  ) {
+    return null;
+  }
+
+  if (
+    BLOCKED_NEXT_PREFIXES.some(
+      (prefix) =>
+        parsed.pathname === prefix ||
+        (prefix.endsWith("/")
+          ? parsed.pathname.startsWith(prefix)
+          : parsed.pathname.startsWith(`${prefix}/`))
+    )
+  ) {
+    return null;
+  }
+
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+};
+
+const safeCallbackNextPath = (callbackUrl: string, appUrl: string) => {
+  if (callbackUrl.length === 0 || hasControlCharacter(callbackUrl)) {
+    return null;
+  }
+
+  const appParsed = URL.parse(appUrl);
+
+  if (
+    appParsed !== null &&
+    callbackUrl.startsWith(appParsed.origin) &&
+    !callbackUrl.includes("\\")
+  ) {
+    const candidate = URL.parse(callbackUrl);
+
+    if (candidate !== null && candidate.origin === appParsed.origin) {
+      return safeNextPath(
+        `${candidate.pathname}${candidate.search}${candidate.hash}`
+      );
+    }
+  }
+
+  return safeNextPath(callbackUrl);
+};
+
 const SIGN_IN_PER_IP = { max: 5, window: 60 };
 
 const MAGIC_LINK_SIGN_IN_PER_IP = { max: 3, window: 10 };
@@ -640,13 +731,12 @@ export const makeAuth: Effect.Effect<
     const hasCallbackUrl = callbackUrl.length > 0;
 
     if (alwaysRedirect || hasCallbackUrl) {
-      const inviteReturn =
-        callbackUrl === "/invitations/accept" ||
-        callbackUrl === `${config.appUrl}/invitations/accept`;
+      const safePath = safeCallbackNextPath(callbackUrl, config.appUrl);
 
-      const redirectUrl = inviteReturn
-        ? `${config.appUrl}/sign-in?twoFactorRedirect=true&next=%2Finvitations%2Faccept`
-        : `${config.appUrl}/sign-in?twoFactorRedirect=true`;
+      const redirectUrl =
+        safePath === null || safePath === "/"
+          ? `${config.appUrl}/sign-in?twoFactorRedirect=true`
+          : `${config.appUrl}/sign-in?twoFactorRedirect=true&next=${encodeURIComponent(safePath)}`;
 
       throw ctx.redirect(redirectUrl);
     }

@@ -283,6 +283,12 @@ describe("Organization settings: Address checks tab", () => {
     let currentIntegration = CONNECTED_ZEROBOUNCE;
     let failNextPatch = true;
     let disconnected = false;
+    let releaseFirstPatch: (() => void) | undefined;
+
+    // oxlint-disable-next-line promise/avoid-new -- holds the first PATCH open to assert aria-busy on the Switch.
+    const firstPatchGate = new Promise<void>((resolve) => {
+      releaseFirstPatch = resolve;
+    });
 
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -299,6 +305,7 @@ describe("Organization settings: Address checks tab", () => {
 
         if (failNextPatch) {
           failNextPatch = false;
+          await firstPatchGate;
 
           return HttpResponse.json(
             { _tag: "AddressVerificationUnavailable" },
@@ -342,6 +349,11 @@ describe("Organization settings: Address checks tab", () => {
     });
 
     fireEvent.click(masterSwitch);
+
+    await expect
+      .poll(() => masterSwitch.getAttribute("aria-busy"))
+      .toBe("true");
+    releaseFirstPatch?.();
 
     await screen.findByRole("alert");
 

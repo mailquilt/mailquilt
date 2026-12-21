@@ -598,6 +598,9 @@ describe("connecting and editing an SMTP server", () => {
 
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("Check your connection");
+    expect(
+      screen.getByRole("button", { name: "Sign out & return here" })
+    ).toBeDefined();
   });
 
   it("shows 10-minute recent sign-in guidance when updating a connection returns RecentSignInRequired", async () => {
@@ -617,6 +620,9 @@ describe("connecting and editing an SMTP server", () => {
 
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("Check your connection");
+    expect(
+      screen.getByRole("button", { name: "Sign out & return here" })
+    ).toBeDefined();
   });
 
   it("rejects non-ASCII characters in SES access keys client-side without calling the API", async () => {

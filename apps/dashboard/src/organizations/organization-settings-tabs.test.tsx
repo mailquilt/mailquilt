@@ -438,6 +438,45 @@ describe("Organization settings tabs (Direction A)", () => {
     expect(deleted).toBeTruthy();
   });
 
+  it("shows recent sign-in disclosure and Sign out & return here in DeleteOrganizationDialog on RecentSignInRequired", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.delete(`*/api/organizations/${BOLT.id}`, () =>
+        HttpResponse.json({ _tag: "RecentSignInRequired" }, { status: 403 })
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="general" />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete organization" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete organization",
+    });
+
+    expect(
+      within(dialog).getByText(
+        "Deleting an organization requires a sign-in within the last 10 minutes."
+      )
+    ).toBeDefined();
+
+    fireEvent.change(within(dialog).getByLabelText("Organization name"), {
+      target: { value: BOLT.name },
+    });
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Delete organization",
+    });
+
+    fireEvent.click(confirmButton);
+
+    await expect(
+      within(dialog).findByRole("button", { name: "Sign out & return here" })
+    ).resolves.toBeDefined();
+  });
+
   it("resends pending invitations atomically without revoking first when RecentSignInRequired is returned", async () => {
     const invitationId = "inv_01h455vb4pex5vsknk084sn02q";
     let deleteCalled = false;

@@ -16,6 +16,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   authClient,
   PASSWORD_COMPROMISED_MESSAGE,
+  refreshSession,
   UNREACHABLE_MESSAGE,
   useRetryableSession,
 } from "../auth/auth-client.ts";
@@ -37,6 +38,7 @@ import {
   useAcceptInvitationWithNewAccount,
   useInvitationPreview,
 } from "./members-api.ts";
+import { clearRemembered } from "./organizations.tsx";
 import {
   clearPendingInvitationToken,
   readPendingInvitationToken,
@@ -464,13 +466,17 @@ export const AcceptInvitationPage = ({
       if (error) {
         throw new Error(error.message ?? "Sign-out failed");
       }
+
+      await refreshSession();
     },
     onSuccess: () => {
+      clearRemembered();
+      queryClient.clear();
+
       if (!accept.isPending) {
         accept.reset();
       }
 
-      void session.refetch();
       void navigate({
         replace: true,
         search: { next: "/invitations/accept" },

@@ -45,8 +45,16 @@ import type { AnyFieldApi } from "@tanstack/react-form";
 import { Redacted, Schema } from "effect";
 import { useCallback, useId, useRef, useState } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  recentSignInMessage,
+} from "../api-errors.ts";
 import { PasswordField } from "../auth/password-field.tsx";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "../auth/recent-sign-in-notice.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -1303,10 +1311,23 @@ const serverSettingsChanged = (
     Number(port) !== savedServer.smtp.port ||
     security !== savedServer.smtp.security);
 
-const FailureBanner = ({ message }: { message: string | undefined }) =>
-  message === undefined ? null : (
+const FailureBanner = ({
+  error,
+  message,
+}: {
+  error?: Error | null | undefined;
+  message: string | undefined;
+}) => {
+  if (message === undefined) {
+    return null;
+  }
+
+  return isApiErrorTag(error, "RecentSignInRequired") ? (
+    <RecentSignInErrorBanner message={message} />
+  ) : (
     <Banner role="alert" title={message} variant="error" />
   );
+};
 
 const WebhookResetWarning = ({ secretLabel }: { secretLabel: string }) => (
   <output className="block">
@@ -1520,6 +1541,7 @@ export const ConnectionForm = ({
   chooseProvider = false,
   connection,
   discoveredDomain,
+  failure: failureError,
   failureMessage,
   named = true,
   nested = false,
@@ -1546,6 +1568,8 @@ export const ConnectionForm = ({
   connection?: SavedConnection;
   /** Discovered Sending Domain ready to add alongside the connection. */
   discoveredDomain?: DiscoveredSendingDomain | undefined;
+  /** Raw error from saving, used to surface recent sign-in recovery controls. */
+  failure?: Error | null | undefined;
   /** What to say when saving failed, for the Provider chosen; nothing when it didn't. */
   failureMessage: (
     provider: Provider,
@@ -1778,6 +1802,7 @@ export const ConnectionForm = ({
 
   const failure = (provider: Provider) => (
     <FailureBanner
+      error={failureError}
       message={failureMessage(
         provider,
         provider === "ses" ? sesAuthMode : undefined
@@ -2816,6 +2841,9 @@ export const ConnectionForm = ({
                 />
               )}
             </form.Subscribe>
+            {named ? (
+              <RecentSignInDisclosure action="Saving a provider connection" />
+            ) : null}
             {failure(provider)}
             <div className="mq-form-end">
               <form.Subscribe

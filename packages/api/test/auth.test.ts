@@ -2804,6 +2804,122 @@ layer(
   );
 
   test.effect(
+    "preserves safe relative and same-origin callbackURLs across 2FA redirects and drops unsafe ones",
+    () =>
+      Effect.gen(function* twoFactorPreservesSafeNextPath() {
+        const { email } = yield* enrolledTwoFactorAccount;
+
+        const verifyWithCallback = (callbackURL: string) =>
+          Effect.gen(function* checkCallback() {
+            const requested = yield* send(
+              "POST",
+              "/api/auth/sign-in/magic-link",
+              {
+                body: { callbackURL: `${APP_URL}/`, email },
+                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+              }
+            );
+
+            assert.strictEqual(requested.status, 200);
+
+            const link = yield* linkInEmailsFor(
+              email,
+              MAGIC_LINK_EMAIL_SUBJECT
+            );
+
+            assert.isDefined(link);
+
+            const token = new URL(link).searchParams.get("token") ?? "";
+
+            const redirected = yield* send(
+              "GET",
+              `/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackURL)}`,
+              { headers: { [TRUSTED_IP_HEADER]: uniqueIp() } }
+            );
+
+            assert.strictEqual(redirected.status, 302);
+
+            return redirected.headers.get("location");
+          });
+
+        assert.strictEqual(
+          yield* verifyWithCallback("/settings?tab=api-keys"),
+          `${APP_URL}/sign-in?twoFactorRedirect=true&next=%2Fsettings%3Ftab%3Dapi-keys`
+        );
+        assert.strictEqual(
+          yield* verifyWithCallback(`${APP_URL}/settings?tab=api-keys`),
+          `${APP_URL}/sign-in?twoFactorRedirect=true&next=%2Fsettings%3Ftab%3Dapi-keys`
+        );
+
+        const second = yield* enrolledTwoFactorAccount;
+
+        const verifyUnsafe = (callbackURL: string) =>
+          Effect.gen(function* checkUnsafeCallback() {
+            const requested = yield* send(
+              "POST",
+              "/api/auth/sign-in/magic-link",
+              {
+                body: { callbackURL: `${APP_URL}/`, email: second.email },
+                headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
+              }
+            );
+
+            assert.strictEqual(requested.status, 200);
+
+            const link = yield* linkInEmailsFor(
+              second.email,
+              MAGIC_LINK_EMAIL_SUBJECT
+            );
+
+            assert.isDefined(link);
+
+            const token = new URL(link).searchParams.get("token") ?? "";
+
+            const redirected = yield* send(
+              "GET",
+              `/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=${encodeURIComponent(callbackURL)}`,
+              { headers: { [TRUSTED_IP_HEADER]: uniqueIp() } }
+            );
+
+            return {
+              location: redirected.headers.get("location"),
+              status: redirected.status,
+            };
+          });
+
+        assert.deepStrictEqual(
+          yield* verifyUnsafe("https://evil.com/settings"),
+          { location: null, status: 403 }
+        );
+
+        const protocolRelative = yield* verifyUnsafe("//evil.com/settings");
+
+        assert.isTrue(
+          protocolRelative.status === 403 ||
+            (protocolRelative.status === 302 &&
+              protocolRelative.location ===
+                `${APP_URL}/sign-in?twoFactorRedirect=true`)
+        );
+
+        const backslash = yield* verifyUnsafe("/\\evil.com/settings");
+
+        assert.isTrue(
+          backslash.status === 403 ||
+            (backslash.status === 302 &&
+              backslash.location ===
+                `${APP_URL}/sign-in?twoFactorRedirect=true`)
+        );
+
+        const signInLoop = yield* verifyWithCallback("/sign-in?next=/settings");
+
+        assert.strictEqual(
+          signInLoop,
+          `${APP_URL}/sign-in?twoFactorRedirect=true`
+        );
+      })
+  );
+
+  test.effect(
     "refuses unverified OAuth emails without creating a user or session",
     () =>
       Effect.gen(function* oauthRejectsUnverifiedEmail() {

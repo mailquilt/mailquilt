@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   clearSignInReturnPath,
-  consumeSignInReturnPath,
+  peekSignInReturnPath,
   SafeNextPath,
   safeNextPath,
   saveSignInReturnPath,
@@ -50,11 +50,19 @@ describe("return path validation", () => {
     ).toBeTruthy();
   });
 
-  it("stores and consumes a valid one-shot return path", () => {
-    expect(saveSignInReturnPath("/")).toBeFalsy();
-    expect(saveSignInReturnPath("https://evil.example")).toBeFalsy();
+  it("stores, peeks without mutating, and clears a valid return path", () => {
+    const rejected = [
+      saveSignInReturnPath("/"),
+      saveSignInReturnPath("https://evil.example"),
+    ];
+
+    expect(rejected).toStrictEqual([false, false]);
     expect(saveSignInReturnPath("/settings?tab=api-keys")).toBeTruthy();
-    expect(consumeSignInReturnPath()).toBe("/settings?tab=api-keys");
-    expect(consumeSignInReturnPath()).toBeNull();
+    expect([peekSignInReturnPath(), peekSignInReturnPath()]).toStrictEqual([
+      "/settings?tab=api-keys",
+      "/settings?tab=api-keys",
+    ]);
+    clearSignInReturnPath();
+    expect(peekSignInReturnPath()).toBeNull();
   });
 });

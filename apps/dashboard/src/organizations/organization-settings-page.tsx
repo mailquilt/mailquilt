@@ -10,7 +10,15 @@ import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  recentSignInMessage,
+} from "../api-errors.ts";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "../auth/recent-sign-in-notice.tsx";
 import { OrganizationBillingTab } from "../billing/organization-billing-tab.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -535,6 +543,25 @@ const DeleteOrganizationDialog = ({
     },
   });
 
+  const deleteErrorBanner = (() => {
+    if (!remove.isError) {
+      return null;
+    }
+
+    const message = deleteOrgErrorMessage(remove.error);
+
+    return isApiErrorTag(remove.error, "RecentSignInRequired") ? (
+      <RecentSignInErrorBanner message={message} />
+    ) : (
+      <Banner
+        icon={<WarningCircleIcon />}
+        role="alert"
+        title={message}
+        variant="error"
+      />
+    );
+  })();
+
   return (
     <ActionDialog
       actionLabel="Delete organization"
@@ -568,14 +595,8 @@ const DeleteOrganizationDialog = ({
             />
           )}
         </form.Field>
-        {remove.isError ? (
-          <Banner
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={deleteOrgErrorMessage(remove.error)}
-            variant="error"
-          />
-        ) : null}
+        <RecentSignInDisclosure action="Deleting an organization" />
+        {deleteErrorBanner}
       </form>
     </ActionDialog>
   );

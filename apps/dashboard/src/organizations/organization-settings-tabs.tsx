@@ -1130,7 +1130,7 @@ export const MembersTab = ({
             </Button>
           ) : null}
         </div>
-        {updateRole.isError ? (
+        {updateRole.isError && !demotionDialog.open ? (
           <ActionErrorBanner
             error={updateRole.error}
             message={memberErrorMessage(

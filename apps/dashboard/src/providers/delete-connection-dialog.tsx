@@ -2,7 +2,15 @@ import { Banner } from "@cloudflare/kumo";
 import type { Organization, ProviderConnection } from "@repo/domain";
 import { useId } from "react";
 
-import { matchApiError, recentSignInMessage } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  recentSignInMessage,
+} from "../api-errors.ts";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "../auth/recent-sign-in-notice.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useDeleteConnection } from "./providers-api.ts";
@@ -91,6 +99,20 @@ export const DeleteConnectionDialog = ({
     }
   };
 
+  const deleteErrorBanner = (() => {
+    if (!remove.isError) {
+      return null;
+    }
+
+    const message = deleteFailureTitle(remove.error, connection.name);
+
+    return isApiErrorTag(remove.error, "RecentSignInRequired") ? (
+      <RecentSignInErrorBanner message={message} />
+    ) : (
+      <Banner role="alert" title={message} variant="error" />
+    );
+  })();
+
   return (
     <ActionDialog
       actionLabel="Delete connection"
@@ -105,19 +127,15 @@ export const DeleteConnectionDialog = ({
       title={`Delete ${connection.name}?`}
     >
       <form
+        className="flex flex-col gap-3"
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
           deleteConnection();
         }}
       >
-        {remove.isError ? (
-          <Banner
-            role="alert"
-            title={deleteFailureTitle(remove.error, connection.name)}
-            variant="error"
-          />
-        ) : null}
+        <RecentSignInDisclosure action="Deleting a provider connection" />
+        {deleteErrorBanner}
       </form>
     </ActionDialog>
   );

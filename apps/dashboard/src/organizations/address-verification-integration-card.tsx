@@ -946,7 +946,6 @@ const AddressVerificationHeaderControl = ({
         {headerToggleLabel(integration.enabled, toggling)}
       </label>
       <Switch
-        aria-busy={toggling}
         aria-disabled={toggling || saving || undefined}
         aria-label={`Enable ${vendor.name}`}
         checked={integration.enabled}
@@ -958,6 +957,7 @@ const AddressVerificationHeaderControl = ({
 
           onToggleEnabled(checked);
         }}
+        transitioning={toggling}
       />
     </div>
   );
@@ -1065,6 +1065,8 @@ export const AddressVerificationIntegrationCard = ({
       toggle.reset();
     }
 
+    update.reset();
+
     toggle.mutate(
       { enabled: checked },
       {
@@ -1089,6 +1091,8 @@ export const AddressVerificationIntegrationCard = ({
     ) {
       return;
     }
+
+    toggle.reset();
 
     update.mutate(
       { settings: currentSettings },

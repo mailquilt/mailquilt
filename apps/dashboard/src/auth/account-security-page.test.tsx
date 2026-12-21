@@ -236,7 +236,9 @@ describe("Account security page", () => {
     renderPage({ twoFactorEnabled: false });
 
     await expect(
-      screen.findByText(/don’t use password-based 2FA/u)
+      screen.findByText(
+        /Setting up two-factor authentication requires an account password/u
+      )
     ).resolves.toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Current password"), {
@@ -430,6 +432,41 @@ describe("Account security page", () => {
 
     await expect(screen.findByText("new1-2345")).resolves.toBeDefined();
     expect(screen.getByText("new6-7890")).toBeDefined();
+  });
+
+  it("shows recent sign-in disclosure and Sign out & return here in RegenerateCodesDialog on RECENT_SIGN_IN_REQUIRED", async () => {
+    server.use(
+      http.post("*/api/auth/two-factor/generate-backup-codes", () =>
+        HttpResponse.json(
+          {
+            code: "RECENT_SIGN_IN_REQUIRED",
+            message: "Recent sign-in required",
+          },
+          { status: 403 }
+        )
+      )
+    );
+
+    renderPage({ twoFactorEnabled: true });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Regenerate backup codes" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Regenerating backup codes requires a sign-in within the last 10 minutes."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.change(await screen.findByLabelText("Current password"), {
+      target: { value: "correct horse battery staple" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Sign out & return here" })
+    ).resolves.toBeDefined();
   });
 
   it("shows session revocation errors, clears stale sibling errors on success, and guards concurrent revocations", async () => {

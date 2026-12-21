@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { clearRemembered } from "../organizations/organizations.tsx";
-import { authClient, authErrorMessage } from "./auth-client.ts";
+import { authClient, authErrorMessage, refreshSession } from "./auth-client.ts";
 import {
   clearSignInReturnPath,
   safeNextPath,
@@ -62,19 +62,30 @@ const SignOutAndReturnButton = ({
         saveSignInReturnPath(returnPath);
       }
 
-      const { error } = await authClient.signOut();
+      let signOutResult: Awaited<ReturnType<typeof authClient.signOut>>;
 
-      if (error) {
+      try {
+        signOutResult = await authClient.signOut();
+      } catch (error) {
+        clearSignInReturnPath();
+
+        throw error;
+      }
+
+      if (signOutResult.error) {
         clearSignInReturnPath();
 
         throw new SignOutAndReturnError(
-          error.message ?? "Sign-out failed",
-          error
+          signOutResult.error.message ?? "Sign-out failed",
+          signOutResult.error
         );
       }
+
+      await refreshSession();
     },
     onSuccess: () => {
       clearRemembered();
+      clearSignInReturnPath();
       queryClient.clear();
 
       void navigate({

@@ -263,6 +263,7 @@ export const ConnectPage = ({
         cancelHref="/providers"
         chooseProvider
         discoveredDomain={discoveredDomain}
+        failure={create.error}
         failureMessage={(provider, authMode) =>
           connectionFailureMessage(create.error, provider, authMode)
         }
@@ -476,6 +477,7 @@ export const EditPage = ({
         busyLabel="Saving…"
         connection={connection}
         cancelHref="/providers"
+        failure={update.error}
         failureMessage={(provider, authMode) =>
           connectionFailureMessage(update.error, provider, authMode)
         }

@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { RouterLink } from "../layout/router-link.tsx";
+import { SignedOutOnly } from "../layout/session-gates.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AcceptInvitationPage } from "./accept-invitation-page.tsx";
@@ -39,7 +40,11 @@ const INSTANCE_STATUS = {
 const SignInStandIn = () => {
   const { href } = useLocation();
 
-  return <div>Sign in landed: {href}</div>;
+  return (
+    <SignedOutOnly redirectTo="/">
+      <div>Sign in landed: {href}</div>
+    </SignedOutOnly>
+  );
 };
 
 const renderInvite = (token: string | undefined) => {
@@ -573,17 +578,26 @@ describe("Accept invitation page", () => {
   });
 
   it("routes to /sign-in?next=/invitations/accept and remembers the token when switching accounts", async () => {
+    let signedIn = true;
+
+    localStorage.setItem("mailquilt.organization", "org_123");
+    sessionStorage.setItem("mailquilt.organization", "org_123");
+
     server.use(
       http.get("*/api/auth/get-session", () =>
-        HttpResponse.json({
-          session: { id: "s", token: "t" },
-          user: {
-            email: "wrong@fernhillcoffee.com",
-            id: "u",
-            instanceAdmin: false,
-            name: "Wrong User",
-          },
-        })
+        HttpResponse.json(
+          signedIn
+            ? {
+                session: { id: "s", token: "t" },
+                user: {
+                  email: "wrong@fernhillcoffee.com",
+                  id: "u",
+                  instanceAdmin: false,
+                  name: "Wrong User",
+                },
+              }
+            : null
+        )
       ),
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
       http.get("*/api/invitations/preview", () =>
@@ -593,9 +607,11 @@ describe("Accept invitation page", () => {
           role: "admin",
         })
       ),
-      http.post("*/api/auth/sign-out", () =>
-        HttpResponse.json({ success: true })
-      )
+      http.post("*/api/auth/sign-out", () => {
+        signedIn = false;
+
+        return HttpResponse.json({ success: true });
+      })
     );
 
     await authClient.$store.atoms.session?.get().refetch();
@@ -608,6 +624,9 @@ describe("Accept invitation page", () => {
     await expect(
       screen.findByText("Sign in landed: /sign-in?next=%2Finvitations%2Faccept")
     ).resolves.toBeDefined();
+    expect(screen.queryByText("Home landed")).toBeNull();
+    expect(localStorage.getItem("mailquilt.organization")).toBeNull();
+    expect(sessionStorage.getItem("mailquilt.organization")).toBeNull();
     expect(readPendingInvitationToken()).toBe("switch-invite-token");
   });
 });

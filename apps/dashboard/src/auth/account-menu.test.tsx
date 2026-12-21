@@ -21,6 +21,7 @@ import { RouterLink } from "../layout/router-link.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AccountMenu } from "./account-menu.tsx";
+import { peekSignInReturnPath, saveSignInReturnPath } from "./next-path.ts";
 
 const renderAccountMenu = ({
   instanceAdmin = false,
@@ -93,6 +94,8 @@ describe("account menu", () => {
       finishSignOut = resolve;
     });
 
+    saveSignInReturnPath("/settings?tab=api-keys");
+
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
       http.post("*/api/auth/sign-out", async () => {
@@ -120,6 +123,7 @@ describe("account menu", () => {
       screen.findByRole("menuitem", { name: "Sign out" })
     ).resolves.toBeDefined();
     expect(signedOut).toBeTruthy();
+    expect(peekSignInReturnPath()).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

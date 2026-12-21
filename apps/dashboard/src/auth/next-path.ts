@@ -113,16 +113,14 @@ export const clearSignInReturnPath = () => {
   }
 };
 
-/** Reads and removes the one-shot sign-in return path, if a valid one exists. */
-export const consumeSignInReturnPath = () => {
+/** Reads the saved sign-in return path without removing it. */
+export const peekSignInReturnPath = () => {
   try {
     const raw = sessionStorage.getItem(RETURN_PATH_STORAGE_KEY);
 
     if (raw === null) {
       return null;
     }
-
-    sessionStorage.removeItem(RETURN_PATH_STORAGE_KEY);
 
     return safeNextPath(raw);
   } catch {

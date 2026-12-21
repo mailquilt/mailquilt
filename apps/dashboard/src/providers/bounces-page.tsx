@@ -31,12 +31,17 @@ import { Option, Redacted, Schema } from "effect";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import {
+  isApiErrorTag,
   matchApiError,
   rateLimitedMessage,
   recentSignInMessage,
 } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { PasswordField } from "../auth/password-field.tsx";
+import {
+  RecentSignInDisclosure,
+  RecentSignInErrorBanner,
+} from "../auth/recent-sign-in-notice.tsx";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -261,6 +266,24 @@ const webhookActionError = (
       RecentSignInRequired: recentSignInMessage(action),
     },
   });
+};
+
+const WebhookActionErrorBanner = ({
+  action,
+  error,
+  providerLabel,
+}: {
+  readonly action: string;
+  readonly error: Error;
+  readonly providerLabel: string;
+}) => {
+  const message = webhookActionError(error, action, providerLabel);
+
+  return isApiErrorTag(error, "RecentSignInRequired") ? (
+    <RecentSignInErrorBanner message={message} />
+  ) : (
+    <Banner role="alert" title={message} variant="error" />
+  );
 };
 
 const NotificationsAddress = ({
@@ -529,15 +552,12 @@ const MailgunBounces = ({
           </Button>
           <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
         </div>
+        <RecentSignInDisclosure action="Repairing Mailgun webhooks" />
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Mailgun webhooks",
-              "Mailgun"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring Mailgun webhooks"
+            error={configure.error}
+            providerLabel="Mailgun"
           />
         ) : null}
         {setupOutcome !== undefined &&
@@ -599,26 +619,19 @@ const MailgunBounces = ({
             />
           )}
         </form.Field>
+        <RecentSignInDisclosure action="Saving webhook settings" />
         {saveKey.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              saveKey.error,
-              "Saving the Mailgun webhook signing key",
-              "Mailgun"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Saving the Mailgun webhook signing key"
+            error={saveKey.error}
+            providerLabel="Mailgun"
           />
         ) : null}
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Mailgun webhooks",
-              "Mailgun"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring Mailgun webhooks"
+            error={configure.error}
+            providerLabel="Mailgun"
           />
         ) : null}
         {setupOutcome !== undefined &&
@@ -754,15 +767,12 @@ const PostmarkBounces = ({
             Open Postmark Servers
           </ConsoleLink>
         </div>
+        <RecentSignInDisclosure action="Repairing Postmark webhooks" />
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Postmark webhooks",
-              "Postmark"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring Postmark webhooks"
+            error={configure.error}
+            providerLabel="Postmark"
           />
         ) : null}
         {setupOutcome !== undefined &&
@@ -828,26 +838,19 @@ const PostmarkBounces = ({
             />
           )}
         </form.Field>
+        <RecentSignInDisclosure action="Saving webhook settings" />
         {saveSecret.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              saveSecret.error,
-              "Saving the Postmark webhook secret",
-              "Postmark"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Saving the Postmark webhook secret"
+            error={saveSecret.error}
+            providerLabel="Postmark"
           />
         ) : null}
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Postmark webhooks",
-              "Postmark"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring Postmark webhooks"
+            error={configure.error}
+            providerLabel="Postmark"
           />
         ) : null}
         {setupOutcome !== undefined &&
@@ -984,15 +987,12 @@ const SendGridBounces = ({
             Open SendGrid Event Webhooks
           </ConsoleLink>
         </div>
+        <RecentSignInDisclosure action="Repairing SendGrid webhooks" />
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring SendGrid webhooks",
-              "SendGrid"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring SendGrid webhooks"
+            error={configure.error}
+            providerLabel="SendGrid"
           />
         ) : null}
         {setupOutcome !== undefined &&
@@ -1050,26 +1050,19 @@ const SendGridBounces = ({
             />
           )}
         </form.Field>
+        <RecentSignInDisclosure action="Saving webhook settings" />
         {saveKey.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              saveKey.error,
-              "Saving the SendGrid webhook verification key",
-              "SendGrid"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Saving the SendGrid webhook verification key"
+            error={saveKey.error}
+            providerLabel="SendGrid"
           />
         ) : null}
         {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring SendGrid webhooks",
-              "SendGrid"
-            )}
-            variant="error"
+          <WebhookActionErrorBanner
+            action="Configuring SendGrid webhooks"
+            error={configure.error}
+            providerLabel="SendGrid"
           />
         ) : null}
         {setupOutcome !== undefined &&

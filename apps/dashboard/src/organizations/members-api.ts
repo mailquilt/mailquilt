@@ -97,7 +97,7 @@ export const useRemoveMember = (organizationId: OrganizationId) => {
           .remove({ params: { memberId, organizationId } })
           .pipe(Effect.catchTag("MemberNotFound", () => Effect.void))
       ),
-    onSuccess: (_data, memberId) => {
+    onSuccess: async (_data, memberId) => {
       const members = queryClient.getQueryData<readonly Member[]>(
         membersKey(organizationId)
       );
@@ -128,6 +128,14 @@ export const useRemoveMember = (organizationId: OrganizationId) => {
           }
         }
 
+        await updateQueryData<readonly Organization[]>(
+          queryClient,
+          orgQueryKey,
+          (organizations = []) =>
+            organizations.filter(
+              (organization) => organization.id !== organizationId
+            )
+        );
         void queryClient.invalidateQueries({
           queryKey: orgQueryKey,
         });

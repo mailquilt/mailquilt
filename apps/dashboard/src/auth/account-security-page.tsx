@@ -424,9 +424,9 @@ const EnableTwoFactorSection = ({
         >
           <p className="text-sm text-kumo-subtle">
             Confirm your current password to generate a QR code and backup
-            codes. Two-factor authentication applies only to accounts signed in
-            with a password; magic-link and social sign-in accounts don’t use
-            password-based 2FA.
+            codes. Setting up two-factor authentication requires an account
+            password, so it isn’t available for accounts created only with
+            Google, GitHub, or a magic link.
           </p>
           <startForm.Field name="password">
             {(field) => (
@@ -647,7 +647,11 @@ const RegenerateCodesDialog = ({
             />
           )}
         </form.Field>
-        {error ? (
+        <RecentSignInDisclosure action="Regenerating backup codes" />
+        {error && error.code === RECENT_SIGN_IN_REQUIRED ? (
+          <RecentSignInErrorBanner message={authErrorMessage(error)} />
+        ) : null}
+        {error && error.code !== RECENT_SIGN_IN_REQUIRED ? (
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"

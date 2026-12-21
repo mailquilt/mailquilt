@@ -9,6 +9,7 @@ import {
   recentSignInMessage,
 } from "../api-errors.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
+import { RecentSignInErrorBanner } from "../auth/recent-sign-in-notice.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import type { ContactSearch } from "./contact-search.ts";
@@ -339,12 +340,7 @@ export const ExportContactsDialog = ({
           variant="secondary"
         />
         {error?.kind === "recent-sign-in" ? (
-          <Banner
-            description={error.message}
-            role="alert"
-            title="Recent sign-in required"
-            variant="error"
-          />
+          <RecentSignInErrorBanner message={error.message} />
         ) : null}
         {error?.kind === "other" ? (
           <Banner role="alert" title={error.message} variant="error" />
