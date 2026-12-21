@@ -2,11 +2,14 @@ import { Banner } from "@cloudflare/kumo";
 import {
   ExtraOrganizations,
   ExtraVolumeBlocks,
+  monthlySendLimitFor,
   organizationLimitFor,
+  perOrganizationMonthlySendLimitFor,
 } from "@repo/domain";
 import type {
   BillingAccount,
   BillingInterval,
+  OrganizationBillingUsage,
   OrganizationId,
   Plan,
 } from "@repo/domain";
@@ -17,7 +20,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { formatCount } from "../audience/format.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { WarningCircleIcon } from "../icons/icons.tsx";
+import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
@@ -50,10 +53,110 @@ const parseNonNegativeInt = (raw: string) => {
   return Number.isSafeInteger(parsed) ? parsed : null;
 };
 
+const resolveRemovedAddOnsWarning = (input: {
+  readonly account: BillingAccount;
+  readonly isCheckoutFlow: boolean;
+  readonly nextExtraOrganizations: number;
+  readonly nextExtraVolumeBlocks: number;
+  readonly nextMonthlySendLimit: number;
+  readonly nextOrgLimit: number;
+  readonly planName: string;
+}) => {
+  if (input.isCheckoutFlow) {
+    return null;
+  }
+
+  const removedExtraOrganizations = Math.max(
+    0,
+    input.account.extraOrganizations - input.nextExtraOrganizations
+  );
+
+  const removedExtraVolumeBlocks = Math.max(
+    0,
+    input.account.extraVolumeBlocks - input.nextExtraVolumeBlocks
+  );
+
+  const parts: string[] = [];
+
+  if (removedExtraOrganizations > 0) {
+    parts.push(
+      `${formatCount(removedExtraOrganizations)} extra ${removedExtraOrganizations === 1 ? "organization" : "organizations"}`
+    );
+  }
+
+  if (removedExtraVolumeBlocks > 0) {
+    parts.push(
+      `${formatCount(removedExtraVolumeBlocks)} extra +10M volume ${removedExtraVolumeBlocks === 1 ? "block" : "blocks"}`
+    );
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  let description = `Extra volume blocks are reset to 0 immediately (prorated through Creem). New allowance: ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+
+  if (removedExtraOrganizations > 0 && removedExtraVolumeBlocks > 0) {
+    description = `These add-ons are reset to 0 immediately (prorated through Creem). New limits: ${formatCount(input.nextOrgLimit)} ${input.nextOrgLimit === 1 ? "organization" : "organizations"} and ${formatCount(input.nextMonthlySendLimit)} emails/month.`;
+  } else if (removedExtraOrganizations > 0) {
+    description = `Extra organizations are reset to 0 immediately (prorated through Creem). New limit: ${formatCount(input.nextOrgLimit)} ${input.nextOrgLimit === 1 ? "organization" : "organizations"}.`;
+  }
+
+  return {
+    description,
+    title: `Switching to ${input.planName} removes ${parts.join(" and ")}`,
+  };
+};
+
+const resolveUsageCapWarning = (input: {
+  readonly account: BillingAccount;
+  readonly nextMonthlySendLimit: number;
+  readonly nextPerOrgLimit: number | null;
+  readonly planName: string;
+  readonly selectedPlan: Plan;
+  readonly usage: OrganizationBillingUsage | null;
+}) => {
+  const {
+    account,
+    nextMonthlySendLimit,
+    nextPerOrgLimit,
+    planName,
+    selectedPlan,
+    usage,
+  } = input;
+
+  const shouldWarn =
+    selectedPlan !== account.plan ||
+    nextMonthlySendLimit < account.monthlySendLimit;
+
+  if (!shouldWarn || usage === null) {
+    return null;
+  }
+
+  const currentPeriodSentCount = usage.combinedSentCount ?? usage.sentCount;
+
+  if (currentPeriodSentCount > nextMonthlySendLimit) {
+    return {
+      description: `You’ve already sent ${formatCount(currentPeriodSentCount)} emails this billing period, which is above ${planName}’s ${formatCount(nextMonthlySendLimit)} emails/month allowance. Starting or scheduling new campaigns will be paused until the next billing period.`,
+      title: "Current usage exceeds the target plan’s monthly cap",
+    };
+  }
+
+  if (nextPerOrgLimit !== null && usage.sentCount > nextPerOrgLimit) {
+    return {
+      description: `This organization has already sent ${formatCount(usage.sentCount)} emails this billing period, which is above ${planName}’s ${formatCount(nextPerOrgLimit)} emails/month per-organization cap. Starting or scheduling new campaigns for this organization will be paused until the next billing period.`,
+      title: `Current usage exceeds ${planName}’s per-organization cap`,
+    };
+  }
+
+  return null;
+};
+
 const resolveChangePlanState = (
   account: BillingAccount,
   selectedPlan: Plan,
-  selectedInterval: BillingInterval
+  selectedInterval: BillingInterval,
+  usage: OrganizationBillingUsage | null
 ) => {
   const isCheckoutFlow =
     !account.hasProviderSubscription ||
@@ -84,11 +187,46 @@ const resolveChangePlanState = (
     nextExtraOrganizations
   );
 
+  const planName = planDefinition(selectedPlan).name;
+
   const orgLimitError =
     (!isCheckoutFlow || selectedPlan !== "agency") &&
     account.organizationCount > nextOrgLimit
-      ? `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planDefinition(selectedPlan).name}.`
+      ? `This billing account has ${formatCount(account.organizationCount)} organizations, which exceeds the ${formatCount(nextOrgLimit)}-organization limit for ${planName}.`
       : null;
+
+  const nextMonthlySendLimit = monthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraVolumeBlocks: nextExtraVolumeBlocks,
+    plan: selectedPlan,
+    status: "active",
+  });
+
+  const nextPerOrgLimit = perOrganizationMonthlySendLimitFor({
+    betaMonthlyLimit: null,
+    extraVolumeBlocks: nextExtraVolumeBlocks,
+    plan: selectedPlan,
+    status: "active",
+  });
+
+  const removedAddOnsWarning = resolveRemovedAddOnsWarning({
+    account,
+    isCheckoutFlow,
+    nextExtraOrganizations,
+    nextExtraVolumeBlocks,
+    nextMonthlySendLimit,
+    nextOrgLimit,
+    planName,
+  });
+
+  const usageCapWarning = resolveUsageCapWarning({
+    account,
+    nextMonthlySendLimit,
+    nextPerOrgLimit,
+    planName,
+    selectedPlan,
+    usage,
+  });
 
   let actionLabel = "Update plan";
 
@@ -115,10 +253,12 @@ const resolveChangePlanState = (
     nextExtraVolumeBlocks,
     nextTotal,
     orgLimitError,
+    removedAddOnsWarning,
     showAddOnNote,
     title: isCheckoutFlow ? "Choose a paid plan" : "Change plan",
     totalLabel: isCheckoutFlow ? "Checkout total" : "New total",
     unchanged,
+    usageCapWarning,
   };
 };
 
@@ -135,6 +275,7 @@ export const ChangePlanDialog = ({
   onOpenChange,
   open,
   organizationId,
+  usage = null,
 }: {
   readonly account: BillingAccount;
   readonly defaultInterval: BillingInterval;
@@ -144,6 +285,7 @@ export const ChangePlanDialog = ({
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly organizationId: OrganizationId;
+  readonly usage?: OrganizationBillingUsage | null;
 }) => {
   const update = useUpdateBillingPlan(organizationId);
   const checkout = useCreateBillingCheckout(organizationId);
@@ -160,7 +302,14 @@ export const ChangePlanDialog = ({
 
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const state = resolveChangePlanState(account, selectedPlan, selectedInterval);
+  const state = resolveChangePlanState(
+    account,
+    selectedPlan,
+    selectedInterval,
+    usage
+  );
+
+  const displayedError = validationError ?? state.orgLimitError;
   const busy = update.isPending || checkout.isPending;
   const activeError = state.isCheckoutFlow ? checkout.error : update.error;
 
@@ -283,11 +432,35 @@ export const ChangePlanDialog = ({
             </p>
           ) : null}
         </div>
-        {validationError === null ? null : (
+        {state.removedAddOnsWarning === null ? null : (
+          <Banner icon={<WarningIcon />} variant="alert">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm leading-snug font-medium">
+                {state.removedAddOnsWarning.title}
+              </p>
+              <p className="text-sm leading-snug text-pretty">
+                {state.removedAddOnsWarning.description}
+              </p>
+            </div>
+          </Banner>
+        )}
+        {state.usageCapWarning === null ? null : (
+          <Banner icon={<WarningIcon />} variant="alert">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm leading-snug font-medium">
+                {state.usageCapWarning.title}
+              </p>
+              <p className="text-sm leading-snug text-pretty">
+                {state.usageCapWarning.description}
+              </p>
+            </div>
+          </Banner>
+        )}
+        {displayedError === null ? null : (
           <Banner
             icon={<WarningCircleIcon />}
             role="alert"
-            title={validationError}
+            title={displayedError}
             variant="error"
           />
         )}
