@@ -911,6 +911,28 @@ layer(makeTestApp({ systemMailer: "smtp" }), { timeout: "2 minutes" })(
             .pipe(Effect.flip);
 
           assert.strictEqual(limited._tag, "RateLimited");
+
+          const cookie = yield* InstanceAdminCookie;
+
+          const limitedResponse = yield* send(
+            "POST",
+            "/api/instance/settings/system-mailer/test",
+            {
+              body: { to: recipient },
+              headers: { cookie },
+            }
+          );
+
+          assert.strictEqual(limitedResponse.status, 429);
+          assert.strictEqual(
+            limitedResponse.headers.get("RateLimit-Limit"),
+            String(TEST_EMAIL_LIMIT.max)
+          );
+          assert.strictEqual(
+            limitedResponse.headers.get("RateLimit-Remaining"),
+            "0"
+          );
+          assert.isNotNull(limitedResponse.headers.get("Retry-After"));
         })
     );
   }

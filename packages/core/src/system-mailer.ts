@@ -437,7 +437,7 @@ export const sendSystemMailerTestEmail = (to: string) =>
     const mailer = yield* Option.isSome(fromEnvironment)
       ? Effect.succeed(fromEnvironment)
       : instance.systemMailerWithCredentials.pipe(
-          Effect.catchCause(() =>
+          catchNonInterruptCause(() =>
             Effect.fail(
               new SendFailed({
                 detail:

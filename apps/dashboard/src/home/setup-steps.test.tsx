@@ -762,4 +762,64 @@ describe("setup steps", () => {
       screen.queryByRole("list", { name: /^Steps to your first campaign/u })
     ).toBeNull();
   });
+
+  it("keeps isMature true when campaignOverview reports an active campaign even if contacts fails", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, () => new HttpResponse(null, { status: 500 })),
+      NO_CAMPAIGNS,
+      http.get(CAMPAIGN_OVERVIEW, () =>
+        HttpResponse.json({
+          delivered: { campaigns: 1, sent: 12, total: 12 },
+          drafts: 0,
+          hasActiveCampaign: true,
+          nextScheduled: null,
+          total: 1,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByText("Your overview didn’t load")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Your setup didn’t load")).toBeNull();
+    expect(
+      screen.queryByRole("list", { name: /^Steps to your first campaign/u })
+    ).toBeNull();
+  });
+
+  it("shows setup failed when no provider is connected and audience queries fail", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      http.get(CONTACTS, () => new HttpResponse(null, { status: 500 })),
+      http.get(CAMPAIGN_OVERVIEW, () => new HttpResponse(null, { status: 500 }))
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Your setup didn’t load");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
+  });
 });

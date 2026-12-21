@@ -323,6 +323,12 @@ const TEST_RESULT_BOX =
 
 const focusOnMount = (element: HTMLElement | null) => {
   element?.focus({ preventScroll: true });
+  element?.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+    block: "nearest",
+  });
 };
 
 const systemMailerTestFailureOf = (error: Error) => {
@@ -464,7 +470,12 @@ const SystemMailerTestEmailDialog = ({
           className={`min-w-0 transition-opacity duration-150 ease-out-strong empty:hidden ${send.isPending ? "opacity-50" : ""}`}
         >
           {outcome?.kind === "sent" ? (
-            <div className={TEST_RESULT_BOX} ref={focusOnMount} tabIndex={-1}>
+            <div
+              className={TEST_RESULT_BOX}
+              key={outcome.attempt}
+              ref={focusOnMount}
+              tabIndex={-1}
+            >
               <span aria-hidden="true" className="mq-done-block" />
               <div className="min-w-0 flex-1">
                 <output className="flex flex-col gap-0.5 text-base">
@@ -493,9 +504,10 @@ const SystemMailerTestEmailDialog = ({
               </div>
             </div>
           ) : null}
-          {failure === null ? null : (
+          {outcome?.kind === "failed" && failure !== null ? (
             <div
               className={TEST_RESULT_BOX}
+              key={outcome.attempt}
               ref={focusOnMount}
               role="alert"
               tabIndex={-1}
@@ -510,7 +522,7 @@ const SystemMailerTestEmailDialog = ({
                 </p>
               </div>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
     </ActionDialog>

@@ -629,13 +629,20 @@ const resolveAudienceProgress = ({
   readonly readyDomain: string;
 }) => {
   if (!hasAudienceData) {
-    return {
-      connectedProvider,
-      doneCount: 3,
-      failed: retryFailedQueries(audienceQueries),
-      isMature: false,
-      readyDomain,
-    } satisfies SetupProgress;
+    return isMature
+      ? ({
+          connectedProvider,
+          doneCount: 3,
+          isMature: true,
+          readyDomain,
+        } satisfies SetupProgress)
+      : ({
+          connectedProvider,
+          doneCount: 3,
+          failed: retryFailedQueries(audienceQueries),
+          isMature: false,
+          readyDomain,
+        } satisfies SetupProgress);
   }
 
   if (contactsTotal === 0) {
@@ -674,30 +681,35 @@ const audienceStatusOf = (
     readonly isPlaceholderData: boolean;
   }
 ) => {
-  const ready =
-    !waitingForData(contacts) &&
+  const campaignOverviewReady =
     !waitingForData(campaignOverview) &&
-    !failedWithoutRealData(contacts) &&
     !failedWithoutRealData(campaignOverview) &&
-    contacts.data !== undefined &&
-    contacts.data !== null &&
     campaignOverview.data !== undefined;
 
-  if (!ready) {
+  const contactsReady =
+    !waitingForData(contacts) &&
+    !failedWithoutRealData(contacts) &&
+    contacts.data !== undefined &&
+    contacts.data !== null;
+
+  const hasActiveCampaign =
+    campaignOverviewReady && campaignOverview.data.hasActiveCampaign;
+
+  if (!(contactsReady && campaignOverviewReady)) {
     return {
       contactsTotal: 0,
-      hasActiveCampaign: false,
+      hasActiveCampaign,
       hasAudienceData: false,
-      isMature: false,
+      isMature: hasActiveCampaign,
     };
   }
 
   return {
     contactsTotal: contacts.data.total,
-    hasActiveCampaign: campaignOverview.data.hasActiveCampaign,
+    hasActiveCampaign,
     hasAudienceData: true,
     isMature:
-      campaignOverview.data.hasActiveCampaign ||
+      hasActiveCampaign ||
       (contacts.data.total > 0 && campaignOverview.data.total > 0),
   };
 };
@@ -741,7 +753,10 @@ export const useSetupProgress = () => {
   const { contactsTotal, hasActiveCampaign, hasAudienceData, isMature } =
     audienceStatusOf(contacts, campaignOverview);
 
-  if (setupQueries.some(loadingFirstTime)) {
+  if (
+    setupQueries.some(loadingFirstTime) ||
+    audienceQueries.some(waitingForData)
+  ) {
     return;
   }
 
@@ -759,19 +774,33 @@ export const useSetupProgress = () => {
         } satisfies SetupProgress);
   }
 
-  if (audienceQueries.some(waitingForData)) {
-    return;
-  }
-
   const [first] = connections.data;
 
   if (first === undefined) {
+    if (!isMature && !hasAudienceData) {
+      return {
+        doneCount: 1,
+        failed: retryFailedQueries(audienceQueries),
+        isMature: false,
+      } satisfies SetupProgress;
+    }
+
     return { doneCount: 1, isMature } satisfies SetupProgress;
   }
 
   const ready = findReadyDomain(domains.data);
 
   if (ready === undefined) {
+    if (!isMature && !hasAudienceData) {
+      return {
+        connectedProvider: first.name,
+        doneCount: 2,
+        failed: retryFailedQueries(audienceQueries),
+        isMature: false,
+        unreadyDomain: domains.data.at(0),
+      } satisfies SetupProgress;
+    }
+
     return {
       connectedProvider: first.name,
       doneCount: 2,

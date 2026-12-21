@@ -25,12 +25,14 @@ import {
   normalizeSender,
   PasswordCompromised,
   SetupClosed,
+  TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import { hashPassword } from "better-auth/crypto";
 import { Effect, Option, Redacted } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { AuthConfig } from "./auth/config.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
 
 /**
@@ -122,7 +124,18 @@ export const InstanceHandlers = HttpApiBuilder.group(
         }).pipe(asInstanceAdmin, signedIn);
       })
       .handle("sendSystemMailerTestEmail", ({ payload }) =>
-        sendSystemMailerTestEmail(payload.to).pipe(asInstanceAdmin, signedIn)
+        sendSystemMailerTestEmail(payload.to).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asInstanceAdmin,
+          signedIn
+        )
       )
       .handle("updateTelemetry", ({ payload }) =>
         updateTelemetry(payload.enabled).pipe(asInstanceAdmin, signedIn)
