@@ -964,4 +964,95 @@ describe("organization switcher", () => {
     expect(suspendedItem.textContent).toContain("Suspended");
     expect(healthyItem.textContent).not.toContain("Suspended");
   });
+
+  it("focuses search on keyboard open, ignores hover focus-stealing, navigates items with ArrowDown/ArrowUp (including 0 matches), and selects an organization", async () => {
+    const sixOrgs = [
+      makeTestOrg("2a", "Alpha News"),
+      makeTestOrg("2b", "Beta Digest"),
+      makeTestOrg("2c", "Gamma Weekly"),
+      makeTestOrg("2d", "Delta Dispatch"),
+      makeTestOrg("2e", "Epsilon Notes"),
+      makeTestOrg("2f", "Zeta Studio"),
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(sixOrgs))
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "Organization: Alpha News, Owner",
+    });
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+
+    const search = await screen.findByRole("searchbox", {
+      name: "Search organizations",
+    });
+
+    await expect.poll(() => document.activeElement).toBe(search);
+
+    const settled = Promise.withResolvers<boolean>();
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => settled.resolve(true))
+    );
+    await settled.promise;
+
+    const betaItem = screen.getByRole("menuitemradio", {
+      name: /Beta Digest/u,
+    });
+
+    fireEvent.mouseMove(betaItem);
+    const focusedAfterFramesAndHover = document.activeElement;
+    fireEvent.change(search, { target: { value: "nonexistent" } });
+
+    const focusedAfterHoverAndType = document.activeElement;
+
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+
+    const newOrgItem = screen.getByRole("menuitem", {
+      name: "New organization",
+    });
+
+    const focusedOnEmptyArrowDown = document.activeElement;
+
+    fireEvent.keyDown(newOrgItem, { key: "ArrowUp" });
+    const focusedAfterEmptyArrowUp = document.activeElement;
+
+    fireEvent.change(search, { target: { value: "zeta" } });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+
+    const zetaItem = screen.getByRole("menuitemradio", {
+      name: /Zeta Studio/u,
+    });
+
+    const focusedOnMatchArrowDown = document.activeElement;
+
+    fireEvent.keyDown(zetaItem, { key: "ArrowUp" });
+    const focusedAfterMatchArrowUp = document.activeElement;
+
+    expect({
+      focusedAfterEmptyArrowUp: focusedAfterEmptyArrowUp === search,
+      focusedAfterFramesAndHover: focusedAfterFramesAndHover === search,
+      focusedAfterHoverAndType: focusedAfterHoverAndType === search,
+      focusedAfterMatchArrowUp: focusedAfterMatchArrowUp === search,
+      focusedOnEmptyArrowDown: focusedOnEmptyArrowDown === newOrgItem,
+      focusedOnMatchArrowDown: focusedOnMatchArrowDown === zetaItem,
+    }).toStrictEqual({
+      focusedAfterEmptyArrowUp: true,
+      focusedAfterFramesAndHover: true,
+      focusedAfterHoverAndType: true,
+      focusedAfterMatchArrowUp: true,
+      focusedOnEmptyArrowDown: true,
+      focusedOnMatchArrowDown: true,
+    });
+
+    fireEvent.keyDown(search, { key: "Enter" });
+
+    await expect(
+      screen.findByRole("button", { name: "Organization: Zeta Studio, Owner" })
+    ).resolves.toBeDefined();
+  });
 });

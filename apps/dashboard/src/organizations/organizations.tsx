@@ -57,10 +57,22 @@ const keepForThisTab = (organizationId: string) => {
   }
 };
 
-const clearRemembered = () => {
+export const clearRemembered = () => {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const replaceRememberedIfMatching = (previousId: string, nextId: string) => {
+  try {
+    if (localStorage.getItem(STORAGE_KEY) === previousId) {
+      localStorage.setItem(STORAGE_KEY, nextId);
+    }
 
     return true;
   } catch {
@@ -273,7 +285,7 @@ export const useOrganizationsController = (
     setSuppressedFallbackIds(new Set());
     setFallbackNotice(null);
 
-    if (trackedAccountId !== null && accountId !== null) {
+    if (trackedAccountId !== null) {
       setChosenId(null);
     }
   }
@@ -354,6 +366,12 @@ export const useOrganizationsController = (
       keepForThisTab(activeId);
     }
   }, [activeId]);
+
+  useEffect(() => {
+    if (fallbackNotice !== null && activeId !== undefined) {
+      replaceRememberedIfMatching(fallbackNotice.previousId, activeId);
+    }
+  }, [activeId, fallbackNotice]);
 
   const { refetch } = query;
 

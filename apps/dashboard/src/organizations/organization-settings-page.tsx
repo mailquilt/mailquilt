@@ -636,8 +636,8 @@ export const OrganizationSettingsPage = ({
         />
         <div className="mt-6" ref={tabsContainerRef}>
           <Tabs
-            indicatorClassName="mq-tabs-indicator max-lg:hidden"
-            listClassName="gap-2.5 sm:gap-3 lg:gap-3.5 max-lg:h-auto max-lg:flex-wrap max-lg:overflow-x-visible max-lg:overflow-y-visible max-lg:gap-x-1.5 max-lg:gap-y-1.5 max-lg:pb-3"
+            indicatorClassName="mq-tabs-indicator max-xl:hidden"
+            listClassName="gap-2.5 sm:gap-3 xl:gap-3.5 max-xl:h-auto max-xl:flex-wrap max-xl:overflow-x-visible max-xl:overflow-y-visible max-xl:gap-x-1.5 max-xl:gap-y-1.5 max-xl:pb-3"
             onValueChange={(value) => {
               if (isOrganizationSettingsTab(value, availableTabs)) {
                 selectTab(value);
@@ -645,7 +645,7 @@ export const OrganizationSettingsPage = ({
             }}
             tabs={availableTabs.map((tab) => ({
               className:
-                "px-1.5 text-sm max-lg:min-h-9 max-lg:rounded-md max-lg:px-2.5 max-lg:py-1.5 max-lg:aria-selected:bg-kumo-tint max-lg:aria-selected:text-kumo-strong max-lg:aria-selected:ring-1 max-lg:aria-selected:ring-kumo-line",
+                "px-1.5 text-sm max-xl:min-h-9 max-xl:rounded-md max-xl:px-2.5 max-xl:py-1.5 max-xl:aria-selected:bg-kumo-tint max-xl:aria-selected:text-kumo-strong max-xl:aria-selected:ring-1 max-xl:aria-selected:ring-kumo-line",
               label: tab.label,
               render: (props) => (
                 <button

@@ -396,9 +396,9 @@ describe("Organization settings", () => {
     const billingTab = screen.getByRole("tab", { name: "Billing" });
 
     expect({
-      flexWrap: tablist.className.includes("max-lg:flex-wrap"),
-      heightAuto: tablist.className.includes("max-lg:h-auto"),
-      overflowVisible: tablist.className.includes("max-lg:overflow-x-visible"),
+      flexWrap: tablist.className.includes("max-xl:flex-wrap"),
+      heightAuto: tablist.className.includes("max-xl:h-auto"),
+      overflowVisible: tablist.className.includes("max-xl:overflow-x-visible"),
       billingTabVisible: Boolean(billingTab),
     }).toStrictEqual({
       flexWrap: true,

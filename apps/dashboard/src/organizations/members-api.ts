@@ -9,12 +9,16 @@ import type {
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Effect, Redacted } from "effect";
+import { useContext } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
 import { refreshSession } from "../auth/auth-client.ts";
 import { useAccount } from "../layout/session-gates.tsx";
-import { organizationsQueryKey } from "./organizations.tsx";
+import {
+  OrganizationsContext,
+  organizationsQueryKey,
+} from "./organizations.tsx";
 
 const isSignedInMember = (
   members: readonly Member[] | undefined,
@@ -83,6 +87,7 @@ export const useUpdateMemberRole = (organizationId: OrganizationId) => {
 
 export const useRemoveMember = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
+  const organizationsState = useContext(OrganizationsContext);
   const account = useAccount();
 
   return useMutation({
@@ -104,8 +109,27 @@ export const useRemoveMember = (organizationId: OrganizationId) => {
       });
 
       if (affectsSelf) {
+        organizationsState?.suppressFallback(organizationId);
+
+        const orgQueryKey = organizationsQueryKey(account.id);
+
+        const currentList =
+          queryClient.getQueryData<readonly Organization[]>(orgQueryKey) ?? [];
+
+        if (organizationsState?.active?.id === organizationId) {
+          const next = currentList.find(
+            (organization) => organization.id !== organizationId
+          );
+
+          if (next) {
+            organizationsState.choose(next.id);
+          } else {
+            organizationsState.clearChoice();
+          }
+        }
+
         void queryClient.invalidateQueries({
-          queryKey: organizationsQueryKey(account.id),
+          queryKey: orgQueryKey,
         });
       }
     },

@@ -3,6 +3,8 @@ import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
+import { OrganizationSettingsPage } from "../organizations/organization-settings-page.tsx";
+import { useOrganizations } from "../organizations/organizations.tsx";
 import {
   ACME,
   BOLT,
@@ -12,6 +14,14 @@ import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { AppShell } from "./app-shell.tsx";
 import { SignedInApp } from "./signed-in-app.tsx";
+
+const MembersSettings = () => {
+  const { active } = useOrganizations();
+
+  return active === null ? null : (
+    <OrganizationSettingsPage activeTab="members" organization={active} />
+  );
+};
 
 const SESSION = {
   session: { expiresAt: "2026-12-01T00:00:00.000Z", id: "s", userId: "u" },
@@ -634,6 +644,124 @@ describe("app shell", () => {
       screen.getByText("Acme Newsletter is no longer available.")
     ).toBeDefined();
     await expect.poll(() => router.state.location.pathname).toBe("/lists");
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  it("updates stale localStorage on fallback so a fresh tab does not repeat the fallback toast", async () => {
+    const staleId = "org_01h455vb4pex5vsknk084sn999";
+    localStorage.setItem("mailquilt.organization", staleId);
+    sessionStorage.setItem("mailquilt.organization", staleId);
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    await expect(
+      screen.findByText("Switched to Bolt Weekly", {}, { timeout: 3000 })
+    ).resolves.toBeDefined();
+    await expect
+      .poll(() => localStorage.getItem("mailquilt.organization"))
+      .toBe(BOLT.id);
+
+    cleanup();
+    sessionStorage.clear();
+
+    renderShell({ initialEntries: ["/"] });
+
+    await expect(
+      screen.findByRole(
+        "button",
+        { name: /^Organization: Bolt Weekly/u },
+        { timeout: 3000 }
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Switched to Bolt Weekly")).toBeNull();
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  it("suppresses the fallback toast and updates localStorage when leaving the active organization", async () => {
+    let organizations = [ACME, BOLT];
+
+    localStorage.setItem("mailquilt.organization", ACME.id);
+    sessionStorage.setItem("mailquilt.organization", ACME.id);
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.get(`*/api/organizations/${ACME.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02q",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+          {
+            createdAt: "2026-12-02T10:00:00.000Z",
+            email: "grace@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02r",
+            name: "Grace Hopper",
+            role: "owner",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            email: "ada@example.com",
+            id: "mem_01h455vb4pex5vsknk084sn02s",
+            name: "Ada Lovelace",
+            role: "owner",
+          },
+        ])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      ),
+      http.delete(
+        `*/api/organizations/${ACME.id}/members/mem_01h455vb4pex5vsknk084sn02q`,
+        () => {
+          organizations = [BOLT];
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      ),
+      ...quietOrganization
+    );
+
+    renderInAppRouter(
+      <SignedInApp>
+        <AppShell>
+          <MembersSettings />
+        </AppShell>
+      </SignedInApp>,
+      { initialEntries: ["/settings"] }
+    );
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Leave organization" })
+    );
+
+    await expect(
+      screen.findByText(`Left ${ACME.name}`, {}, { timeout: 3000 })
+    ).resolves.toBeDefined();
+    await expect
+      .poll(() => localStorage.getItem("mailquilt.organization"))
+      .toBe(BOLT.id);
+    expect(screen.queryByText(/is no longer available\./u)).toBeNull();
     sessionStorage.clear();
     localStorage.clear();
   });
