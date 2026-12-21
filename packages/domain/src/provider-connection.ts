@@ -292,6 +292,7 @@ export const SesAccount = Schema.Struct({
   configurationSetName: Schema.NullOr(SesConfigurationSetName),
   region: SesRegion,
   roleArn: Schema.NullOr(AwsRoleArn),
+  snsConfirmedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
 
 /**

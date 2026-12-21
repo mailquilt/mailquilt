@@ -500,6 +500,8 @@ export type {
   StoredNewProviderConnection,
 } from "./provider-connections.ts";
 
+export type { SesAccountInput } from "./ses-provider.ts";
+
 export {
   SesSetupConfig,
   SesSetupConfigFromEnv,

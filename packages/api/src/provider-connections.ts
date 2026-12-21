@@ -31,7 +31,7 @@ import {
   updateProviderConnection,
   verifySmtpBounceMailbox,
 } from "@repo/core";
-import type { SesAccount } from "@repo/domain";
+import type { SesAccountInput } from "@repo/core";
 import {
   MAILGUN_WEBHOOK_SETUP_LIMIT,
   MailgunNotificationsUrl,
@@ -77,7 +77,7 @@ const normalizeSesAccount = (
     configurationSetName: ses.configurationSetName ?? null,
     region: ses.region,
     roleArn: ses.authMode === "iam-role" ? ses.roleArn : null,
-  }) satisfies typeof SesAccount.Type;
+  }) satisfies SesAccountInput;
 
 /** An Organization's Provider Connections, for its members (ADR 0007). */
 export const ProviderConnectionsHandlers = HttpApiBuilder.group(

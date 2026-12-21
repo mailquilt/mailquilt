@@ -460,7 +460,10 @@ const domainFact = (
       {canManage ? (
         <Link
           className={`${FACT_LINK} w-fit`}
-          search={{ domain: domainOf(campaign.from.email) }}
+          search={{
+            domain: domainOf(campaign.from.email),
+            returnToCampaign: campaign.id,
+          }}
           to="/domains/new"
         >
           Add {domainOf(campaign.from.email)}
@@ -477,6 +480,7 @@ const domainFact = (
       <Link
         className={`${FACT_LINK} w-fit`}
         params={{ sendingDomainId: domain.id }}
+        search={{ returnToCampaign: campaign.id }}
         to="/domains/$sendingDomainId"
       >
         {domain.domain}
@@ -1087,9 +1091,11 @@ const fixElsewhere = (
   canManage: boolean,
   organization: Organization
 ) => {
+  const returnQuery = `returnToCampaign=${encodeURIComponent(campaign.id)}`;
+
   if (problem === "address") {
     return canManage
-      ? { href: "/settings", label: "Add postal address" }
+      ? { href: `/settings?${returnQuery}`, label: "Add postal address" }
       : undefined;
   }
 
@@ -1101,13 +1107,16 @@ const fixElsewhere = (
     const name = domainOf(campaign.from.email);
 
     return {
-      href: `/domains/new?domain=${encodeURIComponent(name)}`,
+      href: `/domains/new?domain=${encodeURIComponent(name)}&${returnQuery}`,
       label: `Add ${name}`,
     };
   }
 
   if (problem === "domain-held" && domain !== undefined) {
-    return { href: `/domains/${domain.id}`, label: "See its DNS records" };
+    return {
+      href: `/domains/${domain.id}?${returnQuery}`,
+      label: "See its DNS records",
+    };
   }
 
   if (problem === "tracking-domain") {
@@ -1116,7 +1125,7 @@ const fixElsewhere = (
     }
 
     return {
-      href: "/settings/tracking-domain",
+      href: `/settings/tracking-domain?${returnQuery}`,
       label:
         organization.trackingDomain === null
           ? "Set up tracking domain"

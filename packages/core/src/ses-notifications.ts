@@ -156,6 +156,7 @@ export const receiveSesNotification = (
   Effect.gen(function* receiveNotification() {
     const notifications = yield* SesNotifications;
     const feedback = yield* DeliveryFeedback;
+    const connections = yield* ProviderConnections;
     const setupSessions = yield* ProviderSetupSessions;
     const now = yield* DateTime.now;
 
@@ -208,6 +209,12 @@ export const receiveSesNotification = (
               .pipe(inOrganizationOf(target), Effect.ignore)
           )
         );
+
+      if (hasActiveConnection) {
+        yield* connections
+          .markSesSnsConfirmed(target.providerConnectionId, now)
+          .pipe(inOrganizationOf(target));
+      }
 
       if (Option.isSome(activeSetupSession)) {
         yield* setupSessions

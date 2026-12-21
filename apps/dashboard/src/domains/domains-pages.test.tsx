@@ -1,4 +1,8 @@
-import { Organization, SendingDomainIdSchema } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  Organization,
+  SendingDomainIdSchema,
+} from "@repo/domain";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -39,6 +43,7 @@ const SES = {
     configurationSetName: null,
     region: "eu-west-1",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 };
 
@@ -72,6 +77,12 @@ const SwitchableAddDomain = () => {
       <AddDomainPage domain={domain} organization={organization} />
     </>
   );
+};
+
+const preventDownloadNavigation = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement && event.target.download) {
+    event.preventDefault();
+  }
 };
 
 describe("Sending Domains in the dashboard", () => {
@@ -328,7 +339,7 @@ describe("Sending Domains in the dashboard", () => {
     ).resolves.toBeDefined();
     expect(copyButton.dataset.copied).toBe("");
     await expect(navigator.clipboard.readText()).resolves.toBe(
-      "v=DMARC1; p=quarantine"
+      "v=DMARC1; p=none"
     );
   });
 
@@ -1123,6 +1134,8 @@ describe("Sending Domains in the dashboard", () => {
 
     const createObjectURL = vi.spyOn(URL, "createObjectURL");
 
+    document.addEventListener("click", preventDownloadNavigation);
+
     try {
       server.use(
         organizations,
@@ -1170,7 +1183,126 @@ describe("Sending Domains in the dashboard", () => {
         target: "_blank",
       });
     } finally {
+      document.removeEventListener("click", preventDownloadNavigation);
       createObjectURL.mockRestore();
     }
+  });
+
+  it("defaults DMARC to p=none with an optional rua note and switches to p=quarantine", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+    renderDomain();
+
+    await screen.findByText("Monitor only (recommended safe start)");
+    expect(document.body.textContent).toContain("v=DMARC1; p=none");
+    expect(document.body.textContent).toContain(
+      "rua=mailto:dmarc@acme.example"
+    );
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: /Quarantine failing mail/u })
+    );
+
+    const copyButton = screen.getByRole("button", {
+      name: "Copy the DMARC record value",
+    });
+
+    fireEvent.click(copyButton);
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      "v=DMARC1; p=quarantine"
+    );
+  });
+
+  it("edits a domain's DKIM selectors and return path and re-checks DNS on save", async () => {
+    const saved: unknown[] = [];
+    let checkCalls = 0;
+
+    const updatedDomain = {
+      ...ACME_DOMAIN_HELD,
+      check: null,
+      dkimSelectors: ["new1"] as const,
+      returnPath: "bounces.acme.example",
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.put(`${DOMAINS}/:sendingDomainId`, async ({ request }) => {
+        saved.push(await request.json());
+
+        return HttpResponse.json(updatedDomain);
+      }),
+      http.post(CHECK, () => {
+        checkCalls += 1;
+
+        return HttpResponse.json({
+          ...updatedDomain,
+          check: ACME_DOMAIN.check,
+        });
+      })
+    );
+
+    renderDomain();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `More for ${ACME_DOMAIN_HELD.domain}`,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit domain" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.change(within(dialog).getByLabelText("Selector 1"), {
+      target: { value: "new1" },
+    });
+    fireEvent.change(
+      within(dialog).getByLabelText("Return path domain (optional)"),
+      { target: { value: "bounces.acme.example" } }
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText(`Updated ${ACME_DOMAIN_HELD.domain}`);
+    expect(saved).toStrictEqual([
+      {
+        dkimSelectors: ["new1"],
+        returnPath: "bounces.acme.example",
+      },
+    ]);
+    expect(checkCalls).toBe(1);
+  });
+
+  it("links back to the campaign when returnToCampaign is set", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={organization}
+        returnToCampaign={CampaignIdSchema.make(
+          "cmp_01h455vb4pex5vsknk084sn02q"
+        )}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN.id)}
+      />
+    );
+
+    const backLink = await screen.findByRole("link", {
+      name: "Back to campaign",
+    });
+
+    expect(backLink.getAttribute("href")).toBe(
+      "/campaigns/cmp_01h455vb4pex5vsknk084sn02q"
+    );
   });
 });

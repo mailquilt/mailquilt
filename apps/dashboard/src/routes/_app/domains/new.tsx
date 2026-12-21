@@ -17,8 +17,8 @@ const AddDomain = () => {
   const { active } = useOrganizations();
   const navigate = Route.useNavigate();
 
-  // WARNING: a prefilled domain came from one Organization's draft; switching clears it synchronously.
-  const { domain } = useOrganizationScopedSearch({
+  // WARNING: a prefilled domain and return campaign came from one Organization's draft; switching clears them synchronously.
+  const { domain, returnToCampaign } = useOrganizationScopedSearch({
     navigate,
     organizationId: active?.id,
     sanitize: clearSearch,
@@ -35,7 +35,12 @@ const AddDomain = () => {
   }
 
   return (
-    <AddDomainPage domain={domain} key={active.id} organization={active} />
+    <AddDomainPage
+      domain={domain}
+      key={active.id}
+      organization={active}
+      returnToCampaign={returnToCampaign}
+    />
   );
 };
 

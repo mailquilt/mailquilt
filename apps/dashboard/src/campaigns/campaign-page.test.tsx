@@ -259,14 +259,14 @@ describe("one campaign's page", () => {
       [],
       "Add acme.example before sending",
       "Add acme.example",
-      "/domains/new?domain=acme.example",
+      `/domains/new?domain=acme.example&returnToCampaign=${DRAFT.id}`,
     ],
     [
       "failed its last DNS check",
       [ACME_DOMAIN_HELD],
       "acme.example can’t send yet",
       "See its DNS records",
-      `/domains/${ACME_DOMAIN_HELD.id}`,
+      `/domains/${ACME_DOMAIN_HELD.id}?returnToCampaign=${DRAFT.id}`,
     ],
   ])(
     "says so before sending, and links to the fix, when its domain %s",
@@ -597,7 +597,7 @@ describe("one campaign's page", () => {
       screen
         .getByRole("link", { name: "Add postal address" })
         .getAttribute("href")
-    ).toBe("/settings");
+    ).toBe(`/settings?returnToCampaign=${DRAFT.id}`);
     await expect.poll(() => previewCalls).toBe(1);
     expect(
       screen.getByTitle("Preview of the email").getAttribute("srcdoc")
@@ -812,7 +812,7 @@ describe("one campaign's page", () => {
       screen
         .getByRole("link", { name: "Set up tracking domain" })
         .getAttribute("href")
-    ).toBe("/settings/tracking-domain");
+    ).toBe(`/settings/tracking-domain?returnToCampaign=${DRAFT.id}`);
     expect([
       screen.queryByRole("button", { name: "Send now" }),
       screen.queryByRole("button", { name: "Schedule" }),
@@ -996,11 +996,11 @@ describe("one campaign's page", () => {
 
     expect({ missedState, refusedState }).toStrictEqual({
       missedState: {
-        actionHref: "/settings/tracking-domain",
+        actionHref: `/settings/tracking-domain?returnToCampaign=${DRAFT.id}`,
         verificationGuidance: true,
       },
       refusedState: {
-        actionHref: "/settings/tracking-domain",
+        actionHref: `/settings/tracking-domain?returnToCampaign=${DRAFT.id}`,
         verificationGuidance: true,
       },
     });

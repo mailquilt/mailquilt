@@ -467,7 +467,7 @@ describe("scheduling a campaign", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "acme.example" }).getAttribute("href")
-    ).toBe(`/domains/${ACME_DOMAIN_HELD.id}`);
+    ).toBe(`/domains/${ACME_DOMAIN_HELD.id}?returnToCampaign=${DRAFT.id}`);
   });
 
   it("says a campaign someone else scheduled is scheduled, not already sending", async () => {

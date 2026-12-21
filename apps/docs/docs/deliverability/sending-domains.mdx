@@ -47,7 +47,7 @@ If you connected [Amazon SES](/providers/amazon-ses) and picked a discovered dom
        - **SMTP providers:** `CNAME` or `TXT` value supplied by your SMTP provider (or published automatically when Cloudflare Email Sending is enabled on that zone)
     2. **DMARC (`_dmarc.<domain>`)**
        - Type: `TXT`
-       - Suggested value: `v=DMARC1; p=quarantine`
+       - Suggested value: `v=DMARC1; p=none` (start here to monitor safely, then tighten to `p=quarantine` or `p=reject` once verified)
        - If you send email from other services on the same domain (such as Google Workspace or Microsoft 365), make sure those services sign with DKIM before tightening `p=none` to `p=quarantine` or `p=reject`.
     3. **SPF and optional Return Path MX**
        - **Without a custom return path:** publish a single `v=spf1` `TXT` record on your Sending Domain (for Amazon SES: `v=spf1 include:amazonses.com ~all`). If an SPF record already exists on that domain, merge `include:…` into it—never create two SPF TXT records.

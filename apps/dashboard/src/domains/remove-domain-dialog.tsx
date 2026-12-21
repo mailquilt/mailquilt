@@ -3,7 +3,7 @@ import type { Organization, SendingDomain } from "@repo/domain";
 import { useId } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { DotsThreeIcon, TrashIcon } from "../icons/icons.tsx";
+import { DotsThreeIcon, PencilSimpleIcon, TrashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useRemoveSendingDomain } from "./domains-api.ts";
@@ -95,15 +95,17 @@ export const RemoveDomainDialog = ({
   );
 };
 
-/** A domain's ⋯ menu, with Remove domain: on its row in Domains and on its page. */
+/** A domain's ⋯ menu, with Edit domain and Remove domain: on its row in Domains and on its page. */
 export const DomainMenu = ({
   bordered = false,
   domain,
+  onEdit,
   onRemove,
   triggerRef,
 }: {
   bordered?: boolean;
   domain: SendingDomain;
+  onEdit?: () => void;
   onRemove: () => void;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
@@ -123,6 +125,14 @@ export const DomainMenu = ({
       <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
+      {onEdit === undefined ? null : (
+        <>
+          <DropdownMenu.Item icon={PencilSimpleIcon} onClick={onEdit}>
+            Edit domain
+          </DropdownMenu.Item>
+          <DropdownMenu.Separator />
+        </>
+      )}
       <DropdownMenu.Item icon={TrashIcon} onClick={onRemove} variant="danger">
         Remove domain
       </DropdownMenu.Item>

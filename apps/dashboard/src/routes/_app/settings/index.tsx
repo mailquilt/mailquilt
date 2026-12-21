@@ -1,4 +1,4 @@
-import { SecurityEventIdSchema } from "@repo/domain";
+import { CampaignIdSchema, SecurityEventIdSchema } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
@@ -35,6 +35,7 @@ const SettingsSearch = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
   checkout: Schema.optionalKey(droppedIfInvalid(CheckoutStatusSchema)),
+  returnToCampaign: Schema.optionalKey(droppedIfInvalid(CampaignIdSchema)),
   tab: Schema.optionalKey(droppedIfInvalid(SettingsTabSchema)),
 });
 
@@ -43,6 +44,11 @@ type SettingsSearchValue = typeof SettingsSearch.Type;
 const decodeSettingsSearch = Schema.decodeUnknownSync(SettingsSearch);
 
 const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
+  const returnPart =
+    decoded.returnToCampaign === undefined
+      ? {}
+      : { returnToCampaign: decoded.returnToCampaign };
+
   let normalized: SettingsSearchValue;
 
   if (decoded.tab === "billing") {
@@ -55,8 +61,12 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
       tab: "security",
       ...oneCursor(decoded),
     };
+  } else if (decoded.tab === undefined) {
+    normalized = returnPart;
+  } else if (decoded.tab === "general") {
+    normalized = { ...returnPart, tab: "general" };
   } else {
-    normalized = decoded.tab === undefined ? {} : { tab: decoded.tab };
+    normalized = { tab: decoded.tab };
   }
 
   return normalized;
@@ -166,6 +176,8 @@ const Settings = () => {
     );
   }
 
+  const { returnToCampaign } = search;
+
   return (
     <OrganizationSettingsPage
       activeTab={activeTab}
@@ -181,12 +193,25 @@ const Settings = () => {
         });
       }}
       onTabChange={(tab) => {
+        const nextSearch: SettingsSearchValue =
+          tab === "general" ? {} : { tab };
+
+        if (returnToCampaign !== undefined && tab === "general") {
+          void navigate({
+            search: { returnToCampaign },
+            to: "/settings",
+          });
+
+          return;
+        }
+
         void navigate({
-          search: tab === "general" ? {} : { tab },
+          search: nextSearch,
           to: "/settings",
         });
       }}
       organization={active}
+      returnToCampaign={returnToCampaign}
       securityFilter={search.tab === "security" ? oneCursor(search) : {}}
       trackingCnameTarget={instanceStatus.data?.trackingCnameTarget}
     />

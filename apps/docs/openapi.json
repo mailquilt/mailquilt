@@ -15748,6 +15748,10 @@
                   "apiToken": {
                     "type": "string"
                   },
+                  "dmarcPolicy": {
+                    "type": "string",
+                    "enum": ["none", "quarantine"]
+                  },
                   "mode": {
                     "type": "string",
                     "enum": ["preview", "apply"]
@@ -27389,13 +27393,24 @@
                     "type": "null"
                   }
                 ]
+              },
+              "snsConfirmedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "authMode",
               "configurationSetName",
               "region",
-              "roleArn"
+              "roleArn",
+              "snsConfirmedAt"
             ],
             "additionalProperties": false
           }

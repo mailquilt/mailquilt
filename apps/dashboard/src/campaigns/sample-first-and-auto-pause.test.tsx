@@ -94,6 +94,7 @@ const SES_CONNECTION = {
     configurationSetName: "mailquilt-feedback",
     region: "us-east-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
+    snsConfirmedAt: null,
   },
 };
 

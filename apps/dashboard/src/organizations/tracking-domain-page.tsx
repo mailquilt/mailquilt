@@ -1,5 +1,5 @@
-import { Banner, Button } from "@cloudflare/kumo";
-import type { Organization } from "@repo/domain";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
+import type { CampaignId, Organization } from "@repo/domain";
 import { DnsLookupFailed, DomainName } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { DateTime, Schema } from "effect";
@@ -26,7 +26,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { useDialog } from "../layout/action-dialog.tsx";
+import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -40,6 +40,7 @@ import {
 import { hasOrgRole } from "./roles.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
 import { TrackingDomainCloudflareDialog } from "./tracking-domain-cloudflare-dialog.tsx";
+import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 
 const CRUMBS = [{ href: "/settings", label: "Settings" }] as const;
 
@@ -489,9 +490,9 @@ const useTrackingDomainPolling = ({
 
 const VerifiedTrackingDomainCard = ({
   actions,
-  clearError,
   cnameTarget,
   headingRef,
+  hosted,
   lastCheck,
   memberNotice,
   now,
@@ -499,9 +500,9 @@ const VerifiedTrackingDomainCard = ({
   verifyError,
 }: {
   readonly actions?: React.ReactNode;
-  readonly clearError?: Error | null;
   readonly cnameTarget: string | null;
   readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
+  readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
   readonly memberNotice?: boolean;
   readonly now: DateTime.Utc;
@@ -544,13 +545,7 @@ const VerifiedTrackingDomainCard = ({
                 className="size-2 rounded-full bg-(--mq-ok)"
               />
             </span>
-            <span className="min-w-0">
-              HTTPS is ready for{" "}
-              <span className="mq-inline-mono">
-                <Breakable value={trackingDomain} />
-              </span>
-              .
-            </span>
+            <span className="min-w-0">{verifiedHttpsCopy(hosted)}</span>
           </p>
           {cnameTarget === null && checkedSummary === null ? null : (
             <p className="text-sm text-kumo-subtle">
@@ -582,14 +577,6 @@ const VerifiedTrackingDomainCard = ({
           />
         )}
 
-        {clearError === undefined || clearError === null ? null : (
-          <Banner
-            role="alert"
-            title={saveErrorMessage(clearError, "clear")}
-            variant="error"
-          />
-        )}
-
         {actions === undefined ? null : (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline pt-4">
             {actions}
@@ -610,12 +597,14 @@ const VerifiedTrackingDomainCard = ({
 
 const MemberTrackingDomainView = ({
   cnameTarget,
+  hosted,
   lastCheck,
   now,
   trackingDomain,
   verified,
 }: {
   readonly cnameTarget: string | null;
+  readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
   readonly now: DateTime.Utc;
   readonly trackingDomain: string | null;
@@ -641,6 +630,7 @@ const MemberTrackingDomainView = ({
     return (
       <VerifiedTrackingDomainCard
         cnameTarget={cnameTarget}
+        hosted={hosted}
         lastCheck={lastCheck}
         memberNotice
         now={now}
@@ -725,11 +715,12 @@ const UnverifiedTrackingDomainSteps = ({
   canManage,
   changeDomainButtonRef,
   checking,
-  clearError,
+  clearButtonRef,
   clearing,
   cloudflareButtonRef,
   cnameTarget,
   firstCheckRunning,
+  hosted,
   lastCheck,
   now,
   onChangeDomain,
@@ -744,11 +735,12 @@ const UnverifiedTrackingDomainSteps = ({
   readonly canManage: boolean;
   readonly changeDomainButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly checking: boolean;
-  readonly clearError: Error | null;
+  readonly clearButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly clearing: boolean;
   readonly cloudflareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly cnameTarget: string | null;
   readonly firstCheckRunning: boolean;
+  readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
   readonly now: DateTime.Utc;
   readonly onChangeDomain: () => void;
@@ -798,25 +790,18 @@ const UnverifiedTrackingDomainSteps = ({
               >
                 Change domain
               </Button>
-              <BusyButton
-                busy={clearing}
-                busyLabel="Clearing…"
+              <Button
+                disabled={clearing}
                 onClick={onClearDomain}
+                ref={clearButtonRef}
                 size="sm"
                 type="button"
                 variant="ghost"
               >
                 Clear domain
-              </BusyButton>
+              </Button>
             </div>
           </div>
-          {clearError === null ? null : (
-            <Banner
-              role="alert"
-              title={saveErrorMessage(clearError, "clear")}
-              variant="error"
-            />
-          )}
         </StepItem>
 
         <StepItem
@@ -828,11 +813,14 @@ const UnverifiedTrackingDomainSteps = ({
         >
           <p className="text-sm text-pretty text-kumo-subtle">
             Add this CNAME record at your DNS host so Mailquilt can route
-            tracked links and provision HTTPS for{" "}
+            tracked links for{" "}
             <span className="mq-inline-mono">
               <Breakable value={trackingDomain} />
             </span>
-            .
+            .{" "}
+            {hosted
+              ? "HTTPS certificates issue on first request after the CNAME record verifies."
+              : "Configure TLS in your reverse proxy for HTTPS after the CNAME record verifies."}
           </p>
 
           <VerifyStatusBanner
@@ -903,6 +891,7 @@ const headerDescriptionFor = ({
   checking,
   editing,
   firstCheckRunning,
+  hosted,
   lastCheck,
   now,
   trackingDomain,
@@ -912,6 +901,7 @@ const headerDescriptionFor = ({
   readonly checking: boolean;
   readonly editing: boolean;
   readonly firstCheckRunning: boolean;
+  readonly hosted: boolean;
   readonly lastCheck: Organization["trackingDomainLastCheck"];
   readonly now: DateTime.Utc;
   readonly trackingDomain: string | null;
@@ -922,7 +912,7 @@ const headerDescriptionFor = ({
   }
 
   if (verified) {
-    return `Verified. HTTPS is ready for ${trackingDomain}.`;
+    return verifiedHttpsCopy(hosted);
   }
 
   return checkedLineFor({
@@ -935,10 +925,10 @@ const headerDescriptionFor = ({
   });
 };
 
-const verifyToastFor = (updated: Organization) => {
+const verifyToastFor = (updated: Organization, hosted: boolean) => {
   if (updated.trackingDomainVerifiedAt !== null) {
     return {
-      description: `HTTPS is ready for ${updated.trackingDomain}.`,
+      description: verifiedHttpsCopy(hosted),
       title: "Tracking domain verified",
     };
   }
@@ -1090,6 +1080,57 @@ const saveActionState = (
   saving: update.isPending && action === "save",
 });
 
+const ClearTrackingDomainDialog = ({
+  busy,
+  domain,
+  error,
+  finalFocus,
+  formId,
+  onConfirm,
+  onExited,
+  onOpenChange,
+  open,
+}: {
+  readonly busy: boolean;
+  readonly domain: string | null;
+  readonly error: Error | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly formId: string;
+  readonly onConfirm: () => void;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+}) => (
+  <ActionDialog
+    actionLabel="Clear domain"
+    busy={busy}
+    description={`Clearing removes ${domain ?? "this tracking domain"} and falls back to the default tracking host. Previously sent links remain valid only if the old DNS record stays in place.`}
+    destructive
+    finalFocus={finalFocus}
+    formId={formId}
+    onExited={onExited}
+    onOpenChange={onOpenChange}
+    open={open}
+    title="Clear tracking domain?"
+  >
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm();
+      }}
+    >
+      {error === null ? null : (
+        <Banner
+          role="alert"
+          title={saveErrorMessage(error, "clear")}
+          variant="error"
+        />
+      )}
+    </form>
+  </ActionDialog>
+);
+
 /**
  * Dedicated `/settings/tracking-domain` guided setup page (Direction A + B
  * Hybrid): two-step `StepBlock` flow for choosing a tracking hostname and
@@ -1099,19 +1140,29 @@ const saveActionState = (
  */
 export const TrackingDomainPage = ({
   organization,
+  returnToCampaign,
 }: {
   readonly organization: Organization;
+  readonly returnToCampaign?: CampaignId;
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
   const instanceStatus = useInstanceStatus();
+  const hosted = instanceStatus.data?.hosted === true;
   const update = useUpdateTrackingDomain(organization.id);
   const verify = useVerifyTrackingDomain(organization.id);
   const toasts = useConfirmationToast();
   const cloudflareDialog = useDialog();
+  const clearDialog = useDialog();
+  const clearFormId = useId();
+  const clearButtonRef = useRef<HTMLButtonElement>(null);
   const cloudflareButtonRef = useRef<HTMLButtonElement>(null);
   const now = useNow();
   const [editing, setEditing] = useState(false);
   const [saveAction, setSaveAction] = useState<"clear" | "save">("save");
+
+  const [clearDialogDomain, setClearDialogDomain] = useState<string | null>(
+    null
+  );
 
   const { trackingDomain } = organization;
 
@@ -1147,7 +1198,7 @@ export const TrackingDomainPage = ({
 
     runVerify(undefined, {
       onSuccess: (updated) => {
-        toasts.add(verifyToastFor(updated));
+        toasts.add(verifyToastFor(updated, hosted));
       },
     });
   };
@@ -1200,12 +1251,28 @@ export const TrackingDomainPage = ({
     setSaveAction("clear");
     update.mutate(null, {
       onSuccess: () => {
+        clearDialog.handleOpenChange(false);
         focus.requestFocus("input");
         setEditing(false);
         verify.reset();
         toasts.add({ title: "Cleared the tracking domain" });
       },
     });
+  };
+
+  const handleClearDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      update.reset();
+    }
+
+    clearDialog.handleOpenChange(nextOpen);
+  };
+
+  const openClearDialog = () => {
+    setClearDialogDomain(trackingDomain);
+    setSaveAction("clear");
+    update.reset();
+    clearDialog.setOpen(true);
   };
 
   const handleStartEditing = () => {
@@ -1237,6 +1304,7 @@ export const TrackingDomainPage = ({
     checking,
     editing,
     firstCheckRunning,
+    hosted,
     lastCheck,
     now,
     trackingDomain,
@@ -1299,7 +1367,7 @@ export const TrackingDomainPage = ({
             >
               <p className="text-sm text-pretty text-kumo-subtle">
                 After you save a hostname, Mailquilt gives you the CNAME record
-                to add at your DNS host and verifies HTTPS automatically.
+                to add at your DNS host and checks the CNAME record.
               </p>
             </StepItem>
           </ol>
@@ -1333,22 +1401,22 @@ export const TrackingDomainPage = ({
                 >
                   Change domain
                 </Button>
-                <BusyButton
-                  busy={clearing}
-                  busyLabel="Clearing…"
-                  onClick={handleClearDomain}
+                <Button
+                  disabled={clearing}
+                  onClick={openClearDialog}
+                  ref={clearButtonRef}
                   size="sm"
                   type="button"
                   variant="ghost"
                 >
                   Clear domain
-                </BusyButton>
+                </Button>
               </div>
             </>
           }
-          clearError={clearError}
           cnameTarget={cnameTarget}
           headingRef={focus.verifiedHeadingRef}
+          hosted={hosted}
           lastCheck={lastCheck}
           now={now}
           trackingDomain={trackingDomain}
@@ -1362,16 +1430,17 @@ export const TrackingDomainPage = ({
         canManage={canManage}
         changeDomainButtonRef={focus.changeDomainButtonRef}
         checking={checking}
-        clearError={clearError}
+        clearButtonRef={clearButtonRef}
         clearing={clearing}
         cloudflareButtonRef={cloudflareButtonRef}
         cnameTarget={cnameTarget}
         firstCheckRunning={firstCheckRunning}
+        hosted={hosted}
         lastCheck={lastCheck}
         now={now}
         onChangeDomain={handleStartEditing}
         onCheckNow={checkNowWithToast}
-        onClearDomain={handleClearDomain}
+        onClearDomain={openClearDialog}
         onOpenCloudflare={() => cloudflareDialog.setOpen(true)}
         step2HeadingRef={focus.step2HeadingRef}
         trackingDomain={trackingDomain}
@@ -1385,6 +1454,16 @@ export const TrackingDomainPage = ({
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
+          actions={
+            returnToCampaign === undefined ? undefined : (
+              <LinkButton
+                href={`/campaigns/${returnToCampaign}`}
+                variant={verified ? "primary" : "secondary"}
+              >
+                Back to campaign
+              </LinkButton>
+            )
+          }
           crumbs={CRUMBS}
           description={
             <>
@@ -1411,6 +1490,7 @@ export const TrackingDomainPage = ({
         ) : (
           <MemberTrackingDomainView
             cnameTarget={cnameTarget}
+            hosted={hosted}
             lastCheck={lastCheck}
             now={now}
             trackingDomain={trackingDomain}
@@ -1419,9 +1499,27 @@ export const TrackingDomainPage = ({
         )}
       </div>
 
+      {canManage ? (
+        <ClearTrackingDomainDialog
+          busy={clearing}
+          domain={clearDialogDomain ?? trackingDomain}
+          error={clearError}
+          finalFocus={
+            trackingDomain === null ? focus.domainInputRef : clearButtonRef
+          }
+          formId={clearFormId}
+          key={clearDialog.key}
+          onConfirm={handleClearDomain}
+          onExited={clearDialog.handleExited}
+          onOpenChange={handleClearDialogOpenChange}
+          open={clearDialog.open}
+        />
+      ) : null}
+
       {trackingDomain === null || !canManage ? null : (
         <TrackingDomainCloudflareDialog
           finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
+          hosted={hosted}
           key={cloudflareDialog.key}
           onExited={cloudflareDialog.handleExited}
           onOpenChange={cloudflareDialog.handleOpenChange}

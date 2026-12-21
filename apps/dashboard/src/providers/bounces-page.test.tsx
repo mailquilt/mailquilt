@@ -31,6 +31,7 @@ const SES = {
     configurationSetName: null,
     region: "eu-west-1",
     roleArn: null,
+    snsConfirmedAt: null,
   },
 };
 
@@ -1343,5 +1344,36 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       rel: "noopener noreferrer",
       target: "_blank",
     });
+  });
+
+  it("shows confirmed SNS status and collapses manual setup steps when snsConfirmedAt is persisted", async () => {
+    const confirmedSes = {
+      ...SES,
+      ses: {
+        ...SES.ses,
+        configurationSetName: "mailquilt-feedback",
+        snsConfirmedAt: "2026-12-20T14:30:00.000Z",
+      },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([confirmedSes])),
+      http.get(ADDRESS_URL, () => HttpResponse.json({ url: ADDRESS }))
+    );
+
+    renderBounces(confirmedSes.id);
+
+    await screen.findByText(/SNS bounce and complaint routing confirmed/u);
+    const details = document.querySelector("details");
+
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBeFalsy();
+    expect(details?.querySelector("summary")?.textContent).toBe(
+      "Manual setup steps"
+    );
+    expect(document.body.textContent).not.toContain(
+      "If you used 1-click AWS CloudFormation setup"
+    );
   });
 });

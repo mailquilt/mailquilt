@@ -1,5 +1,7 @@
+import { CampaignIdSchema } from "@repo/domain";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import { server } from "../test-setup.ts";
@@ -246,11 +248,123 @@ describe("Organization settings", () => {
 
     expect(within(region).getByText("Verified")).toBeDefined();
     expect(region.textContent).toContain(
-      "HTTPS is ready for track.fernhillcoffee.com."
+      "CNAME verified — configure TLS in your reverse proxy for HTTPS."
     );
+    expect(region.textContent).not.toContain("HTTPS is ready for");
     expect(
       within(region).getByRole("link", { name: "Manage" }).getAttribute("href")
     ).toBe("/settings/tracking-domain");
+  });
+
+  it("shows hosted HTTPS issuance copy when the tracking domain is verified or awaiting CNAME", async () => {
+    const verified = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare",
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: ["track.mailquilt.test"],
+        problem: null,
+        status: "verified",
+      },
+      trackingDomainVerifiedAt: "2026-12-19T12:00:00.000Z",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([verified]))
+    );
+    renderWithOrganizations(<Page hosted />);
+
+    const region = await screen.findByRole("region", {
+      name: "Tracking domain",
+    });
+
+    expect(region.textContent).toContain(
+      "CNAME verified — HTTPS certificates issue on first request."
+    );
+  });
+
+  it("tells self-hosted installs to configure TLS in a reverse proxy when awaiting CNAME", async () => {
+    const unverified = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: null,
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([unverified]))
+    );
+    renderWithOrganizations(
+      <Page trackingCnameTarget="track.mailquilt.test" />
+    );
+
+    const region = await screen.findByRole("region", {
+      name: "Tracking domain",
+    });
+
+    expect(region.textContent).toContain(
+      "configure TLS in your reverse proxy for HTTPS."
+    );
+    expect(region.textContent).not.toContain("enable HTTPS");
+  });
+
+  it("shows the Back to campaign banner inside the settings column only on the General tab", async () => {
+    const campaignId = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02q");
+
+    const StatefulPage = () => {
+      const { active } = useOrganizations();
+      const [tab, setTab] = useState<"general" | "members">("general");
+
+      return active === null ? null : (
+        <OrganizationSettingsPage
+          activeTab={tab}
+          onTabChange={(next) => {
+            if (next === "general" || next === "members") {
+              setTab(next);
+            }
+          }}
+          organization={active}
+          returnToCampaign={campaignId}
+        />
+      );
+    };
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          allowSignUp: true,
+          hosted: false,
+          setupComplete: true,
+          systemMailerConfigured: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json({ members: [], total: 0 })
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<StatefulPage />);
+
+    const backLink = await screen.findByRole("link", {
+      name: "Back to campaign",
+    });
+
+    expect(backLink.getAttribute("href")).toBe(`/campaigns/${campaignId}`);
+    expect(backLink.closest(".mq-capped")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Members" }));
+    await screen.findByRole("tabpanel");
+
+    expect(screen.queryByRole("link", { name: "Back to campaign" })).toBeNull();
   });
 
   it("shows read-only tracking domain status for members and maps RateLimited on postal address", async () => {
