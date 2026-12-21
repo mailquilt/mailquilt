@@ -16,11 +16,17 @@ import {
   CAMPAIGNS,
   DRAFT,
   ORGANIZATION,
+  POSTMARK,
   ready,
   SENT,
 } from "./test-campaigns.ts";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
+
+const memberOrganization = Schema.decodeUnknownSync(Organization)({
+  ...ACME,
+  role: "member",
+});
 
 const REPORT = `${CAMPAIGN}/report`;
 const PREVIEW = `${CAMPAIGN}/preview`;
@@ -113,14 +119,426 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     await expect(
       within(report).findByText("delivered (2,590 of 2,604 sent)")
     ).resolves.toBeDefined();
+    expect({
+      hasCouldntBeSent: within(report).queryByText("Couldn’t be sent") !== null,
+      text: report.textContent ?? "",
+    }).toMatchObject({
+      hasCouldntBeSent: false,
+      text: expect.stringContaining(
+        "9 hard, 5 soft. Auto-pause limit: 5% hard bounces"
+      ),
+    });
     expect(report.textContent).toContain("99.5%");
     expect(report.textContent).toContain(
       "Totals are kept after raw events expire"
     );
-    expect(report.textContent).toContain("9 hard, 5 soft");
     expect(report.textContent).toContain(
       "Inflated by Apple Mail Privacy Protection pre-fetches"
     );
+  });
+
+  it("shows Couldn’t be sent for tracked campaigns with failed recipients and avoids double-counting sync bounces", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: false,
+          trackOpens: false,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 5,
+          clicked: 0,
+          complained: 0,
+          delivered: 98,
+          failed: 4,
+          feedbackTracked: true,
+          hardBounced: 4,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 100,
+          softBounced: 1,
+          unsubscribed: 2,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(report).findByText(
+        "delivered (98 of 100 sent, 4 couldn’t be sent)"
+      )
+    ).resolves.toBeDefined();
+    expect(within(report).getByText("Couldn’t be sent")).toBeDefined();
+    expect(
+      within(report).getByText(
+        "Rejected or unreachable before the mail server accepted them"
+      )
+    ).toBeDefined();
+    expect(report.textContent).toContain("4.9%");
+    expect(report.textContent).toContain("3.8%");
+  });
+
+  it("renders cleanly without NaN when sent is 0 and failed is greater than 0", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: false,
+          trackOpens: false,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 0,
+          failed: 5,
+          feedbackTracked: false,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 0,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(report).findByText("accepted by SMTP (5 couldn’t be sent)")
+    ).resolves.toBeDefined();
+    expect({
+      hasNaN: (report.textContent ?? "").includes("NaN"),
+      hasRate: (report.textContent ?? "").includes("100.0%"),
+      untrackedSegStyle:
+        document
+          .querySelector(".mq-report-seg-bounced")
+          ?.getAttribute("style") ?? "",
+    }).toStrictEqual({
+      hasNaN: false,
+      hasRate: true,
+      untrackedSegStyle: "--mq-share: 100%;",
+    });
+    cleanup();
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          trackClicks: false,
+          trackOpens: false,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 0,
+          failed: 5,
+          feedbackTracked: true,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 0,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const trackedReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(trackedReport).findByText(
+        "delivered (0 of 0 sent, 5 couldn’t be sent)"
+      )
+    ).resolves.toBeDefined();
+    expect({
+      hasNaN: (trackedReport.textContent ?? "").includes("NaN"),
+      trackedSegStyle:
+        document.querySelector(".mq-report-seg-other")?.getAttribute("style") ??
+        "",
+    }).toStrictEqual({
+      hasNaN: false,
+      trackedSegStyle: "--mq-share: 100%;",
+    });
+  });
+
+  it.each([
+    {
+      connection: {
+        ...POSTMARK,
+        bounceMailbox: {
+          consecutiveFailures: 0,
+          createdAt: "2026-11-22T09:00:00.000Z",
+          folder: "INBOX",
+          host: "imap.example.com",
+          lastError: null,
+          lastPolledAt: null,
+          nextPollAt: null,
+          port: 993,
+          returnPath: null,
+          security: "tls",
+          updatedAt: "2026-11-22T09:00:00.000Z",
+          useVerp: false,
+        },
+        name: "SMTP IMAP",
+      },
+      label: "bounceMailbox",
+    },
+    {
+      connection: {
+        ...POSTMARK,
+        name: "SMTP Webhook",
+        webhookConfigured: true,
+      },
+      label: "webhookConfigured",
+    },
+  ])(
+    "hides Set up bounce tracking when the SMTP connection now has $label configured",
+    async ({ connection }) => {
+      server.use(
+        ...ready({ connections: [connection] }),
+        http.get(CAMPAIGN, () =>
+          HttpResponse.json({
+            ...SENT,
+            providerConnectionId: connection.id,
+          })
+        ),
+        http.get(REPORT, () =>
+          HttpResponse.json({
+            bounced: 2,
+            clicked: 0,
+            complained: 0,
+            delivered: 98,
+            failed: 2,
+            feedbackTracked: false,
+            hardBounced: 2,
+            links: [],
+            opened: 0,
+            opensInflatedByPrivacyProtection: false,
+            sent: 98,
+            softBounced: 0,
+            unsubscribed: 0,
+          })
+        )
+      );
+
+      renderCampaignPage();
+
+      const report = await screen.findByRole("region", {
+        name: "Campaign report",
+      });
+
+      await expect(
+        within(report).findByText(
+          `Immediate SMTP rejections and unsubscribes were recorded, along with opens and clicks when enabled. ${connection.name} now has bounce tracking configured, so future sends will track delayed bounces and complaints.`
+        )
+      ).resolves.toBeDefined();
+      expect(
+        within(report).queryByRole("link", {
+          name: "Set up bounce tracking",
+        })
+      ).toBeNull();
+    }
+  );
+
+  it("renders raw accepted counts and an admin setup link when feedback was not tracked on SMTP", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: POSTMARK.id,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 3,
+          clicked: 120,
+          complained: 0,
+          delivered: 1196,
+          failed: 4,
+          feedbackTracked: false,
+          hardBounced: 3,
+          links: [],
+          opened: 400,
+          opensInflatedByPrivacyProtection: false,
+          sent: 1196,
+          softBounced: 0,
+          unsubscribed: 6,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(report).findByText("accepted by SMTP (4 couldn’t be sent)")
+    ).resolves.toBeDefined();
+
+    const setupLink = within(report).getByRole("link", {
+      name: "Set up bounce tracking",
+    });
+
+    expect({
+      hasAcceptedRow: within(report).queryByText("Accepted by SMTP") !== null,
+      hasComplainedRow: within(report).queryByText("Complained") !== null,
+      hasDeliveredRow: within(report).queryByText("Delivered") !== null,
+      hasNoticeHeading:
+        within(report).queryByText(
+          "Delayed bounces and spam complaints weren’t tracked for this campaign"
+        ) !== null,
+      hasSyncBounceDetail:
+        within(report).queryByText(
+          "Includes 3 bounces rejected at send time"
+        ) !== null,
+      setupHref: setupLink.getAttribute("href"),
+    }).toStrictEqual({
+      hasAcceptedRow: true,
+      hasComplainedRow: false,
+      hasDeliveredRow: false,
+      hasNoticeHeading: true,
+      hasSyncBounceDetail: true,
+      setupHref: `/providers/${POSTMARK.id}/bounces`,
+    });
+    expect(report.textContent).toContain("99.7%");
+    expect(report.textContent).toContain("0.3%");
+  });
+
+  it("hides the setup link for non-admin members and deleted connections on untracked SMTP reports", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: POSTMARK.id,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 1,
+          clicked: 0,
+          complained: 0,
+          delivered: 100,
+          failed: 1,
+          feedbackTracked: false,
+          hardBounced: 1,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 100,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaignPage(memberOrganization);
+
+    const memberReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(memberReport).findByText("Includes 1 bounce rejected at send time")
+    ).resolves.toBeDefined();
+    expect(
+      within(memberReport).getByText(
+        /Ask an organization admin or owner to set up bounce tracking on Postmark for future sends\./u
+      )
+    ).toBeDefined();
+    expect(
+      within(memberReport).queryByRole("link", {
+        name: "Set up bounce tracking",
+      })
+    ).toBeNull();
+
+    cleanup();
+
+    server.use(
+      ...ready({ connections: [] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...SENT,
+          providerConnectionId: null,
+        })
+      ),
+      http.get(REPORT, () =>
+        HttpResponse.json({
+          bounced: 0,
+          clicked: 0,
+          complained: 0,
+          delivered: 50,
+          failed: 0,
+          feedbackTracked: false,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: false,
+          sent: 50,
+          softBounced: 0,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaignPage();
+
+    const deletedReport = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    await expect(
+      within(deletedReport).findByText("accepted by SMTP")
+    ).resolves.toBeDefined();
+    expect({
+      hasCouldntBeSent:
+        within(deletedReport).queryByText("Couldn’t be sent") !== null,
+      hasDeletedCopy:
+        within(deletedReport).queryByText(
+          /Connect a bounce mailbox or feedback webhook on your SMTP provider/u
+        ) !== null,
+      hasSetupLink:
+        within(deletedReport).queryByRole("link", {
+          name: "Set up bounce tracking",
+        }) !== null,
+    }).toStrictEqual({
+      hasCouldntBeSent: false,
+      hasDeletedCopy: true,
+      hasSetupLink: false,
+    });
   });
 
   it("shows the tracking-off empty state without fake engagement zeros when tracking was disabled", async () => {

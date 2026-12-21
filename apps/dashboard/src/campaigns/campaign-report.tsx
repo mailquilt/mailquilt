@@ -1,16 +1,18 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
-import { Button } from "@cloudflare/kumo";
+import { Button, LinkButton } from "@cloudflare/kumo";
 import {
   exceedsComplaintRateLimit,
   exceedsHardBounceRateLimit,
   formatComplaintRate,
   formatHardBounceRate,
+  isFeedbackCapableConnection,
 } from "@repo/domain";
 import type {
   Campaign,
   CampaignLinkClick,
   CampaignReport,
   OrganizationId,
+  ProviderConnection,
 } from "@repo/domain";
 import { useLayoutEffect, useRef } from "react";
 
@@ -25,6 +27,25 @@ const MAX_JOINED_TAIL_LENGTH = 8;
 
 const pct = (part: number, total: number) =>
   total === 0 ? "0%" : `${((part / total) * ONE_HUNDRED).toFixed(1)}%`;
+
+/**
+ * Computes the hard-bounce rate denominator matching server guardrail checks:
+ * accepted sends plus synchronous SMTP bounces (`sent + syncBounced`). Falls
+ * back to `fallbackSent` when no campaign report has loaded yet.
+ */
+export const bounceDenominatorOf = (
+  report: CampaignReport | undefined,
+  fallbackSent: number
+) => {
+  if (report === undefined) {
+    return fallbackSent;
+  }
+
+  const asyncBounced = Math.max(0, report.sent - report.delivered);
+  const syncBounced = Math.max(0, report.bounced - asyncBounced);
+
+  return report.sent + syncBounced;
+};
 
 type BlockTone = "danger" | "grey" | "ink" | "pale" | "slot";
 
@@ -54,18 +75,46 @@ const StatusBlock = ({ tone }: { tone: BlockTone }) => {
 };
 
 const ProportionalBar = ({ report }: { report: CampaignReport }) => {
-  if (report.sent === 0) {
+  const attempted = report.sent + report.failed;
+
+  if (attempted === 0) {
     return <div aria-hidden="true" className="mq-report-bar" />;
   }
 
-  const otherCount = Math.max(
-    0,
-    report.sent - report.delivered - report.bounced
-  );
+  if (!report.feedbackTracked) {
+    const sentPct = (report.sent / attempted) * ONE_HUNDRED;
+    const failedPct = (report.failed / attempted) * ONE_HUNDRED;
 
-  const deliveredPct = (report.delivered / report.sent) * ONE_HUNDRED;
-  const bouncedPct = (report.bounced / report.sent) * ONE_HUNDRED;
-  const otherPct = (otherCount / report.sent) * ONE_HUNDRED;
+    // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
+    const sentShare = { "--mq-share": `${sentPct}%` } as React.CSSProperties;
+
+    // SAFETY: as above.
+    const failedShare = {
+      "--mq-share": `${failedPct}%`,
+    } as React.CSSProperties;
+
+    return (
+      <div aria-hidden="true" className="mq-report-bar">
+        {report.sent > 0 ? (
+          <div
+            className="mq-report-seg-delivered w-(--mq-share)"
+            style={sentShare}
+          />
+        ) : null}
+        {report.failed > 0 ? (
+          <div
+            className="mq-report-seg-bounced w-(--mq-share)"
+            style={failedShare}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  const asyncBounced = Math.max(0, report.sent - report.delivered);
+  const deliveredPct = (report.delivered / attempted) * ONE_HUNDRED;
+  const bouncedPct = (asyncBounced / attempted) * ONE_HUNDRED;
+  const failedPct = (report.failed / attempted) * ONE_HUNDRED;
 
   // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
   const deliveredShare = {
@@ -78,9 +127,7 @@ const ProportionalBar = ({ report }: { report: CampaignReport }) => {
   } as React.CSSProperties;
 
   // SAFETY: as above.
-  const otherShare = {
-    "--mq-share": `${otherPct}%`,
-  } as React.CSSProperties;
+  const failedShare = { "--mq-share": `${failedPct}%` } as React.CSSProperties;
 
   return (
     <div aria-hidden="true" className="mq-report-bar">
@@ -90,16 +137,16 @@ const ProportionalBar = ({ report }: { report: CampaignReport }) => {
           style={deliveredShare}
         />
       ) : null}
-      {report.bounced > 0 ? (
+      {asyncBounced > 0 ? (
         <div
           className="mq-report-seg-bounced w-(--mq-share)"
           style={bouncedShare}
         />
       ) : null}
-      {otherCount > 0 ? (
+      {report.failed > 0 ? (
         <div
           className="mq-report-seg-other w-(--mq-share)"
-          style={otherShare}
+          style={failedShare}
         />
       ) : null}
     </div>
@@ -415,30 +462,95 @@ const ReportLoadFailed = ({
   );
 };
 
+const UntrackedFeedbackNotice = ({
+  canManage,
+  connection,
+}: {
+  readonly canManage: boolean;
+  readonly connection: ProviderConnection | undefined;
+}) => {
+  const nowTracked =
+    connection !== undefined && isFeedbackCapableConnection(connection);
+
+  let body =
+    "Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Connect a bounce mailbox or feedback webhook on your SMTP provider so future sends track delayed bounces and complaints.";
+
+  if (nowTracked) {
+    body = `Immediate SMTP rejections and unsubscribes were recorded, along with opens and clicks when enabled. ${connection.name} now has bounce tracking configured, so future sends will track delayed bounces and complaints.`;
+  } else if (connection !== undefined && canManage) {
+    body = `Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Connect a bounce mailbox or feedback webhook on ${connection.name} so future sends track delayed bounces and complaints.`;
+  } else if (connection !== undefined) {
+    body = `Immediate SMTP rejections and unsubscribes are recorded, along with opens and clicks when enabled. Ask an organization admin or owner to set up bounce tracking on ${connection.name} for future sends.`;
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-medium text-kumo-strong">
+          Delayed bounces and spam complaints weren’t tracked for this campaign
+        </p>
+        <p className="text-sm text-kumo-subtle">{body}</p>
+      </div>
+      {canManage && connection !== undefined && !nowTracked ? (
+        <LinkButton
+          className="shrink-0 self-start sm:self-center"
+          href={`/providers/${connection.id}/bounces`}
+          size="sm"
+          variant="secondary"
+        >
+          Set up bounce tracking
+        </LinkButton>
+      ) : null}
+    </div>
+  );
+};
+
 const ReportLedger = ({
   campaign,
+  canManage,
+  connection,
   report,
 }: {
   campaign: Campaign;
+  canManage: boolean;
+  connection: ProviderConnection | undefined;
   report: CampaignReport;
 }) => {
+  const attempted = report.sent + report.failed;
+  const bounceDenominator = bounceDenominatorOf(report, report.sent);
+
   const bounceDetail =
     report.bounced > 0
-      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft · Auto-pause limit: 5% hard bounces`
+      ? `${formatCount(report.hardBounced)} hard, ${formatCount(report.softBounced)} soft. Auto-pause limit: 5% hard bounces`
       : "Auto-pause limit: 5% hard bounces";
+
+  const syncBounceDetail =
+    report.bounced > 0
+      ? `Includes ${formatCount(report.bounced)} ${report.bounced === 1 ? "bounce" : "bounces"} rejected at send time`
+      : "Rejected or unreachable before the mail server accepted them";
+
+  let heroValue = pct(report.delivered, report.sent);
+
+  let heroSubtitle =
+    report.failed > 0
+      ? `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent, ${formatCount(report.failed)} couldn’t be sent)`
+      : `delivered (${formatCount(report.delivered)} of ${formatCount(report.sent)} sent)`;
+
+  if (!report.feedbackTracked) {
+    heroValue = formatCount(report.sent);
+    heroSubtitle =
+      report.failed > 0
+        ? `accepted by SMTP (${formatCount(report.failed)} couldn’t be sent)`
+        : "accepted by SMTP";
+  }
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="mq-stat-value-lg">
-              {pct(report.delivered, report.sent)}
-            </span>
-            <span className="text-sm text-kumo-subtle">
-              delivered ({formatCount(report.delivered)} of{" "}
-              {formatCount(report.sent)} sent)
-            </span>
+            <span className="mq-stat-value-lg">{heroValue}</span>
+            <span className="text-sm text-kumo-subtle">{heroSubtitle}</span>
           </div>
           <span className="text-xs text-kumo-subtle">
             Totals are kept after raw events expire
@@ -452,32 +564,69 @@ const ReportLedger = ({
           <h2 className="pb-1 text-sm font-semibold text-kumo-strong">
             Delivery
           </h2>
-          <LedgerRow
-            label="Delivered"
-            rate={pct(report.delivered, report.sent)}
-            tone="ink"
-            value={report.delivered}
-          />
-          <LedgerRow
-            detail={bounceDetail}
-            label="Bounced"
-            rate={pct(report.bounced, report.sent)}
-            tone="danger"
-            value={report.bounced}
-          />
-          <LedgerRow
-            detail="Auto-pause limit: 0.2%"
-            label="Complained"
-            rate={pct(report.complained, report.sent)}
-            tone="pale"
-            value={report.complained}
-          />
-          <LedgerRow
-            label="Unsubscribed"
-            rate={pct(report.unsubscribed, report.sent)}
-            tone="grey"
-            value={report.unsubscribed}
-          />
+          {report.feedbackTracked ? (
+            <>
+              <LedgerRow
+                label="Delivered"
+                rate={pct(report.delivered, report.sent)}
+                tone="ink"
+                value={report.delivered}
+              />
+              <LedgerRow
+                detail={bounceDetail}
+                label="Bounced"
+                rate={pct(report.bounced, bounceDenominator)}
+                tone="danger"
+                value={report.bounced}
+              />
+              {report.failed > 0 ? (
+                <LedgerRow
+                  detail="Rejected or unreachable before the mail server accepted them"
+                  label="Couldn’t be sent"
+                  rate={pct(report.failed, attempted)}
+                  tone="grey"
+                  value={report.failed}
+                />
+              ) : null}
+              <LedgerRow
+                detail="Auto-pause limit: 0.2%"
+                label="Complained"
+                rate={pct(report.complained, report.sent)}
+                tone="pale"
+                value={report.complained}
+              />
+              <LedgerRow
+                label="Unsubscribed"
+                rate={pct(report.unsubscribed, report.sent)}
+                tone="grey"
+                value={report.unsubscribed}
+              />
+            </>
+          ) : (
+            <>
+              <LedgerRow
+                label="Accepted by SMTP"
+                rate={pct(report.sent, attempted)}
+                tone="ink"
+                value={report.sent}
+              />
+              {report.failed > 0 ? (
+                <LedgerRow
+                  detail={syncBounceDetail}
+                  label="Couldn’t be sent"
+                  rate={pct(report.failed, attempted)}
+                  tone="danger"
+                  value={report.failed}
+                />
+              ) : null}
+              <LedgerRow
+                label="Unsubscribed"
+                rate={pct(report.unsubscribed, report.sent)}
+                tone="grey"
+                value={report.unsubscribed}
+              />
+            </>
+          )}
         </div>
 
         <div className="flex flex-col gap-1">
@@ -530,6 +679,13 @@ const ReportLedger = ({
         </div>
       </div>
 
+      {report.feedbackTracked ? null : (
+        <UntrackedFeedbackNotice
+          canManage={canManage}
+          connection={connection}
+        />
+      )}
+
       {campaign.trackClicks ? <LinkClicksLedger links={report.links} /> : null}
     </div>
   );
@@ -543,9 +699,13 @@ const ReportLedger = ({
  */
 export const CampaignReportSection = ({
   campaign,
+  canManage = false,
+  connection,
   organizationId,
 }: {
   campaign: Campaign;
+  canManage?: boolean;
+  connection?: ProviderConnection;
   organizationId: OrganizationId;
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
@@ -580,7 +740,14 @@ export const CampaignReportSection = ({
       />
     );
   } else {
-    body = <ReportLedger campaign={campaign} report={report.data} />;
+    body = (
+      <ReportLedger
+        campaign={campaign}
+        canManage={canManage}
+        connection={connection}
+        report={report.data}
+      />
+    );
   }
 
   return (
@@ -608,6 +775,7 @@ export const CampaignHealthStrip = ({
   readonly report: CampaignReport | undefined;
 }) => {
   const sent = report?.sent ?? campaign.recipients.sent;
+  const bounceDenominator = bounceDenominatorOf(report, sent);
   const delivered = report?.delivered ?? Math.max(0, sent);
   const hardBounced = report?.hardBounced ?? 0;
   const complained = report?.complained ?? 0;
@@ -615,7 +783,7 @@ export const CampaignHealthStrip = ({
   const hardBounceDanger =
     campaign.pauseReason === "hard-bounce-rate" ||
     (campaign.pauseReason === "sample-failed" &&
-      exceedsHardBounceRateLimit(hardBounced, sent));
+      exceedsHardBounceRateLimit(hardBounced, bounceDenominator));
 
   const complaintDanger =
     campaign.pauseReason === "complaint-rate" ||
@@ -644,7 +812,8 @@ export const CampaignHealthStrip = ({
         <span
           className={`text-sm font-semibold tabular-nums ${hardBounceDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
         >
-          {formatCount(hardBounced)} ({formatHardBounceRate(hardBounced, sent)})
+          {formatCount(hardBounced)} (
+          {formatHardBounceRate(hardBounced, bounceDenominator)})
         </span>
         <span className="text-xs text-kumo-subtle">Auto-pause limit: 5%</span>
       </div>

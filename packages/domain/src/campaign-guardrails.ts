@@ -60,20 +60,6 @@ const HARD_BOUNCE_DENOMINATOR = 20;
 const ONE_HUNDRED = 100;
 
 /**
- * Whether a Provider reports asynchronous bounce and complaint feedback.
- * Sample-first sending is strictly gated to feedback-capable Providers so it
- * never offers false safety on Providers that cannot report bounces or
- * complaints.
- */
-export const isFeedbackCapableProvider = (
-  provider: "smtp" | "ses" | "mailgun" | "postmark" | "sendgrid"
-) =>
-  provider === "ses" ||
-  provider === "mailgun" ||
-  provider === "postmark" ||
-  provider === "sendgrid";
-
-/**
  * Whether a specific Provider Connection can report asynchronous bounce and
  * complaint feedback. Native API/SES connections always qualify; SMTP
  * connections qualify when either an IMAP bounce mailbox or a signed feedback

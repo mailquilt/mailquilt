@@ -169,7 +169,7 @@ describe("providers page", () => {
     ).toStrictEqual([]);
   });
 
-  it("offers the steps for bounces and complaints in an SES connection's menu only", async () => {
+  it("offers Bounces and complaints in both SES and SMTP connection menus", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK, SES]))
@@ -180,22 +180,101 @@ describe("providers page", () => {
       await screen.findByRole("button", { name: "More for SES" })
     );
 
-    const bounces = await screen.findByRole("menuitem", {
+    const sesBounces = await screen.findByRole("menuitem", {
       name: "Bounces and complaints",
     });
 
-    expect(bounces.getAttribute("href")).toBe(`/providers/${SES.id}/bounces`);
+    expect(sesBounces.getAttribute("href")).toBe(
+      `/providers/${SES.id}/bounces`
+    );
 
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",
     });
     fireEvent.click(screen.getByRole("button", { name: "More for Postmark" }));
 
-    await screen.findByRole("menuitem", { name: "Edit" });
+    const smtpBounces = await screen.findByRole("menuitem", {
+      name: "Bounces and complaints",
+    });
 
-    expect(
-      screen.queryByRole("menuitem", { name: "Bounces and complaints" })
-    ).toBeNull();
+    expect(smtpBounces.getAttribute("href")).toBe(
+      `/providers/${POSTMARK.id}/bounces`
+    );
+  });
+
+  it("shows a quiet SMTP feedback sub-line only when configured or failing", async () => {
+    const baseMailbox = {
+      consecutiveFailures: 0,
+      createdAt: "2026-12-20T09:00:00.000Z",
+      folder: "INBOX",
+      host: "imap.acme.example",
+      lastError: null,
+      lastPolledAt: null,
+      nextPollAt: null,
+      port: 993,
+      returnPath: null,
+      security: "tls",
+      updatedAt: "2026-12-20T09:00:00.000Z",
+      useVerp: false,
+    };
+
+    withConnections([
+      POSTMARK,
+      {
+        ...POSTMARK,
+        bounceMailbox: baseMailbox,
+        id: "pcn_01h455vb4pex5vsknk084sn021",
+        name: "SMTP Mailbox",
+      },
+      {
+        ...POSTMARK,
+        id: "pcn_01h455vb4pex5vsknk084sn022",
+        name: "SMTP Webhook",
+        webhookConfigured: true,
+      },
+      {
+        ...POSTMARK,
+        bounceMailbox: baseMailbox,
+        id: "pcn_01h455vb4pex5vsknk084sn023",
+        name: "SMTP Both",
+        webhookConfigured: true,
+      },
+      {
+        ...POSTMARK,
+        bounceMailbox: {
+          ...baseMailbox,
+          consecutiveFailures: 2,
+          lastError: "Auth failed",
+        },
+        id: "pcn_01h455vb4pex5vsknk084sn024",
+        name: "SMTP Failing",
+      },
+    ]);
+    renderPage();
+
+    const plainRow = await screen.findByRole("row", { name: /^Postmark/u });
+    const mailboxRow = screen.getByRole("row", { name: /^SMTP Mailbox/u });
+    const webhookRow = screen.getByRole("row", { name: /^SMTP Webhook/u });
+    const bothRow = screen.getByRole("row", { name: /^SMTP Both/u });
+    const failingRow = screen.getByRole("row", { name: /^SMTP Failing/u });
+
+    expect({
+      both: bothRow.textContent?.includes("Bounce mailbox and webhook"),
+      failing: failingRow.textContent?.includes("Bounce mailbox check failing"),
+      mailbox: mailboxRow.textContent?.includes("Bounce mailbox"),
+      plainHasBadge: plainRow.textContent?.includes("Default"),
+      plainHasMailbox: plainRow.textContent?.includes("Bounce mailbox"),
+      plainHasWebhook: plainRow.textContent?.includes("Feedback webhook"),
+      webhook: webhookRow.textContent?.includes("Feedback webhook"),
+    }).toStrictEqual({
+      both: true,
+      failing: true,
+      mailbox: true,
+      plainHasBadge: false,
+      plainHasMailbox: false,
+      plainHasWebhook: false,
+      webhook: true,
+    });
   });
 
   it("makes another connection the default for new Campaigns from its menu", async () => {

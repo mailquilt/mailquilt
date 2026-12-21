@@ -9,6 +9,7 @@ import { DateTime } from "effect";
 import { useEffect, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
+import { bounceDenominatorOf } from "./campaign-report.tsx";
 
 const MINUTE_MS = 60_000;
 const TICK_MS = 30_000;
@@ -89,6 +90,7 @@ const sampleMetrics = (
 ) => {
   const waiting = campaign.sampleEvaluateAt !== null;
   const sent = report?.sent ?? campaign.recipients.sent;
+  const bounceDenominator = bounceDenominatorOf(report, sent);
   const sampleSent = Math.min(sent, sampleSize);
   const remaining = Math.max(0, campaign.recipients.total - sampleSize);
   const complained = report?.complained ?? 0;
@@ -109,6 +111,7 @@ const sampleMetrics = (
       : evaluateCountdown(campaign.sampleEvaluateAt, nowMs);
 
   return {
+    bounceDenominator,
     complained,
     hardBounced,
     headerSub,
@@ -207,7 +210,7 @@ export const SampleFirstCard = ({
             />
             <SampleStepBox
               active={metrics.waiting}
-              detail={`${formatComplaintRate(metrics.complained, metrics.sent)} complaints, ${formatHardBounceRate(metrics.hardBounced, metrics.sent)} hard bounces`}
+              detail={`${formatComplaintRate(metrics.complained, metrics.sent)} complaints, ${formatHardBounceRate(metrics.hardBounced, metrics.bounceDenominator)} hard bounces`}
               label={metrics.waiting ? "Step 2: Waiting" : "Step 2: Next"}
               title="30-minute health check"
               tone={metrics.waiting ? "warn" : "muted"}

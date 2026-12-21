@@ -121,7 +121,6 @@ export {
   formatHardBounceRate,
   isAutoPauseReason,
   isFeedbackCapableConnection,
-  isFeedbackCapableProvider,
   SAMPLE_FIRST_MAX_SIZE,
   SAMPLE_FIRST_MIN_RECIPIENTS,
   SAMPLE_FIRST_MIN_SIZE,

@@ -136,7 +136,7 @@ export const DoneLine = ({ children }: { children: React.ReactNode }) => (
     <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
       <span className="mq-done-block" />
     </span>
-    <span>{children}</span>
+    <span className="min-w-0">{children}</span>
   </span>
 );
 

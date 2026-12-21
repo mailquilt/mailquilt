@@ -10,7 +10,6 @@ import {
   formatHardBounceRate,
   isAutoPauseReason,
   isFeedbackCapableConnection,
-  isFeedbackCapableProvider,
 } from "./campaign-guardrails.ts";
 
 describe("campaign deliverability guardrails", () => {
@@ -23,14 +22,6 @@ describe("campaign deliverability guardrails", () => {
     assert.strictEqual(computeSampleSize(4800), 240);
     assert.strictEqual(computeSampleSize(20_000), 1000);
     assert.strictEqual(computeSampleSize(50_000), 1000);
-  });
-
-  it("gates feedback capability to feedback-capable providers", () => {
-    assert.isTrue(isFeedbackCapableProvider("ses"));
-    assert.isTrue(isFeedbackCapableProvider("mailgun"));
-    assert.isTrue(isFeedbackCapableProvider("postmark"));
-    assert.isTrue(isFeedbackCapableProvider("sendgrid"));
-    assert.isFalse(isFeedbackCapableProvider("smtp"));
   });
 
   it("gates feedback capability per connection including SMTP bounce mailbox and webhook", () => {

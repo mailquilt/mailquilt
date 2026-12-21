@@ -27,10 +27,28 @@ Mailquilt never operates shared sending infrastructure. Every Organization conne
     dedicated ECDSA-signed Event Webhooks.
   </Card>
   <Card title="SMTP" href="/providers/smtp" icon="mail">
-    One-click presets for Postmark, Mailgun, Resend, Brevo, SendGrid, Cloudflare
-    Email, and Microsoft 365, plus any custom SMTP relay.
+    One-click presets for hosted relays plus any self-hosted MTA. Tracks opens,
+    clicks, unsubscribes, and immediate `5xx` bounces out of the box, with
+    optional IMAP bounce polling or signed feedback webhooks.
   </Card>
 </CardGroup>
+
+## Capability comparison
+
+| Provider | Setup | Delayed bounces & complaints | Sample-first & Auto-pause |
+| --- | --- | --- | --- |
+| **Amazon SES** | 1-click CloudFormation or IAM key | Amazon SNS webhook | Yes |
+| **Mailgun** | API key + domain discovery | HMAC-SHA256 webhook | Yes |
+| **Postmark** | Server/Account token + stream discovery | Secret-header webhook (`X-Mailquilt-Webhook-Secret`) | Yes |
+| **SendGrid** | API key + domain discovery | ECDSA-signed Event Webhook | Yes |
+| **SMTP** | Host, port, encryption, optional login | Immediate `5xx` out of the box; async bounces & complaints via IMAP mailbox polling or signed `POST /api/webhooks/smtp` | Sync 5xx auto-pause; Sample-first and async Auto-pause with IMAP mailbox or feedback webhook |
+
+<Callout type="tip" title="Using a hosted SMTP relay?">
+  Hosted relays (Amazon SES, Mailgun, Postmark, and SendGrid) rewrite
+  `Return-Path` to their own bounce domains, so IMAP bounce polling cannot catch
+  their bounces. Use their native Provider Connection above for real-time
+  webhooks and 1-click setup.
+</Callout>
 
 ## Provider Connections vs. System Mailer
 

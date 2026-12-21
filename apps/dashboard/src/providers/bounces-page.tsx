@@ -60,8 +60,10 @@ import {
   useSaveSendGridPublicKey,
   useSendGridNotificationsUrl,
   useSesNotificationsUrl,
+  useSmtpNotificationsUrl,
 } from "./providers-api.ts";
 import { SES_REGIONS } from "./ses-regions.ts";
+import { SmtpBouncesSection } from "./smtp-bounces-section.tsx";
 
 const BODY = "text-base text-pretty text-(--mq-body)";
 
@@ -268,7 +270,8 @@ const NotificationsAddress = ({
     | ReturnType<typeof useSesNotificationsUrl>
     | ReturnType<typeof useMailgunNotificationsUrl>
     | ReturnType<typeof usePostmarkNotificationsUrl>
-    | ReturnType<typeof useSendGridNotificationsUrl>;
+    | ReturnType<typeof useSendGridNotificationsUrl>
+    | ReturnType<typeof useSmtpNotificationsUrl>;
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
@@ -1103,7 +1106,7 @@ const SendGridBounces = ({
 };
 
 const BOUNCES_HEADER_DESCRIPTION: Record<
-  Exclude<ProviderConnection["provider"], "smtp">,
+  ProviderConnection["provider"],
   string
 > = {
   mailgun:
@@ -1113,17 +1116,14 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
   sendgrid:
     "Mailquilt verifies SendGrid Event Webhooks with ECDSA P-256 so addresses that bounce or complain stop getting Campaigns.",
   ses: "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.",
+  smtp: "Immediate SMTP rejections are already recorded. Add a bounce mailbox or feedback webhook so delayed bounces and spam complaints suppress addresses and enable sample-first sending.",
 };
 
 const bouncesHeaderDescription = (
   connection: ProviderConnection | undefined,
   canManage: boolean
 ) => {
-  if (
-    connection === undefined ||
-    !canManage ||
-    connection.provider === "smtp"
-  ) {
+  if (connection === undefined || !canManage) {
     return "How bounce and complaint notifications reach Mailquilt.";
   }
 
@@ -1173,6 +1173,7 @@ const BouncesBody = ({
   postmarkAddress,
   sendGridAddress,
   sesAddress,
+  smtpAddress,
 }: {
   canManage: boolean;
   connection: ProviderConnection | undefined;
@@ -1182,6 +1183,7 @@ const BouncesBody = ({
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
   sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
   sesAddress: ReturnType<typeof useSesNotificationsUrl>;
+  smtpAddress: ReturnType<typeof useSmtpNotificationsUrl>;
 }) => {
   if (connections.data === undefined) {
     return (
@@ -1204,15 +1206,6 @@ const BouncesBody = ({
     );
   }
 
-  if (connection.provider === "smtp") {
-    return (
-      <NotHere
-        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Postmark, and SendGrid.`}
-        title="This page is for Amazon SES, Mailgun, Postmark, and SendGrid connections"
-      />
-    );
-  }
-
   if (!canManage) {
     return (
       <NotHere
@@ -1223,6 +1216,17 @@ const BouncesBody = ({
   }
 
   const providerBounces = () => {
+    if (connection.provider === "smtp") {
+      return (
+        <SmtpBouncesSection
+          address={<NotificationsAddress address={smtpAddress} />}
+          connection={connection}
+          key={connection.id}
+          organization={organization}
+        />
+      );
+    }
+
     if (connection.provider === "ses") {
       return <Steps address={sesAddress} connection={connection} />;
     }
@@ -1292,6 +1296,7 @@ const neededNotificationsUrls = (
       postmark: false,
       sendgrid: false,
       ses: false,
+      smtp: false,
     };
   }
 
@@ -1306,6 +1311,7 @@ const neededNotificationsUrls = (
       connection.provider === "sendgrid" &&
       !connection.sendgrid.webhookConfigured,
     ses: connection.provider === "ses",
+    smtp: connection.provider === "smtp",
   };
 };
 
@@ -1317,9 +1323,9 @@ const isAnyNotificationsUrlLoading = (
 ) => queries.some(([needed, query]) => needed && loadingFirstTime(query));
 
 /**
- * How to have an SES, Mailgun, Postmark, or SendGrid connection's
- * bounces and complaints reach Mailquilt. Waits for the connection and any
- * needed notifications address, and draws once.
+ * How to have an Amazon SES, Mailgun, Postmark, SendGrid, or SMTP
+ * connection's bounces and complaints reach Mailquilt. Waits for the
+ * connection and any needed notifications address, and draws once.
  */
 export const BouncesPage = ({
   organization,
@@ -1361,11 +1367,18 @@ export const BouncesPage = ({
     { enabled: needed.sendgrid }
   );
 
+  const smtpAddress = useSmtpNotificationsUrl(
+    organization.id,
+    providerConnectionId,
+    { enabled: needed.smtp }
+  );
+
   const addressLoading = isAnyNotificationsUrlLoading([
     [needed.ses, sesAddress],
     [needed.mailgun, mailgunAddress],
     [needed.postmark, postmarkAddress],
     [needed.sendgrid, sendGridAddress],
+    [needed.smtp, smtpAddress],
   ]);
 
   if (loadingFirstTime(connections) || addressLoading) {
@@ -1396,6 +1409,7 @@ export const BouncesPage = ({
           postmarkAddress={postmarkAddress}
           sendGridAddress={sendGridAddress}
           sesAddress={sesAddress}
+          smtpAddress={smtpAddress}
         />
       </div>
     </PageFrame>
