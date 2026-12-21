@@ -1,4 +1,4 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, Button, Input } from "@cloudflare/kumo";
 import {
   ExtraOrganizations,
   ExtraVolumeBlocks,
@@ -15,11 +15,10 @@ import type {
   Plan,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
-import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -37,10 +36,123 @@ import {
 } from "./billing-plans.ts";
 import { PlanChooser } from "./plan-chooser.tsx";
 
+const MAX_EXTRA_ORGANIZATIONS = 1000;
+const MAX_EXTRA_VOLUME_BLOCKS = 100;
 const AGENCY_BASE_ORGANIZATIONS = 5;
 const INCLUDED_HIGH_VOLUME_SENDS = 10_000_000;
 const EXTRA_BLOCK_SENDS = 10_000_000;
 const NON_NEGATIVE_DIGITS = /^\d+$/u;
+
+const decodeFieldIssue = Schema.decodeUnknownOption(
+  Schema.Union([Schema.String, Schema.Struct({ message: Schema.String })])
+);
+
+const firstFieldErrorMessage = (errors: readonly unknown[]) =>
+  Option.getOrUndefined(
+    Option.map(decodeFieldIssue(errors.at(0)), (issue) =>
+      Schema.is(Schema.String)(issue) ? issue : issue.message
+    )
+  );
+
+const QuantityStepperField = ({
+  busy,
+  description,
+  error,
+  inputRef,
+  label,
+  max,
+  min,
+  name,
+  onBlur,
+  onChange,
+  value,
+}: {
+  readonly busy: boolean;
+  readonly description: string;
+  readonly error: string | undefined;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly label: string;
+  readonly max: number;
+  readonly min: number;
+  readonly name: string;
+  readonly onBlur: () => void;
+  readonly onChange: (next: string) => void;
+  readonly value: string;
+}) => {
+  const inputId = useId();
+  const labelId = useId();
+  const descriptionId = useId();
+  const errorId = useId();
+  const parsed = parseNonNegativeInt(value);
+  const current = parsed ?? min;
+
+  const decreaseDisabled = busy || (parsed !== null && parsed <= min);
+  const increaseDisabled = busy || (parsed !== null && parsed >= max);
+
+  const describedBy = error ? `${descriptionId} ${errorId}` : descriptionId;
+
+  const lowerLabel = `${label.slice(0, 1).toLowerCase()}${label.slice(1)}`;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        className="text-base font-medium text-kumo-strong"
+        htmlFor={inputId}
+        id={labelId}
+      >
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <Button
+          aria-label={`Decrease ${lowerLabel}`}
+          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
+          disabled={decreaseDisabled}
+          onClick={() => {
+            onChange(String(Math.max(min, current - 1)));
+          }}
+          type="button"
+          variant="secondary"
+        >
+          −
+        </Button>
+        <Input
+          aria-describedby={describedBy}
+          aria-invalid={error ? true : undefined}
+          aria-labelledby={labelId}
+          className="min-w-0 flex-1 text-center tabular-nums max-sm:h-11 max-sm:text-lg pointer-coarse:text-lg"
+          id={inputId}
+          inputMode="numeric"
+          name={name}
+          onBlur={onBlur}
+          onChange={(event) => onChange(event.target.value)}
+          ref={inputRef}
+          required
+          value={value}
+        />
+        <Button
+          aria-label={`Increase ${lowerLabel}`}
+          className="size-10 shrink-0 justify-center px-0 text-base max-sm:size-11"
+          disabled={increaseDisabled}
+          onClick={() => {
+            onChange(String(Math.min(max, current + 1)));
+          }}
+          type="button"
+          variant="secondary"
+        >
+          +
+        </Button>
+      </div>
+      <p className="text-xs leading-snug text-kumo-subtle" id={descriptionId}>
+        {description}
+      </p>
+      {error ? (
+        <p className="text-sm text-kumo-danger" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+};
 
 const parseNonNegativeInt = (raw: string) => {
   const trimmed = raw.trim();
@@ -652,20 +764,38 @@ export const AdjustExtraOrganizationsDialog = ({
           name="count"
         >
           {(field) => (
-            <FormField
+            <QuantityStepperField
+              busy={update.isPending}
               description={
                 minExtra > 0
                   ? `You currently have ${formatCount(account.organizationCount)} organizations, so at least ${formatCount(minExtra)} extra ${minExtra === 1 ? "organization is" : "organizations are"} required.`
                   : `Currently using ${formatCount(account.organizationCount)} of ${formatCount(account.organizationLimit)} included organizations.`
               }
-              field={field}
-              inputMode="numeric"
+              error={firstFieldErrorMessage(field.state.meta.errors)}
+              inputRef={inputRef}
               label="Extra organizations"
-              ref={inputRef}
-              required
+              max={MAX_EXTRA_ORGANIZATIONS}
+              min={minExtra}
+              name={field.name}
+              onBlur={field.handleBlur}
+              onChange={field.handleChange}
+              value={field.state.value}
             />
           )}
         </form.Field>
+        {parsedCount !== null && parsedCount < minExtra ? (
+          <Banner icon={<WarningIcon />} variant="alert">
+            <p className="text-sm leading-snug text-pretty">
+              You currently have {formatCount(account.organizationCount)}{" "}
+              organizations, which exceeds the{" "}
+              {formatCount(AGENCY_BASE_ORGANIZATIONS + parsedCount)}
+              -organization limit. Keep at least {formatCount(
+                minExtra
+              )} extra{" "}
+              {minExtra === 1 ? "organization" : "organizations"}.
+            </p>
+          </Banner>
+        ) : null}
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
           <dt className="text-kumo-subtle">Total organizations</dt>
           <dd className="font-medium text-kumo-strong tabular-nums">
@@ -720,6 +850,7 @@ export const AdjustVolumeBlocksDialog = ({
   onOpenChange,
   open,
   organizationId,
+  usage = null,
 }: {
   readonly account: BillingAccount;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
@@ -727,6 +858,7 @@ export const AdjustVolumeBlocksDialog = ({
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly organizationId: OrganizationId;
+  readonly usage?: OrganizationBillingUsage | null;
 }) => {
   const update = useUpdateBillingPlan(organizationId);
   const toasts = useConfirmationToast();
@@ -793,6 +925,14 @@ export const AdjustVolumeBlocksDialog = ({
   const previewSends =
     INCLUDED_HIGH_VOLUME_SENDS + previewBlocks * EXTRA_BLOCK_SENDS;
 
+  const currentSentCount =
+    usage === null ? null : (usage.combinedSentCount ?? usage.sentCount);
+
+  const reducingBelowUsage =
+    previewBlocks < account.extraVolumeBlocks &&
+    currentSentCount !== null &&
+    currentSentCount >= previewSends;
+
   return (
     <ActionDialog
       actionLabel="Save send volume"
@@ -823,16 +963,31 @@ export const AdjustVolumeBlocksDialog = ({
           name="blocks"
         >
           {(field) => (
-            <FormField
+            <QuantityStepperField
+              busy={update.isPending}
               description="Number of additional 10M/month blocks above your included 10,000,000 allowance."
-              field={field}
-              inputMode="numeric"
+              error={firstFieldErrorMessage(field.state.meta.errors)}
+              inputRef={inputRef}
               label="Extra 10M blocks"
-              ref={inputRef}
-              required
+              max={MAX_EXTRA_VOLUME_BLOCKS}
+              min={0}
+              name={field.name}
+              onBlur={field.handleBlur}
+              onChange={field.handleChange}
+              value={field.state.value}
             />
           )}
         </form.Field>
+        {reducingBelowUsage ? (
+          <Banner icon={<WarningIcon />} variant="alert">
+            <p className="text-sm leading-snug text-pretty">
+              You’ve already sent {formatCount(currentSentCount)} emails this
+              billing period, which meets or exceeds the{" "}
+              {formatCount(previewSends)} monthly allowance. New campaigns will
+              pause until the next billing period.
+            </p>
+          </Banner>
+        ) : null}
         <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
           <dt className="text-kumo-subtle">Monthly allowance</dt>
           <dd className="font-medium text-kumo-strong tabular-nums">

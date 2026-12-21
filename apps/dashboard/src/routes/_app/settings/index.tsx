@@ -1,4 +1,8 @@
-import { CampaignIdSchema, SecurityEventIdSchema } from "@repo/domain";
+import {
+  CampaignIdSchema,
+  SecurityEventIdSchema,
+  SecurityEventKindSchema,
+} from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
@@ -35,6 +39,7 @@ const SettingsSearch = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(SecurityEventIdSchema)),
   checkout: Schema.optionalKey(droppedIfInvalid(CheckoutStatusSchema)),
+  kind: Schema.optionalKey(droppedIfInvalid(SecurityEventKindSchema)),
   returnToCampaign: Schema.optionalKey(droppedIfInvalid(CampaignIdSchema)),
   tab: Schema.optionalKey(droppedIfInvalid(SettingsTabSchema)),
 });
@@ -42,6 +47,35 @@ const SettingsSearch = Schema.Struct({
 type SettingsSearchValue = typeof SettingsSearch.Type;
 
 const decodeSettingsSearch = Schema.decodeUnknownSync(SettingsSearch);
+
+const securitySearch = (
+  kind: SettingsSearchValue["kind"],
+  cursor?: {
+    readonly after?: typeof SecurityEventIdSchema.Type;
+    readonly before?: typeof SecurityEventIdSchema.Type;
+  }
+) => {
+  const result: SettingsSearchValue = {
+    tab: "security",
+    ...cursor,
+  };
+
+  if (kind !== undefined) {
+    return { ...result, kind } satisfies SettingsSearchValue;
+  }
+
+  return result;
+};
+
+const securityFilterFromSearch = (search: SettingsSearchValue) => {
+  const cursor = oneCursor(search);
+
+  if (search.kind !== undefined) {
+    return { ...cursor, kind: search.kind };
+  }
+
+  return cursor;
+};
 
 const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
   const returnPart =
@@ -57,10 +91,7 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
         ? { checkout: "success", tab: "billing" }
         : { tab: "billing" };
   } else if (decoded.tab === "security") {
-    normalized = {
-      tab: "security",
-      ...oneCursor(decoded),
-    };
+    normalized = securitySearch(decoded.kind, oneCursor(decoded));
   } else if (decoded.tab === undefined) {
     normalized = returnPart;
   } else if (decoded.tab === "general") {
@@ -75,10 +106,15 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
 const readSettingsSearch = flow(decodeSettingsSearch, normalizeSettingsSearch);
 
 const clearOrganizationCursors = (search: SettingsSearchValue) => {
-  const cleared: SettingsSearchValue =
-    search.tab === undefined ? {} : { tab: search.tab };
+  if (search.tab === undefined) {
+    return {} satisfies SettingsSearchValue;
+  }
 
-  return cleared;
+  if (search.tab === "security") {
+    return securitySearch(search.kind);
+  }
+
+  return { tab: search.tab } satisfies SettingsSearchValue;
 };
 
 const Settings = () => {
@@ -186,9 +222,15 @@ const Settings = () => {
       onDeleted={() => {
         void navigate({ to: "/" });
       }}
+      onSecurityFilterChange={(filter) => {
+        void navigate({
+          search: securitySearch(filter.kind, oneCursor(filter)),
+          to: "/settings",
+        });
+      }}
       onSecurityPage={(cursor) => {
         void navigate({
-          search: { tab: "security", ...oneCursor(cursor) },
+          search: securitySearch(search.kind, oneCursor(cursor)),
           to: "/settings",
         });
       }}
@@ -212,7 +254,9 @@ const Settings = () => {
       }}
       organization={active}
       returnToCampaign={returnToCampaign}
-      securityFilter={search.tab === "security" ? oneCursor(search) : {}}
+      securityFilter={
+        search.tab === "security" ? securityFilterFromSearch(search) : {}
+      }
       trackingCnameTarget={instanceStatus.data?.trackingCnameTarget}
     />
   );

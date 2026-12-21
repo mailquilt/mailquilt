@@ -18,7 +18,9 @@ const sendVerificationLink = async (email: string) => {
   });
 
   if (error) {
-    throw new Error(error.message ?? LINK_NOT_SENT_MESSAGE);
+    throw new Error(error.message ?? LINK_NOT_SENT_MESSAGE, {
+      cause: error.status,
+    });
   }
 
   return email;

@@ -2064,4 +2064,58 @@ describe("Organization Billing tab", () => {
       )
     ).resolves.toBeDefined();
   });
+
+  it("shows steppers and under-usage warning when lowering extra volume blocks below current sends", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 0,
+              extraVolumeBlocks: 1,
+              highVolumeVerifiedAt: "2026-12-01T00:00:00.000Z",
+              monthlySendLimit: 20_000_000,
+              organizationCount: 1,
+              organizationLimit: 1,
+              perOrganizationMonthlySendLimit: null,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 20_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 12_500_000,
+                softBufferLimit: 22_000_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Adjust" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Extra send volume (+10M blocks)",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Decrease extra 10M blocks" })
+    );
+
+    expect(
+      within(dialog).getByText(/You’ve already sent 12,500,000 emails/u)
+    ).toBeDefined();
+  });
 });

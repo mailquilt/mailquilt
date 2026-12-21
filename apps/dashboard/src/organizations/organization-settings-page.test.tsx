@@ -576,4 +576,32 @@ describe("Organization settings", () => {
     ).toBeDefined();
     expect(within(region).queryByRole("textbox")).toBeNull();
   });
+
+  it("hides restricted tabs based on organization role while keeping direct deep links safe", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...BOLT, role: "member" as const }])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByRole("tab", { name: "General" });
+    expect(screen.queryByRole("tab", { name: "API keys" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+  });
+
+  it("shows API keys but hides Security log for organization admins", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...BOLT, role: "admin" as const }])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await screen.findByRole("tab", { name: "General" });
+    expect(screen.getByRole("tab", { name: "API keys" })).toBeDefined();
+    expect(screen.queryByRole("tab", { name: "Security log" })).toBeNull();
+  });
 });

@@ -94,9 +94,14 @@ const PageCrash = ({ error }: { error: unknown }) => (
       <PageLevelEmpty
         contents={
           <div className="flex w-full flex-col items-center">
-            <Button onClick={reload} variant="secondary">
-              Reload
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={reload} variant="secondary">
+                Reload
+              </Button>
+              <LinkButton href="/" variant="ghost">
+                Go to Mailquilt
+              </LinkButton>
+            </div>
             <ErrorDetails centred error={error} />
           </div>
         }

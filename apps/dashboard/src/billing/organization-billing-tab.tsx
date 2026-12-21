@@ -1629,6 +1629,7 @@ const ActiveOrPastDueBillingView = ({
         onOpenChange={volumeBlocksDialog.handleOpenChange}
         open={volumeBlocksDialog.open}
         organizationId={organization.id}
+        usage={usage}
       />
     </div>
   );

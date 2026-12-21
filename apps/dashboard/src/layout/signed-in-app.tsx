@@ -15,6 +15,7 @@ import {
   onSessionFetchStart,
   useRetryableSession,
 } from "../auth/auth-client.ts";
+import { clearVerificationEmail } from "../auth/check-inbox.tsx";
 import {
   clearSignInReturnPath,
   peekSignInReturnPath,
@@ -251,6 +252,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
       setLastAuthenticatedUser(queryClient, null);
       abortBootFetch();
       clearRemembered();
+      clearVerificationEmail();
       queryClient.clear();
       clearSignInReturnPath();
     } else if (sessionFailed && !sessionRetrying) {

@@ -1001,4 +1001,60 @@ describe("Instance settings", () => {
       })
       .toBeTruthy();
   });
+
+  it("searches, filters by status, and paginates organizations", async () => {
+    const orgs = Array.from({ length: 6 }, (_, index) => ({
+      createdAt: "2026-12-01T00:00:00.000Z",
+      id: `org_01h455vb4pex5vsknk084sn02${index}`,
+      name: index === 5 ? "Zephyr Suspended" : `Org ${index + 1}`,
+      postalAddress: null,
+      suspendedAt: index === 5 ? "2026-12-05T00:00:00.000Z" : null,
+      suspendedReason: index === 5 ? "Abuse review" : null,
+      trackingDomain: null,
+    }));
+
+    answerSettings({ signUp: "invite-only", systemMailer: SAVED });
+    server.use(
+      http.get("*/api/instance/organizations", () => HttpResponse.json(orgs))
+    );
+
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Organizations (6)" })
+    );
+
+    expect({
+      firstPageHasOrg1: section.queryByText("Org 1") !== null,
+      firstPageHasZephyr: section.queryByText("Zephyr Suspended") !== null,
+    }).toStrictEqual({
+      firstPageHasOrg1: true,
+      firstPageHasZephyr: false,
+    });
+
+    fireEvent.click(
+      section.getByRole("button", { name: "Next organizations page" })
+    );
+    expect(section.getByText("Zephyr Suspended")).toBeDefined();
+
+    fireEvent.change(section.getByLabelText("Search organizations"), {
+      target: { value: "Abuse review" },
+    });
+    expect({
+      countText: section.getByText("1–1 of 1 organization").textContent,
+      hasMatch: section.queryByText("Zephyr Suspended") !== null,
+    }).toStrictEqual({
+      countText: "1–1 of 1 organization",
+      hasMatch: true,
+    });
+
+    fireEvent.change(section.getByLabelText("Search organizations"), {
+      target: { value: "no-such-org" },
+    });
+    expect(
+      section.getByText("No organizations match your search or status filter.")
+    ).toBeDefined();
+    fireEvent.click(section.getByRole("button", { name: "Clear filters" }));
+    expect(section.getByText("Org 1")).toBeDefined();
+  });
 });

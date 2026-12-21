@@ -3,25 +3,45 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
-import { CheckInbox } from "../../auth/check-inbox.tsx";
+import {
+  CheckInbox,
+  readVerificationEmail,
+  rememberVerificationEmail,
+} from "../../auth/check-inbox.tsx";
 import { SignedOutOnly } from "../../layout/session-gates.tsx";
 
 const CheckYourInbox = () => {
   const { state } = useLocation();
   const navigate = useNavigate();
 
+  const [rememberedEmail, setRememberedEmail] = useState<string | undefined>(
+    () => state.verificationEmail ?? readVerificationEmail()
+  );
+
+  const email = state.verificationEmail ?? rememberedEmail;
+
+  useEffect(() => {
+    if (state.verificationEmail !== undefined) {
+      rememberVerificationEmail(state.verificationEmail);
+    }
+  }, [state.verificationEmail]);
+
   return (
     <SignedOutOnly>
       <CheckInbox
-        email={state.verificationEmail}
-        onSent={(email) =>
-          navigate({
+        email={email}
+        onSent={(sentTo) => {
+          rememberVerificationEmail(sentTo);
+          setRememberedEmail(sentTo);
+
+          return navigate({
             replace: true,
-            state: { verificationEmail: email },
+            state: { verificationEmail: sentTo },
             to: "/check-your-inbox",
-          })
-        }
+          });
+        }}
       />
     </SignedOutOnly>
   );

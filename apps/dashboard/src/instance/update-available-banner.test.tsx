@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -98,6 +99,52 @@ describe("Update available banner", () => {
     await expect
       .poll(() => screen.queryByText("Update available · v0.14.0"))
       .toBeNull();
+  });
+
+  it("waits for instance status to resolve before requesting updates", async () => {
+    let updateRequested = false;
+    const statusStarted = Effect.runSync(Deferred.make<undefined>());
+    const releaseStatus = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/instance", async () => {
+        Effect.runSync(Deferred.succeed(statusStarted, undefined));
+        await Effect.runPromise(Deferred.await(releaseStatus));
+
+        return HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        });
+      }),
+      http.get("*/api/instance/update", () => {
+        updateRequested = true;
+
+        return HttpResponse.json({
+          currentVersion: "v0.13.2",
+          latestVersion: "v0.14.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          updateAvailable: true,
+        });
+      })
+    );
+
+    renderBanner();
+    await Effect.runPromise(Deferred.await(statusStarted));
+
+    expect(updateRequested).toBeFalsy();
+    Effect.runSync(Deferred.succeed(releaseStatus, undefined));
+
+    await expect
+      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .toBeNull();
+    expect(updateRequested).toBeFalsy();
   });
 
   it("keeps a dismissed version hidden across remounts and reappears for a newer version", async () => {

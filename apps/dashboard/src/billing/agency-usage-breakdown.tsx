@@ -1,12 +1,13 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: grid, which drops table semantics in Safari, so each row and cell keeps its role explicitly. */
 import { Button, LayerCard, Table } from "@cloudflare/kumo";
 import type { AgencyOrganizationUsage } from "@repo/domain";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { CaretLeftIcon, CaretRightIcon } from "../icons/icons.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
+import { OrganizationsContext } from "../organizations/organizations.tsx";
 import { usagePercentage } from "./billing-usage.ts";
 
 const PAGE_SIZE = 5;
@@ -27,6 +28,7 @@ export const AgencyUsageBreakdownSection = ({
   const [page, setPage] = useState(0);
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerPressedRef = useRef(false);
+  const orgState = useContext(OrganizationsContext);
 
   const total = breakdown?.length ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -96,6 +98,32 @@ export const AgencyUsageBreakdownSection = ({
                 "--mq-share": barWidth,
               } as React.CSSProperties;
 
+              const canSwitch =
+                orgState !== null &&
+                orgState.active?.id !== row.organizationId &&
+                orgState.organizations.some(
+                  (org) => org.id === row.organizationId
+                );
+
+              const isCurrent = orgState?.active?.id === row.organizationId;
+
+              const orgContent = (
+                <>
+                  <OrganizationPatch
+                    className="size-4.5"
+                    organizationId={row.organizationId}
+                  />
+                  <span className="min-w-0 font-medium break-words text-kumo-strong">
+                    {row.organizationName}
+                  </span>
+                  {isCurrent ? (
+                    <span className="text-xs font-normal text-kumo-subtle">
+                      (current)
+                    </span>
+                  ) : null}
+                </>
+              );
+
               return (
                 <Table.Row key={row.organizationId} role="row">
                   <Table.Cell
@@ -103,15 +131,20 @@ export const AgencyUsageBreakdownSection = ({
                     data-col="organization"
                     role="cell"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <OrganizationPatch
-                        className="size-4.5"
-                        organizationId={row.organizationId}
-                      />
-                      <span className="min-w-0 font-medium break-words text-kumo-strong">
-                        {row.organizationName}
-                      </span>
-                    </div>
+                    {canSwitch ? (
+                      <button
+                        aria-label={`Switch to ${row.organizationName}`}
+                        className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                        onClick={() => orgState.choose(row.organizationId)}
+                        type="button"
+                      >
+                        {orgContent}
+                      </button>
+                    ) : (
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {orgContent}
+                      </div>
+                    )}
                   </Table.Cell>
                   <Table.Cell
                     className="px-4 py-3 text-right align-middle whitespace-nowrap tabular-nums"

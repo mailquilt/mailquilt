@@ -1713,4 +1713,84 @@ describe("Organization settings tabs (Direction A)", () => {
       "This organization is suspended, so invitations can’t be sent or resent. Contact your instance administrator."
     );
   });
+
+  it("separates revoked API keys into a collapsed disclosure and notes keys do not expire", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/api-keys`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            id: "key_01h455vb4pex5vsknk084sn02q",
+            lastUsedAt: null,
+            name: "Active sync",
+            prefix: "mq_live_act",
+            revokedAt: null,
+            scopes: ["contacts:read"],
+          },
+          {
+            createdAt: "2026-11-01T10:00:00.000Z",
+            id: "key_01h455vb4pex5vsknk084sn02r",
+            lastUsedAt: null,
+            name: "Old revoked key",
+            prefix: "mq_live_old",
+            revokedAt: "2026-11-15T10:00:00.000Z",
+            scopes: ["contacts:read"],
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="api-keys" />);
+
+    await expect(screen.findByText("Active sync")).resolves.toBeDefined();
+    expect(screen.getByText(/Keys do not expire until revoked/u)).toBeDefined();
+
+    const summary = screen.getByText("Revoked keys (1)");
+    const details = summary.closest("details");
+
+    expect({
+      hasDetails: details !== null,
+      initiallyOpen: details?.hasAttribute("open") ?? false,
+    }).toStrictEqual({
+      hasDetails: true,
+      initiallyOpen: false,
+    });
+    fireEvent.click(summary);
+    expect({
+      hasRevokedKey: screen.queryByText("Old revoked key") !== null,
+      openAfterClick: details?.hasAttribute("open") ?? false,
+    }).toStrictEqual({
+      hasRevokedKey: true,
+      openAfterClick: true,
+    });
+  });
+
+  it("warns on Pending invitations that resending invalidates the previous link", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(`*/api/organizations/${BOLT.id}/members`, () =>
+        HttpResponse.json([])
+      ),
+      http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T00:00:00.000Z",
+            email: "invitee@example.com",
+            expiresAt: "2026-12-08T00:00:00.000Z",
+            id: "inv_01h455vb4pex5vsknk084sn02q",
+            role: "member",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<Page initialTab="members" />);
+
+    await expect(
+      screen.findByText(
+        "Resending sends a new 7-day link and invalidates the previous link."
+      )
+    ).resolves.toBeDefined();
+  });
 });

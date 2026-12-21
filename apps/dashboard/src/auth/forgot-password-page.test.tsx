@@ -106,7 +106,7 @@ const renderForgotPassword = ({
 };
 
 describe("forgot-password page", () => {
-  it("explains that password reset isn't set up when no System Mailer is configured", async () => {
+  it("explains that password reset isn't set up when Account emails aren't configured", async () => {
     renderForgotPassword({ magicLinkEnabled: false });
 
     await expect(
@@ -114,7 +114,7 @@ describe("forgot-password page", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "This Mailquilt doesn’t have a System Mailer configured yet, so it can’t send password reset emails. Ask your instance admin for help."
+        "This Mailquilt doesn’t have Account emails configured yet, so it can’t send password reset emails. Ask your instance admin for help."
       )
     ).toBeDefined();
     expect(screen.queryByLabelText("Email")).toBeNull();
@@ -188,6 +188,39 @@ describe("forgot-password page", () => {
       "If an account exists for ada@example.com, we sent a link to reset your password. The link works for one hour."
     );
     expect(document.activeElement).toBe(statusOutput);
+    expect({
+      backHref: screen
+        .getByRole("link", { name: "Back to sign in" })
+        .getAttribute("href"),
+      resendDisabled: screen
+        .getByRole("button", { name: /^Resend reset link in \d+s$/u })
+        .hasAttribute("disabled"),
+    }).toStrictEqual({
+      backHref: "/sign-in",
+      resendDisabled: true,
+    });
+  });
+
+  it("offers an inbox deep-link for known providers on confirmation", async () => {
+    server.use(
+      http.post("*/api/auth/request-password-reset", () =>
+        HttpResponse.json({ status: true })
+      )
+    );
+
+    renderForgotPassword({ magicLinkEnabled: true });
+
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "ada@gmail.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+    const inboxLink = await screen.findByRole("link", { name: "Open Gmail" });
+
+    expect(inboxLink.getAttribute("href")).toBe(
+      "https://mail.google.com/mail/u/ada%40gmail.com/"
+    );
+    expect(inboxLink.getAttribute("rel")).toBe("noopener noreferrer");
     expect(
       screen.getByRole("link", { name: "Back to sign in" }).getAttribute("href")
     ).toBe("/sign-in");

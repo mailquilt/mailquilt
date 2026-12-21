@@ -898,6 +898,10 @@ const SessionsTab = () => {
   const queryClient = useQueryClient();
   const { data: currentSession } = authClient.useSession();
   const sessionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const revokeOthersButtonRef = useRef<HTMLButtonElement>(null);
+  const revokeOthersDialog = useDialog();
+  const revokeOthersFormId = useId();
+  const revokeOthersFinalFocusRef = useRef<HTMLElement | null>(null);
 
   const sessionsQuery = useQuery({
     queryFn: async () => {
@@ -961,6 +965,8 @@ const SessionsTab = () => {
       }
     },
     onSuccess: () => {
+      revokeOthersFinalFocusRef.current = sessionsHeadingRef.current;
+      revokeOthersDialog.setOpen(false);
       toasts.add({ title: "Revoked all other sessions" });
       sessionsHeadingRef.current?.focus();
       void queryClient.invalidateQueries({ queryKey: SESSIONS_QUERY_KEY });
@@ -1064,7 +1070,17 @@ const SessionsTab = () => {
             }
             busy={revokeOthers.isPending}
             busyLabel="Revoking…"
-            onClick={handleRevokeOthers}
+            onClick={() => {
+              if (revokingAny) {
+                return;
+              }
+
+              revokeOne.reset();
+              revokeOthers.reset();
+              revokeOthersFinalFocusRef.current = revokeOthersButtonRef.current;
+              revokeOthersDialog.setOpen(true);
+            }}
+            ref={revokeOthersButtonRef}
             type="button"
             variant="secondary"
           >
@@ -1072,7 +1088,8 @@ const SessionsTab = () => {
           </BusyButton>
         ) : null}
       </div>
-      {revokeOne.isError || revokeOthers.isError ? (
+      {revokeOne.isError ||
+      (revokeOthers.isError && !revokeOthersDialog.open) ? (
         <Banner
           icon={<WarningCircleIcon />}
           role="alert"
@@ -1086,6 +1103,7 @@ const SessionsTab = () => {
         <div className="divide-y divide-kumo-hairline">
           {sessions.map((session) => {
             const isCurrent = session.token === currentToken;
+            const lastActive = formatTimestamp(session.updatedAt);
 
             const revoking =
               revokeOne.isPending && revokeOne.variables === session.token;
@@ -1103,6 +1121,7 @@ const SessionsTab = () => {
                     {[
                       session.ipAddress ?? "Unknown IP",
                       `Signed in ${formatTimestamp(session.createdAt)}`,
+                      lastActive === "" ? null : `Last active ${lastActive}`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -1137,6 +1156,43 @@ const SessionsTab = () => {
           })}
         </div>
       </LayerCard>
+      <ActionDialog
+        actionLabel="Revoke other sessions"
+        busy={revokeOthers.isPending}
+        description={`Every other device signed in to ${account.email} will be signed out immediately. Your current session will stay active.`}
+        destructive
+        finalFocus={revokeOthersFinalFocusRef}
+        formId={revokeOthersFormId}
+        key={revokeOthersDialog.key}
+        onExited={revokeOthersDialog.handleExited}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && revokeOthers.isError) {
+            revokeOthers.reset();
+          }
+
+          revokeOthersDialog.handleOpenChange(nextOpen);
+        }}
+        open={revokeOthersDialog.open}
+        title="Revoke other sessions"
+      >
+        <form
+          className="flex flex-col gap-3"
+          id={revokeOthersFormId}
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleRevokeOthers();
+          }}
+        >
+          {revokeOthers.isError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={sessionRevokeErrorMessage(revokeOthers.error)}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      </ActionDialog>
     </div>
   );
 };
