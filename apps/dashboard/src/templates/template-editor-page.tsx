@@ -122,48 +122,86 @@ const EDITOR_STRINGS: MailquiltStrings = {
   "problem.customBlockWhy": "Check this block's settings before saving.",
 };
 
-const SKIPPED_TEXT_SELECTOR =
-  "script, style, title, noscript, [style*='display:none'], [style*='display: none']";
+const SKIPPED_TEXT_TAGS = new Set(["noscript", "script", "style", "title"]);
 
-const BLOCK_TEXT_SELECTOR =
-  "p, div, h1, h2, h3, h4, h5, h6, li, tr, td, th, table";
+const BLOCK_TEXT_TAGS = new Set([
+  "br",
+  "div",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "li",
+  "p",
+  "table",
+  "td",
+  "th",
+  "tr",
+]);
+
+const readTagInfo = (html: string, start: number) => {
+  const close = html.indexOf(">", start + 1);
+
+  if (close === -1) {
+    return null;
+  }
+
+  const raw = html.slice(start + 1, close).trim();
+  const isClosing = raw.startsWith("/");
+  const body = isClosing ? raw.slice(1).trimStart() : raw;
+  const nameEnd = body.search(/[\s/>]/u);
+  const name = (nameEnd === -1 ? body : body.slice(0, nameEnd)).toLowerCase();
+
+  return { close, isClosing, name };
+};
 
 const estimatePlainText = (html: string) => {
-  if (html.trim() === "" || typeof DOMParser === "undefined") {
+  if (html.trim() === "") {
     return "";
   }
 
-  const parsed = new DOMParser().parseFromString(html, "text/html");
-  const { body } = parsed;
+  const parts: string[] = [];
+  let skippedTag: string | null = null;
+  let index = 0;
 
-  for (const element of body.querySelectorAll(SKIPPED_TEXT_SELECTOR)) {
-    element.remove();
-  }
+  while (index < html.length) {
+    const tagStart = html.indexOf("<", index);
 
-  for (const image of body.querySelectorAll("img")) {
-    const alt = image.getAttribute("alt")?.trim() ?? "";
-    image.replaceWith(parsed.createTextNode(alt));
-  }
+    if (tagStart === -1) {
+      if (skippedTag === null) {
+        parts.push(html.slice(index));
+      }
 
-  for (const link of body.querySelectorAll("a[href]")) {
-    const href = link.getAttribute("href")?.trim() ?? "";
-    const label = link.textContent?.trim() ?? "";
-
-    if (href !== "" && label !== href) {
-      link.append(parsed.createTextNode(` [${href}]`));
+      break;
     }
+
+    if (skippedTag === null && tagStart > index) {
+      parts.push(html.slice(index, tagStart));
+    }
+
+    const tag = readTagInfo(html, tagStart);
+
+    if (tag === null) {
+      break;
+    }
+
+    if (skippedTag !== null) {
+      if (tag.isClosing && tag.name === skippedTag) {
+        skippedTag = null;
+      }
+    } else if (!tag.isClosing && SKIPPED_TEXT_TAGS.has(tag.name)) {
+      skippedTag = tag.name;
+    } else if (BLOCK_TEXT_TAGS.has(tag.name)) {
+      parts.push("\n");
+    }
+
+    index = tag.close + 1;
   }
 
-  for (const lineBreak of body.querySelectorAll("br")) {
-    lineBreak.replaceWith(parsed.createTextNode("\n"));
-  }
-
-  for (const block of body.querySelectorAll(BLOCK_TEXT_SELECTOR)) {
-    block.before(parsed.createTextNode("\n"));
-    block.after(parsed.createTextNode("\n"));
-  }
-
-  return (body.textContent ?? "")
+  return parts
+    .join("")
     .replaceAll(/[ \t\f\r]+/gu, " ")
     .replaceAll(/\n[ \t]+/gu, "\n")
     .replaceAll(/[ \t]+\n/gu, "\n")
