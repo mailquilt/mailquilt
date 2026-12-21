@@ -157,16 +157,74 @@ describe("providers page", () => {
     expect(
       missingFrom(postmark, ["SMTP server, connected", "30 emails a minute"])
     ).toStrictEqual([]);
-    expect(postmark.textContent).not.toContain("Default");
+    expect(postmark.textContent).not.toContain("Campaigns default");
+    expect(postmark.textContent).not.toContain("Transactional default");
     expect(
       missingFrom(ses, [
         "Amazon SES, connected",
         "Amazon SES, eu-west-1",
         "Your SES account’s limit",
         "HTTPS, with an access key",
-        "Default",
+        "Campaigns default",
+        "Transactional default",
       ])
     ).toStrictEqual([]);
+  });
+
+  it("shows distinct Campaigns default and Transactional default badges individually and together", async () => {
+    const campaignOnly = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+      defaultForTransactional: false,
+      id: "pcn_01h455vb4pex5vsknk084sn031",
+      name: "Campaign SMTP",
+    };
+
+    const transactionalOnly = {
+      ...POSTMARK,
+      defaultForCampaigns: false,
+      defaultForTransactional: true,
+      id: "pcn_01h455vb4pex5vsknk084sn032",
+      name: "Transactional SMTP",
+    };
+
+    withConnections([POSTMARK, campaignOnly, transactionalOnly, SES]);
+    renderPage();
+
+    const noneRow = await screen.findByRole("row", { name: /^Postmark/u });
+    const campaignRow = screen.getByRole("row", { name: /^Campaign SMTP/u });
+
+    const transactionalRow = screen.getByRole("row", {
+      name: /^Transactional SMTP/u,
+    });
+
+    const bothRow = screen.getByRole("row", { name: /^SES/u });
+
+    expect({
+      bothCampaign: bothRow.textContent?.includes("Campaigns default"),
+      bothTransactional: bothRow.textContent?.includes("Transactional default"),
+      campaignOnlyCampaign:
+        campaignRow.textContent?.includes("Campaigns default"),
+      campaignOnlyTransactional: campaignRow.textContent?.includes(
+        "Transactional default"
+      ),
+      noneCampaign: noneRow.textContent?.includes("Campaigns default"),
+      noneTransactional: noneRow.textContent?.includes("Transactional default"),
+      transactionalOnlyCampaign:
+        transactionalRow.textContent?.includes("Campaigns default"),
+      transactionalOnlyTransactional: transactionalRow.textContent?.includes(
+        "Transactional default"
+      ),
+    }).toStrictEqual({
+      bothCampaign: true,
+      bothTransactional: true,
+      campaignOnlyCampaign: true,
+      campaignOnlyTransactional: false,
+      noneCampaign: false,
+      noneTransactional: false,
+      transactionalOnlyCampaign: false,
+      transactionalOnlyTransactional: true,
+    });
   });
 
   it("offers Bounces and complaints in both SES and SMTP connection menus", async () => {
@@ -262,16 +320,21 @@ describe("providers page", () => {
       both: bothRow.textContent?.includes("Bounce mailbox and webhook"),
       failing: failingRow.textContent?.includes("Bounce mailbox check failing"),
       mailbox: mailboxRow.textContent?.includes("Bounce mailbox"),
-      plainHasBadge: plainRow.textContent?.includes("Default"),
+      plainHasCampaignBadge:
+        plainRow.textContent?.includes("Campaigns default"),
       plainHasMailbox: plainRow.textContent?.includes("Bounce mailbox"),
+      plainHasTransactionalBadge: plainRow.textContent?.includes(
+        "Transactional default"
+      ),
       plainHasWebhook: plainRow.textContent?.includes("Feedback webhook"),
       webhook: webhookRow.textContent?.includes("Feedback webhook"),
     }).toStrictEqual({
       both: true,
       failing: true,
       mailbox: true,
-      plainHasBadge: false,
+      plainHasCampaignBadge: false,
       plainHasMailbox: false,
+      plainHasTransactionalBadge: false,
       plainHasWebhook: false,
       webhook: true,
     });
@@ -326,13 +389,116 @@ describe("providers page", () => {
     await expect(
       screen.findByText("New Campaigns now start with Postmark")
     ).resolves.toBeTruthy();
-    expect(made).toBe(POSTMARK.id);
+    const postmarkRow = screen.getByRole("row", { name: /^Postmark/u });
+    const sesRow = screen.getByRole("row", { name: /^SES/u });
+
+    expect({
+      made,
+      postmarkCampaign: postmarkRow.textContent?.includes("Campaigns default"),
+      postmarkTransactional: postmarkRow.textContent?.includes(
+        "Transactional default"
+      ),
+      sesCampaign: sesRow.textContent?.includes("Campaigns default"),
+      sesTransactional: sesRow.textContent?.includes("Transactional default"),
+    }).toStrictEqual({
+      made: POSTMARK.id,
+      postmarkCampaign: true,
+      postmarkTransactional: false,
+      sesCampaign: false,
+      sesTransactional: true,
+    });
+  });
+
+  it("makes another connection the default for Transactional from its menu", async () => {
+    let made = "";
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json(
+          [POSTMARK, SES].map((connection) => ({
+            ...connection,
+            defaultForTransactional:
+              made === ""
+                ? connection.defaultForTransactional
+                : connection.id === made,
+          }))
+        )
+      ),
+      http.put(
+        `${CONNECTIONS}/:providerConnectionId/transactional-default`,
+        ({ params }) => {
+          made = String(params.providerConnectionId);
+
+          return HttpResponse.json({
+            ...POSTMARK,
+            defaultForTransactional: true,
+          });
+        }
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for SES" })
+    );
+
     expect(
-      screen.getByRole("row", { name: /^Postmark/u }).textContent
-    ).toContain("Default");
+      screen.queryByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    ).toBeNull();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More for Postmark" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    );
+
+    await expect(
+      screen.findByText("Made Postmark the default for transactional emails")
+    ).resolves.toBeTruthy();
+
+    const postmarkRow = screen.getByRole("row", { name: /^Postmark/u });
+    const sesRow = screen.getByRole("row", { name: /^SES/u });
+
+    expect({
+      made,
+      postmarkCampaign: postmarkRow.textContent?.includes("Campaigns default"),
+      postmarkTransactional: postmarkRow.textContent?.includes(
+        "Transactional default"
+      ),
+      sesCampaign: sesRow.textContent?.includes("Campaigns default"),
+      sesTransactional: sesRow.textContent?.includes("Transactional default"),
+    }).toStrictEqual({
+      made: POSTMARK.id,
+      postmarkCampaign: false,
+      postmarkTransactional: true,
+      sesCampaign: true,
+      sesTransactional: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Postmark" }));
+
     expect(
-      screen.getByRole("row", { name: /^SES/u }).textContent
-    ).not.toContain("Default");
+      screen.queryByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    ).toBeNull();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More for SES" }));
+
+    await expect(
+      screen.findByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    ).resolves.toBeTruthy();
   });
 
   it("opens a connection's Edit page without reloading the app", async () => {
@@ -576,7 +742,7 @@ describe("providers page", () => {
       screen.findByText("Postmark isn’t the default yet")
     ).resolves.toBeTruthy();
     expect(screen.getByRole("row", { name: /^SES/u }).textContent).toContain(
-      "Default"
+      "Campaigns default"
     );
   });
 
@@ -710,15 +876,26 @@ describe("providers page", () => {
     renderPage({ organization: memberOrg });
 
     await expect(screen.findByText("Postmark")).resolves.toBeTruthy();
-    expect(
-      screen.queryByRole("link", { name: "Connect a provider" })
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Send test for Postmark" })
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "More for Postmark" })
-    ).toBeNull();
+    expect({
+      connectLink: screen.queryByRole("link", { name: "Connect a provider" }),
+      makeTransactionalItem: screen.queryByRole("menuitem", {
+        name: "Make default for Transactional",
+      }),
+      moreButton: screen.queryByRole("button", { name: "More for Postmark" }),
+      sendTestButton: screen.queryByRole("button", {
+        name: "Send test for Postmark",
+      }),
+      sesMissingBadges: missingFrom(
+        screen.getByRole("row", { name: /^SES/u }),
+        ["Campaigns default", "Transactional default"]
+      ),
+    }).toStrictEqual({
+      connectLink: null,
+      makeTransactionalItem: null,
+      moreButton: null,
+      sendTestButton: null,
+      sesMissingBadges: [],
+    });
   });
 
   it("shows a permission message when sending a test email returns InsufficientRole", async () => {
@@ -937,6 +1114,115 @@ describe("providers page", () => {
     await expect
       .poll(() => notifications.queryByText("Postmark isn’t the default yet"))
       .toBeNull();
+  });
+
+  it("shows read-only billing copy when making a connection default for Transactional returns BillingAccountReadOnly and keeps prior badges", async () => {
+    let connections: readonly object[] = [POSTMARK, SES];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json(connections)),
+      http.put(
+        `${CONNECTIONS}/:providerConnectionId/transactional-default`,
+        () =>
+          HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    );
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText(
+        "Postmark isn’t the default for transactional emails yet"
+      )
+    ).resolves.toBeTruthy();
+    expect(
+      notifications.getByText(/This organization is read-only/u)
+    ).toBeTruthy();
+    expect(screen.getByRole("row", { name: /^SES/u }).textContent).toContain(
+      "Transactional default"
+    );
+    expect(
+      screen.getByRole("row", { name: /^Postmark/u }).textContent
+    ).not.toContain("Transactional default");
+
+    connections = [
+      { ...POSTMARK, defaultForTransactional: true },
+      { ...SES, defaultForTransactional: false },
+    ];
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await expect
+      .poll(() =>
+        notifications.queryByText(
+          "Postmark isn’t the default for transactional emails yet"
+        )
+      )
+      .toBeNull();
+  });
+
+  it("ignores duplicate Make default for Transactional clicks while a request is pending", async () => {
+    const gate = Deferred.makeUnsafe<boolean>();
+    let requests = 0;
+
+    withConnections([POSTMARK, SES]);
+    server.use(
+      http.put(
+        `${CONNECTIONS}/:providerConnectionId/transactional-default`,
+        async () => {
+          requests += 1;
+          await Effect.runPromise(Deferred.await(gate));
+
+          return HttpResponse.json({
+            ...POSTMARK,
+            defaultForTransactional: true,
+          });
+        }
+      )
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for Postmark" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Make default for Transactional",
+      })
+    );
+
+    await expect.poll(() => requests).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for Postmark" }));
+
+    const item = await screen.findByRole("menuitem", {
+      name: "Make default for Transactional",
+    });
+
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(requests).toBe(1);
+
+    Deferred.doneUnsafe(gate, Effect.succeed(true));
+    await expect(
+      screen.findByText("Made Postmark the default for transactional emails")
+    ).resolves.toBeTruthy();
   });
 
   it("shows Mailgun connection details and offers Bounces and complaints in its actions menu", async () => {
