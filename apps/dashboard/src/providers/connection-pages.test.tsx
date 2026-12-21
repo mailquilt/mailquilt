@@ -20,6 +20,7 @@ import { ConnectPage, EditPage } from "./connection-pages.tsx";
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const POSTMARK = {
+  bounceMailbox: null,
   createdAt: "2026-11-22T09:00:00.000Z",
   from: { email: "news@acme.example", name: null },
   id: "pcn_01h455vb4pex5vsknk084sn02q",

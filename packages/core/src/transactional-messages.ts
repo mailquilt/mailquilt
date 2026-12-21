@@ -27,6 +27,7 @@ import type { CurrentOrganization } from "./current-organization.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
+import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
 import type { SyncBounceKind } from "./send-bounced.ts";
 import type { SendTransactionalMessage } from "./send-transactional-message.ts";
@@ -34,6 +35,7 @@ import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
+import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
 
 const MINUTE_MILLIS = 60_000;
 
@@ -262,6 +264,54 @@ const ensureSoftBufferOrFail = (messageId: TransactionalMessageId) =>
     )
   );
 
+const buildOutgoingTransactionalEmail = (
+  organizationId: SendTransactionalMessage["organizationId"],
+  row: QueuedTransactionalMessage,
+  active: ProviderConnectionWithCredentials
+) =>
+  Effect.gen(function* buildTransactionalEmail() {
+    const email: Types.Mutable<OutgoingEmail> = {
+      from: {
+        email: row.fromEmail,
+        name: row.fromName,
+      },
+      html: row.html,
+      subject: row.subject,
+      text: row.text,
+      to: row.toEmail,
+    };
+
+    if (row.replyTo !== null) {
+      email.replyTo = row.replyTo;
+    }
+
+    if (active.provider === "smtp") {
+      const target = {
+        kind: "transactional" as const,
+        messageId: row.id,
+      };
+
+      email.headers = {
+        [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+          organizationId,
+          target
+        ),
+      };
+
+      const envelopeFrom = yield* buildSmtpBounceEnvelope(
+        organizationId,
+        active.connection,
+        target
+      );
+
+      if (envelopeFrom !== undefined) {
+        email.envelopeFrom = envelopeFrom;
+      }
+    }
+
+    return email;
+  });
+
 /**
  * Delivers one queued Transactional Message (`trx_…`) through `sendThrough`
  * (ADR 0015), honoring `send_slots` throttling (ADR 0018) and at-most-once
@@ -388,32 +438,11 @@ export const deliverTransactionalMessage = (
       active = reloaded.opened;
     }
 
-    const email: Types.Mutable<OutgoingEmail> = {
-      from: {
-        email: row.fromEmail,
-        name: row.fromName,
-      },
-      html: row.html,
-      subject: row.subject,
-      text: row.text,
-      to: row.toEmail,
-    };
-
-    if (row.replyTo !== null) {
-      email.replyTo = row.replyTo;
-    }
-
-    if (active.provider === "smtp") {
-      email.headers = {
-        [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
-          message.organizationId,
-          {
-            kind: "transactional",
-            messageId: row.id,
-          }
-        ),
-      };
-    }
+    const email = yield* buildOutgoingTransactionalEmail(
+      message.organizationId,
+      row,
+      active
+    );
 
     yield* sendThrough(active, email).pipe(
       Effect.matchEffect({

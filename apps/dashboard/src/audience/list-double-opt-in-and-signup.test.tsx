@@ -222,6 +222,7 @@ describe("List double opt-in and signup form pages", () => {
 
           return HttpResponse.json([
             {
+              bounceMailbox: null,
               createdAt: "2026-11-22T09:00:00.000Z",
               defaultForCampaigns: false,
               defaultForTransactional: false,
@@ -388,6 +389,7 @@ describe("List double opt-in and signup form pages", () => {
 
           return HttpResponse.json([
             {
+              bounceMailbox: null,
               createdAt: "2026-11-22T09:00:00.000Z",
               defaultForCampaigns: false,
               defaultForTransactional: false,

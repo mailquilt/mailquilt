@@ -22,6 +22,7 @@ import {
   sesSetupConfigLayer,
   SignedTokens,
   signedTokensLayer,
+  SmtpBounceMailboxes,
   SystemMailerConfig,
   SystemMailerLive,
   TlsAllowConfig,
@@ -38,6 +39,7 @@ import type {
   CampaignDispatchLaneResolver,
   Captcha,
   DeploymentMode,
+  ImapClient,
   MailgunProvider,
   PasswordBreachChecker,
   PostmarkProvider,
@@ -59,6 +61,7 @@ import type {
   AddressVerifierOutbox,
   DnsZone,
   CloudflareDnsOutbox,
+  ImapOutbox,
   InMemoryStorage,
   MailgunOutbox,
   PostmarkOutbox,
@@ -75,6 +78,7 @@ import {
   QueueInbox,
   RecordingAddressVerifierLive,
   RecordingCloudflareDnsLive,
+  RecordingImapClientLive,
   RecordingMailgunProviderLive,
   RecordingPostmarkProviderLive,
   RecordingSendGridProviderLive,
@@ -147,6 +151,8 @@ type Fakes =
   | DeploymentMode
   | SystemMailer
   | SystemMailerOutbox
+  | ImapClient
+  | ImapOutbox
   | SmtpProvider
   | SmtpOutbox
   | SesProvider
@@ -493,6 +499,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Layer.mergeAll(
           SystemMailerOutboxLive,
           RecordingAddressVerifierLive,
+          RecordingImapClientLive,
           RecordingSmtpProviderLive,
           RecordingSesProviderLive,
           RecordingMailgunProviderLive,
@@ -663,6 +670,10 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         ),
         Context.add(SecurityEvents, Context.get(databasePorts, SecurityEvents)),
         Context.add(SignedTokens, Context.get(databasePorts, SignedTokens)),
+        Context.add(
+          SmtpBounceMailboxes,
+          Context.get(databasePorts, SmtpBounceMailboxes)
+        ),
         Context.add(
           TransactionalMessages,
           Context.get(databasePorts, TransactionalMessages)

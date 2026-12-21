@@ -224,6 +224,14 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.removeSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
     {
       access: "session-only",
@@ -959,6 +967,31 @@ const ENDPOINT_AUTH_MATRIX = {
           payload: { domain: "matrix.example" },
         }),
     },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.pollSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.verifySmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            credentials: {
+              password: Redacted.make("imap-secret"),
+              username: Redacted.make("imap-user"),
+            },
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
+          },
+        }),
+    },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
     {
       access: "session-only",
@@ -1252,6 +1285,23 @@ const ENDPOINT_AUTH_MATRIX = {
                 .publicKey.export({ format: "der", type: "spki" })
                 .toString("base64")
             ),
+          },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            credentials: {
+              password: Redacted.make("imap-secret"),
+              username: Redacted.make("imap-user"),
+            },
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
           },
         }),
     },

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { providerConnectionFields, SmtpServer } from "./provider-connection.ts";
+import { SmtpBounceMailbox } from "./smtp-bounce-mailbox.ts";
 
 /**
  * One Organization's configured SMTP server, as the API shows it: without
@@ -14,4 +15,5 @@ export class SmtpConnection extends Schema.Class<SmtpConnection>(
   provider: Schema.Literal("smtp"),
   smtp: SmtpServer,
   signsIn: Schema.Boolean,
+  bounceMailbox: Schema.NullOr(SmtpBounceMailbox),
 }) {}

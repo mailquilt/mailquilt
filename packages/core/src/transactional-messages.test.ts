@@ -103,6 +103,7 @@ describe("Transactional Messages review regressions", () => {
           withCredentials: () =>
             Effect.succeed({
               connection: {
+                bounceMailbox: null,
                 createdAt: NOW,
                 defaultForCampaigns: false,
                 defaultForTransactional: true,

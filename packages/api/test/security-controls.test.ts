@@ -137,6 +137,42 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(deleteConnErr._tag, "RecentSignInRequired");
 
+          const saveBounceMailboxErr =
+            yield* twoFactor.client.providerConnections
+              .saveSmtpBounceMailbox({
+                params: {
+                  organizationId: organization.id,
+                  providerConnectionId: connection.id,
+                },
+                payload: {
+                  credentials: {
+                    password: Redacted.make("imap-secret"),
+                    username: Redacted.make("imap-user"),
+                  },
+                  host: "imap.acme.example",
+                  port: 993,
+                  security: "tls",
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(saveBounceMailboxErr._tag, "RecentSignInRequired");
+
+          const removeBounceMailboxErr =
+            yield* twoFactor.client.providerConnections
+              .removeSmtpBounceMailbox({
+                params: {
+                  organizationId: organization.id,
+                  providerConnectionId: connection.id,
+                },
+              })
+              .pipe(Effect.flip);
+
+          assert.strictEqual(
+            removeBounceMailboxErr._tag,
+            "RecentSignInRequired"
+          );
+
           const inviteErr = yield* twoFactor.client.invitations
             .create({
               params: { organizationId: organization.id },
@@ -976,6 +1012,123 @@ layer(TestApp, { timeout: "2 minutes" })(
             recovered.headers.get("ratelimit-remaining"),
             "299"
           );
+        })
+    );
+
+    test.effect(
+      "rate-limits verifySmtpBounceMailbox and pollSmtpBounceMailbox per user with RateLimit-* and Retry-After headers",
+      () =>
+        Effect.gen(function* smtpBounceMailboxRateLimits() {
+          const sql = yield* SqlClient.SqlClient;
+          const owner = yield* signUpAndSignIn(uniqueEmail());
+
+          const org = yield* owner.client.organizations.create({
+            payload: { name: "IMAP Rate Limit Org" },
+          });
+
+          const smtp = yield* owner.client.providerConnections.create({
+            params: { organizationId: org.id },
+            payload: smtpPayload("IMAP Rate Limit SMTP"),
+          });
+
+          yield* owner.client.providerConnections.saveSmtpBounceMailbox({
+            params: {
+              organizationId: org.id,
+              providerConnectionId: smtp.id,
+            },
+            payload: {
+              credentials: {
+                password: Redacted.make("imap-secret"),
+                username: Redacted.make("imap-user"),
+              },
+              host: "imap.acme.example",
+              port: 993,
+              security: "tls",
+            },
+          });
+
+          const [userRow] = yield* sql<{ id: string }>`
+            select id from users where email = ${owner.email}
+          `;
+
+          if (userRow === undefined) {
+            return yield* Effect.die(new Error("Expected owner user row"));
+          }
+
+          const verifyPath = `/api/organizations/${org.id}/provider-connections/${smtp.id}/smtp-bounce-mailbox/verify`;
+          const pollPath = `/api/organizations/${org.id}/provider-connections/${smtp.id}/smtp-bounce-mailbox/poll`;
+
+          const verifyBody = {
+            credentials: {
+              password: "imap-secret",
+              username: "imap-user",
+            },
+            host: "imap.acme.example",
+            port: 993,
+            security: "tls",
+          };
+
+          const firstVerify = yield* send("POST", verifyPath, {
+            body: verifyBody,
+            headers: { cookie: owner.cookie },
+          });
+
+          assert.strictEqual(firstVerify.status, 200);
+          assert.strictEqual(firstVerify.headers.get("ratelimit-limit"), "20");
+          assert.strictEqual(
+            firstVerify.headers.get("ratelimit-remaining"),
+            "19"
+          );
+          assert.isNotNull(firstVerify.headers.get("ratelimit-reset"));
+
+          yield* sql`
+            update rate_limits
+            set count = 20
+            where key = ${`smtp-bounce-verify:user:${userRow.id}`}
+          `;
+
+          const blockedVerify = yield* send("POST", verifyPath, {
+            body: verifyBody,
+            headers: { cookie: owner.cookie },
+          });
+
+          assert.strictEqual(blockedVerify.status, 429);
+          assert.strictEqual(
+            blockedVerify.headers.get("ratelimit-limit"),
+            "20"
+          );
+          assert.strictEqual(
+            blockedVerify.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(Number(blockedVerify.headers.get("retry-after")), 0);
+
+          const firstPoll = yield* send("POST", pollPath, {
+            headers: { cookie: owner.cookie },
+          });
+
+          assert.strictEqual(firstPoll.status, 200);
+          assert.strictEqual(firstPoll.headers.get("ratelimit-limit"), "10");
+          assert.strictEqual(firstPoll.headers.get("ratelimit-remaining"), "9");
+          assert.isNotNull(firstPoll.headers.get("ratelimit-reset"));
+
+          yield* sql`
+            update rate_limits
+            set count = 10
+            where key = ${`smtp-bounce-poll:user:${userRow.id}`}
+          `;
+
+          const blockedPoll = yield* send("POST", pollPath, {
+            headers: { cookie: owner.cookie },
+          });
+
+          assert.strictEqual(blockedPoll.status, 429);
+          assert.strictEqual(blockedPoll.headers.get("ratelimit-limit"), "10");
+          assert.strictEqual(
+            blockedPoll.headers.get("ratelimit-remaining"),
+            "0"
+          );
+          assert.isAbove(Number(blockedPoll.headers.get("retry-after")), 0);
         })
     );
   }

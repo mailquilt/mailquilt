@@ -1122,6 +1122,67 @@ export const sendSlots = pgTable(
 );
 
 /**
+ * Per-SMTP-connection IMAP bounce and ARF complaint mailbox settings, sealed
+ * credentials (ADR 0009), polling cursor, and failure backoff state.
+ */
+export const smtpBounceMailboxes = pgTable(
+  "smtp_bounce_mailboxes",
+  {
+    providerConnectionId: text("provider_connection_id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    host: text("host").notNull(),
+    port: integer("port").notNull(),
+    security: text("security").notNull(),
+    folder: text("folder").notNull().default("INBOX"),
+    credentials: text("credentials").notNull(),
+    credentialsKeyVersion: integer("credentials_key_version").notNull(),
+    returnPath: text("return_path"),
+    useVerp: boolean("use_verp").notNull().default(false),
+    uidValidity: bigint("uid_validity", { mode: "number" }),
+    lastUid: bigint("last_uid", { mode: "number" }).notNull().default(0),
+    lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    nextPollAt: timestamp("next_poll_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("smtp_bounce_mailboxes_org_provider_connection_idx").on(
+      table.organizationId,
+      table.providerConnectionId
+    ),
+    index("smtp_bounce_mailboxes_next_poll_at_idx").on(table.nextPollAt),
+    foreignKey({
+      columns: [table.organizationId, table.providerConnectionId],
+      foreignColumns: [
+        providerConnections.organizationId,
+        providerConnections.id,
+      ],
+      name: "smtp_bounce_mailboxes_provider_connection_fkey",
+    }).onDelete("cascade"),
+    check(
+      "smtp_bounce_mailboxes_security_check",
+      sql`${table.security} in ('tls', 'starttls', 'none')`
+    ),
+    check(
+      "smtp_bounce_mailboxes_port_check",
+      sql`${table.port} between 1 and 65535`
+    ),
+    check(
+      "smtp_bounce_mailboxes_verp_return_path_check",
+      sql`not ${table.useVerp} or ${table.returnPath} is not null`
+    ),
+    check(
+      "smtp_bounce_mailboxes_counters_check",
+      sql`${table.lastUid} >= 0 and ${table.consecutiveFailures} >= 0 and (${table.uidValidity} is null or ${table.uidValidity} >= 0)`
+    ),
+  ]
+);
+
+/**
  * One email (`cmp_…`) holding its own copy of its content, sent once to the
  * Lists in `campaign_lists` through one Provider Connection. Deleting that Provider Connection
  * leaves the Campaign without one (`provider_connection_id` null), so a draft

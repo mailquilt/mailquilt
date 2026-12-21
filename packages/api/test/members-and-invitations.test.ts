@@ -1077,6 +1077,56 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "admin",
     },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            credentials: {
+              password: Redacted.make("imap-secret"),
+              username: Redacted.make("imap-user"),
+            },
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
+          },
+        }),
+      role: "admin",
+    },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.removeSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.verifySmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            credentials: {
+              password: Redacted.make("imap-secret"),
+              username: Redacted.make("imap-user"),
+            },
+            host: "imap.example.com",
+            port: 993,
+            security: "tls",
+          },
+        }),
+      role: "admin",
+    },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll":
+    {
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.pollSmtpBounceMailbox({
+          params: { organizationId, providerConnectionId },
+        }),
+      role: "admin",
+    },
   "POST /api/organizations/:organizationId/provider-connections/postmark/broadcast-stream":
     {
       call: (client, { organizationId }) =>

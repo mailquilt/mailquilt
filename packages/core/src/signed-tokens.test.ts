@@ -17,6 +17,7 @@ const ALL_PURPOSE_MAP = {
   "sendgrid-notifications": true,
   "ses-notifications": true,
   "smtp-bounce": true,
+  "smtp-verp": true,
   "track-click": true,
   "track-open": true,
   unsubscribe: true,
@@ -91,7 +92,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 12);
+        assert.strictEqual(ALL_PURPOSES.length, 13);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);
@@ -166,5 +167,112 @@ describe("signed tokens", () => {
 
         assert.deepStrictEqual(removed, REFUSED);
       })
+  );
+
+  it.effect("round-trips compact tokens case-insensitively", () =>
+    Effect.gen(function* compactRoundTrip() {
+      const tokens = yield* SignedTokens;
+
+      const compactPayload =
+        "c.01h455vb4pex5vsknk084sn02q.01h455vb4pex5vsknk084sn02q";
+
+      const token = yield* tokens.signCompact("smtp-verp", compactPayload);
+
+      assert.match(
+        token,
+        /^\d+-c\.[0-9a-hjkmnp-tv-z]{26}\.[0-9a-hjkmnp-tv-z]{26}-[0-9a-hjkmnp-tv-z]{16}$/u
+      );
+
+      assert.deepStrictEqual(
+        yield* tokens.verifyCompact("smtp-verp", token).pipe(Effect.exit),
+        Exit.succeed(compactPayload)
+      );
+
+      assert.deepStrictEqual(
+        yield* tokens
+          .verifyCompact("smtp-verp", token.toUpperCase())
+          .pipe(Effect.exit),
+        Exit.succeed(compactPayload)
+      );
+    }).pipe(Effect.provide(tokensWith(KEY_1)))
+  );
+
+  it.effect(
+    "refuses tampered, malformed, and cross-purpose compact tokens",
+    () =>
+      Effect.gen(function* compactRefusals() {
+        const tokens = yield* SignedTokens;
+        const compactPayload = "t.01h455vb4pex5vsknk084sn02q";
+        const token = yield* tokens.signCompact("smtp-verp", compactPayload);
+        const firstDash = token.indexOf("-");
+        const lastDash = token.lastIndexOf("-");
+        const version = token.slice(0, firstDash);
+        const body = token.slice(firstDash + 1, lastDash);
+        const tag = token.slice(lastDash + 1);
+        const flippedTag = `${tag[0] === "0" ? "1" : "0"}${tag.slice(1)}`;
+        const flippedBody = `${body[0] === "t" ? "c" : "t"}${body.slice(1)}`;
+
+        const invalid = [
+          `${version === "1" ? "2" : "1"}-${body}-${tag}`,
+          `${version}-${flippedBody}-${tag}`,
+          `${version}-${body}-${flippedTag}`,
+          `${version}-${body}-${tag.slice(0, 15)}`,
+          `${version}-${body}-${tag}0`,
+          `${version}-${body}-iiiiiiiiiiiiiiii`,
+          `${version}--${tag}`,
+          token.replaceAll("-", "."),
+          "",
+        ];
+
+        for (const candidate of invalid) {
+          assert.deepStrictEqual(
+            yield* tokens
+              .verifyCompact("smtp-verp", candidate)
+              .pipe(Effect.exit),
+            REFUSED,
+            candidate
+          );
+        }
+
+        assert.deepStrictEqual(
+          yield* tokens.verifyCompact("smtp-bounce", token).pipe(Effect.exit),
+          REFUSED
+        );
+      }).pipe(Effect.provide(tokensWith(`${KEY_1},${KEY_2}`)))
+  );
+
+  it.effect("rotates compact token signing keys cleanly", () =>
+    Effect.gen(function* compactRotation() {
+      const compactPayload = "f.01h455vb4pex5vsknk084sn02q";
+
+      const before = yield* Effect.gen(function* signBefore() {
+        const tokens = yield* SignedTokens;
+
+        return yield* tokens.signCompact("smtp-verp", compactPayload);
+      }).pipe(Effect.provide(tokensWith(KEY_1)));
+
+      const after = yield* Effect.gen(function* verifyAndSignAfter() {
+        const tokens = yield* SignedTokens;
+
+        assert.deepStrictEqual(
+          yield* tokens.verifyCompact("smtp-verp", before).pipe(Effect.exit),
+          Exit.succeed(compactPayload)
+        );
+
+        return yield* tokens.signCompact("smtp-verp", compactPayload);
+      }).pipe(Effect.provide(tokensWith(`${KEY_1},${KEY_2}`)));
+
+      assert.isTrue(after.startsWith("2-"));
+
+      const removed = yield* Effect.gen(function* verifyAfterRemoval() {
+        const tokens = yield* SignedTokens;
+
+        return yield* tokens
+          .verifyCompact("smtp-verp", before)
+          .pipe(Effect.exit);
+      }).pipe(Effect.provide(tokensWith(KEY_2)));
+
+      assert.deepStrictEqual(removed, REFUSED);
+    })
   );
 });

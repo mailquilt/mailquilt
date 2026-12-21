@@ -8,6 +8,8 @@ export { DnsFromEnv } from "./dns.ts";
 
 export { EmailLinksFromEnv } from "./email-links.ts";
 
+export { ImapClientLive } from "./imap.ts";
+
 export { MailgunProviderLive } from "./mailgun.ts";
 
 export { migrateOnBoot } from "./migrate.ts";

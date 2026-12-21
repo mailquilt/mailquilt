@@ -140,7 +140,9 @@ const makeCorePorts = (
     Layer.succeed(PublicUrl, { origin: "https://mailquilt.test" }),
     Layer.succeed(SignedTokens, {
       sign: () => Effect.succeed("1.signed.token"),
+      signCompact: () => Effect.succeed("1-compact-tag"),
       verify: () => Effect.die("unused"),
+      verifyCompact: () => Effect.die("unused"),
     }),
     Layer.succeed(MailgunProvider, {
       configureWebhooks: () => Effect.die("unused"),

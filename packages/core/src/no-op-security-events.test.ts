@@ -266,6 +266,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
 
         const makeConnection = () =>
           Schema.decodeUnknownSync(ProviderConnectionSchema)({
+            bounceMailbox: null,
             createdAt: NOW,
             defaultForCampaigns: isDefault,
             defaultForTransactional: isDefault,

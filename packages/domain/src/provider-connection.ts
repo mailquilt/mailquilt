@@ -216,6 +216,9 @@ export const AccessKeyPart = (message: string) =>
     )
   );
 
+/** A single write-only credential value (username or password), held as `Redacted` so it never reaches logs. */
+export const SmtpCredential = Credential("Enter the credential.");
+
 /**
  * What an SMTP server signs in with. Write-only: the API accepts it and never
  * returns it, and it is held as `Redacted` so it never reaches logs.

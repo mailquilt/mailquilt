@@ -16,13 +16,17 @@ import {
   makeCampaignDefault,
   makeTransactionalDefault,
   postmarkNotificationsUrl,
+  removeSmtpBounceMailbox,
   saveMailgunWebhookSigningKey,
   savePostmarkWebhookSecret,
   saveSendGridWebhookPublicKey,
+  saveSmtpBounceMailbox,
   sendGridNotificationsUrl,
   sendTestEmail,
   sesNotificationsUrl,
+  triggerSmtpBounceMailboxPoll,
   updateProviderConnection,
+  verifySmtpBounceMailbox,
 } from "@repo/core";
 import type { SesAccount } from "@repo/domain";
 import {
@@ -38,6 +42,8 @@ import {
   SES_IDENTITY_CREATE_LIMIT,
   SES_SETUP_SESSION_LIMIT,
   SesNotificationsUrl,
+  SMTP_BOUNCE_MAILBOX_POLL_LIMIT,
+  SMTP_BOUNCE_MAILBOX_VERIFY_LIMIT,
   TEST_EMAIL_LIMIT,
 } from "@repo/domain";
 import { Effect, Option } from "effect";
@@ -420,6 +426,50 @@ export const ProviderConnectionsHandlers = HttpApiBuilder.group(
           Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
             attachRateLimitHeaders({
               limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("saveSmtpBounceMailbox", ({ params, payload }) =>
+        saveSmtpBounceMailbox(params.providerConnectionId, payload).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("removeSmtpBounceMailbox", ({ params }) =>
+        removeSmtpBounceMailbox(params.providerConnectionId).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("verifySmtpBounceMailbox", ({ params, payload }) =>
+        verifySmtpBounceMailbox(params.providerConnectionId, payload).pipe(
+          Effect.tap(({ rateLimit }) => attachRateLimitHeaders(rateLimit)),
+          Effect.map(({ inspection }) => inspection),
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SMTP_BOUNCE_MAILBOX_VERIFY_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("pollSmtpBounceMailbox", ({ params }) =>
+        triggerSmtpBounceMailboxPoll(params.providerConnectionId).pipe(
+          Effect.tap(({ rateLimit }) => attachRateLimitHeaders(rateLimit)),
+          Effect.map(({ result }) => result),
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: SMTP_BOUNCE_MAILBOX_POLL_LIMIT.max,
               remaining: 0,
               resetSeconds: retryAfterSeconds,
               retryAfterSeconds,

@@ -1,0 +1,538 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2eab10aa-4ed0-4f27-92ce-f9a9a84a5276",
+  "prevIds": ["139f7fe0-65a8-4152-9dcd-2f8300b1454c"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "smtp_bounce_mailboxes"],
+      "writes": [
+        "s|tbl|public.smtp_bounce_mailboxes",
+        "n|tbl|public.smtp_bounce_mailboxes",
+        "e|tbl|public.smtp_bounce_mailboxes",
+        "n|rel|public.smtp_bounce_mailboxes",
+        "n|type|public.smtp_bounce_mailboxes",
+        "n|rel|public.smtp_bounce_mailboxes_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "smtp_bounce_mailboxes",
+        "smtp_bounce_mailboxes_org_provider_connection_idx"
+      ],
+      "writes": [
+        "s|idx|public.smtp_bounce_mailboxes_org_provider_connection_idx",
+        "n|idx|public.smtp_bounce_mailboxes_org_provider_connection_idx",
+        "e|idx|public.smtp_bounce_mailboxes_org_provider_connection_idx",
+        "n|rel|public.smtp_bounce_mailboxes_org_provider_connection_idx"
+      ],
+      "reads": [
+        "n|tbl|public.smtp_bounce_mailboxes",
+        "n|sch|public",
+        "n|col|public.smtp_bounce_mailboxes.organization_id",
+        "n|col|public.smtp_bounce_mailboxes.provider_connection_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "smtp_bounce_mailboxes",
+        "smtp_bounce_mailboxes_next_poll_at_idx"
+      ],
+      "writes": [
+        "s|idx|public.smtp_bounce_mailboxes_next_poll_at_idx",
+        "n|idx|public.smtp_bounce_mailboxes_next_poll_at_idx",
+        "e|idx|public.smtp_bounce_mailboxes_next_poll_at_idx",
+        "n|rel|public.smtp_bounce_mailboxes_next_poll_at_idx"
+      ],
+      "reads": [
+        "n|tbl|public.smtp_bounce_mailboxes",
+        "n|sch|public",
+        "n|col|public.smtp_bounce_mailboxes.next_poll_at"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "smtp_bounce_mailboxes"],
+      "writes": [
+        "s|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_organization_id_organizations_id_fkey",
+        "n|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_organization_id_organizations_id_fkey",
+        "e|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_organization_id_organizations_id_fkey",
+        "n|con|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.smtp_bounce_mailboxes",
+        "n|sch|public",
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.smtp_bounce_mailboxes.organization_id",
+        "n|col|public.organizations.id",
+        "e|uniqueness|public.organizations.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "smtp_bounce_mailboxes"],
+      "writes": [
+        "s|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_provider_connection_fkey",
+        "n|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_provider_connection_fkey",
+        "e|fk|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_provider_connection_fkey",
+        "n|con|public.smtp_bounce_mailboxes.smtp_bounce_mailboxes_provider_connection_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.smtp_bounce_mailboxes",
+        "n|sch|public",
+        "n|tbl|public.provider_connections",
+        "n|sch|public",
+        "n|col|public.smtp_bounce_mailboxes.organization_id",
+        "n|col|public.smtp_bounce_mailboxes.provider_connection_id",
+        "n|col|public.provider_connections.organization_id",
+        "n|col|public.provider_connections.id",
+        "e|uniqueness|public.provider_connections.id.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "smtp_bounce_mailboxes",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "provider_connection_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "host",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "port",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "security",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "folder",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'INBOX'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "credentials",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "credentials_key_version",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "return_path",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "use_verp",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "uid_validity",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "last_uid",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "last_polled_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "last_error",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "consecutive_failures",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "next_poll_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_org_provider_connection_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "provider_connection_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_next_poll_at_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "next_poll_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_organization_id_organizations_id_fkey",
+        "nameExplicit": false,
+        "columns": ["organization_id"],
+        "schemaTo": "public",
+        "tableTo": "organizations",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_provider_connection_fkey",
+        "nameExplicit": true,
+        "columns": ["organization_id", "provider_connection_id"],
+        "schemaTo": "public",
+        "tableTo": "provider_connections",
+        "columnsTo": ["organization_id", "id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_pkey",
+        "columns": ["provider_connection_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_security_check",
+        "value": "\"security\" in ('tls', 'starttls', 'none')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_port_check",
+        "value": "\"port\" between 1 and 65535",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_verp_return_path_check",
+        "value": "not \"use_verp\" or \"return_path\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "smtp_bounce_mailboxes",
+        "name": "smtp_bounce_mailboxes_counters_check",
+        "value": "\"last_uid\" >= 0 and \"consecutive_failures\" >= 0 and (\"uid_validity\" is null or \"uid_validity\" >= 0)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

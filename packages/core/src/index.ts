@@ -155,11 +155,28 @@ export {
 
 export type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
 
+export { ImapClient } from "./imap-client.ts";
+
+export type { ImapConnectionSettings, ImapFetchInput } from "./imap-client.ts";
+
+export {
+  dispatchDueSmtpBouncePolls,
+  removeSmtpBounceMailbox,
+  saveSmtpBounceMailbox,
+  SmtpBounceMailboxes,
+  triggerSmtpBounceMailboxPoll,
+  verifySmtpBounceMailbox,
+} from "./smtp-bounce-mailboxes.ts";
+
+export type { OpenedSmtpBounceMailbox } from "./smtp-bounce-mailboxes.ts";
+
 export { Scheduler } from "./scheduler.ts";
 
 export type { QueueMessage } from "./queue.ts";
 
 export { ProcessContactImport } from "./process-contact-import.ts";
+
+export { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
 
 export { SendCampaignBatch } from "./send-campaign-batch.ts";
 

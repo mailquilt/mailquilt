@@ -33,6 +33,7 @@ const SES = {
 };
 
 const POSTMARK = {
+  bounceMailbox: null,
   createdAt: "2026-11-22T09:00:00.000Z",
   defaultForCampaigns: false,
   defaultForTransactional: false,

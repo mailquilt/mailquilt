@@ -42,7 +42,11 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { requireActingRole } from "./require-acting-role.ts";
-import { providerConnections, sendSlots } from "./schema.ts";
+import {
+  providerConnections,
+  sendSlots,
+  smtpBounceMailboxes,
+} from "./schema.ts";
 
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
@@ -288,7 +292,22 @@ interface SealedColumns {
   readonly credentialsKeyVersion: number | null;
 }
 
-interface ConnectionRow {
+export interface BounceMailboxRow {
+  readonly host: string | null;
+  readonly port: number | null;
+  readonly security: string | null;
+  readonly folder: string | null;
+  readonly returnPath: string | null;
+  readonly useVerp: boolean | null;
+  readonly lastPolledAt: Date | null;
+  readonly lastError: string | null;
+  readonly consecutiveFailures: number | null;
+  readonly nextPollAt: Date | null;
+  readonly createdAt: Date | null;
+  readonly updatedAt: Date | null;
+}
+
+export interface ConnectionRow {
   readonly id: string;
   readonly name: string;
   readonly provider: string;
@@ -300,6 +319,21 @@ interface ConnectionRow {
   readonly defaultForCampaigns: boolean;
   readonly defaultForTransactional: boolean;
   readonly createdAt: Date;
+}
+
+export interface ConnectionWithMailboxRow extends ConnectionRow {
+  readonly mailboxHost: string | null;
+  readonly mailboxPort: number | null;
+  readonly mailboxSecurity: string | null;
+  readonly mailboxFolder: string | null;
+  readonly mailboxReturnPath: string | null;
+  readonly mailboxUseVerp: boolean | null;
+  readonly mailboxLastPolledAt: Date | null;
+  readonly mailboxLastError: string | null;
+  readonly mailboxConsecutiveFailures: number | null;
+  readonly mailboxNextPollAt: Date | null;
+  readonly mailboxCreatedAt: Date | null;
+  readonly mailboxUpdatedAt: Date | null;
 }
 
 const connectionColumns = {
@@ -316,7 +350,85 @@ const connectionColumns = {
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
 };
 
-const toConnection = (row: ConnectionRow) =>
+const smtpBounceMailboxColumns = {
+  mailboxConsecutiveFailures: smtpBounceMailboxes.consecutiveFailures,
+  mailboxCreatedAt: smtpBounceMailboxes.createdAt,
+  mailboxFolder: smtpBounceMailboxes.folder,
+  mailboxHost: smtpBounceMailboxes.host,
+  mailboxLastError: smtpBounceMailboxes.lastError,
+  mailboxLastPolledAt: smtpBounceMailboxes.lastPolledAt,
+  mailboxNextPollAt: smtpBounceMailboxes.nextPollAt,
+  mailboxPort: smtpBounceMailboxes.port,
+  mailboxReturnPath: smtpBounceMailboxes.returnPath,
+  mailboxSecurity: smtpBounceMailboxes.security,
+  mailboxUpdatedAt: smtpBounceMailboxes.updatedAt,
+  mailboxUseVerp: smtpBounceMailboxes.useVerp,
+};
+
+export const connectionWithMailboxColumns = {
+  ...connectionColumns,
+  ...smtpBounceMailboxColumns,
+};
+
+export const smtpBounceMailboxJoin = and(
+  eq(smtpBounceMailboxes.organizationId, providerConnections.organizationId),
+  eq(smtpBounceMailboxes.providerConnectionId, providerConnections.id)
+);
+
+const mailboxFromJoined = (row: ConnectionWithMailboxRow) => {
+  if (row.mailboxHost === null) {
+    return null;
+  }
+
+  return {
+    consecutiveFailures: row.mailboxConsecutiveFailures,
+    createdAt: row.mailboxCreatedAt,
+    folder: row.mailboxFolder,
+    host: row.mailboxHost,
+    lastError: row.mailboxLastError,
+    lastPolledAt: row.mailboxLastPolledAt,
+    nextPollAt: row.mailboxNextPollAt,
+    port: row.mailboxPort,
+    returnPath: row.mailboxReturnPath,
+    security: row.mailboxSecurity,
+    updatedAt: row.mailboxUpdatedAt,
+    useVerp: row.mailboxUseVerp,
+  } satisfies BounceMailboxRow;
+};
+
+const toBounceMailbox = (row: BounceMailboxRow | null) => {
+  if (row === null || row.host === null) {
+    return null;
+  }
+
+  if (row.createdAt === null || row.updatedAt === null) {
+    return null;
+  }
+
+  return {
+    consecutiveFailures: row.consecutiveFailures,
+    createdAt: DateTime.fromDateUnsafe(row.createdAt),
+    folder: row.folder,
+    host: row.host,
+    lastError: row.lastError,
+    lastPolledAt:
+      row.lastPolledAt === null
+        ? null
+        : DateTime.fromDateUnsafe(row.lastPolledAt),
+    nextPollAt:
+      row.nextPollAt === null ? null : DateTime.fromDateUnsafe(row.nextPollAt),
+    port: row.port,
+    returnPath: row.returnPath,
+    security: row.security,
+    updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+    useVerp: row.useVerp,
+  };
+};
+
+export const toConnection = (
+  row: ConnectionRow,
+  mailboxRow: BounceMailboxRow | null = null
+) =>
   Effect.gen(function* toDomainConnection() {
     const basics = {
       createdAt: DateTime.fromDateUnsafe(row.createdAt),
@@ -362,10 +474,14 @@ const toConnection = (row: ConnectionRow) =>
 
     return yield* decodeConnection({
       ...basics,
+      bounceMailbox: toBounceMailbox(mailboxRow),
       signsIn: row.signsIn,
       smtp: row.settings,
     });
   }).pipe(Effect.orDie);
+
+const toConnectionFromJoined = (row: ConnectionWithMailboxRow) =>
+  toConnection(row, mailboxFromJoined(row));
 
 /**
  * An Organization's Provider Connections in Postgres. Credentials are sealed
@@ -690,23 +806,25 @@ export const ProviderConnectionsLive = Layer.effect(
         const organization = yield* currentOrganizationId;
 
         const rows = yield* db
-          .select(connectionColumns)
+          .select(connectionWithMailboxColumns)
           .from(providerConnections)
+          .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
           .where(eq(providerConnections.organizationId, organization))
           .orderBy(
             asc(providerConnections.createdAt),
             asc(providerConnections.id)
           );
 
-        return yield* pipe(rows, Effect.forEach(toConnection));
+        return yield* pipe(rows, Effect.forEach(toConnectionFromJoined));
       }).pipe(Effect.orDie),
 
       defaultForTransactional: Effect.gen(function* getTransactionalDefault() {
         const organization = yield* currentOrganizationId;
 
         const [row] = yield* db
-          .select(connectionColumns)
+          .select(connectionWithMailboxColumns)
           .from(providerConnections)
+          .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
           .where(
             and(
               eq(providerConnections.organizationId, organization),
@@ -716,7 +834,7 @@ export const ProviderConnectionsLive = Layer.effect(
 
         return row === undefined
           ? Option.none()
-          : Option.some(yield* toConnection(row));
+          : Option.some(yield* toConnectionFromJoined(row));
       }).pipe(Effect.orDie),
 
       get: (id) =>
@@ -724,8 +842,9 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
 
           const [row] = yield* db
-            .select(connectionColumns)
+            .select(connectionWithMailboxColumns)
             .from(providerConnections)
+            .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
             .where(inOrganization(organization, id))
             .pipe(Effect.orDie);
 
@@ -733,7 +852,7 @@ export const ProviderConnectionsLive = Layer.effect(
             return yield* new ProviderConnectionNotFound();
           }
 
-          return yield* toConnection(row);
+          return yield* toConnectionFromJoined(row);
         }),
 
       create: (connection) =>
@@ -827,8 +946,9 @@ export const ProviderConnectionsLive = Layer.effect(
                 );
 
                 const [existing] = yield* db
-                  .select(connectionColumns)
+                  .select(connectionWithMailboxColumns)
                   .from(providerConnections)
+                  .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
                   .where(inOrganization(organization, id))
                   .pipe(Effect.orDie);
 
@@ -837,7 +957,7 @@ export const ProviderConnectionsLive = Layer.effect(
                 }
 
                 if (existing.defaultForCampaigns) {
-                  const connection = yield* toConnection(existing);
+                  const connection = yield* toConnectionFromJoined(existing);
 
                   return { changed: false, connection };
                 }
@@ -864,7 +984,10 @@ export const ProviderConnectionsLive = Layer.effect(
                   return yield* new ProviderConnectionNotFound();
                 }
 
-                const connection = yield* toConnection(made);
+                const connection = yield* toConnection(
+                  made,
+                  mailboxFromJoined(existing)
+                );
 
                 return { changed: true, connection };
               })
@@ -890,8 +1013,9 @@ export const ProviderConnectionsLive = Layer.effect(
                 );
 
                 const [existing] = yield* db
-                  .select(connectionColumns)
+                  .select(connectionWithMailboxColumns)
                   .from(providerConnections)
+                  .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
                   .where(inOrganization(organization, id))
                   .pipe(Effect.orDie);
 
@@ -900,7 +1024,7 @@ export const ProviderConnectionsLive = Layer.effect(
                 }
 
                 if (existing.defaultForTransactional) {
-                  const connection = yield* toConnection(existing);
+                  const connection = yield* toConnectionFromJoined(existing);
 
                   return { changed: false, connection };
                 }
@@ -927,7 +1051,10 @@ export const ProviderConnectionsLive = Layer.effect(
                   return yield* new ProviderConnectionNotFound();
                 }
 
-                const connection = yield* toConnection(made);
+                const connection = yield* toConnection(
+                  made,
+                  mailboxFromJoined(existing)
+                );
 
                 return { changed: true, connection };
               })
@@ -1170,7 +1297,46 @@ export const ProviderConnectionsLive = Layer.effect(
                     : new CredentialsRequired();
                 }
 
-                return yield* toConnection(updated);
+                if (updated.provider !== "smtp") {
+                  yield* db
+                    .delete(smtpBounceMailboxes)
+                    .where(
+                      and(
+                        eq(smtpBounceMailboxes.organizationId, organization),
+                        eq(smtpBounceMailboxes.providerConnectionId, id)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  return yield* toConnection(updated, null);
+                }
+
+                const [mailbox] = yield* db
+                  .select({
+                    consecutiveFailures:
+                      smtpBounceMailboxes.consecutiveFailures,
+                    createdAt: smtpBounceMailboxes.createdAt,
+                    folder: smtpBounceMailboxes.folder,
+                    host: smtpBounceMailboxes.host,
+                    lastError: smtpBounceMailboxes.lastError,
+                    lastPolledAt: smtpBounceMailboxes.lastPolledAt,
+                    nextPollAt: smtpBounceMailboxes.nextPollAt,
+                    port: smtpBounceMailboxes.port,
+                    returnPath: smtpBounceMailboxes.returnPath,
+                    security: smtpBounceMailboxes.security,
+                    updatedAt: smtpBounceMailboxes.updatedAt,
+                    useVerp: smtpBounceMailboxes.useVerp,
+                  })
+                  .from(smtpBounceMailboxes)
+                  .where(
+                    and(
+                      eq(smtpBounceMailboxes.organizationId, organization),
+                      eq(smtpBounceMailboxes.providerConnectionId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                return yield* toConnection(updated, mailbox ?? null);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -1487,11 +1653,12 @@ export const ProviderConnectionsLive = Layer.effect(
 
           const [row] = yield* db
             .select({
-              ...connectionColumns,
+              ...connectionWithMailboxColumns,
               credentials: providerConnections.credentials,
               credentialsKeyVersion: providerConnections.credentialsKeyVersion,
             })
             .from(providerConnections)
+            .leftJoin(smtpBounceMailboxes, smtpBounceMailboxJoin)
             .where(
               and(
                 eq(providerConnections.organizationId, organization),
@@ -1504,7 +1671,7 @@ export const ProviderConnectionsLive = Layer.effect(
             return yield* new ProviderConnectionNotFound();
           }
 
-          const connection = yield* toConnection(row);
+          const connection = yield* toConnectionFromJoined(row);
 
           const json =
             row.credentials === null || row.credentialsKeyVersion === null

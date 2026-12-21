@@ -130,6 +130,8 @@ const API_ENDPOINT_AUTH = {
   },
   "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId":
     { access: "session-only" },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
+    { access: "session-only" },
   "DELETE /api/organizations/:organizationId/segments/:segmentId": {
     access: "api-key",
     scopes: ["segments:write"],
@@ -472,6 +474,10 @@ const API_ENDPOINT_AUTH = {
     { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/ses-identities":
     { access: "session-only" },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/poll":
+    { access: "session-only" },
+  "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox/verify":
+    { access: "session-only" },
   "POST /api/organizations/:organizationId/provider-connections/:providerConnectionId/test-emails":
     { access: "session-only" },
   "POST /api/organizations/:organizationId/segments": {
@@ -564,6 +570,8 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/postmark-webhooks/secret":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/sendgrid-webhooks/public-key":
+    { access: "session-only" },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-bounce-mailbox":
     { access: "session-only" },
   "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/transactional-default":
     { access: "session-only" },
