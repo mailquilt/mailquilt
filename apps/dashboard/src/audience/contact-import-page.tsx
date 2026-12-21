@@ -750,7 +750,6 @@ const OptOutUnsubscribedRow = ({
   hasLists,
   onChange,
   selectedListCount,
-  selectingListTurnsOffOptOut,
   unsubscribedCount,
 }: {
   readonly checked: boolean;
@@ -758,7 +757,6 @@ const OptOutUnsubscribedRow = ({
   readonly hasLists: boolean;
   readonly onChange: (next: boolean) => void;
   readonly selectedListCount: number;
-  readonly selectingListTurnsOffOptOut: boolean;
   readonly unsubscribedCount: number;
 }) => {
   const switchId = useId();
@@ -772,18 +770,9 @@ const OptOutUnsubscribedRow = ({
     ? "Without a target list, unsubscribed rows are imported as regular contacts unless you turn organization-wide opt-out on or select a target list below."
     : "Without a target list, unsubscribed rows are imported as regular contacts unless you turn organization-wide opt-out on.";
 
-  let fallbackDescription: string;
-
-  if (!hasLists) {
-    fallbackDescription =
-      "No target list is available yet, so unsubscribed rows will be recorded as organization-wide opt-outs.";
-  } else if (selectingListTurnsOffOptOut) {
-    fallbackDescription =
-      "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to record list-level unsubscribes instead.";
-  } else {
-    fallbackDescription =
-      "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to also record list-level unsubscribes (you can then turn organization-wide opt-out off).";
-  }
+  const fallbackDescription = hasLists
+    ? "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to also record list-level unsubscribes (you can then turn organization-wide opt-out off)."
+    : "No target list is available yet, so unsubscribed rows will be recorded as organization-wide opt-outs.";
 
   return (
     <div className="flex flex-col gap-3 px-4 py-3">
@@ -839,7 +828,6 @@ const PlatformFidelityCard = ({
   onOptOutChange,
   optOutUnsubscribed,
   selectedListCount,
-  selectingListTurnsOffOptOut,
 }: {
   readonly disabled: boolean;
   readonly hasLists: boolean;
@@ -848,7 +836,6 @@ const PlatformFidelityCard = ({
   readonly onOptOutChange: (next: boolean) => void;
   readonly optOutUnsubscribed: boolean;
   readonly selectedListCount: number;
-  readonly selectingListTurnsOffOptOut: boolean;
 }) => {
   const platform = platformOptionFor(job.sourcePlatform);
   const summary = job.previewSummary;
@@ -919,7 +906,6 @@ const PlatformFidelityCard = ({
                 hasLists={hasLists}
                 onChange={onOptOutChange}
                 selectedListCount={selectedListCount}
-                selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
                 unsubscribedCount={summary.unsubscribed}
               />
             ) : null}
@@ -1032,7 +1018,6 @@ const PlatformFidelityCard = ({
               hasLists={hasLists}
               onChange={onOptOutChange}
               selectedListCount={selectedListCount}
-              selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
               unsubscribedCount={summary.unsubscribed}
             />
           ) : null}
@@ -1219,16 +1204,11 @@ const StepMapping = ({
 
   const [selectedLists, setSelectedLists] = useState<readonly ListId[]>([]);
 
-  const [optOutOverride, setOptOutOverride] = useState<boolean | null>(null);
-
-  const defaultOptOutUnsubscribed =
-    job.previewSummary.unsubscribed > 0 &&
-    (selectedLists.length === 0 || job.sourcePlatform === "mailchimp");
-
-  const optOutUnsubscribed = optOutOverride ?? defaultOptOutUnsubscribed;
-
-  const selectingListTurnsOffOptOut =
-    optOutOverride === null && job.sourcePlatform !== "mailchimp";
+  const [optOutUnsubscribed, setOptOutUnsubscribed] = useState(
+    () =>
+      job.previewSummary.unsubscribed > 0 &&
+      (lists.length === 0 || job.sourcePlatform === "mailchimp")
+  );
 
   const [skipAddressVerification, setSkipAddressVerification] = useState(false);
   const [validationError, setValidationError] = useState<string | undefined>();
@@ -1458,11 +1438,10 @@ const StepMapping = ({
           job={job}
           onOptOutChange={(next) => {
             clearStartError();
-            setOptOutOverride(next);
+            setOptOutUnsubscribed(next);
           }}
           optOutUnsubscribed={optOutUnsubscribed}
           selectedListCount={selectedLists.length}
-          selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
         />
       ) : null}
 

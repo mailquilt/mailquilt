@@ -1617,7 +1617,7 @@ describe("Contact import page", () => {
     });
   });
 
-  it("turns off automatic org-wide opt-out on non-Mailchimp imports once a target list is selected and keeps status columns mappable", async () => {
+  it("starts opt-out off on non-Mailchimp imports when lists exist, warns until a list or opt-out is chosen, and keeps status columns mappable", async () => {
     let startPayload: unknown;
 
     const kitUploadedJob = {
@@ -1718,14 +1718,15 @@ describe("Contact import page", () => {
 
     const optOutBeforeList = optOutSwitch.getAttribute("aria-checked");
 
-    const hasInsteadHint =
-      screen.queryByText(
-        /Select a list below to record list-level unsubscribes instead/u
-      ) !== null;
+    const hasWarningBeforeList =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
 
     fireEvent.click(await screen.findByText("Weekly Roast"));
 
     const optOutAfterList = optOutSwitch.getAttribute("aria-checked");
+
+    const hasWarningAfterList =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
 
     const statePicker = screen.getByRole("button", { name: "Map state" });
     fireEvent.click(statePicker);
@@ -1743,7 +1744,8 @@ describe("Contact import page", () => {
     }).textContent;
 
     expect({
-      hasInsteadHint,
+      hasWarningAfterList,
+      hasWarningBeforeList,
       labelAfterMappingToField:
         labelAfterMappingToField?.includes("Plan (text)") ?? false,
       labelAfterReturningToStatus:
@@ -1751,11 +1753,12 @@ describe("Contact import page", () => {
       optOutAfterList,
       optOutBeforeList,
     }).toStrictEqual({
-      hasInsteadHint: true,
+      hasWarningAfterList: false,
+      hasWarningBeforeList: true,
       labelAfterMappingToField: true,
       labelAfterReturningToStatus: true,
       optOutAfterList: "false",
-      optOutBeforeList: "true",
+      optOutBeforeList: "false",
     });
 
     fireEvent.click(
