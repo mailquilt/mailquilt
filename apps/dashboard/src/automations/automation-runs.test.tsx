@@ -22,6 +22,7 @@ const ACTIVE_AUTOMATION = {
     entryStepId: "send_1",
     steps: [
       {
+        document: null,
         fromEmail: "hello@fernhillcoffee.com",
         fromName: "Fernhill Coffee",
         html: "<p>Welcome!</p>",
@@ -58,6 +59,7 @@ const ACTIVE_AUTOMATION = {
     id: "auv_01h455vb4pex5vsknk084sn02q",
     steps: [
       {
+        document: null,
         fromEmail: "hello@fernhillcoffee.com",
         fromName: "Fernhill Coffee",
         html: "<p>Welcome!</p>",

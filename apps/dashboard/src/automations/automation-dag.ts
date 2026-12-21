@@ -17,8 +17,10 @@ import {
   CampaignSubject,
   MailAddress,
   MAX_AUTOMATION_STEPS,
+  MAX_TEMPLATE_CONTENT_BYTES,
   StepIdSchema,
   TagIdSchema,
+  templateContentBytes,
   validateAutomationDefinition,
 } from "@repo/domain";
 import { Option, Schema } from "effect";
@@ -329,6 +331,7 @@ export const createDefaultStep = (
     const connection = defaultConnectionFor(lookup.connections);
 
     return {
+      document: null,
       fromEmail:
         connection?.from.email ?? MailAddress.make("hello@example.com"),
       fromName: connection?.from.name ?? null,
@@ -929,6 +932,19 @@ const validateSendStep = (
     issues.push({
       message:
         "Send email step: Email HTML content is required and must stay within 60 KB.",
+      stepId: step.id,
+    });
+  } else if (
+    step.document !== null &&
+    templateContentBytes({
+      document: step.document,
+      html: step.html,
+      text: step.text,
+    }) > MAX_TEMPLATE_CONTENT_BYTES
+  ) {
+    issues.push({
+      message:
+        "Send email step: Email content exceeds the 60 KB limit (document, HTML, and plain text combined).",
       stepId: step.id,
     });
   }

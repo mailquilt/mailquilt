@@ -2,7 +2,12 @@ import { assert, layer } from "@effect/vitest";
 import { MailquiltApi } from "@repo/contract";
 import { AdvanceAutomationRun } from "@repo/core";
 import { DnsZone, SesOutbox, SmtpOutbox } from "@repo/core/testing";
-import { ContactEmail, MAX_CONCURRENT_RUNS_PER_CONTACT } from "@repo/domain";
+import {
+  ContactEmail,
+  MAX_CONCURRENT_RUNS_PER_CONTACT,
+  MAX_TEMPLATE_CONTENT_BYTES,
+} from "@repo/domain";
+import type { AutomationStep } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { Clock, DateTime, Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -158,6 +163,12 @@ const decodeDeliveryStatusRows = Schema.decodeUnknownSync(
     })
   )
 );
+
+const firstSendStepDocument = (steps: readonly AutomationStep[]) => {
+  const [first] = steps;
+
+  return first?.kind === "send" ? first.document : "other";
+};
 
 const makeSendStep = (input: {
   readonly fromEmail: string;
@@ -2435,6 +2446,408 @@ layer(TestApp, { timeout: "3 minutes" })(
 
           assert.strictEqual(staleDnsError._tag, "SendingDomainNotReady");
         }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+    test.effect(
+      "persists optional visual editor document on Send steps across create, update, and publish",
+      () =>
+        Effect.gen(function* testVisualSendStepPersistence() {
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "visual-steps.example"
+          );
+
+          const validV4Document = {
+            kind: "blocks",
+            rows: [
+              {
+                columns: [
+                  {
+                    blocks: [
+                      {
+                        id: "blk_01",
+                        props: {
+                          content: {
+                            content: [
+                              {
+                                content: [
+                                  { text: "Visual hello", type: "text" },
+                                ],
+                                type: "paragraph",
+                              },
+                            ],
+                            type: "doc",
+                          },
+                        },
+                        type: "text",
+                      },
+                    ],
+                    id: "col_01",
+                    props: {},
+                    width: 100,
+                  },
+                ],
+                id: "row_01",
+                props: {},
+              },
+            ],
+            settings: {
+              backgroundColor: "#ffffff",
+              fontFamily: "Arial, Helvetica, sans-serif",
+              width: 600,
+            },
+            version: 4,
+          } as const;
+
+          const created = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_visual",
+                steps: [
+                  {
+                    ...makeSendStep({
+                      fromEmail: `hello@${domain}`,
+                      html: "<p>Visual hello</p>",
+                      id: "send_visual",
+                      nextStepId: null,
+                      subject: "Visual subject",
+                    }),
+                    document: validV4Document,
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Visual Welcome",
+            },
+          });
+
+          assert.include(firstSendStepDocument(created.draftDefinition.steps), {
+            kind: "blocks",
+            version: 7,
+          });
+
+          const reloaded = yield* client.automations.get({
+            params: { ...params, automationId: created.id },
+          });
+
+          assert.include(
+            firstSendStepDocument(reloaded.draftDefinition.steps),
+            {
+              version: 7,
+            }
+          );
+
+          const published = yield* client.automations.publish({
+            params: { ...params, automationId: created.id },
+          });
+
+          assert.include(
+            firstSendStepDocument(published.publishedVersion?.steps ?? []),
+            {
+              version: 7,
+            }
+          );
+
+          const updatedToHtml = yield* client.automations.update({
+            params: { ...params, automationId: created.id },
+            payload: {
+              definition: {
+                entryStepId: "send_visual",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Switched to raw HTML</p>",
+                    id: "send_visual",
+                    nextStepId: null,
+                    subject: "Visual subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Visual Welcome",
+            },
+          });
+
+          assert.isNull(
+            firstSendStepDocument(updatedToHtml.draftDefinition.steps)
+          );
+          assert.include(
+            firstSendStepDocument(updatedToHtml.publishedVersion?.steps ?? []),
+            { version: 7 }
+          );
+        })
+    );
+
+    test.effect(
+      "reads and publishes legacy draft and version JSONB rows missing document as null",
+      () =>
+        Effect.gen(function* testLegacySendStepWithoutDocument() {
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "legacy-steps.example"
+          );
+
+          const sql = yield* SqlClient.SqlClient;
+
+          const legacyAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_legacy",
+                steps: [
+                  makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: "<p>Legacy HTML</p>",
+                    id: "send_legacy",
+                    nextStepId: null,
+                    subject: "Legacy subject",
+                  }),
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Legacy Flow",
+            },
+          });
+
+          yield* sql`
+            update automations
+            set draft_definition = jsonb_set(
+              draft_definition,
+              '{steps,0}',
+              (draft_definition -> 'steps' -> 0) - 'document'
+            )
+            where organization_id = ${params.organizationId}
+              and id = ${legacyAuto.id}
+          `;
+
+          const legacyLoaded = yield* client.automations.get({
+            params: { ...params, automationId: legacyAuto.id },
+          });
+
+          assert.isNull(
+            firstSendStepDocument(legacyLoaded.draftDefinition.steps)
+          );
+
+          const legacyListed = yield* client.automations.list({ params });
+          assert.isTrue(legacyListed.some((item) => item.id === legacyAuto.id));
+
+          const legacyPublished = yield* client.automations.publish({
+            params: { ...params, automationId: legacyAuto.id },
+          });
+
+          assert.isNull(
+            firstSendStepDocument(legacyPublished.publishedVersion?.steps ?? [])
+          );
+
+          yield* sql`
+            update automation_versions
+            set steps = jsonb_set(steps, '{0}', (steps -> 0) - 'document')
+            where organization_id = ${params.organizationId}
+              and automation_id = ${legacyAuto.id}
+          `;
+
+          const legacyVersionReloaded = yield* client.automations.get({
+            params: { ...params, automationId: legacyAuto.id },
+          });
+
+          assert.isNull(
+            firstSendStepDocument(
+              legacyVersionReloaded.publishedVersion?.steps ?? []
+            )
+          );
+        })
+    );
+
+    test.effect(
+      "rejects invalid, HTML-kind, NUL-containing, and oversized combined Send step documents",
+      () =>
+        Effect.gen(function* testVisualSendStepValidation() {
+          const { client, domain, list, params } = yield* setUpAutomationOrg(
+            "visual-validation.example"
+          );
+
+          const appFetch = yield* AppFetch;
+
+          const invalidDocError = yield* client.automations
+            .create({
+              params,
+              payload: {
+                definition: {
+                  entryStepId: "send_bad",
+                  steps: [
+                    {
+                      ...makeSendStep({
+                        fromEmail: `hello@${domain}`,
+                        html: "<p>Broken</p>",
+                        id: "send_bad",
+                        nextStepId: null,
+                        subject: "Broken",
+                      }),
+                      document: { kind: "not-a-valid-document", version: 999 },
+                    },
+                  ],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: list.id,
+                    reEntry: "once",
+                  },
+                },
+                name: "Bad doc",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            invalidDocError._tag,
+            "AutomationInvalidDefinition"
+          );
+
+          const htmlKindError = yield* client.automations
+            .create({
+              params,
+              payload: {
+                definition: {
+                  entryStepId: "send_wrong_kind",
+                  steps: [
+                    {
+                      ...makeSendStep({
+                        fromEmail: `hello@${domain}`,
+                        html: "<p>Wrong kind</p>",
+                        id: "send_wrong_kind",
+                        nextStepId: null,
+                        subject: "Wrong kind",
+                      }),
+                      document: {
+                        html: "<p>Wrong kind</p>",
+                        kind: "html",
+                        settings: {},
+                        version: 7,
+                      },
+                    },
+                  ],
+                  trigger: {
+                    kind: "list_joined",
+                    listId: list.id,
+                    reEntry: "once",
+                  },
+                },
+                name: "Wrong kind doc",
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(htmlKindError._tag, "AutomationInvalidDefinition");
+
+          const apiKey = yield* client.apiKeys.create({
+            params,
+            payload: {
+              name: "Visual validation key",
+              scopes: ["automations:write"],
+            },
+          });
+
+          const nulResponse = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/automations`,
+              {
+                body: JSON.stringify({
+                  definition: {
+                    entryStepId: "send_nul",
+                    steps: [
+                      {
+                        ...makeSendStep({
+                          fromEmail: `hello@${domain}`,
+                          html: "<p>Nul</p>",
+                          id: "send_nul",
+                          nextStepId: null,
+                          subject: "Nul",
+                        }),
+                        document: {
+                          kind: "blocks",
+                          rows: [{ note: "bad\0text" }],
+                          settings: {},
+                          version: 7,
+                        },
+                      },
+                    ],
+                    trigger: {
+                      kind: "list_joined",
+                      listId: list.id,
+                      reEntry: "once",
+                    },
+                  },
+                  name: "NUL doc",
+                }),
+                headers: {
+                  authorization: `Bearer ${apiKey.token}`,
+                  "content-type": "application/json",
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(nulResponse.status, 400);
+
+          const oversizedBody = JSON.stringify({
+            definition: {
+              entryStepId: "send_big",
+              steps: [
+                {
+                  ...makeSendStep({
+                    fromEmail: `hello@${domain}`,
+                    html: `<p>${"a".repeat(12_000)}</p>`,
+                    id: "send_big",
+                    nextStepId: null,
+                    subject: "Big",
+                  }),
+                  document: {
+                    kind: "blocks",
+                    padding: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 10_000),
+                    rows: [],
+                    settings: {},
+                    version: 7,
+                  },
+                },
+              ],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Oversized combined doc",
+          });
+
+          assert.isBelow(oversizedBody.length, 64 * 1024);
+
+          const oversizedResponse = yield* Effect.promise(() =>
+            appFetch(
+              `${APP_URL}/api/organizations/${params.organizationId}/automations`,
+              {
+                body: oversizedBody,
+                headers: {
+                  authorization: `Bearer ${apiKey.token}`,
+                  "content-type": "application/json",
+                },
+                method: "POST",
+              }
+            )
+          );
+
+          assert.strictEqual(oversizedResponse.status, 400);
+        })
     );
   }
 );

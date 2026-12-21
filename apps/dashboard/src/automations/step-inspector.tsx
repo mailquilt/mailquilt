@@ -1,4 +1,5 @@
 import { Button, Input, Switch } from "@cloudflare/kumo";
+import { loadBlocksDocument } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
   CampaignHtml,
@@ -10,6 +11,7 @@ import {
   MailAddress,
   SenderNameInput,
   TagIdSchema,
+  TemplateDocument,
 } from "@repo/domain";
 import type {
   AutomationDefinition,
@@ -165,11 +167,20 @@ const decodeMail = Schema.decodeUnknownOption(MailAddress);
 const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodePropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
 const decodeSenderName = Schema.decodeUnknownOption(SenderNameInput);
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 
-const omitRecordKey = <T,>(record: Readonly<Record<string, T>>, key: string) =>
-  Object.fromEntries(
-    Object.entries(record).filter(([entryKey]) => entryKey !== key)
-  );
+const loadStepDocument = (step: AutomationSendStep) => {
+  if (step.document === null) {
+    return null;
+  }
+
+  const loaded = loadBlocksDocument(step.document);
+
+  return loaded.ok ? loaded.document : null;
+};
+
+const encodeStepDocument = (document: BlocksDocument | null) =>
+  document === null ? null : Option.getOrNull(decodeTemplateDocument(document));
 
 const trapMobileInspectorTab = (
   event: KeyboardEvent,
@@ -1409,8 +1420,8 @@ const SendStepInspectorBody = ({
           )}
         </div>
         <p className="text-xs leading-relaxed text-kumo-subtle">
-          This step owns its own copy of the HTML. Editing it will not change
-          any template.
+          This step owns its own copy of the email content. Editing it will not
+          change any template.
         </p>
 
         <div className="flex flex-col gap-2">
@@ -3038,10 +3049,6 @@ export const StepInspector = ({
     Readonly<Record<string, number>>
   >({});
 
-  const [documentsByStep, setDocumentsByStep] = useState<
-    Readonly<Record<string, BlocksDocument>>
-  >({});
-
   const templateDialog = useDialog();
   const previewDialog = useDialog();
   const [editorOpen, setEditorOpen] = useState(false);
@@ -3215,22 +3222,17 @@ export const StepInspector = ({
 
       {selectedStep?.kind === "send" ? (
         <SendStepModalSuite
-          document={documentsByStep[selectedStep.id] ?? null}
+          document={loadStepDocument(selectedStep)}
           editorOpen={editorOpen}
           fields={lookup.fields}
           onCloseEditor={() => setEditorOpen(false)}
           onSaveEditor={(next) => {
             onUpdateStep({
               ...selectedStep,
+              document: encodeStepDocument(next.document),
               html: CampaignHtml.make(next.html),
               text: next.text,
             });
-
-            setDocumentsByStep((prev) =>
-              next.document === null
-                ? omitRecordKey(prev, selectedStep.id)
-                : { ...prev, [selectedStep.id]: next.document }
-            );
           }}
           onTemplatePicked={(copied) => {
             const nextSubject =
@@ -3240,6 +3242,7 @@ export const StepInspector = ({
 
             onUpdateStep({
               ...selectedStep,
+              document: encodeStepDocument(copied.document),
               html: CampaignHtml.make(copied.html),
               subject: nextSubject,
               text: copied.text,
@@ -3252,11 +3255,6 @@ export const StepInspector = ({
               ...prev,
               [selectedStep.id]: copied.templateName,
             }));
-            setDocumentsByStep((prev) =>
-              copied.document === null
-                ? omitRecordKey(prev, selectedStep.id)
-                : { ...prev, [selectedStep.id]: copied.document }
-            );
           }}
           organization={organization}
           previewDialog={previewDialog}
