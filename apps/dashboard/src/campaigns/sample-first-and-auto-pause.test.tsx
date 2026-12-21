@@ -270,6 +270,96 @@ describe("sample-first sending and auto-pause UI", () => {
     ).toBeNull();
   });
 
+  it("disables Sample-first on an unconfigured API provider with webhook-only copy for admins", async () => {
+    const sendgridUnconfigured = {
+      ...SENDGRID_CONNECTION,
+      sendgrid: {
+        webhookConfigured: false,
+        webhookId: null,
+      },
+    };
+
+    server.use(
+      ...ready({
+        connections: [sendgridUnconfigured],
+        lists: [IMPORTED_LIST],
+        recipients: 4800,
+      })
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const adminToggle = await screen.findByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    const setupLink = screen.getByRole("link", {
+      name: /Set up bounce tracking/u,
+    });
+
+    expect({
+      disabled: adminToggle.dataset.disabled !== undefined,
+      hasBounceMailboxCopy: screen.queryByText(/bounce mailbox/iu) !== null,
+      hasWebhookCopy:
+        screen.queryByText(
+          /Set up bounce and complaint webhooks on SendGrid to enable sample-first sending\./u
+        ) !== null,
+      href: setupLink.getAttribute("href"),
+      rel: setupLink.getAttribute("rel"),
+      target: setupLink.getAttribute("target"),
+    }).toStrictEqual({
+      disabled: true,
+      hasBounceMailboxCopy: false,
+      hasWebhookCopy: true,
+      href: `/providers/${sendgridUnconfigured.id}/bounces`,
+      rel: "noopener noreferrer",
+      target: "_blank",
+    });
+  });
+
+  it("disables Sample-first on an unconfigured API provider with webhook-only copy for members", async () => {
+    const sendgridUnconfigured = {
+      ...SENDGRID_CONNECTION,
+      sendgrid: {
+        webhookConfigured: false,
+        webhookId: null,
+      },
+    };
+
+    server.use(
+      ...ready({
+        connections: [sendgridUnconfigured],
+        lists: [IMPORTED_LIST],
+        recipients: 4800,
+      })
+    );
+
+    renderWithOrganizations(
+      <NewCampaignPage organization={memberOrganization} />
+    );
+
+    const memberToggle = await screen.findByRole("switch", {
+      name: "Sample-first sending",
+    });
+
+    expect({
+      disabled: memberToggle.dataset.disabled !== undefined,
+      hasBounceMailboxCopy: screen.queryByText(/bounce mailbox/iu) !== null,
+      hasSetupLink:
+        screen.queryByRole("link", { name: /Set up bounce tracking/u }) !==
+        null,
+      hasWebhookCopy:
+        screen.queryByText(
+          "Ask an organization admin or owner to set up bounce and complaint webhooks on SendGrid to enable sample-first sending."
+        ) !== null,
+    }).toStrictEqual({
+      disabled: true,
+      hasBounceMailboxCopy: false,
+      hasSetupLink: false,
+      hasWebhookCopy: true,
+    });
+  });
+
   it.each([
     { connection: SMTP_WITH_BOUNCE_MAILBOX, label: "SMTP with bounce mailbox" },
     { connection: SMTP_WITH_WEBHOOK, label: "SMTP with webhook" },

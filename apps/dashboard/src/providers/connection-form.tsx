@@ -1308,6 +1308,16 @@ const FailureBanner = ({ message }: { message: string | undefined }) =>
     <Banner role="alert" title={message} variant="error" />
   );
 
+const WebhookResetWarning = ({ secretLabel }: { secretLabel: string }) => (
+  <output className="block">
+    <Banner
+      description={`Saving this change resets webhook registration and clears any saved ${secretLabel}. Re-verify setup in Bounces and complaints after saving so bounces and spam complaints keep being tracked.`}
+      title="Webhook registration will reset"
+      variant="alert"
+    />
+  </output>
+);
+
 const WebhookSetupPart = ({
   children,
   nested,
@@ -2294,6 +2304,20 @@ export const ConnectionForm = ({
             />
           )}
         </form.Field>
+        {isMailgun(connection) ? (
+          <form.Subscribe
+            selector={(state) => ({
+              domain: state.values.mailgunDomain,
+              region: state.values.mailgunRegion,
+            })}
+          >
+            {({ domain, region }) =>
+              mailgunDomainChanged(connection, region, domain) ? (
+                <WebhookResetWarning secretLabel="webhook signing key" />
+              ) : null
+            }
+          </form.Subscribe>
+        ) : null}
       </Part>
       <Part
         about="Stored encrypted. Mailquilt never shows it again, not even to you."
@@ -2498,6 +2522,17 @@ export const ConnectionForm = ({
             />
           )}
         </form.Field>
+        {isPostmark(connection) ? (
+          <form.Subscribe
+            selector={(state) => state.values.postmarkMessageStream}
+          >
+            {(messageStream) =>
+              hasPostmarkTargetChanged(connection, messageStream) ? (
+                <WebhookResetWarning secretLabel="webhook secret" />
+              ) : null
+            }
+          </form.Subscribe>
+        ) : null}
         <form.Field name="postmarkStreamType">
           {(field) => {
             const streamType = Schema.decodeUnknownSync(

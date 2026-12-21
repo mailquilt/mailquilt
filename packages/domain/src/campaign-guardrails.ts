@@ -61,24 +61,52 @@ const ONE_HUNDRED = 100;
 
 /**
  * Whether a specific Provider Connection can report asynchronous bounce and
- * complaint feedback. Native API/SES connections always qualify; SMTP
- * connections qualify when either an IMAP bounce mailbox or a signed feedback
- * webhook is configured.
+ * complaint feedback. Amazon SES qualifies (no persisted SNS verification flag
+ * is stored on `SesAccount`); Mailgun, Postmark, and SendGrid qualify only when
+ * `webhookConfigured` is `true`; SMTP connections qualify when either an IMAP
+ * bounce mailbox or a signed feedback webhook is configured.
  */
 export const isFeedbackCapableConnection = (
   connection:
     | {
-        readonly provider: "ses" | "mailgun" | "postmark" | "sendgrid";
+        readonly provider: "ses";
       }
     | {
-        readonly provider: "smtp";
+        readonly mailgun: { readonly webhookConfigured: boolean };
+        readonly provider: "mailgun";
+      }
+    | {
+        readonly postmark: { readonly webhookConfigured: boolean };
+        readonly provider: "postmark";
+      }
+    | {
+        readonly provider: "sendgrid";
+        readonly sendgrid: { readonly webhookConfigured: boolean };
+      }
+    | {
         readonly bounceMailbox: object | null;
+        readonly provider: "smtp";
         readonly webhookConfigured: boolean;
       }
-) =>
-  connection.provider !== "smtp" ||
-  connection.bounceMailbox !== null ||
-  connection.webhookConfigured;
+) => {
+  if (connection.provider === "ses") {
+    return true;
+  }
+
+  if (connection.provider === "mailgun") {
+    return connection.mailgun.webhookConfigured;
+  }
+
+  if (connection.provider === "postmark") {
+    return connection.postmark.webhookConfigured;
+  }
+
+  if (connection.provider === "sendgrid") {
+    return connection.sendgrid.webhookConfigured;
+  }
+
+  return connection.bounceMailbox !== null || connection.webhookConfigured;
+};
 
 /**
  * Computes the Sample-first slice size for an audience of `recipientsTotal`

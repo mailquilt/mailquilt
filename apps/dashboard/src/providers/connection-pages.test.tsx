@@ -928,4 +928,189 @@ describe("connecting and editing an SMTP server", () => {
         .getAttribute("aria-pressed")
     ).toBe("true");
   });
+
+  it("shows a webhook setup warning banner with a bounces link when creating a Mailgun connection returns webhookConfigured false", async () => {
+    const createdMailgun = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: null },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "eu",
+        webhookConfigured: false,
+      },
+      name: "Mailgun EU",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(createdMailgun, { status: 201 })
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <ConnectPage organization={organization} />
+    );
+
+    await chooseProvider(/^Mailgun$/u);
+    type("Name", "Mailgun EU");
+    type("Sending domain", "mg.acme.example");
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-mg-eu-123" } }
+    );
+    type("From email", "news@mg.acme.example");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain(
+      "Automatic webhook setup didn’t finish"
+    );
+    expect(alert.textContent).toContain("aren’t tracked yet");
+    expect(
+      screen
+        .getByRole("link", { name: "Set up bounce tracking" })
+        .getAttribute("href")
+    ).toBe(`/providers/${createdMailgun.id}/bounces`);
+    expect(router.state.location.pathname).not.toBe("/providers");
+  });
+
+  it("shows a webhook setup warning banner with a bounces link when saving a SendGrid connection returns webhookConfigured false", async () => {
+    const sendgrid = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@sg.acme.example", name: null },
+      id: "pcn_01h455vb4pex5vsknk084sn02y",
+      name: "SendGrid Primary",
+      provider: "sendgrid",
+      sendgrid: {
+        webhookConfigured: false,
+        webhookId: null,
+      },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([sendgrid])),
+      http.put(CONNECTION, () => HttpResponse.json(sendgrid))
+    );
+
+    const router = renderEdit(sendgrid.id);
+
+    await screen.findByDisplayValue("SendGrid Primary");
+    type("Name", "SendGrid Updated");
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Webhook tracking isn’t set up yet");
+    expect(
+      screen
+        .getByRole("link", { name: "Set up bounce tracking" })
+        .getAttribute("href")
+    ).toBe(`/providers/${sendgrid.id}/bounces`);
+    expect(router.state.location.pathname).not.toBe("/providers");
+  });
+
+  it("warns while editing Mailgun when region or domain changes that webhook registration resets", async () => {
+    const mailgun = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: true,
+      },
+      name: "Mailgun US",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgun])),
+      http.put(CONNECTION, () =>
+        HttpResponse.json({
+          ...mailgun,
+          mailgun: {
+            domain: "other.acme.example",
+            region: "us",
+            webhookConfigured: false,
+          },
+        })
+      )
+    );
+    renderEdit(mailgun.id);
+
+    await screen.findByDisplayValue("Mailgun US");
+    expect(screen.queryByText("Webhook registration will reset")).toBeNull();
+
+    type("Sending domain", "other.acme.example");
+
+    const notice = await screen.findByRole("status");
+
+    expect(notice.textContent).toContain("Webhook registration will reset");
+    expect(notice.textContent).toContain("Bounces and complaints");
+
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-mg-new" } }
+    );
+    submit();
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("Webhook registration was reset");
+    expect(
+      screen
+        .getByRole("link", { name: "Set up bounce tracking" })
+        .getAttribute("href")
+    ).toBe(`/providers/${mailgun.id}/bounces`);
+  });
+
+  it("warns while editing Postmark when Message stream ID changes that webhook registration resets", async () => {
+    const postmark = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Postmark Broadcast",
+      postmark: {
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      },
+      provider: "postmark",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([postmark]))
+    );
+    renderEdit(postmark.id);
+
+    await screen.findByDisplayValue("Postmark Broadcast");
+    expect(screen.queryByText("Webhook registration will reset")).toBeNull();
+
+    type("Message stream ID", "outbound");
+
+    const notice = await screen.findByRole("status");
+
+    expect(notice.textContent).toContain("Webhook registration will reset");
+    expect(notice.textContent).toContain("Bounces and complaints");
+  });
 });

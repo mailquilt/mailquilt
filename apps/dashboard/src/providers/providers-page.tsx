@@ -5,6 +5,7 @@ import type {
   ProviderConnectionId,
   SmtpSecurity,
 } from "@repo/domain";
+import { Link } from "@tanstack/react-router";
 import {
   createColumnHelper,
   tableFeatures,
@@ -70,17 +71,37 @@ const securityOf = (connection: ProviderConnection, signIn: string) => {
 
 const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
+const hasMissingApiWebhook = (connection: ProviderConnection) => {
+  if (connection.provider === "mailgun") {
+    return !connection.mailgun.webhookConfigured;
+  }
+
+  if (connection.provider === "postmark") {
+    return !connection.postmark.webhookConfigured;
+  }
+
+  if (connection.provider === "sendgrid") {
+    return !connection.sendgrid.webhookConfigured;
+  }
+
+  return false;
+};
+
 const introFor = (
   connection: ProviderConnection,
   justConnected?: ProviderConnectionId,
   justSaved?: ProviderConnectionId
 ) => {
   if (connection.id === justConnected) {
-    return `${connection.name} is connected. Send yourself a test to check it works.`;
+    return hasMissingApiWebhook(connection)
+      ? `${connection.name} is connected, but bounce and complaint webhooks aren’t set up yet. Send yourself a test to check it works, then finish setup in Bounces and complaints.`
+      : `${connection.name} is connected. Send yourself a test to check it works.`;
   }
 
   if (connection.id === justSaved) {
-    return `Saved ${connection.name}. Send yourself a test to check it still works.`;
+    return hasMissingApiWebhook(connection)
+      ? `Saved ${connection.name}, but bounce and complaint webhooks aren’t set up yet. Send yourself a test to check it still works, then finish setup in Bounces and complaints.`
+      : `Saved ${connection.name}. Send yourself a test to check it still works.`;
   }
 };
 
@@ -300,9 +321,27 @@ const ConnectionBadges = ({
     <Badge variant="secondary">Default</Badge>
   ) : null;
 
-const smtpFeedbackSummary = (connection: ProviderConnection) => {
-  if (connection.provider !== "smtp") {
+const feedbackSummary = (connection: ProviderConnection) => {
+  if (connection.provider === "ses") {
     return null;
+  }
+
+  if (
+    connection.provider === "mailgun" ||
+    connection.provider === "postmark" ||
+    connection.provider === "sendgrid"
+  ) {
+    return hasMissingApiWebhook(connection)
+      ? {
+          danger: true,
+          label: "Webhook not set up",
+          linkToBounces: true,
+        }
+      : {
+          danger: false,
+          label: "Webhook configured",
+          linkToBounces: false,
+        };
   }
 
   const mailbox = connection.bounceMailbox;
@@ -311,6 +350,7 @@ const smtpFeedbackSummary = (connection: ProviderConnection) => {
     return {
       danger: true,
       label: "Bounce mailbox check failing",
+      linkToBounces: false,
     };
   }
 
@@ -318,6 +358,7 @@ const smtpFeedbackSummary = (connection: ProviderConnection) => {
     return {
       danger: false,
       label: "Bounce mailbox and webhook",
+      linkToBounces: false,
     };
   }
 
@@ -325,6 +366,7 @@ const smtpFeedbackSummary = (connection: ProviderConnection) => {
     return {
       danger: false,
       label: "Bounce mailbox",
+      linkToBounces: false,
     };
   }
 
@@ -332,10 +374,48 @@ const smtpFeedbackSummary = (connection: ProviderConnection) => {
     return {
       danger: false,
       label: "Feedback webhook",
+      linkToBounces: false,
     };
   }
 
   return null;
+};
+
+const FeedbackStatus = ({
+  canManage,
+  connection,
+}: {
+  canManage: boolean;
+  connection: ProviderConnection;
+}) => {
+  const feedback = feedbackSummary(connection);
+
+  if (feedback === null) {
+    return null;
+  }
+
+  if (feedback.linkToBounces && canManage) {
+    return (
+      <Link
+        className="inline-flex min-h-6 w-fit items-center rounded-sm text-sm font-medium text-kumo-danger underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        params={{ providerConnectionId: connection.id }}
+        to="/providers/$providerConnectionId/bounces"
+      >
+        {feedback.label}
+        <span className="sr-only"> for {connection.name}</span>
+      </Link>
+    );
+  }
+
+  return (
+    <span
+      className={`block text-sm ${
+        feedback.danger ? "text-kumo-danger" : "text-kumo-subtle"
+      }`}
+    >
+      {feedback.label}
+    </span>
+  );
 };
 
 const helper = createColumnHelper<typeof features, ConnectionRow>();
@@ -343,7 +423,8 @@ const helper = createColumnHelper<typeof features, ConnectionRow>();
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.connection.name, {
     cell: ({ row }) => {
-      const feedback = smtpFeedbackSummary(row.original.connection);
+      const { connection, organization } = row.original;
+      const canManage = hasOrgRole(organization.role, "admin");
 
       return (
         <span className="flex items-center gap-3 py-2 max-sm:py-0">
@@ -356,25 +437,17 @@ const COLUMNS = helper.columns([
           <span className="min-w-0">
             <span className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium wrap-anywhere text-kumo-strong">
-                {row.original.connection.name}
+                {connection.name}
               </span>
-              <ConnectionBadges connection={row.original.connection} />
+              <ConnectionBadges connection={connection} />
             </span>
             <span className="block text-sm text-kumo-subtle">
-              {PROVIDER_NAME[row.original.connection.provider]}, connected{" "}
+              {PROVIDER_NAME[connection.provider]}, connected{" "}
               <span className="whitespace-nowrap">
-                {formatDay(row.original.connection.createdAt)}
+                {formatDay(connection.createdAt)}
               </span>
             </span>
-            {feedback === null ? null : (
-              <span
-                className={`block text-sm ${
-                  feedback.danger ? "text-kumo-danger" : "text-kumo-subtle"
-                }`}
-              >
-                {feedback.label}
-              </span>
-            )}
+            <FeedbackStatus canManage={canManage} connection={connection} />
           </span>
         </span>
       );

@@ -205,11 +205,16 @@ const sampleFirstDescription = ({
   }
 
   if (!isFeedbackCapableConnection(connection)) {
+    const setupTarget =
+      connection.provider === "smtp"
+        ? "a bounce mailbox or feedback webhook"
+        : "bounce and complaint webhooks";
+
     if (canManage) {
       return (
         <>
-          Set up a bounce mailbox or feedback webhook on {connection.name} to
-          enable sample-first sending.{" "}
+          Set up {setupTarget} on {connection.name} to enable sample-first
+          sending.{" "}
           <a
             className="hover:decoration-kumo-strong inline-flex items-center gap-1 rounded-sm font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             href={`/providers/${connection.id}/bounces`}
@@ -227,7 +232,7 @@ const sampleFirstDescription = ({
       );
     }
 
-    return `Ask an organization admin or owner to set up a bounce mailbox or feedback webhook on ${connection.name} to enable sample-first sending.`;
+    return `Ask an organization admin or owner to set up ${setupTarget} on ${connection.name} to enable sample-first sending.`;
   }
 
   if (tooSmall && recipientCount !== undefined) {

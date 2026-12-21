@@ -1,4 +1,4 @@
-import { LinkButton } from "@cloudflare/kumo";
+import { Banner, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
   ProviderConnection,
@@ -21,6 +21,7 @@ import {
   ConnectionForm,
   connectionFailureMessage,
 } from "./connection-form.tsx";
+import type { ConnectionFormResult } from "./connection-form.tsx";
 import { sesSetupSessionFailure } from "./provider-assistants.tsx";
 import type { DiscoveredSendingDomain } from "./provider-assistants.tsx";
 import {
@@ -72,6 +73,108 @@ const FormPage = ({
 const senderDescription = (provider: keyof typeof SENDER_DESCRIPTION) =>
   SENDER_DESCRIPTION[provider];
 
+type PendingWebhook =
+  | {
+      readonly autoAttempted: boolean;
+      readonly connection: ProviderConnection;
+      readonly mode: "created";
+    }
+  | {
+      readonly connection: ProviderConnection;
+      readonly mode: "saved";
+      readonly targetChanged: boolean;
+    };
+
+const hasMissingApiWebhook = (connection: ProviderConnection) => {
+  if (connection.provider === "mailgun") {
+    return !connection.mailgun.webhookConfigured;
+  }
+
+  if (connection.provider === "postmark") {
+    return !connection.postmark.webhookConfigured;
+  }
+
+  if (connection.provider === "sendgrid") {
+    return !connection.sendgrid.webhookConfigured;
+  }
+
+  return false;
+};
+
+const didWebhookTargetChange = (
+  previous: ProviderConnection,
+  changes: ConnectionFormResult
+) => {
+  if (previous.provider === "mailgun" && changes.provider === "mailgun") {
+    return (
+      changes.mailgun.region !== previous.mailgun.region ||
+      changes.mailgun.domain !== previous.mailgun.domain
+    );
+  }
+
+  if (previous.provider === "postmark" && changes.provider === "postmark") {
+    return changes.postmark.messageStream !== previous.postmark.messageStream;
+  }
+
+  return false;
+};
+
+const focusOnMount = (element: HTMLElement | null) => element?.focus();
+
+const pendingWebhookCopy = (pending: PendingWebhook) => {
+  if (pending.mode === "created") {
+    return pending.autoAttempted
+      ? {
+          description: `${pending.connection.name} is connected, but automatic webhook registration didn’t complete. Bounces and spam complaints aren’t tracked yet, and sample-first sending stays off until you set up webhooks.`,
+          title: "Automatic webhook setup didn’t finish",
+        }
+      : {
+          description: `${pending.connection.name} is connected without bounce and complaint webhooks. Bounces and spam complaints aren’t tracked yet, and sample-first sending stays off until you set up webhooks.`,
+          title: "Webhook tracking isn’t set up yet",
+        };
+  }
+
+  return pending.targetChanged
+    ? {
+        description: `Saved ${pending.connection.name}. Changing the target reset webhook registration, so bounces and spam complaints aren’t tracked yet and sample-first sending stays off until you set up webhooks again.`,
+        title: "Webhook registration was reset",
+      }
+    : {
+        description: `Saved ${pending.connection.name}, but bounce and complaint webhooks aren’t configured yet. Bounces and spam complaints aren’t tracked yet, and sample-first sending stays off until you set up webhooks.`,
+        title: "Webhook tracking isn’t set up yet",
+      };
+};
+
+const WebhookPendingNotice = ({ pending }: { pending: PendingWebhook }) => {
+  const copy = pendingWebhookCopy(pending);
+
+  return (
+    <div
+      className="mq-capped flex flex-col gap-5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+      ref={focusOnMount}
+      tabIndex={-1}
+    >
+      <Banner
+        description={copy.description}
+        role="alert"
+        title={copy.title}
+        variant="alert"
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <LinkButton
+          href={`/providers/${pending.connection.id}/bounces`}
+          variant="primary"
+        >
+          Set up bounce tracking
+        </LinkButton>
+        <LinkButton href="/providers" variant="secondary">
+          Back to Providers
+        </LinkButton>
+      </div>
+    </div>
+  );
+};
+
 const AdminOnlyConnectionState = ({ description }: { description: string }) => (
   <div className="mq-capped">
     <TableRegion label="Provider connection">
@@ -106,6 +209,7 @@ export const ConnectPage = ({
     useState<DiscoveredSendingDomain>();
 
   const [autoAddDomain, setAutoAddDomain] = useState(true);
+  const [pendingWebhook, setPendingWebhook] = useState<PendingWebhook>();
 
   if (!hasOrgRole(organization.role, "admin")) {
     return (
@@ -114,6 +218,17 @@ export const ConnectPage = ({
         title="Connect a provider"
       >
         <AdminOnlyConnectionState description="Ask an organization admin or owner to connect a sending provider for this organization." />
+      </FormPage>
+    );
+  }
+
+  if (pendingWebhook !== undefined) {
+    return (
+      <FormPage
+        description="Finish setting up bounce and complaint webhooks before sending Campaigns."
+        title={`${pendingWebhook.connection.name} connected`}
+      >
+        <WebhookPendingNotice pending={pendingWebhook} />
       </FormPage>
     );
   }
@@ -163,11 +278,28 @@ export const ConnectPage = ({
               }
             },
             onSuccess: (created) => {
-              const finish = () =>
+              const autoAttempted =
+                (connection.provider === "mailgun" ||
+                  connection.provider === "postmark" ||
+                  connection.provider === "sendgrid") &&
+                connection.autoConfigureWebhook !== false;
+
+              const finish = () => {
+                if (hasMissingApiWebhook(created)) {
+                  setPendingWebhook({
+                    autoAttempted,
+                    connection: created,
+                    mode: "created",
+                  });
+
+                  return;
+                }
+
                 navigate({
                   search: { connected: created.id },
                   to: "/providers",
                 });
+              };
 
               const fromDomain = created.from.email
                 .slice(created.from.email.lastIndexOf("@") + 1)
@@ -222,11 +354,11 @@ const editDescription = (connection: ProviderConnection | undefined) => {
   }
 
   if (connection?.provider === "mailgun") {
-    return "Changing the region or sending domain asks for the Mailgun API key again.";
+    return "Changing the region or sending domain asks for the Mailgun API key again and resets webhook registration.";
   }
 
   if (connection?.provider === "postmark") {
-    return "Changing the Message Stream ID asks for the Postmark Server API token again.";
+    return "Changing the Message Stream ID asks for the Postmark Server API token again and resets webhook registration.";
   }
 
   if (connection?.provider === "sendgrid") {
@@ -254,6 +386,7 @@ export const EditPage = ({
 
   const update = useUpdateConnection(organization.id, providerConnectionId);
   const navigate = useNavigate();
+  const [pendingWebhook, setPendingWebhook] = useState<PendingWebhook>();
 
   if (!canManage) {
     return (
@@ -262,6 +395,17 @@ export const EditPage = ({
         title="Edit connection"
       >
         <AdminOnlyConnectionState description="Ask an organization admin or owner to change provider settings for this organization." />
+      </FormPage>
+    );
+  }
+
+  if (pendingWebhook !== undefined) {
+    return (
+      <FormPage
+        description="Finish setting up bounce and complaint webhooks before sending Campaigns."
+        title={`Saved ${pendingWebhook.connection.name}`}
+      >
+        <WebhookPendingNotice pending={pendingWebhook} />
       </FormPage>
     );
   }
@@ -320,13 +464,25 @@ export const EditPage = ({
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}
         sendingRate
-        onSubmit={(changes) =>
+        onSubmit={(changes) => {
+          const targetChanged = didWebhookTargetChange(connection, changes);
+
           update.mutate(changes, {
             onSuccess: (saved) => {
+              if (hasMissingApiWebhook(saved)) {
+                setPendingWebhook({
+                  connection: saved,
+                  mode: "saved",
+                  targetChanged,
+                });
+
+                return;
+              }
+
               navigate({ search: { saved: saved.id }, to: "/providers" });
             },
-          })
-        }
+          });
+        }}
         submitLabel="Save changes"
       />
     );
