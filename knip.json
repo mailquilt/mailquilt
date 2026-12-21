@@ -15,6 +15,7 @@
     "@shadcn/lint"
   ],
   "ignoreIssues": {
+    "apps/dashboard/src/icons/icons.tsx": ["exports", "duplicates"],
     "apps/docs/src/facts.ts": ["exports", "types"],
     "oxfmt.config.mts": ["exports"],
     "oxlint.config.mts": ["exports"]
