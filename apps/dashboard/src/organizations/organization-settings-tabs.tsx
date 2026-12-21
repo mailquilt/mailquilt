@@ -126,6 +126,8 @@ const memberErrorMessage = (error: Error, fallback: string) =>
       LastOwnerRequired: "An organization must keep at least one owner.",
       MemberAlreadyExists:
         "That email address already belongs to a member of this organization.",
+      OrganizationSuspended:
+        "This organization is suspended, so invitations can’t be sent or resent. Contact your instance administrator.",
       RecentSignInRequired: recentSignInMessage("Changing team membership"),
     },
   });

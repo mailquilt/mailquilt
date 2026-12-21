@@ -1,5 +1,6 @@
-import { DropdownMenu, useSidebar } from "@cloudflare/kumo";
+import { Badge, DropdownMenu, Input, useSidebar } from "@cloudflare/kumo";
 import type { BillingAccount, Organization } from "@repo/domain";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
@@ -16,10 +17,15 @@ import {
   usePendingInvitations,
 } from "./members-api.ts";
 import { NewPatchSlot, OrganizationPatch } from "./organization-patch.tsx";
-import { useCreateOrganization, useOrganizations } from "./organizations.tsx";
+import {
+  parentRouteForOrganizationSwitch,
+  useCreateOrganization,
+  useOrganizations,
+} from "./organizations.tsx";
 import { ROLE_LABELS } from "./roles.tsx";
 
 const MENU_ROW = "gap-2.5 py-1";
+const SEARCH_THRESHOLD = 6;
 
 const BILLING_QUOTA_QUERY_OPTIONS = {
   refetchOnWindowFocus: false,
@@ -76,16 +82,133 @@ const NewOrganizationQuota = ({
   );
 };
 
-const ActiveOrganizationSwitcher = ({
+const switcherAriaLabel = ({
+  active,
+  pendingCount,
+  variant,
+}: {
+  readonly active: Organization;
+  readonly pendingCount: number;
+  readonly variant: "sidebar" | "topbar";
+}) => {
+  const prefix = variant === "topbar" ? "Switch organization" : "Organization";
+  const parts = [`${prefix}: ${active.name}`, ROLE_LABELS[active.role]];
+
+  if (active.suspendedAt !== null) {
+    parts.push("suspended");
+  }
+
+  if (pendingCount > 0) {
+    parts.push(
+      `${pendingCount} pending ${pendingCount === 1 ? "invitation" : "invitations"}`
+    );
+  }
+
+  return parts.join(", ");
+};
+
+const menuPlacement = ({
+  besideCollapsedSidebar,
+  isTopbar,
+}: {
+  readonly besideCollapsedSidebar: boolean;
+  readonly isTopbar: boolean;
+}) => {
+  if (isTopbar) {
+    return {
+      align: "end" as const,
+      className: "w-72 max-w-[calc(100vw-1rem)] rounded-xl",
+      side: "bottom" as const,
+    };
+  }
+
+  if (besideCollapsedSidebar) {
+    return {
+      align: "start" as const,
+      className: "w-64 rounded-xl",
+      side: "right" as const,
+    };
+  }
+
+  return {
+    align: "start" as const,
+    className: "w-(--anchor-width) rounded-xl",
+    side: "bottom" as const,
+  };
+};
+
+const SidebarTriggerContent = ({
+  active,
+  pendingCount,
+}: {
+  readonly active: Organization;
+  readonly pendingCount: number;
+}) => (
+  <>
+    <OrganizationPatch className="size-6" organizationId={active.id} />
+    <span className="flex min-w-0 flex-1 flex-col text-sm leading-4 group-data-[state=collapsed]/sidebar:hidden">
+      <span className="truncate font-semibold text-kumo-strong">
+        {active.name}
+      </span>
+      <span className="truncate text-xs text-kumo-subtle">
+        {ROLE_LABELS[active.role]}
+        {active.suspendedAt === null ? null : (
+          <>
+            {" "}
+            · <span className="font-medium text-kumo-danger">Suspended</span>
+          </>
+        )}
+        {pendingCount > 0 ? (
+          <>
+            ,{" "}
+            <span className="font-medium text-(--mq-accent-text)">
+              {pendingCount} {pendingCount === 1 ? "invitation" : "invitations"}
+            </span>
+          </>
+        ) : null}
+      </span>
+    </span>
+    <CaretUpDownIcon
+      aria-hidden="true"
+      className="size-4 shrink-0 text-kumo-subtle group-data-[state=collapsed]/sidebar:hidden"
+    />
+  </>
+);
+
+const TopbarTriggerContent = ({
   active,
 }: {
   readonly active: Organization;
+}) => (
+  <>
+    <OrganizationPatch
+      className="size-4.5 shrink-0"
+      organizationId={active.id}
+    />
+    <span className="truncate">{active.name}</span>
+    <CaretUpDownIcon
+      aria-hidden="true"
+      className="size-3.5 shrink-0 text-kumo-subtle"
+    />
+  </>
+);
+
+const ActiveOrganizationSwitcher = ({
+  active,
+  variant,
+}: {
+  readonly active: Organization;
+  readonly variant: "sidebar" | "topbar";
 }) => {
   const account = useAccount();
   const { organizations, switchTo } = useOrganizations();
   const { isMobile, setOpenMobile, state } = useSidebar();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
   const instanceStatus = useInstanceStatus();
   const isHosted = instanceStatus.data?.hosted === true;
+  const isTopbar = variant === "topbar";
+  const closeDrawerOnSelect = !isTopbar && isMobile;
 
   const billing = useOrganizationBilling(active.id, {
     ...BILLING_QUOTA_QUERY_OPTIONS,
@@ -111,96 +234,186 @@ const ActiveOrganizationSwitcher = ({
   const switcherButton = useRef<HTMLButtonElement>(null);
   const noFocus = useRef<HTMLElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
+  const orgListRef = useRef<HTMLDivElement>(null);
   const [leavingToBilling, setLeavingToBilling] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const canOpenBilling = ownBillingAccount !== null && active.role === "owner";
-  const besideCollapsedSidebar = !isMobile && state === "collapsed";
+
+  const besideCollapsedSidebar =
+    !isTopbar && !isMobile && state === "collapsed";
+
   const pending = pendingInvitations.data ?? [];
   const pendingCount = pending.length;
+  const showSearch = organizations.length >= SEARCH_THRESHOLD;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredOrganizations =
+    showSearch && normalizedQuery !== ""
+      ? organizations.filter((organization) =>
+          organization.name.toLowerCase().includes(normalizedQuery)
+        )
+      : organizations;
+
+  const focusMainAfterDrawerClose = () => {
+    if (!closeDrawerOnSelect) {
+      return;
+    }
+
+    setOpenMobile(false);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>("#main")
+        ?.focus({ preventScroll: true })
+    );
+  };
+
+  const selectOrganization = (organizationId: string) => {
+    const redirectTarget =
+      organizationId === active.id
+        ? null
+        : parentRouteForOrganizationSwitch(pathname);
+
+    switchTo(organizationId);
+
+    if (redirectTarget !== null) {
+      void navigate(redirectTarget);
+    }
+
+    focusMainAfterDrawerClose();
+  };
+
+  const handleMenuOpenChange = (nextOpen: boolean) => {
+    setMenuOpen(nextOpen);
+
+    if (!nextOpen) {
+      setSearchQuery("");
+    }
+  };
+
+  const handleSearchKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (event.key === "Escape" || event.key === "Tab") {
+      return;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      orgListRef.current
+        ?.querySelector<HTMLElement>('[role="menuitemradio"]')
+        ?.focus();
+
+      return;
+    }
+
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (filteredOrganizations.length === 1 && filteredOrganizations[0]) {
+        selectOrganization(filteredOrganizations[0].id);
+        handleMenuOpenChange(false);
+      }
+
+      return;
+    }
+
+    event.stopPropagation();
+  };
+
+  const placement = menuPlacement({ besideCollapsedSidebar, isTopbar });
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={handleMenuOpenChange} open={menuOpen}>
         <DropdownMenu.Trigger
-          ref={switcherButton}
-          aria-label={
-            pendingCount > 0
-              ? `Organization: ${active.name}, ${ROLE_LABELS[active.role]}, ${pendingCount} pending ${pendingCount === 1 ? "invitation" : "invitations"}`
-              : `Organization: ${active.name}, ${ROLE_LABELS[active.role]}`
-          }
-          className="mq-frame-button"
-        >
-          <OrganizationPatch className="size-6" organizationId={active.id} />
-          <span className="flex min-w-0 flex-1 flex-col text-sm leading-4 group-data-[state=collapsed]/sidebar:hidden">
-            <span className="truncate font-semibold text-kumo-strong">
-              {active.name}
-            </span>
-            <span className="truncate text-xs text-kumo-subtle">
-              {ROLE_LABELS[active.role]}
-              {pendingCount > 0 ? (
-                <>
-                  ,{" "}
-                  <span className="font-medium text-(--mq-accent-text)">
-                    {pendingCount}{" "}
-                    {pendingCount === 1 ? "invitation" : "invitations"}
-                  </span>
-                </>
-              ) : null}
-            </span>
-          </span>
-          <CaretUpDownIcon
-            aria-hidden="true"
-            className="size-4 shrink-0 text-kumo-subtle group-data-[state=collapsed]/sidebar:hidden"
-          />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content
-          align="start"
+          aria-label={switcherAriaLabel({ active, pendingCount, variant })}
           className={
-            besideCollapsedSidebar
-              ? "w-64 rounded-xl"
-              : "w-(--anchor-width) rounded-xl"
+            isTopbar ? "mq-frame-bar-switcher ml-auto" : "mq-frame-button"
           }
-          side={besideCollapsedSidebar ? "right" : "bottom"}
+          ref={switcherButton}
+          render={
+            <button type="button">
+              {isTopbar ? (
+                <TopbarTriggerContent active={active} />
+              ) : (
+                <SidebarTriggerContent
+                  active={active}
+                  pendingCount={pendingCount}
+                />
+              )}
+            </button>
+          }
+        />
+        <DropdownMenu.Content
+          align={placement.align}
+          className={placement.className}
+          side={placement.side}
         >
           <DropdownMenu.Group>
             <DropdownMenu.Label className="pt-1 pb-1 font-medium text-kumo-subtle">
               Switch organization
             </DropdownMenu.Label>
-            <DropdownMenu.RadioGroup value={active.id}>
-              {organizations.map((organization) => (
-                <DropdownMenu.RadioItem
-                  closeOnClick
-                  className={MENU_ROW}
-                  key={organization.id}
-                  onClick={() => {
-                    switchTo(organization.id);
-
-                    if (isMobile) {
-                      setOpenMobile(false);
-                      requestAnimationFrame(() =>
-                        document
-                          .querySelector<HTMLElement>("#main")
-                          ?.focus({ preventScroll: true })
-                      );
-                    }
-                  }}
-                  value={organization.id}
-                >
-                  <OrganizationPatch
-                    className="size-6"
-                    organizationId={organization.id}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="leading-4.5 font-medium break-words text-kumo-strong">
-                      {organization.name}
-                    </span>
-                    <span className="text-xs leading-4 text-kumo-subtle">
-                      {ROLE_LABELS[organization.role]}
-                    </span>
-                  </span>
-                  <DropdownMenu.RadioItemIndicator />
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
+            {showSearch ? (
+              <div className="px-1.5 pt-0.5 pb-1.5">
+                <Input
+                  aria-label="Search organizations"
+                  className="w-full text-sm max-sm:text-lg pointer-coarse:text-lg"
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Search organizations…"
+                  size="sm"
+                  type="search"
+                  value={searchQuery}
+                />
+              </div>
+            ) : null}
+            <div
+              className={showSearch ? "max-h-64 overflow-y-auto" : undefined}
+              ref={orgListRef}
+            >
+              {showSearch && filteredOrganizations.length === 0 ? (
+                <output className="block px-2 py-3 text-center text-sm text-kumo-subtle">
+                  No organizations match “{searchQuery.trim()}”.
+                </output>
+              ) : (
+                <DropdownMenu.RadioGroup value={active.id}>
+                  {filteredOrganizations.map((organization) => (
+                    <DropdownMenu.RadioItem
+                      closeOnClick
+                      className={MENU_ROW}
+                      key={organization.id}
+                      onClick={() => selectOrganization(organization.id)}
+                      value={organization.id}
+                    >
+                      <OrganizationPatch
+                        className="size-6"
+                        organizationId={organization.id}
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="leading-4.5 font-medium break-words text-kumo-strong">
+                            {organization.name}
+                          </span>
+                          {organization.suspendedAt === null ? null : (
+                            <Badge className="shrink-0" variant="error">
+                              Suspended
+                            </Badge>
+                          )}
+                        </span>
+                        <span className="text-xs leading-4 text-kumo-subtle">
+                          {ROLE_LABELS[organization.role]}
+                        </span>
+                      </span>
+                      <DropdownMenu.RadioItemIndicator />
+                    </DropdownMenu.RadioItem>
+                  ))}
+                </DropdownMenu.RadioGroup>
+              )}
+            </div>
           </DropdownMenu.Group>
           {pendingCount > 0 ? (
             <>
@@ -241,16 +454,7 @@ const ActiveOrganizationSwitcher = ({
                         },
                         onSuccess: (joined) => {
                           problemToasts.clear();
-                          switchTo(joined.id);
-
-                          if (isMobile) {
-                            setOpenMobile(false);
-                            requestAnimationFrame(() =>
-                              document
-                                .querySelector<HTMLElement>("#main")
-                                ?.focus({ preventScroll: true })
-                            );
-                          }
+                          selectOrganization(joined.id);
 
                           toasts.add({
                             description: "You’re working in it now.",
@@ -339,15 +543,7 @@ const ActiveOrganizationSwitcher = ({
           layout="dialog"
           onCreated={(created) => {
             creating.setOpen(false);
-
-            if (isMobile) {
-              setOpenMobile(false);
-              requestAnimationFrame(() =>
-                document
-                  .querySelector<HTMLElement>("#main")
-                  ?.focus({ preventScroll: true })
-              );
-            }
+            focusMainAfterDrawerClose();
 
             toasts.add({
               description: "You’re working in it now.",
@@ -358,7 +554,7 @@ const ActiveOrganizationSwitcher = ({
             setLeavingToBilling(true);
             creating.setOpen(false);
 
-            if (isMobile) {
+            if (closeDrawerOnSelect) {
               setOpenMobile(false);
             }
           }}
@@ -369,18 +565,22 @@ const ActiveOrganizationSwitcher = ({
 };
 
 /**
- * The Organization this tab works in, at the top of the frame, with the
- * person's role in it under its name. Its menu switches to another one,
- * creates a new one, or opens this one's settings.
- * Hidden until the person has an Organization: the home page asks them to
- * name their first.
+ * The Organization this tab works in, at the top of the frame (or in the
+ * mobile top bar when `variant="topbar"`), with the person's role in it under
+ * its name. Its menu switches to another one, creates a new one, or opens this
+ * one's settings. Hidden until the person has an Organization: the home page
+ * asks them to name their first.
  */
-export const OrganizationSwitcher = () => {
+export const OrganizationSwitcher = ({
+  variant = "sidebar",
+}: {
+  readonly variant?: "sidebar" | "topbar";
+} = {}) => {
   const { active } = useOrganizations();
 
   if (active === null) {
     return null;
   }
 
-  return <ActiveOrganizationSwitcher active={active} />;
+  return <ActiveOrganizationSwitcher active={active} variant={variant} />;
 };

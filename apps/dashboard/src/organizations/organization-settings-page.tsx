@@ -616,25 +616,36 @@ export const OrganizationSettingsPage = ({
     }
   };
 
+  const isBillingTab = currentTab === "billing";
+
+  const headerDescription = isBillingTab
+    ? "Plan, usage, and invoices for the billing account linked to this organization."
+    : `These apply to everyone in ${sentenceEnd(organization.name)}`;
+
+  const headerTitleDetail = isBillingTab
+    ? "Billing account"
+    : organization.name;
+
   return (
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
-          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
+          description={headerDescription}
           title="Settings"
-          titleDetail={organization.name}
+          titleDetail={headerTitleDetail}
         />
         <div className="mt-6" ref={tabsContainerRef}>
           <Tabs
-            indicatorClassName="mq-tabs-indicator"
-            listClassName="gap-2.5 sm:gap-3 lg:gap-3.5"
+            indicatorClassName="mq-tabs-indicator max-lg:hidden"
+            listClassName="gap-2.5 sm:gap-3 lg:gap-3.5 max-lg:h-auto max-lg:flex-wrap max-lg:overflow-x-visible max-lg:overflow-y-visible max-lg:gap-x-1.5 max-lg:gap-y-1.5 max-lg:pb-3"
             onValueChange={(value) => {
               if (isOrganizationSettingsTab(value, availableTabs)) {
                 selectTab(value);
               }
             }}
             tabs={availableTabs.map((tab) => ({
-              className: "px-1.5 text-sm",
+              className:
+                "px-1.5 text-sm max-lg:min-h-9 max-lg:rounded-md max-lg:px-2.5 max-lg:py-1.5 max-lg:aria-selected:bg-kumo-tint max-lg:aria-selected:text-kumo-strong max-lg:aria-selected:ring-1 max-lg:aria-selected:ring-kumo-line",
               label: tab.label,
               render: (props) => (
                 <button

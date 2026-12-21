@@ -57,13 +57,106 @@ const keepForThisTab = (organizationId: string) => {
   }
 };
 
+const clearRemembered = () => {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export interface OrganizationFallbackNotice {
+  readonly nextName: string;
+  readonly previousId: string;
+  readonly previousName: string | null;
+}
+
+interface SwitchRedirectTarget {
+  readonly search?: { readonly tab: "incoming-webhooks" };
+  readonly to:
+    | "/automations"
+    | "/campaigns"
+    | "/contacts"
+    | "/domains"
+    | "/lists"
+    | "/providers"
+    | "/segments"
+    | "/settings"
+    | "/templates";
+}
+
+const TENANT_DETAIL_ROUTES: readonly {
+  readonly pattern: RegExp;
+  readonly target: SwitchRedirectTarget;
+}[] = [
+  {
+    pattern: /^\/automations\/[^/]+(?:\/.*)?$/u,
+    target: { to: "/automations" },
+  },
+  {
+    pattern: /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/campaigns" },
+  },
+  {
+    pattern: /^\/contacts\/(?!(?:fields|import)(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/contacts" },
+  },
+  {
+    pattern: /^\/domains\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/domains" },
+  },
+  {
+    pattern: /^\/lists\/[^/]+(?:\/.*)?$/u,
+    target: { to: "/lists" },
+  },
+  {
+    pattern: /^\/providers\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/providers" },
+  },
+  {
+    pattern: /^\/segments\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/segments" },
+  },
+  {
+    pattern: /^\/settings\/webhooks\/[^/]+(?:\/.*)?$/u,
+    target: { search: { tab: "incoming-webhooks" }, to: "/settings" },
+  },
+  {
+    pattern: /^\/templates\/(?!new(?:\/|$))[^/]+(?:\/.*)?$/u,
+    target: { to: "/templates" },
+  },
+];
+
+/**
+ * Maps a tenant-scoped detail route (or sub-route) to its parent list route
+ * so switching Organizations never leaves the user on a 404 for the old
+ * Organization's resource ID. Returns `null` for top-level, list, and `/new`
+ * routes that should stay in place.
+ */
+export const parentRouteForOrganizationSwitch = (pathname: string) => {
+  for (const entry of TENANT_DETAIL_ROUTES) {
+    if (entry.pattern.test(pathname)) {
+      return entry.target;
+    }
+  }
+
+  return null;
+};
+
 interface OrganizationsState {
-  readonly status: "ready" | "failed";
-  readonly organizations: readonly Organization[];
+  readonly acknowledgeFallback: () => void;
   readonly active: Organization | null;
   readonly choose: (organizationId: string) => void;
+  readonly clearChoice: () => void;
+  readonly fallbackNotice: OrganizationFallbackNotice | null;
+  readonly organizations: readonly Organization[];
   readonly retry: () => void;
   readonly retrying: boolean;
+  readonly status: "ready" | "failed";
+  readonly suppressFallback: (organizationId: string) => void;
 }
 
 const NO_ORGANIZATIONS_KNOWN: readonly Organization[] = [];
@@ -82,6 +175,71 @@ const useOrganizationsState = () => {
   return state;
 };
 
+const mergeKnownOrganizationNames = (
+  current: ReadonlyMap<string, string>,
+  organizations: readonly Organization[]
+) => {
+  let changed = false;
+  const next = new Map(current);
+
+  for (const organization of organizations) {
+    if (next.get(organization.id) !== organization.name) {
+      next.set(organization.id, organization.name);
+      changed = true;
+    }
+  }
+
+  return changed ? next : current;
+};
+
+const reconcileSelection = ({
+  active,
+  chosenId,
+  knownNames,
+  organizations,
+  suppressedFallbackIds,
+}: {
+  readonly active: Organization | null;
+  readonly chosenId: string | null;
+  readonly knownNames: ReadonlyMap<string, string>;
+  readonly organizations: readonly Organization[] | undefined;
+  readonly suppressedFallbackIds: ReadonlySet<string>;
+}) => {
+  if (organizations === undefined) {
+    return null;
+  }
+
+  const chosenMissing =
+    active !== null &&
+    chosenId !== null &&
+    !organizations.some((organization) => organization.id === chosenId);
+
+  if (chosenMissing && !suppressedFallbackIds.has(chosenId)) {
+    return {
+      fallbackNotice: {
+        nextName: active.name,
+        previousId: chosenId,
+        previousName: knownNames.get(chosenId) ?? null,
+      } satisfies OrganizationFallbackNotice,
+      kind: "fallback" as const,
+      nextChosenId: active.id,
+    };
+  }
+
+  const mergedNames = mergeKnownOrganizationNames(knownNames, organizations);
+  const nextChosenId = chosenId === null && active !== null ? active.id : null;
+
+  if (mergedNames !== knownNames || nextChosenId !== null) {
+    return {
+      kind: "sync" as const,
+      mergedNames: mergedNames === knownNames ? null : mergedNames,
+      nextChosenId,
+    };
+  }
+
+  return null;
+};
+
 /**
  * Loads the signed-in person's Organizations and holds which one this tab
  * works in. When `accountId` is `null`, the query stays idle until the session
@@ -96,6 +254,29 @@ export const useOrganizationsController = (
   sessionRefetching = false
 ) => {
   const [chosenId, setChosenId] = useState(readRemembered);
+  const [trackedAccountId, setTrackedAccountId] = useState(accountId);
+
+  const [knownNames, setKnownNames] = useState<ReadonlyMap<string, string>>(
+    () => new Map()
+  );
+
+  const [suppressedFallbackIds, setSuppressedFallbackIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+
+  const [fallbackNotice, setFallbackNotice] =
+    useState<OrganizationFallbackNotice | null>(null);
+
+  if (trackedAccountId !== accountId) {
+    setTrackedAccountId(accountId);
+    setKnownNames(new Map());
+    setSuppressedFallbackIds(new Set());
+    setFallbackNotice(null);
+
+    if (trackedAccountId !== null && accountId !== null) {
+      setChosenId(null);
+    }
+  }
 
   const query = useQuery({
     enabled: accountId !== null,
@@ -116,12 +297,55 @@ export const useOrganizationsController = (
     setChosenId(organizationId);
   }, []);
 
+  const clearChoice = useCallback(() => {
+    clearRemembered();
+    setChosenId(null);
+  }, []);
+
+  const suppressFallback = useCallback((organizationId: string) => {
+    setSuppressedFallbackIds((current) => {
+      if (current.has(organizationId)) {
+        return current;
+      }
+
+      const next = new Set(current);
+      next.add(organizationId);
+
+      return next;
+    });
+  }, []);
+
+  const acknowledgeFallback = useCallback(() => {
+    setFallbackNotice(null);
+  }, []);
+
   const organizations = query.data;
 
   const active =
     organizations?.find((organization) => organization.id === chosenId) ??
     organizations?.[0] ??
     null;
+
+  const reconciliation = reconcileSelection({
+    active,
+    chosenId,
+    knownNames,
+    organizations,
+    suppressedFallbackIds,
+  });
+
+  if (reconciliation?.kind === "fallback") {
+    setFallbackNotice(reconciliation.fallbackNotice);
+    setChosenId(reconciliation.nextChosenId);
+  } else if (reconciliation?.kind === "sync") {
+    if (reconciliation.nextChosenId !== null) {
+      setChosenId(reconciliation.nextChosenId);
+    }
+
+    if (reconciliation.mergedNames !== null) {
+      setKnownNames(reconciliation.mergedNames);
+    }
+  }
 
   const activeId = active?.id;
 
@@ -142,14 +366,28 @@ export const useOrganizationsController = (
   const state = useMemo(
     () =>
       ({
+        acknowledgeFallback,
         active,
         choose,
+        clearChoice,
+        fallbackNotice,
         organizations: organizations ?? NO_ORGANIZATIONS_KNOWN,
         retry,
         retrying,
         status: organizations === undefined ? "failed" : "ready",
+        suppressFallback,
       }) satisfies OrganizationsState,
-    [active, choose, organizations, retry, retrying]
+    [
+      acknowledgeFallback,
+      active,
+      choose,
+      clearChoice,
+      fallbackNotice,
+      organizations,
+      retry,
+      retrying,
+      suppressFallback,
+    ]
   );
 
   // WARNING: keep showing the loading frame only while a 401 SignInRequired is actively re-checking the session, so OrganizationsUnavailable never flashes before sign-in, yet recovers with Try again if the re-check fails.
@@ -172,6 +410,13 @@ export const useOrganizations = () => {
   const { active, choose, organizations } = useOrganizationsState();
 
   return { active, organizations, switchTo: choose };
+};
+
+/** Fallback notice emitted when the previously active Organization disappears. */
+export const useOrganizationFallback = () => {
+  const { acknowledgeFallback, fallbackNotice } = useOrganizationsState();
+
+  return { acknowledgeFallback, fallbackNotice };
 };
 
 /** Whether the list loaded, for the app shell; and Try again when it didn't. */
@@ -346,6 +591,7 @@ export const usePublishTrackingDomainCloudflareDns = (
  */
 export const useDeleteOrganization = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
+  const organizationsState = useContext(OrganizationsContext);
   const queryKey = organizationsQueryKey(useAccount().id);
 
   return useMutation({
@@ -354,6 +600,23 @@ export const useDeleteOrganization = (organizationId: OrganizationId) => {
         client.organizations.delete({ params: { organizationId } })
       ),
     onSuccess: async () => {
+      organizationsState?.suppressFallback(organizationId);
+
+      const currentList =
+        queryClient.getQueryData<readonly Organization[]>(queryKey) ?? [];
+
+      if (organizationsState?.active?.id === organizationId) {
+        const next = currentList.find(
+          (organization) => organization.id !== organizationId
+        );
+
+        if (next) {
+          organizationsState.choose(next.id);
+        } else {
+          organizationsState.clearChoice();
+        }
+      }
+
       await updateQueryData<readonly Organization[]>(
         queryClient,
         queryKey,

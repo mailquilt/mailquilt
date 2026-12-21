@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountContext } from "../layout/session-gates.tsx";
 import { server } from "../test-setup.ts";
 import { OrganizationSwitcher } from "./organization-switcher.tsx";
+import { parentRouteForOrganizationSwitch } from "./organizations.tsx";
 import {
   ACME,
   BOLT,
@@ -86,6 +87,12 @@ const renderSwitcherAs = (userId: string) =>
       </TestOrganizationsProvider>
     </AccountContext>
   );
+
+const makeTestOrg = (suffix: string, name: string) => ({
+  ...ACME,
+  id: `org_01h455vb4pex5vsknk084sn0${suffix}`,
+  name,
+});
 
 const PENDING_BOLT_INVITATION = {
   createdAt: "2026-12-09T10:00:00.000Z",
@@ -776,5 +783,185 @@ describe("organization switcher", () => {
         "You’re using 3 of 3 organizations included in your beta access. Choose a paid plan in Settings → Billing to create more."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("redirects tenant-scoped detail routes to their parent list when switching organizations and keeps top-level/new routes in place", async () => {
+    expect({
+      automation: parentRouteForOrganizationSwitch(
+        "/automations/aut_01h455vb4pex5vsknk084sn02q"
+      ),
+      campaign: parentRouteForOrganizationSwitch(
+        "/campaigns/cmp_01h455vb4pex5vsknk084sn02q"
+      ),
+      campaignEdit: parentRouteForOrganizationSwitch(
+        "/campaigns/cmp_01h455vb4pex5vsknk084sn02q/edit"
+      ),
+      campaignNew: parentRouteForOrganizationSwitch("/campaigns/new"),
+      contact: parentRouteForOrganizationSwitch(
+        "/contacts/cnt_01h455vb4pex5vsknk084sn02q"
+      ),
+      contactFields: parentRouteForOrganizationSwitch("/contacts/fields"),
+      contactImport: parentRouteForOrganizationSwitch("/contacts/import"),
+      domain: parentRouteForOrganizationSwitch(
+        "/domains/dom_01h455vb4pex5vsknk084sn02q"
+      ),
+      domainNew: parentRouteForOrganizationSwitch("/domains/new"),
+      home: parentRouteForOrganizationSwitch("/"),
+      listSignup: parentRouteForOrganizationSwitch(
+        "/lists/lst_01h455vb4pex5vsknk084sn02q/signup-form"
+      ),
+      providerBounces: parentRouteForOrganizationSwitch(
+        "/providers/prv_01h455vb4pex5vsknk084sn02q/bounces"
+      ),
+      providerNew: parentRouteForOrganizationSwitch("/providers/new"),
+      segment: parentRouteForOrganizationSwitch(
+        "/segments/seg_01h455vb4pex5vsknk084sn02q"
+      ),
+      segmentNew: parentRouteForOrganizationSwitch("/segments/new"),
+      settings: parentRouteForOrganizationSwitch("/settings"),
+      template: parentRouteForOrganizationSwitch(
+        "/templates/tpl_01h455vb4pex5vsknk084sn02q"
+      ),
+      templateNew: parentRouteForOrganizationSwitch("/templates/new"),
+      trackingDomain: parentRouteForOrganizationSwitch(
+        "/settings/tracking-domain"
+      ),
+      webhook: parentRouteForOrganizationSwitch(
+        "/settings/webhooks/whk_01h455vb4pex5vsknk084sn02q"
+      ),
+    }).toStrictEqual({
+      automation: { to: "/automations" },
+      campaign: { to: "/campaigns" },
+      campaignEdit: { to: "/campaigns" },
+      campaignNew: null,
+      contact: { to: "/contacts" },
+      contactFields: null,
+      contactImport: null,
+      domain: { to: "/domains" },
+      domainNew: null,
+      home: null,
+      listSignup: { to: "/lists" },
+      providerBounces: { to: "/providers" },
+      providerNew: null,
+      segment: { to: "/segments" },
+      segmentNew: null,
+      settings: null,
+      template: { to: "/templates" },
+      templateNew: null,
+      trackingDomain: null,
+      webhook: { search: { tab: "incoming-webhooks" }, to: "/settings" },
+    });
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT]))
+    );
+
+    const router = renderWithOrganizations(<OrganizationSwitcher />, {
+      initialEntries: ["/campaigns/cmp_01h455vb4pex5vsknk084sn02q/edit"],
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+  });
+
+  it("shows a search input only when there are at least 6 organizations, filters results, and handles empty matches", async () => {
+    const fiveOrgs = [
+      makeTestOrg("2a", "Alpha News"),
+      makeTestOrg("2b", "Beta Digest"),
+      makeTestOrg("2c", "Gamma Weekly"),
+      makeTestOrg("2d", "Delta Dispatch"),
+      makeTestOrg("2e", "Epsilon Notes"),
+    ];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(fiveOrgs))
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Alpha News, Owner",
+      })
+    );
+    await screen.findByRole("menuitemradio", { name: /Epsilon Notes/u });
+    expect(
+      screen.queryByRole("searchbox", { name: "Search organizations" })
+    ).toBeNull();
+
+    cleanup();
+    const sixOrgs = [...fiveOrgs, makeTestOrg("2f", "Zeta Studio")];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(sixOrgs))
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Alpha News, Owner",
+      })
+    );
+
+    const search = await screen.findByRole("searchbox", {
+      name: "Search organizations",
+    });
+
+    fireEvent.change(search, { target: { value: "zeta" } });
+
+    expect(
+      screen.getByRole("menuitemradio", { name: /Zeta Studio/u })
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("menuitemradio", { name: /Beta Digest/u })
+    ).toBeNull();
+
+    fireEvent.change(search, { target: { value: "nonexistent" } });
+
+    expect(
+      screen.getByText("No organizations match “nonexistent”.")
+    ).toBeDefined();
+  });
+
+  it("shows a Suspended badge next to suspended organizations in the switcher list and trigger", async () => {
+    const suspendedBolt = {
+      ...BOLT,
+      suspendedAt: "2026-12-20T09:00:00.000Z",
+      suspendedReason: "Bounce spike",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([suspendedBolt, ACME])
+      )
+    );
+
+    renderWithOrganizations(<OrganizationSwitcher />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "Organization: Bolt Weekly, Owner, suspended",
+    });
+
+    expect(trigger.textContent).toContain("Suspended");
+
+    fireEvent.click(trigger);
+
+    const suspendedItem = await screen.findByRole("menuitemradio", {
+      name: /Bolt Weekly/u,
+    });
+
+    const healthyItem = screen.getByRole("menuitemradio", {
+      name: /Acme Newsletter/u,
+    });
+
+    expect(suspendedItem.textContent).toContain("Suspended");
+    expect(healthyItem.textContent).not.toContain("Suspended");
   });
 });

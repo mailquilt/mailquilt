@@ -409,4 +409,232 @@ describe("app shell", () => {
     expect(providerCalls).toBe(1);
     expect(domainCalls).toBe(1);
   });
+
+  it("shows Settings in the sidebar footer and Tracking domain under Deliverability on self-hosted installs without Billing", async () => {
+    server.use(...signedIn, ...quietOrganization);
+
+    renderShell({ initialEntries: ["/settings/tracking-domain"] });
+
+    const settingsLink = await screen.findByRole(
+      "link",
+      { name: "Settings" },
+      { timeout: 3000 }
+    );
+
+    const trackingLink = screen.getByRole("link", { name: "Tracking domain" });
+
+    expect({
+      billingLink: screen.queryByRole("link", { name: /Billing/u }),
+      settingsActive: Object.hasOwn(settingsLink.dataset, "active"),
+      settingsHref: settingsLink.getAttribute("href"),
+      trackingActive: Object.hasOwn(trackingLink.dataset, "active"),
+      trackingHref: trackingLink.getAttribute("href"),
+    }).toStrictEqual({
+      billingLink: null,
+      settingsActive: false,
+      settingsHref: "/settings",
+      trackingActive: true,
+      trackingHref: "/settings/tracking-domain",
+    });
+  });
+
+  it("shows account-scoped Billing in the sidebar footer on hosted installs for non-owners and highlights the active footer link", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          ...SELF_HOSTED_INSTANCE,
+          hosted: true,
+          magicLinkEnabled: true,
+          signUp: "open",
+        })
+      ),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: null,
+          billingConfigured: false,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/settings?tab=billing"] });
+
+    const billingLink = await screen.findByRole(
+      "link",
+      { name: /Billing/u },
+      { timeout: 3000 }
+    );
+
+    const settingsLink = screen.getByRole("link", { name: "Settings" });
+
+    expect({
+      billingActive: Object.hasOwn(billingLink.dataset, "active"),
+      billingAriaLabel: billingLink.getAttribute("aria-label"),
+      billingHref: billingLink.getAttribute("href"),
+      settingsActive: Object.hasOwn(settingsLink.dataset, "active"),
+    }).toStrictEqual({
+      billingActive: true,
+      billingAriaLabel: "Billing (billing account)",
+      billingHref: "/settings?tab=billing",
+      settingsActive: false,
+    });
+  });
+
+  it("opens the organization switcher from the mobile topbar trigger", async () => {
+    window.happyDOM?.setViewport({ height: 844, width: 390 });
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT])),
+      ...signedIn,
+      ...quietOrganization
+    );
+
+    renderShell();
+
+    const topbarSwitcher = await screen.findByRole(
+      "button",
+      { name: /^Switch organization: Acme Newsletter/u },
+      { timeout: 3000 }
+    );
+
+    fireEvent.click(topbarSwitcher);
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+
+    await expect(
+      screen.findByRole("button", {
+        name: /^Switch organization: Bolt Weekly/u,
+      })
+    ).resolves.toBeDefined();
+  });
+
+  it("renders a persistent suspension banner with the reason on org routes and hides it on /account", async () => {
+    const suspendedAcme = {
+      ...ACME,
+      suspendedAt: "2026-12-20T09:00:00.000Z",
+      suspendedReason: "High spam complaint rate.",
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([suspendedAcme])),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/campaigns"] });
+
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+
+    expect(alert.textContent).toContain("This organization is suspended");
+    expect(alert.textContent).toContain("High spam complaint rate.");
+    expect(alert.textContent).toContain("invitations");
+
+    cleanup();
+    renderShell({ initialEntries: ["/account"] });
+    await expect(screen.findByText("Page")).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("renders the persistent suspension banner with clean fallback copy when suspendedReason is null", async () => {
+    const suspendedBolt = {
+      ...BOLT,
+      suspendedAt: "2026-12-20T09:00:00.000Z",
+      suspendedReason: null,
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([suspendedBolt])),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    const alert = await screen.findByRole("alert", {}, { timeout: 3000 });
+
+    expect(alert.textContent).toContain("This organization is suspended");
+    expect(alert.textContent).not.toContain("Reason:");
+  });
+
+  it("notifies the user with a toast and redirects off a detail route when the remembered organization disappears", async () => {
+    sessionStorage.setItem(
+      "mailquilt.organization",
+      "org_01h455vb4pex5vsknk084sn999"
+    );
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      ...quietOrganization
+    );
+
+    const router = renderShell({
+      initialEntries: ["/campaigns/cmp_01h455vb4pex5vsknk084sn02q"],
+    });
+
+    await expect(
+      screen.findByText("Switched to Bolt Weekly", {}, { timeout: 3000 })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText("Your previous organization is no longer available.")
+    ).toBeDefined();
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+    sessionStorage.clear();
+    localStorage.clear();
+  });
+
+  it("names the disappeared organization in the fallback toast after a refetch", async () => {
+    let list = [ACME, BOLT];
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json(list)),
+      ...quietOrganization
+    );
+
+    const queryClient = createTestQueryClient({ retry: false });
+
+    const router = renderInAppRouter(
+      <SignedInApp>
+        <AppShell>
+          <p>Page</p>
+        </AppShell>
+      </SignedInApp>,
+      {
+        initialEntries: ["/lists/lst_01h455vb4pex5vsknk084sn02q"],
+        queryClient,
+      }
+    );
+
+    act(() => authClient.$store.notify("$sessionSignal"));
+
+    await expect(
+      screen.findByRole(
+        "button",
+        { name: /^Organization: Acme Newsletter/u },
+        { timeout: 3000 }
+      )
+    ).resolves.toBeDefined();
+
+    list = [BOLT];
+    await queryClient.invalidateQueries({
+      queryKey: ["organizations", SESSION.user.id],
+    });
+
+    await expect(
+      screen.findByText("Switched to Bolt Weekly", {}, { timeout: 3000 })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText("Acme Newsletter is no longer available.")
+    ).toBeDefined();
+    await expect.poll(() => router.state.location.pathname).toBe("/lists");
+    sessionStorage.clear();
+    localStorage.clear();
+  });
 });
