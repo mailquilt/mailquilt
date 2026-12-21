@@ -490,7 +490,6 @@ const useTrackingDomainPolling = ({
 
 const VerifiedTrackingDomainCard = ({
   actions,
-  clearError,
   cnameTarget,
   headingRef,
   hosted,
@@ -501,7 +500,6 @@ const VerifiedTrackingDomainCard = ({
   verifyError,
 }: {
   readonly actions?: React.ReactNode;
-  readonly clearError?: Error | null;
   readonly cnameTarget: string | null;
   readonly headingRef?: React.RefObject<HTMLHeadingElement | null>;
   readonly hosted: boolean;
@@ -575,14 +573,6 @@ const VerifiedTrackingDomainCard = ({
             description={verifyErrorMessage(verifyError)}
             role="alert"
             title="DNS check failed"
-            variant="error"
-          />
-        )}
-
-        {clearError === undefined || clearError === null ? null : (
-          <Banner
-            role="alert"
-            title={saveErrorMessage(clearError, "clear")}
             variant="error"
           />
         )}
@@ -726,7 +716,6 @@ const UnverifiedTrackingDomainSteps = ({
   changeDomainButtonRef,
   checking,
   clearButtonRef,
-  clearError,
   clearing,
   cloudflareButtonRef,
   cnameTarget,
@@ -747,7 +736,6 @@ const UnverifiedTrackingDomainSteps = ({
   readonly changeDomainButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly checking: boolean;
   readonly clearButtonRef: React.RefObject<HTMLButtonElement | null>;
-  readonly clearError: Error | null;
   readonly clearing: boolean;
   readonly cloudflareButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly cnameTarget: string | null;
@@ -814,13 +802,6 @@ const UnverifiedTrackingDomainSteps = ({
               </Button>
             </div>
           </div>
-          {clearError === null ? null : (
-            <Banner
-              role="alert"
-              title={saveErrorMessage(clearError, "clear")}
-              variant="error"
-            />
-          )}
         </StepItem>
 
         <StepItem
@@ -1099,6 +1080,57 @@ const saveActionState = (
   saving: update.isPending && action === "save",
 });
 
+const ClearTrackingDomainDialog = ({
+  busy,
+  domain,
+  error,
+  finalFocus,
+  formId,
+  onConfirm,
+  onExited,
+  onOpenChange,
+  open,
+}: {
+  readonly busy: boolean;
+  readonly domain: string | null;
+  readonly error: Error | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly formId: string;
+  readonly onConfirm: () => void;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+}) => (
+  <ActionDialog
+    actionLabel="Clear domain"
+    busy={busy}
+    description={`Clearing removes ${domain ?? "this tracking domain"} and falls back to the default tracking host. Previously sent links remain valid only if the old DNS record stays in place.`}
+    destructive
+    finalFocus={finalFocus}
+    formId={formId}
+    onExited={onExited}
+    onOpenChange={onOpenChange}
+    open={open}
+    title="Clear tracking domain?"
+  >
+    <form
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm();
+      }}
+    >
+      {error === null ? null : (
+        <Banner
+          role="alert"
+          title={saveErrorMessage(error, "clear")}
+          variant="error"
+        />
+      )}
+    </form>
+  </ActionDialog>
+);
+
 /**
  * Dedicated `/settings/tracking-domain` guided setup page (Direction A + B
  * Hybrid): two-step `StepBlock` flow for choosing a tracking hostname and
@@ -1127,6 +1159,10 @@ export const TrackingDomainPage = ({
   const now = useNow();
   const [editing, setEditing] = useState(false);
   const [saveAction, setSaveAction] = useState<"clear" | "save">("save");
+
+  const [clearDialogDomain, setClearDialogDomain] = useState<string | null>(
+    null
+  );
 
   const { trackingDomain } = organization;
 
@@ -1224,7 +1260,16 @@ export const TrackingDomainPage = ({
     });
   };
 
+  const handleClearDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      update.reset();
+    }
+
+    clearDialog.handleOpenChange(nextOpen);
+  };
+
   const openClearDialog = () => {
+    setClearDialogDomain(trackingDomain);
     setSaveAction("clear");
     update.reset();
     clearDialog.setOpen(true);
@@ -1369,7 +1414,6 @@ export const TrackingDomainPage = ({
               </div>
             </>
           }
-          clearError={clearError}
           cnameTarget={cnameTarget}
           headingRef={focus.verifiedHeadingRef}
           hosted={hosted}
@@ -1387,7 +1431,6 @@ export const TrackingDomainPage = ({
         changeDomainButtonRef={focus.changeDomainButtonRef}
         checking={checking}
         clearButtonRef={clearButtonRef}
-        clearError={clearError}
         clearing={clearing}
         cloudflareButtonRef={cloudflareButtonRef}
         cnameTarget={cnameTarget}
@@ -1456,49 +1499,34 @@ export const TrackingDomainPage = ({
         )}
       </div>
 
+      {canManage ? (
+        <ClearTrackingDomainDialog
+          busy={clearing}
+          domain={clearDialogDomain ?? trackingDomain}
+          error={clearError}
+          finalFocus={
+            trackingDomain === null ? focus.domainInputRef : clearButtonRef
+          }
+          formId={clearFormId}
+          key={clearDialog.key}
+          onConfirm={handleClearDomain}
+          onExited={clearDialog.handleExited}
+          onOpenChange={handleClearDialogOpenChange}
+          open={clearDialog.open}
+        />
+      ) : null}
+
       {trackingDomain === null || !canManage ? null : (
-        <>
-          <ActionDialog
-            actionLabel="Clear domain"
-            busy={clearing}
-            description={`Clearing removes ${trackingDomain} and falls back to the default tracking host. Previously sent links remain valid only if the old DNS record stays in place.`}
-            destructive
-            finalFocus={clearButtonRef}
-            formId={clearFormId}
-            onExited={clearDialog.handleExited}
-            onOpenChange={clearDialog.handleOpenChange}
-            open={clearDialog.open}
-            title="Clear tracking domain?"
-          >
-            <form
-              id={clearFormId}
-              onSubmit={(event) => {
-                event.preventDefault();
-                handleClearDomain();
-              }}
-            >
-              {clearError === null ? null : (
-                <Banner
-                  role="alert"
-                  title={saveErrorMessage(clearError, "clear")}
-                  variant="error"
-                />
-              )}
-            </form>
-          </ActionDialog>
-          <TrackingDomainCloudflareDialog
-            finalFocus={
-              verified ? focus.verifiedHeadingRef : cloudflareButtonRef
-            }
-            hosted={hosted}
-            key={cloudflareDialog.key}
-            onExited={cloudflareDialog.handleExited}
-            onOpenChange={cloudflareDialog.handleOpenChange}
-            open={cloudflareDialog.open}
-            organization={organization}
-            trackingDomain={trackingDomain}
-          />
-        </>
+        <TrackingDomainCloudflareDialog
+          finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
+          hosted={hosted}
+          key={cloudflareDialog.key}
+          onExited={cloudflareDialog.handleExited}
+          onOpenChange={cloudflareDialog.handleOpenChange}
+          open={cloudflareDialog.open}
+          organization={organization}
+          trackingDomain={trackingDomain}
+        />
       )}
     </PageFrame>
   );

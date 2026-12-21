@@ -563,7 +563,10 @@ export const ProviderConnectionsLive = Layer.effect(
           const sameTarget =
             existingAccount.region === changes.ses.region &&
             existingAccount.authMode === changes.ses.authMode &&
-            existingAccount.roleArn === changes.ses.roleArn;
+            existingAccount.roleArn === changes.ses.roleArn &&
+            existingAccount.configurationSetName ===
+              changes.ses.configurationSetName &&
+            changes.credentials === "keep";
 
           if (sameTarget && changes.ses.snsConfirmedAt === undefined) {
             ({ snsConfirmedAt } = existingAccount);

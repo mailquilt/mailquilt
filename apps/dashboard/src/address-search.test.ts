@@ -144,6 +144,18 @@ const SEARCH_CASES = [
     { returnToCampaign: NEWER },
   ],
   [
+    "a valid returnToCampaign on Settings General tab",
+    `/settings?tab=general&returnToCampaign=${NEWER}`,
+    `/settings?tab=general&returnToCampaign=${NEWER}`,
+    { returnToCampaign: NEWER, tab: "general" },
+  ],
+  [
+    "returnToCampaign dropped on a non-general Settings tab",
+    `/settings?tab=members&returnToCampaign=${NEWER}`,
+    "/settings?tab=members",
+    { tab: "members" },
+  ],
+  [
     "a campaign cursor that doesn't parse",
     "/campaigns?after=foo",
     "/campaigns",

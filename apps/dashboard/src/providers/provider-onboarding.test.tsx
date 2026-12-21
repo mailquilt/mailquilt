@@ -1759,4 +1759,47 @@ describe("provider and domain onboarding assistants", () => {
       "news@fernhill.example"
     );
   });
+
+  it("allows clearing the guided SES sending domain field and omits domain from the session payload", async () => {
+    const payloads: unknown[] = [];
+
+    const session = makeSesSetupSession({
+      authMode: "access-key",
+      id: "pss_01h455vb4pex5vsknk084sn02y",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(SES_SESSIONS, async ({ request }) => {
+        payloads.push(await request.json());
+
+        return HttpResponse.json(session, { status: 201 });
+      }),
+      http.get(`${SES_SESSIONS}/:setupSessionId`, () =>
+        HttpResponse.json(session)
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES$/u);
+    await chooseRegion(/Ireland/u);
+
+    const domainInput = screen.getByLabelText("Sending domain (optional)");
+
+    fireEvent.change(domainInput, { target: { value: "fernhill.example" } });
+    fireEvent.change(domainInput, { target: { value: "" } });
+
+    expect(domainInput).toHaveProperty("value", "");
+    expect(screen.getByLabelText("From email")).toHaveProperty("value", "");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start 1-click AWS setup" })
+    );
+
+    await screen.findByRole("link", {
+      name: /Launch CloudFormation in eu-west-1/iu,
+    });
+    expect(payloads).toStrictEqual([{ region: "eu-west-1" }]);
+  });
 });

@@ -1162,4 +1162,42 @@ describe(TrackingDomainPage, () => {
     expect(putCalls).toBe(0);
     await expect.poll(() => document.activeElement).toBe(clearButton);
   });
+
+  it("shows clear domain errors only inside the dialog and resets them on cancel", async () => {
+    const verifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: VERIFIED_CHECK,
+      trackingDomainVerifiedAt: "2026-12-19T12:05:00.000Z",
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([verifiedOrg])),
+      http.put(TRACKING_DOMAIN, () =>
+        HttpResponse.json({ _tag: "ServerError" }, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const clearButton = await screen.findByRole("button", {
+      name: "Clear domain",
+    });
+
+    fireEvent.click(clearButton);
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Clear domain" })
+    );
+
+    await within(dialog).findByRole("alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect.poll(() => screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

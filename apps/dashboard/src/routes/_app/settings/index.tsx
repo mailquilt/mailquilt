@@ -1,4 +1,3 @@
-import { LinkButton } from "@cloudflare/kumo";
 import { CampaignIdSchema, SecurityEventIdSchema } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
@@ -64,8 +63,10 @@ const normalizeSettingsSearch = (decoded: SettingsSearchValue) => {
     };
   } else if (decoded.tab === undefined) {
     normalized = returnPart;
+  } else if (decoded.tab === "general") {
+    normalized = { ...returnPart, tab: "general" };
   } else {
-    normalized = { ...returnPart, tab: decoded.tab };
+    normalized = { tab: decoded.tab };
   }
 
   return normalized;
@@ -175,65 +176,45 @@ const Settings = () => {
     );
   }
 
-  const postalReady = active.postalAddress !== null;
   const { returnToCampaign } = search;
 
   return (
-    <>
-      {returnToCampaign === undefined ? null : (
-        <div className="mq-capped px-4 pt-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
-            <p className="text-sm text-kumo-default">
-              {postalReady
-                ? "Postal address saved. You can return to your campaign."
-                : "Add your organization’s postal address below, then return to your campaign."}
-            </p>
-            <LinkButton
-              href={`/campaigns/${returnToCampaign}`}
-              size="sm"
-              variant={postalReady ? "primary" : "secondary"}
-            >
-              Back to campaign
-            </LinkButton>
-          </div>
-        </div>
-      )}
-      <OrganizationSettingsPage
-        activeTab={activeTab}
-        hosted={hosted}
-        key={active.id}
-        onDeleted={() => {
-          void navigate({ to: "/" });
-        }}
-        onSecurityPage={(cursor) => {
+    <OrganizationSettingsPage
+      activeTab={activeTab}
+      hosted={hosted}
+      key={active.id}
+      onDeleted={() => {
+        void navigate({ to: "/" });
+      }}
+      onSecurityPage={(cursor) => {
+        void navigate({
+          search: { tab: "security", ...oneCursor(cursor) },
+          to: "/settings",
+        });
+      }}
+      onTabChange={(tab) => {
+        const nextSearch: SettingsSearchValue =
+          tab === "general" ? {} : { tab };
+
+        if (returnToCampaign !== undefined && tab === "general") {
           void navigate({
-            search: { tab: "security", ...oneCursor(cursor) },
+            search: { returnToCampaign },
             to: "/settings",
           });
-        }}
-        onTabChange={(tab) => {
-          const nextSearch: SettingsSearchValue =
-            tab === "general" ? {} : { tab };
 
-          if (returnToCampaign !== undefined && tab === "general") {
-            void navigate({
-              search: { returnToCampaign },
-              to: "/settings",
-            });
+          return;
+        }
 
-            return;
-          }
-
-          void navigate({
-            search: nextSearch,
-            to: "/settings",
-          });
-        }}
-        organization={active}
-        securityFilter={search.tab === "security" ? oneCursor(search) : {}}
-        trackingCnameTarget={instanceStatus.data?.trackingCnameTarget}
-      />
-    </>
+        void navigate({
+          search: nextSearch,
+          to: "/settings",
+        });
+      }}
+      organization={active}
+      returnToCampaign={returnToCampaign}
+      securityFilter={search.tab === "security" ? oneCursor(search) : {}}
+      trackingCnameTarget={instanceStatus.data?.trackingCnameTarget}
+    />
   );
 };
 

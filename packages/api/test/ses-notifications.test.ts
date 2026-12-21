@@ -3,7 +3,7 @@ import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { SesOutbox } from "@repo/core/testing";
 import type { SuppressionReason } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
-import { Effect, pipe } from "effect";
+import { Effect, pipe, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -214,6 +214,118 @@ layer(TestApp, { timeout: "2 minutes" })(
           if (connection?.provider === "ses") {
             assert.isNotNull(connection.ses.snsConfirmedAt);
           }
+        })
+    );
+
+    test.effect(
+      "preserves snsConfirmedAt on a benign SES edit and resets it when configurationSetName, credentials, or region change",
+      () =>
+        Effect.gen(function* snsConfirmationLifecycle() {
+          const { client, connectionId, params, url } = yield* sesOrganization;
+
+          const connectionParams = {
+            ...params,
+            providerConnectionId: connectionId,
+          };
+
+          const confirmSns = () =>
+            postSigned(url, {
+              Message: "You have chosen to subscribe to the topic.",
+              MessageId: nextSnsMessageId(),
+              SubscribeURL: `https://sns.eu-west-1.amazonaws.com/?Action=ConfirmSubscription&Token=${nextSnsMessageId()}`,
+              Timestamp: new Date().toISOString(),
+              Token: "2336412f37",
+              Type: "SubscriptionConfirmation" as const,
+            });
+
+          const readConfirmedAt = () =>
+            client.providerConnections.list({ params }).pipe(
+              Effect.map((listed) => {
+                const found = listed.find((item) => item.id === connectionId);
+
+                return found?.provider === "ses"
+                  ? found.ses.snsConfirmedAt
+                  : null;
+              })
+            );
+
+          assert.strictEqual(yield* confirmSns(), 200);
+          const initialConfirmedAt = yield* readConfirmedAt();
+          assert.isNotNull(initialConfirmedAt);
+
+          yield* client.providerConnections.update({
+            params: connectionParams,
+            payload: {
+              from: { email: "hello@acme.example" },
+              name: "Amazon SES (renamed)",
+              provider: "ses",
+              ses: {
+                authMode: "access-key",
+                configurationSetName: null,
+                region: "eu-west-1",
+              },
+            },
+          });
+          assert.deepStrictEqual(yield* readConfirmedAt(), initialConfirmedAt);
+
+          yield* client.providerConnections.update({
+            params: connectionParams,
+            payload: {
+              from: { email: "hello@acme.example" },
+              name: "Amazon SES (renamed)",
+              provider: "ses",
+              ses: {
+                authMode: "access-key",
+                configurationSetName: "feedback-set",
+                region: "eu-west-1",
+              },
+            },
+          });
+          assert.isNull(yield* readConfirmedAt());
+
+          assert.strictEqual(yield* confirmSns(), 200);
+          assert.isNotNull(yield* readConfirmedAt());
+
+          yield* client.providerConnections.update({
+            params: connectionParams,
+            payload: {
+              credentials: {
+                accessKeyId: Redacted.make("TEST_SES_KEY_ROTATED"),
+                secretAccessKey: Redacted.make("test-ses-secret-rotated"),
+              },
+              from: { email: "hello@acme.example" },
+              name: "Amazon SES (renamed)",
+              provider: "ses",
+              ses: {
+                authMode: "access-key",
+                configurationSetName: "feedback-set",
+                region: "eu-west-1",
+              },
+            },
+          });
+          assert.isNull(yield* readConfirmedAt());
+
+          assert.strictEqual(yield* confirmSns(), 200);
+          assert.isNotNull(yield* readConfirmedAt());
+
+          yield* client.providerConnections.update({
+            params: connectionParams,
+            payload: {
+              credentials: {
+                accessKeyId: Redacted.make("TEST_SES_KEY_NEW_REGION"),
+                secretAccessKey: Redacted.make("test-ses-secret-new-region"),
+              },
+              from: { email: "hello@acme.example" },
+              name: "Amazon SES (renamed)",
+              provider: "ses",
+              ses: {
+                authMode: "access-key",
+                configurationSetName: "feedback-set",
+                region: "us-east-1",
+              },
+            },
+          });
+          assert.isNull(yield* readConfirmedAt());
         })
     );
 

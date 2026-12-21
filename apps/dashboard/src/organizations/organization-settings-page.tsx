@@ -5,7 +5,7 @@ import {
   postalAddressLine,
   RECENT_SIGN_IN_WINDOW_MINUTES,
 } from "@repo/domain";
-import type { Organization, SecurityEventId } from "@repo/domain";
+import type { CampaignId, Organization, SecurityEventId } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
@@ -38,6 +38,7 @@ import {
 import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
+import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 
 export type OrganizationSettingsTab =
   | "address-checks"
@@ -327,9 +328,11 @@ const PostalAddressSection = ({
 };
 
 const TrackingDomainSection = ({
+  hosted,
   organization,
   trackingCnameTarget,
 }: {
+  readonly hosted: boolean;
   readonly organization: Organization;
   readonly trackingCnameTarget?: string | null;
 }) => {
@@ -385,15 +388,15 @@ const TrackingDomainSection = ({
           </span>
         </div>
         <p className="text-sm text-pretty text-kumo-subtle">
-          HTTPS is ready for{" "}
-          <span className="mq-inline-mono">
-            <Breakable value={trackingDomain} />
-          </span>
-          .
+          {verifiedHttpsCopy(hosted)}
         </p>
       </>
     );
   } else {
+    const unverifiedSuffix = hosted
+      ? "to finish setup. HTTPS certificates issue on first request after verification."
+      : "to finish setup, then configure TLS in your reverse proxy for HTTPS.";
+
     statusSummary = (
       <>
         <div className="flex flex-wrap items-center gap-2">
@@ -410,14 +413,14 @@ const TrackingDomainSection = ({
         </div>
         <p className="text-sm text-pretty text-kumo-subtle">
           {cnameTarget === null ? (
-            "Point a CNAME record to finish setup and enable HTTPS."
+            `Point a CNAME record ${unverifiedSuffix}`
           ) : (
             <>
               Point a CNAME record to{" "}
               <span className="mq-inline-mono">
                 <Breakable value={cnameTarget} />
               </span>{" "}
-              to finish setup and enable HTTPS.
+              {unverifiedSuffix}
             </>
           )}
         </p>
@@ -628,6 +631,29 @@ const DeleteOrganizationSection = ({
   );
 };
 
+const ReturnToCampaignBanner = ({
+  postalReady,
+  returnToCampaign,
+}: {
+  readonly postalReady: boolean;
+  readonly returnToCampaign: CampaignId;
+}) => (
+  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+    <p className="text-sm text-kumo-default">
+      {postalReady
+        ? "Postal address saved. You can return to your campaign."
+        : "Add your organization’s postal address below, then return to your campaign."}
+    </p>
+    <LinkButton
+      href={`/campaigns/${returnToCampaign}`}
+      size="sm"
+      variant={postalReady ? "primary" : "secondary"}
+    >
+      Back to campaign
+    </LinkButton>
+  </div>
+);
+
 /**
  * Tabbed Organization settings (Direction A: General, Members, API keys,
  * Security log). Defaults to `general` so `/settings` immediately shows
@@ -640,6 +666,7 @@ export const OrganizationSettingsPage = ({
   onSecurityPage,
   onTabChange,
   organization,
+  returnToCampaign,
   securityFilter = EMPTY_SECURITY_FILTER,
   trackingCnameTarget,
 }: {
@@ -647,6 +674,7 @@ export const OrganizationSettingsPage = ({
   readonly activeTab?: OrganizationSettingsTab;
   readonly hosted?: boolean;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
+  readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
   readonly onSecurityPage?: (cursor: PageCursor<SecurityEventId>) => void;
   readonly onDeleted?: () => void;
@@ -735,9 +763,18 @@ export const OrganizationSettingsPage = ({
     ? "Billing account"
     : organization.name;
 
+  const showReturnBanner =
+    currentTab === "general" && returnToCampaign !== undefined;
+
   return (
     <PageFrame>
       <div className="mq-capped">
+        {showReturnBanner ? (
+          <ReturnToCampaignBanner
+            postalReady={organization.postalAddress !== null}
+            returnToCampaign={returnToCampaign}
+          />
+        ) : null}
         <PageHeader
           description={headerDescription}
           title="Settings"
@@ -788,6 +825,7 @@ export const OrganizationSettingsPage = ({
               />
               <PostalAddressSection organization={organization} />
               <TrackingDomainSection
+                hosted={hosted}
                 organization={organization}
                 trackingCnameTarget={trackingCnameTarget}
               />

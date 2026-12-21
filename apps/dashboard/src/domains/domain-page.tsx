@@ -668,7 +668,9 @@ const DomainView = ({
 
     link.href = url;
     link.download = `${domain.domain}-mailquilt-dns.txt`;
+    document.body.append(link);
     link.click();
+    link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 

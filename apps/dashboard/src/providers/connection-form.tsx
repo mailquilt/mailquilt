@@ -2086,6 +2086,8 @@ export const ConnectionForm = ({
                     const trimmedDomain = nextDomain.trim();
 
                     if (trimmedDomain === "") {
+                      form.setFieldValue("fromEmail", "");
+
                       return;
                     }
 

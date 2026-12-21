@@ -79,6 +79,12 @@ const SwitchableAddDomain = () => {
   );
 };
 
+const preventDownloadNavigation = (event: MouseEvent) => {
+  if (event.target instanceof HTMLAnchorElement && event.target.download) {
+    event.preventDefault();
+  }
+};
+
 describe("Sending Domains in the dashboard", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -1128,9 +1134,7 @@ describe("Sending Domains in the dashboard", () => {
 
     const createObjectURL = vi.spyOn(URL, "createObjectURL");
 
-    const anchorClick = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => undefined);
+    document.addEventListener("click", preventDownloadNavigation);
 
     try {
       server.use(
@@ -1179,7 +1183,7 @@ describe("Sending Domains in the dashboard", () => {
         target: "_blank",
       });
     } finally {
-      anchorClick.mockRestore();
+      document.removeEventListener("click", preventDownloadNavigation);
       createObjectURL.mockRestore();
     }
   });
