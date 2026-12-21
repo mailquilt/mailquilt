@@ -1451,4 +1451,29 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       screen.queryByRole("button", { name: "Generate secret" })
     ).toBeNull();
   });
+
+  it("copies the generated webhook signing secret to the clipboard with confirmation", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_MANUAL])),
+      http.get(POSTMARK_ADDRESS_URL, () =>
+        HttpResponse.json({ url: POSTMARK_ADDRESS })
+      )
+    );
+
+    renderBounces(POSTMARK_MANUAL.id);
+
+    await screen.findByRole("heading", { name: "Manual webhook setup" });
+    fireEvent.click(screen.getByRole("button", { name: "Generate secret" }));
+
+    const secretInput = screen.getByLabelText("Postmark webhook secret", {
+      selector: "input",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    await screen.findByText("Copied the webhook signing secret");
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      secretInput.getAttribute("value") ?? ""
+    );
+  });
 });

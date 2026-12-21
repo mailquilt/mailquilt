@@ -1370,11 +1370,59 @@ describe("Sending Domains in the dashboard", () => {
 
     expect(input.getAttribute("type")).toBe("password");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    const showButton = within(dialog).getByRole("button", {
+      name: "Show token",
+    });
+
+    expect(showButton.hasAttribute("aria-pressed")).toBeFalsy();
+    fireEvent.click(showButton);
     expect(input.getAttribute("type")).toBe("text");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Hide token" }));
+    const hideButton = within(dialog).getByRole("button", {
+      name: "Hide token",
+    });
+
+    expect(hideButton.hasAttribute("aria-pressed")).toBeFalsy();
+    fireEvent.click(hideButton);
     expect(input.getAttribute("type")).toBe("password");
+  });
+
+  it("resets Cloudflare API token visibility when closing and reopening the dialog", async () => {
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+    renderDomain();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add records to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    expect(
+      within(dialog)
+        .getByLabelText("One-time Cloudflare API token")
+        .getAttribute("type")
+    ).toBe("text");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add records to Cloudflare" })
+    );
+
+    const reopenedDialog = await screen.findByRole("dialog");
+
+    expect(
+      within(reopenedDialog)
+        .getByLabelText("One-time Cloudflare API token")
+        .getAttribute("type")
+    ).toBe("password");
+    expect(
+      within(reopenedDialog).getByRole("button", { name: "Show token" })
+    ).toBeTruthy();
   });
 
   it("lists provider DKIM selector examples on AddDomainPage", async () => {
@@ -1393,10 +1441,13 @@ describe("Sending Domains in the dashboard", () => {
       "Postmark",
       "SendGrid",
       "Resend",
-      "Brevo",
-      "Cloudflare Email",
+      "Brevo (brevo1, brevo2)",
+      "Cloudflare Email (cf-bounce)",
     ]) {
       expect(description).toContain(provider);
     }
+
+    expect(description).not.toContain("cf2024-1");
+    expect(description).not.toContain("Brevo (mail)");
   });
 });

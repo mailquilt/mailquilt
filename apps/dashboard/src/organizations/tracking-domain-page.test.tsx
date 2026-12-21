@@ -1285,10 +1285,73 @@ describe(TrackingDomainPage, () => {
 
     expect(input.getAttribute("type")).toBe("password");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    const showButton = within(dialog).getByRole("button", {
+      name: "Show token",
+    });
+
+    expect(showButton.hasAttribute("aria-pressed")).toBeFalsy();
+    fireEvent.click(showButton);
     expect(input.getAttribute("type")).toBe("text");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Hide token" }));
+    const hideButton = within(dialog).getByRole("button", {
+      name: "Hide token",
+    });
+
+    expect(hideButton.hasAttribute("aria-pressed")).toBeFalsy();
+    fireEvent.click(hideButton);
     expect(input.getAttribute("type")).toBe("password");
+  });
+
+  it("resets Cloudflare API token visibility when closing and reopening the tracking dialog", async () => {
+    const unverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const dialog = await screen.findByRole("dialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show token" }));
+    expect(
+      within(dialog)
+        .getByLabelText("One-time Cloudflare API token")
+        .getAttribute("type")
+    ).toBe("text");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add CNAME to Cloudflare" })
+    );
+
+    const reopenedDialog = await screen.findByRole("dialog");
+
+    expect(
+      within(reopenedDialog)
+        .getByLabelText("One-time Cloudflare API token")
+        .getAttribute("type")
+    ).toBe("password");
+    expect(
+      within(reopenedDialog).getByRole("button", { name: "Show token" })
+    ).toBeTruthy();
   });
 });

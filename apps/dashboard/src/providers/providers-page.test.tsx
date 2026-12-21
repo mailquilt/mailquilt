@@ -1564,5 +1564,6 @@ describe("providers page", () => {
       .poll(() => screen.getByRole("alert").textContent)
       .toContain("TLS connection to Amazon SES");
     expect(screen.getByRole("alert").textContent).not.toContain("STARTTLS");
+    expect(screen.queryByRole("link", { name: "Edit connection" })).toBeNull();
   });
 });

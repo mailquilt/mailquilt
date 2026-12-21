@@ -348,12 +348,11 @@ export const checkedWhen = (at: DateTime.Utc, now: DateTime.Utc) => {
 
 /** Concise DKIM selector examples shown on add and edit domain forms. */
 export const DKIM_SELECTOR_EXAMPLES =
-  "Examples: Mailgun (mailo or krs), Postmark (date-stamped, ending in pm), SendGrid (s1, s2), Resend (resend), Brevo (mail), Cloudflare Email (cf2024-1).";
+  "Examples: Mailgun (mailo or krs), Postmark (date-stamped, ending in pm), SendGrid (s1, s2), Resend (resend), Brevo (brevo1, brevo2), Cloudflare Email (cf-bounce).";
 
 const WARNING_WORDS = new Map([
   ["dmarc", "DMARC’s policy is none"],
   ["mx", "The return path has no MX record"],
-  ["spf", "SPF needs a look"],
 ]);
 
 const spfWarningWords = (domain: SendingDomain) => {

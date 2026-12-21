@@ -158,6 +158,14 @@ export const CloudflareDnsDialog = ({
     );
   };
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setTokenVisible(false);
+    }
+
+    onOpenChange(nextOpen);
+  };
+
   let actionLabel = "Preview changes";
 
   if (preview !== undefined) {
@@ -181,7 +189,7 @@ export const CloudflareDnsDialog = ({
       formId={formId}
       initialFocus={tokenInput}
       onExited={onExited}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       title="Add records to Cloudflare"
     >
@@ -267,8 +275,7 @@ export const CloudflareDnsDialog = ({
             />
             <Button
               aria-label={tokenVisible ? "Hide token" : "Show token"}
-              aria-pressed={tokenVisible}
-              className="shrink-0"
+              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
               onClick={() => setTokenVisible((shown) => !shown)}
               type="button"
               variant="secondary"

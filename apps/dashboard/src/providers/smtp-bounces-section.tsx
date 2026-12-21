@@ -1187,8 +1187,10 @@ const generateWebhookSecret = () => {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 
+const COPY_SECRET_RESET_MS = 2000;
+
 /**
- * Label-row action for user-supplied webhook signing secrets (SMTP and
+ * Action row below user-supplied webhook signing secret fields (SMTP and
  * Postmark) that generates a 48-character random hex secret and offers a
  * one-click copy so it can be pasted into the sending service.
  */
@@ -1199,46 +1201,81 @@ export const GenerateSecretAction = ({
   readonly onGenerate: (secret: string) => void;
   readonly value: string;
 }) => {
+  const toasts = useConfirmationToast();
   const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearResetTimer = () => {
+    if (resetTimer.current !== null) {
+      clearTimeout(resetTimer.current);
+      resetTimer.current = null;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      if (resetTimer.current !== null) {
+        clearTimeout(resetTimer.current);
+        resetTimer.current = null;
+      }
+    },
+    []
+  );
 
   const handleCopy = async () => {
     const trimmed = value.trim();
 
-    if (trimmed === "" || navigator.clipboard === undefined) {
+    if (trimmed === "") {
       return;
     }
 
+    // WARNING: a page served over plain http, as a self-hosted install reached by its LAN address can be, has no clipboard, so a copy can fail.
     try {
       await navigator.clipboard.writeText(trimmed);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      clearResetTimer();
+      resetTimer.current = setTimeout(() => {
+        resetTimer.current = null;
+        setCopied(false);
+      }, COPY_SECRET_RESET_MS);
+      toasts.add({ title: "Copied the webhook signing secret" });
     } catch {
+      clearResetTimer();
       setCopied(false);
+      toasts.add({
+        description: "Reveal the secret, select it, and copy it from there.",
+        title: "Couldn’t copy the webhook signing secret",
+      });
     }
   };
 
   return (
-    <span className="inline-flex items-center gap-2">
-      {value.trim() === "" ? null : (
-        <button
-          className="cursor-pointer rounded-sm text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-          onClick={handleCopy}
-          type="button"
-        >
-          {copied ? "Copied" : "Copy secret"}
-        </button>
-      )}
-      <button
-        className="cursor-pointer rounded-sm text-xs font-medium text-kumo-strong underline decoration-kumo-line underline-offset-2 hover:text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        className="min-h-7"
         onClick={() => {
+          clearResetTimer();
           setCopied(false);
           onGenerate(generateWebhookSecret());
         }}
+        size="sm"
         type="button"
+        variant="secondary"
       >
         Generate secret
-      </button>
-    </span>
+      </Button>
+      {value.trim() === "" ? null : (
+        <Button
+          className="min-h-7"
+          onClick={handleCopy}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {copied ? "Copied" : "Copy secret"}
+        </Button>
+      )}
+    </div>
   );
 };
 
@@ -1299,25 +1336,25 @@ const WebhookSecretForm = ({
         }}
       >
         {(field) => (
-          <PasswordField
-            autoComplete="new-password"
-            className={FIELD}
-            description={
-              rotating
-                ? "At least 16 printable ASCII characters. The current secret stops working as soon as you save a new one."
-                : "At least 16 printable ASCII characters. Mailquilt verifies every request’s HMAC-SHA256 signature and 15-minute timestamp window."
-            }
-            field={field}
-            label={rotating ? "New signing secret" : "Signing secret"}
-            labelAction={
-              <GenerateSecretAction
-                onGenerate={(secret) => field.handleChange(secret)}
-                value={String(field.state.value ?? "")}
-              />
-            }
-            ref={secretInputRef}
-            size="base"
-          />
+          <div className="flex flex-col gap-2">
+            <PasswordField
+              autoComplete="new-password"
+              className={FIELD}
+              description={
+                rotating
+                  ? "At least 16 printable ASCII characters. The current secret stops working as soon as you save a new one."
+                  : "At least 16 printable ASCII characters. Mailquilt verifies every request’s HMAC-SHA256 signature and 15-minute timestamp window."
+              }
+              field={field}
+              label={rotating ? "New signing secret" : "Signing secret"}
+              ref={secretInputRef}
+              size="base"
+            />
+            <GenerateSecretAction
+              onGenerate={(secret) => field.handleChange(secret)}
+              value={String(field.state.value ?? "")}
+            />
+          </div>
         )}
       </form.Field>
       <RecentSignInDisclosure action="Saving the webhook signing secret" />

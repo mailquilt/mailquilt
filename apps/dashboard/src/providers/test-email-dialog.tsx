@@ -157,6 +157,7 @@ const sendFailure = (
 
   const tlsFailureFor = (label: string) => ({
     ...byReason.tls,
+    canEdit: false,
     fix: `Mailquilt couldn’t establish a TLS connection to ${label}. Check your server’s outbound network, proxy, and TLS certificates, then try again.`,
   });
 
@@ -213,6 +214,7 @@ const sendFailure = (
       },
       blocked: {
         ...byReason.blocked,
+        canEdit: false,
         fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
       },
       failed: {
@@ -223,6 +225,7 @@ const sendFailure = (
       },
       "host-not-found": {
         ...byReason["host-not-found"],
+        canEdit: false,
         fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
       },
       rejected: {
@@ -256,6 +259,7 @@ const sendFailure = (
       },
       blocked: {
         ...byReason.blocked,
+        canEdit: false,
         fix: `Mailquilt doesn’t connect to internal addresses. Check your server’s DNS resolver for ${host}.`,
       },
       failed: {
@@ -266,6 +270,7 @@ const sendFailure = (
       },
       "host-not-found": {
         ...byReason["host-not-found"],
+        canEdit: false,
         fix: `Check your server’s DNS resolver and that it can reach ${host}.`,
       },
       rejected: {

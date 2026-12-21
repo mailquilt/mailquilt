@@ -43,7 +43,7 @@ import type {
 import { useForm } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Redacted, Schema } from "effect";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
   isApiErrorTag,
@@ -1143,6 +1143,63 @@ const clearUntouchedPresetValues = (
   }
 };
 
+const useFocusOnRequest = (
+  request: number,
+  containerRef: React.RefObject<HTMLDivElement | null>
+) => {
+  const handled = useRef(0);
+
+  useEffect(() => {
+    if (request === handled.current) {
+      return;
+    }
+
+    handled.current = request;
+
+    const target = containerRef.current?.querySelector<HTMLElement>(
+      '[role="combobox"], input[type="radio"]:checked, button'
+    );
+
+    target?.focus();
+  }, [containerRef, request]);
+};
+
+const mailgunAccountAbout = (chooseProvider: boolean) =>
+  chooseProvider
+    ? "The Mailgun region Mailquilt sends through."
+    : "The Mailgun region and sending domain Mailquilt sends through.";
+
+const clearSmtpFields = (
+  setField: (
+    name:
+      | "emailsPerMinute"
+      | "host"
+      | "password"
+      | "port"
+      | "security"
+      | "signIn"
+      | "username",
+    value: string
+  ) => void
+) => {
+  setField("host", "");
+  setField("port", USUAL_PORT.starttls);
+  setField("security", "starttls");
+  setField("password", "");
+  setField("username", "");
+  setField("signIn", "new");
+  setField("emailsPerMinute", "");
+};
+
+const clearSmtpIfChoosing = (
+  chooseProvider: boolean,
+  setField: Parameters<typeof clearSmtpFields>[0]
+) => {
+  if (chooseProvider) {
+    clearSmtpFields(setField);
+  }
+};
+
 const clearUntouchedSessionConfigSet = (
   appliedRef: React.RefObject<string | undefined>,
   getValue: () => string,
@@ -1628,15 +1685,19 @@ export const ConnectionForm = ({
     useState<SesSetupSessionFailure>();
 
   const [focusStartRequest, setFocusStartRequest] = useState(0);
+  const [focusProviderRequest, setFocusProviderRequest] = useState(0);
 
   const setupSessionIdRef = useRef<ProviderSetupSessionId | undefined>(
     undefined
   );
 
   const sesSetupAreaRef = useRef<HTMLDivElement>(null);
+  const providerPickerRef = useRef<HTMLDivElement>(null);
   const sessionAppliedConfigSet = useRef<string | undefined>(undefined);
 
   const presetApplied = useRef<PresetAppliedValues>({});
+
+  useFocusOnRequest(focusProviderRequest, providerPickerRef);
 
   const clearDiscoveredDomain = useCallback(() => {
     onDiscoveredDomain?.(undefined);
@@ -1841,6 +1902,10 @@ export const ConnectionForm = ({
     clearAutoFilledConfigSet();
     clearDiscoveredDomain();
 
+    clearSmtpIfChoosing(chooseProvider, (name, nextValue) =>
+      form.setFieldValue(name, nextValue)
+    );
+
     if (field === undefined) {
       form.setFieldValue("provider", provider);
     } else {
@@ -1914,9 +1979,10 @@ export const ConnectionForm = ({
               presetApplied.current = nextApplied;
               setActivePresetId(preset.id);
             }}
-            onSwitchToNative={(nativeProvider) =>
-              switchToProvider(nativeProvider, true)
-            }
+            onSwitchToNative={(nativeProvider) => {
+              switchToProvider(nativeProvider, true);
+              setFocusProviderRequest((count) => count + 1);
+            }}
           />
         ) : null}
         <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-start gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
@@ -2345,10 +2411,52 @@ export const ConnectionForm = ({
     </>
   );
 
+  const mailgunDomainField = (
+    <>
+      <form.Field
+        listeners={{
+          onChange: () => {
+            requireNewMailgunKeyIfTargetChanged();
+          },
+        }}
+        name="mailgunDomain"
+        validators={CHECKS.mailgunDomain}
+      >
+        {(field) => (
+          <FormField
+            autoCapitalize="none"
+            autoComplete="off"
+            className={FIELD}
+            description="Must match a verified sending domain in your Mailgun account."
+            field={field}
+            label="Sending domain"
+            placeholder="mg.example.com"
+            size="base"
+            spellCheck={false}
+          />
+        )}
+      </form.Field>
+      {isMailgun(connection) ? (
+        <form.Subscribe
+          selector={(state) => ({
+            domain: state.values.mailgunDomain,
+            region: state.values.mailgunRegion,
+          })}
+        >
+          {({ domain, region }) =>
+            mailgunDomainChanged(connection, region, domain) ? (
+              <WebhookResetWarning secretLabel="webhook signing key" />
+            ) : null
+          }
+        </form.Subscribe>
+      ) : null}
+    </>
+  );
+
   const mailgunSections = (
     <>
       <Part
-        about="The Mailgun region and sending domain Mailquilt sends through."
+        about={mailgunAccountAbout(chooseProvider)}
         nested={nested}
         title="Account"
       >
@@ -2397,6 +2505,9 @@ export const ConnectionForm = ({
             );
           }}
         </form.Field>
+        <OptionalBlock when={!chooseProvider}>
+          {mailgunDomainField}
+        </OptionalBlock>
       </Part>
       <Part
         about="Stored encrypted. Mailquilt never shows it again, not even to you."
@@ -2481,49 +2592,15 @@ export const ConnectionForm = ({
           }
         </form.Subscribe>
       </Part>
-      <Part
-        about="Pick a discovered domain above, or enter one verified in Mailgun."
-        nested={nested}
-        title="Domain"
-      >
-        <form.Field
-          listeners={{
-            onChange: () => {
-              requireNewMailgunKeyIfTargetChanged();
-            },
-          }}
-          name="mailgunDomain"
-          validators={CHECKS.mailgunDomain}
+      <OptionalBlock when={chooseProvider}>
+        <Part
+          about="Pick a discovered domain above, or enter one verified in Mailgun."
+          nested={nested}
+          title="Domain"
         >
-          {(field) => (
-            <FormField
-              autoCapitalize="none"
-              autoComplete="off"
-              className={FIELD}
-              description="Must match a verified sending domain in your Mailgun account."
-              field={field}
-              label="Sending domain"
-              placeholder="mg.example.com"
-              size="base"
-              spellCheck={false}
-            />
-          )}
-        </form.Field>
-        {isMailgun(connection) ? (
-          <form.Subscribe
-            selector={(state) => ({
-              domain: state.values.mailgunDomain,
-              region: state.values.mailgunRegion,
-            })}
-          >
-            {({ domain, region }) =>
-              mailgunDomainChanged(connection, region, domain) ? (
-                <WebhookResetWarning secretLabel="webhook signing key" />
-              ) : null
-            }
-          </form.Subscribe>
-        ) : null}
-      </Part>
+          {mailgunDomainField}
+        </Part>
+      </OptionalBlock>
       <WebhookSetupPart nested={nested} show={chooseProvider}>
         <form.Field name="autoConfigureWebhook">
           {(field) => (
@@ -2799,11 +2876,13 @@ export const ConnectionForm = ({
         >
           <form.Field name="provider">
             {(field) => (
-              <ProviderPickerControl
-                field={field}
-                named={named}
-                onSelect={(value) => handleProviderChange(field, value)}
-              />
+              <div ref={providerPickerRef}>
+                <ProviderPickerControl
+                  field={field}
+                  named={named}
+                  onSelect={(value) => handleProviderChange(field, value)}
+                />
+              </div>
             )}
           </form.Field>
         </Part>

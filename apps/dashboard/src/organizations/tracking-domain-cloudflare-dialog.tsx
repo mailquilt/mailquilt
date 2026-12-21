@@ -144,6 +144,14 @@ export const TrackingDomainCloudflareDialog = ({
     );
   };
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setTokenVisible(false);
+    }
+
+    onOpenChange(nextOpen);
+  };
+
   let actionLabel = "Preview changes";
 
   if (preview !== undefined) {
@@ -160,7 +168,7 @@ export const TrackingDomainCloudflareDialog = ({
       formId={formId}
       initialFocus={tokenInput}
       onExited={onExited}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       title="Add CNAME to Cloudflare"
     >
@@ -225,8 +233,7 @@ export const TrackingDomainCloudflareDialog = ({
             />
             <Button
               aria-label={tokenVisible ? "Hide token" : "Show token"}
-              aria-pressed={tokenVisible}
-              className="shrink-0"
+              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
               onClick={() => setTokenVisible((shown) => !shown)}
               type="button"
               variant="secondary"

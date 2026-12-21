@@ -1832,12 +1832,55 @@ describe("provider and domain onboarding assistants", () => {
     fireEvent.click(switchButton);
 
     await screen.findByLabelText("Server API token", { selector: "input" });
+    expect(document.activeElement).not.toBe(document.body);
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
       "Postmark"
     );
     expect(screen.getByLabelText<HTMLInputElement>("From email").value).toBe(
       "news@acme.example"
     );
+  });
+
+  it("clears SMTP-only fields when switching from an SMTP preset to a native provider", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await screen.findByLabelText<HTMLInputElement>("Name");
+    fireEvent.change(screen.getByLabelText<HTMLInputElement>("Username"), {
+      target: { value: "smtp-user" },
+    });
+    fireEvent.change(screen.getByLabelText("Password", { selector: "input" }), {
+      target: { value: "smtp-secret-123" },
+    });
+    fireEvent.change(
+      screen.getByLabelText<HTMLInputElement>(
+        "Most emails a minute (optional)"
+      ),
+      { target: { value: "120" } }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Postmark" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Switch to native Postmark" })
+    );
+
+    await screen.findByLabelText("Server API token", { selector: "input" });
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Most emails a minute (optional)")
+        .value
+    ).toBe("");
+
+    await chooseProvider(/^SMTP server$/u);
+    expect(screen.getByLabelText<HTMLInputElement>("Host").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("Port").value).toBe("587");
+    expect(screen.getByLabelText<HTMLInputElement>("Username").value).toBe("");
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Password", { selector: "input" })
+        .value
+    ).toBe("");
   });
 
   it("renders Mailgun Sending domain below API key discovery", async () => {
