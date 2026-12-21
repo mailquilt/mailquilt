@@ -59,6 +59,10 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
+import {
   useIncomingWebhook,
   useIncomingWebhookDeliveries,
   useIncomingWebhookSamples,
@@ -1774,6 +1778,56 @@ const WebhookEditorForm = ({
     )
   );
 
+  const snapshotOfWebhook = (values: {
+    readonly authHeader: string;
+    readonly authMode: IncomingWebhookAuthMode;
+    readonly customFieldRows: readonly CustomFieldRow[];
+    readonly dynamicTagPath: string;
+    readonly emailPath: string;
+    readonly enabled: boolean;
+    readonly eventName: string;
+    readonly eventPropertyRows: readonly EventPropertyRow[];
+    readonly listId: string;
+    readonly name: string;
+    readonly selectedTagIds: readonly TagId[];
+  }) =>
+    JSON.stringify({
+      authHeader: values.authHeader,
+      authMode: values.authMode,
+      customFieldRows: values.customFieldRows.map((row) => [
+        row.fieldKey,
+        row.path,
+      ]),
+      dynamicTagPath: values.dynamicTagPath,
+      emailPath: values.emailPath,
+      enabled: values.enabled,
+      eventName: values.eventName,
+      eventPropertyRows: values.eventPropertyRows.map((row) => [
+        row.key,
+        row.path,
+      ]),
+      listId: values.listId,
+      name: values.name,
+      selectedTagIds: values.selectedTagIds,
+    });
+
+  const currentSnapshot = snapshotOfWebhook({
+    authHeader,
+    authMode,
+    customFieldRows,
+    dynamicTagPath,
+    emailPath,
+    enabled,
+    eventName,
+    eventPropertyRows,
+    listId,
+    name,
+    selectedTagIds,
+  });
+
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
+
   const [selectedSampleId, setSelectedSampleId] = useState<string>(
     samples[0]?.id ?? ""
   );
@@ -1948,10 +2002,12 @@ const WebhookEditorForm = ({
     }
 
     setErrors({});
+    const submittedSnapshot = currentSnapshot;
     updateWebhook.mutate(
       { ...result.payload, webhookId: webhook.id },
       {
         onSuccess: () => {
+          setSavedSnapshot(submittedSnapshot);
           toasts.add({ title: "Saved incoming webhook" });
         },
       }
@@ -2286,6 +2342,8 @@ const WebhookEditorForm = ({
         sampleIndex={activeSampleIndex}
         target={pickerTarget}
       />
+
+      <UnsavedChangesDialog guard={guard} />
     </>
   );
 };

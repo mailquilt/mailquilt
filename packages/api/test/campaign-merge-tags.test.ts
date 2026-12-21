@@ -323,7 +323,7 @@ layer(TestApp, { timeout: "2 minutes" })(
     );
 
     test.effect(
-      "sends a test copy only to the signed-in member's own email without mutating draft status or totals, enforces Sending Domain and rate limits, and refuses API keys",
+      "sends a test copy to the signed-in member by default or a chosen recipient without mutating draft status or totals, rejects invalid recipients, enforces Sending Domain and rate limits, and refuses API keys",
       () =>
         Effect.gen(function* testSendFlow() {
           const {
@@ -374,11 +374,44 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.isTrue(sent.messageId.length > 0);
 
+          const customRecipient = "teammate@acme.example";
+
+          const sentCustom = yield* client.campaigns.testSend({
+            params: { ...params, campaignId: campaign.id },
+            payload: {
+              to: customRecipient,
+            },
+          });
+
+          assert.isTrue(sentCustom.messageId.length > 0);
+
+          const invalidRecipient = yield* request(
+            "POST",
+            `/api/organizations/${params.organizationId}/campaigns/${campaign.id}/test-send`,
+            {
+              body: { to: "not-an-email" },
+              headers: { cookie },
+            }
+          );
+
+          assert.strictEqual(invalidRecipient.status, 400);
+
           const deliveredToContact = (yield* smtp.sent).filter(
             (entry) => entry.email.to === contact.email
           );
 
           assert.strictEqual(deliveredToContact.length, 0);
+
+          const deliveredToCustom = (yield* smtp.sent).filter(
+            (entry) => entry.email.to === customRecipient
+          );
+
+          assert.strictEqual(deliveredToCustom.length, 1);
+          assert.isTrue(
+            deliveredToCustom[0]?.email.html?.includes(
+              `Hello member (${customRecipient})`
+            )
+          );
 
           const delivered = (yield* smtp.sent).filter(
             (entry) => entry.email.to === memberEmail
@@ -468,7 +501,7 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           assert.strictEqual(botError._tag, "SignInRequired");
 
-          for (let attempt = 2; attempt < TEST_EMAIL_LIMIT.max; attempt += 1) {
+          for (let attempt = 3; attempt < TEST_EMAIL_LIMIT.max; attempt += 1) {
             yield* client.campaigns.testSend({
               params: { ...params, campaignId: campaign.id },
               payload: {},

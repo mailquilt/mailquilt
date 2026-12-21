@@ -1165,7 +1165,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
     ).toContain("Hello preview@example.com");
   });
 
-  it("sends a test email to the signed-in member's locked address and shows the confirmation", async () => {
+  it("keeps Send test visible on a ready draft and sends to the chosen recipient", async () => {
     const payloads: unknown[] = [];
 
     server.use(
@@ -1190,25 +1190,28 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     renderCampaignPage();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More campaign actions" })
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Send a test email",
     });
 
-    expect(dialog.textContent).toContain("ada@example.com");
-    expect(dialog.textContent).toContain("Your address");
+    const recipientInput =
+      within(dialog).getByLabelText<HTMLInputElement>("Recipient email");
+
+    expect(recipientInput.value).toBe("ada@example.com");
+
+    fireEvent.change(recipientInput, {
+      target: { value: "teammate@example.com" },
+    });
 
     fireEvent.submit(dialog.querySelector("form") ?? document.body);
 
     await expect(
-      within(dialog).findByText("Sent to ada@example.com")
+      within(dialog).findByText("Sent to teammate@example.com")
     ).resolves.toBeDefined();
     expect(dialog.textContent).toContain("01020193f4c9a21b-9a4e1f08-000000");
-    expect(payloads).toStrictEqual([{}]);
+    expect(payloads).toStrictEqual([{ to: "teammate@example.com" }]);
   });
 
   it("shows an inline error banner when sending a test email is rate-limited", async () => {
@@ -1233,10 +1236,7 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     renderCampaignPage();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "More campaign actions" })
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
     const dialog = await screen.findByRole("dialog", {
       name: "Send a test email",

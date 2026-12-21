@@ -20,9 +20,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import {
+  failedWithoutRealData,
+  loadingFirstTime,
+  updateQueryData,
+} from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { useInstanceStatus } from "../instance/instance-api.ts";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -34,10 +39,12 @@ import { useTemplate } from "../templates/templates-api.ts";
 import { CampaignForm } from "./campaign-form.tsx";
 import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import {
+  campaignKey,
   useCampaign,
   useCreateCampaign,
   useUpdateCampaign,
 } from "./campaigns-api.ts";
+import { SendTestCampaignDialog } from "./send-test-campaign-dialog.tsx";
 
 interface Crumb {
   readonly href: string;
@@ -338,6 +345,7 @@ export const NewCampaignPage = ({
   const create = useCreateCampaign(organization.id);
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
+  const [savingAction, setSavingAction] = useState<"save" | "test">("save");
 
   if (shouldLockTemplate(templateId, lockedTemplate, template.data)) {
     setLockedTemplate(template.data);
@@ -417,19 +425,37 @@ export const NewCampaignPage = ({
         initialSegmentId={selectedSegment?.id}
         key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
         lists={choices.lists}
-        onSubmit={(draft) =>
+        onSaveAndTest={(draft, { allowNextNavigation }) => {
+          setSavingAction("test");
           create.mutate(draft, {
             onError: choices.refetchDeleted,
             onSuccess: (campaign) => {
+              allowNextNavigation();
               toasts.add({ title: "Draft saved" });
-              navigate({
+              void navigate({
+                params: { campaignId: campaign.id },
+                search: { sendTest: 1 },
+                to: "/campaigns/$campaignId",
+              });
+            },
+          });
+        }}
+        onSubmit={(draft, { allowNextNavigation }) => {
+          setSavingAction("save");
+          create.mutate(draft, {
+            onError: choices.refetchDeleted,
+            onSuccess: (campaign) => {
+              allowNextNavigation();
+              toasts.add({ title: "Draft saved" });
+              void navigate({
                 params: { campaignId: campaign.id },
                 to: "/campaigns/$campaignId",
               });
             },
-          })
-        }
+          });
+        }}
         organization={organization}
+        savingAction={savingAction}
         segments={choices.segments}
         submitLabel="Save draft"
         template={copiedTemplate}
@@ -458,6 +484,9 @@ export const EditCampaignPage = ({
   const toasts = useConfirmationToast();
   const queryClient = useQueryClient();
   const [lockedDraft, setLockedDraft] = useState<Campaign | null>(null);
+  const [savingAction, setSavingAction] = useState<"save" | "test">("save");
+  const testing = useDialog();
+  const saveAndTestButton = useRef<HTMLButtonElement>(null);
   const staleDraft = useRef(false);
 
   if (
@@ -555,41 +584,85 @@ export const EditCampaignPage = ({
       return unavailable;
     }
 
-    return (
-      <CampaignForm
-        busy={update.isPending}
-        busyLabel="Saving changes…"
-        campaign={draft}
-        cancelHref={ownPage}
-        connections={choices.connections}
-        failureMessage={saveFailureMessage(update.error, "your changes")}
-        lists={choices.lists}
-        onSubmit={(changed) =>
-          update.mutate(changed, {
-            onError: (failure) => {
-              choices.refetchDeleted(failure);
+    const testConnectionName =
+      choices.connections.find(
+        (candidate) => candidate.id === draft.providerConnectionId
+      )?.name ?? "the provider";
 
-              if (failure instanceof CampaignNotDraft) {
-                staleDraft.current = true;
-              }
-            },
-            onSuccess: () => {
-              toasts.add({ title: "Changes saved" });
-              navigate({
-                params: { campaignId },
-                to: "/campaigns/$campaignId",
-              });
-            },
-          })
-        }
-        organization={organization}
-        segments={choices.segments}
-        submitLabel="Save changes"
-        trackingDomainRequired={
-          instanceStatus.data?.hosted === true ||
-          update.error instanceof TrackingDomainRequired
-        }
-      />
+    return (
+      <>
+        <CampaignForm
+          busy={update.isPending}
+          busyLabel="Saving changes…"
+          campaign={draft}
+          cancelHref={ownPage}
+          connections={choices.connections}
+          failureMessage={saveFailureMessage(update.error, "your changes")}
+          lists={choices.lists}
+          onSaveAndTest={(changed, { markSaved }) => {
+            setSavingAction("test");
+            update.mutate(changed, {
+              onError: (failure) => {
+                choices.refetchDeleted(failure);
+
+                if (failure instanceof CampaignNotDraft) {
+                  staleDraft.current = true;
+                }
+              },
+              onSuccess: async (saved) => {
+                markSaved();
+                setLockedDraft(saved);
+                await updateQueryData(
+                  queryClient,
+                  campaignKey(organization.id, campaignId),
+                  () => saved
+                );
+                toasts.add({ title: "Changes saved" });
+                testing.setOpen(true);
+              },
+            });
+          }}
+          onSubmit={(changed, { allowNextNavigation }) => {
+            setSavingAction("save");
+            update.mutate(changed, {
+              onError: (failure) => {
+                choices.refetchDeleted(failure);
+
+                if (failure instanceof CampaignNotDraft) {
+                  staleDraft.current = true;
+                }
+              },
+              onSuccess: () => {
+                allowNextNavigation();
+                toasts.add({ title: "Changes saved" });
+                void navigate({
+                  params: { campaignId },
+                  to: "/campaigns/$campaignId",
+                });
+              },
+            });
+          }}
+          organization={organization}
+          saveAndTestButtonRef={saveAndTestButton}
+          savingAction={savingAction}
+          segments={choices.segments}
+          submitLabel="Save changes"
+          trackingDomainRequired={
+            instanceStatus.data?.hosted === true ||
+            update.error instanceof TrackingDomainRequired
+          }
+        />
+        <SendTestCampaignDialog
+          campaign={draft}
+          connectionName={testConnectionName}
+          finalFocus={saveAndTestButton}
+          key={testing.key}
+          onExited={testing.handleExited}
+          onOpenChange={testing.handleOpenChange}
+          open={testing.open}
+          organization={organization}
+        />
+      </>
     );
   };
 

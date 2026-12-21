@@ -60,6 +60,10 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { MergeTagInsertPopover } from "./merge-tag-insert.tsx";
 import type { MergeTagOption } from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
@@ -1382,6 +1386,23 @@ const initialStudioState = (initial: Template | null) => ({
   updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
 });
 
+const templateStudioSnapshot = (values: {
+  readonly documentValue: BlocksDocument;
+  readonly format: TemplateFormat;
+  readonly htmlSource: string;
+  readonly mjmlSource: string;
+  readonly name: string;
+  readonly subject: string;
+}) =>
+  JSON.stringify([
+    values.format,
+    values.name,
+    values.subject,
+    values.format === "visual" ? values.documentValue : null,
+    values.format === "html" ? values.htmlSource : null,
+    values.format === "mjml" ? values.mjmlSource : null,
+  ]);
+
 const TemplateStudio = ({
   initial,
   organization,
@@ -1423,6 +1444,21 @@ const TemplateStudio = ({
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  const currentSnapshot = templateStudioSnapshot({
+    documentValue,
+    format,
+    htmlSource,
+    mjmlSource,
+    name,
+    subject,
+  });
+
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+
+  const guard = useUnsavedChangesGuard(
+    initialDoc.ok && currentSnapshot !== savedSnapshot
+  );
 
   const budget = useTemplateBudgetBytes({
     documentValue,
@@ -1536,6 +1572,7 @@ const TemplateStudio = ({
 
       if (initial === null) {
         const created = await createTemplate.mutateAsync(built.payload);
+        guard.allowNextNavigation();
         setExporting(false);
         toast.add({ title: `Saved “${created.name}”.` });
         void navigate({
@@ -1543,7 +1580,9 @@ const TemplateStudio = ({
           to: "/templates/$templateId",
         });
       } else {
+        const submittedSnapshot = currentSnapshot;
         const updated = await updateTemplate.mutateAsync(built.payload);
+        setSavedSnapshot(submittedSnapshot);
         setPlainTextPreview(updated.text);
         setExporting(false);
         toast.add({ title: `Saved “${updated.name}”.` });
@@ -1626,6 +1665,7 @@ const TemplateStudio = ({
           plainTextPreview={plainTextPreview}
         />
       )}
+      <UnsavedChangesDialog guard={guard} />
     </div>
   );
 };

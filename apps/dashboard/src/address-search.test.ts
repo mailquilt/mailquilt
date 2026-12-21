@@ -384,6 +384,18 @@ const SEARCH_CASES = [
     "/transactional?messageId=trx_01h455vb4pex5vsknk084sn02q",
     { messageId: "trx_01h455vb4pex5vsknk084sn02q" },
   ],
+  [
+    "an invalid campaign sendTest flag",
+    `/campaigns/${NEWER}?sendTest=yes`,
+    `/campaigns/${NEWER}`,
+    {},
+  ],
+  [
+    "a valid campaign sendTest flag",
+    `/campaigns/${NEWER}?sendTest=1`,
+    `/campaigns/${NEWER}?sendTest=1`,
+    { sendTest: 1 },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {

@@ -256,4 +256,119 @@ describe(SendTestCampaignDialog, () => {
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
   });
+
+  it("validates recipient email and clears the error once edited", async () => {
+    let sentRequests = 0;
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.post(
+        `*/api/organizations/${ORG.id}/campaigns/${CAMPAIGN.id}/test-send`,
+        () => {
+          sentRequests += 1;
+
+          return HttpResponse.json({ messageId: "<unused@acme.example>" });
+        }
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={ACCOUNT}>
+            <SendTestCampaignDialog
+              campaign={CAMPAIGN}
+              connectionName="Postmark"
+              finalFocus={{ current: null }}
+              onOpenChange={() => {}}
+              open
+              organization={ORG}
+            />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    const input =
+      await screen.findByLabelText<HTMLInputElement>("Recipient email");
+
+    expect(input.value).toBe(ACCOUNT.email);
+
+    fireEvent.change(input, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test" }));
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "Enter a valid email address."
+    );
+    expect(sentRequests).toBe(0);
+
+    fireEvent.change(input, { target: { value: "litmus@test.example" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sends to a custom teammate address and clears stale confirmation on edit", async () => {
+    const payloads: unknown[] = [];
+
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.post(
+        `*/api/organizations/${ORG.id}/campaigns/${CAMPAIGN.id}/test-send`,
+        async ({ request }) => {
+          payloads.push(await request.json());
+
+          return HttpResponse.json({
+            messageId: "<custom@acme.example>",
+          });
+        }
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <AccountContext value={ACCOUNT}>
+            <SendTestCampaignDialog
+              campaign={CAMPAIGN}
+              connectionName="Postmark"
+              finalFocus={{ current: null }}
+              onOpenChange={() => {}}
+              open
+              organization={ORG}
+            />
+          </AccountContext>
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    const input =
+      await screen.findByLabelText<HTMLInputElement>("Recipient email");
+
+    fireEvent.change(input, { target: { value: "litmus@test.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test" }));
+
+    await expect(
+      screen.findByText("Sent to litmus@test.example")
+    ).resolves.toBeDefined();
+    expect(payloads).toStrictEqual([{ to: "litmus@test.example" }]);
+
+    fireEvent.change(input, { target: { value: "qa@acme.example" } });
+    expect(screen.queryByText("Sent to litmus@test.example")).toBeNull();
+  });
 });

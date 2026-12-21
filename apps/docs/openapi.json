@@ -18091,6 +18091,9 @@
                   },
                   "subject": {
                     "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false

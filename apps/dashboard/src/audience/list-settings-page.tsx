@@ -10,7 +10,7 @@ import type {
   Organization,
   ProviderConnectionId,
 } from "@repo/domain";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useStore } from "@tanstack/react-form";
 import { Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
@@ -26,6 +26,10 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useList, useUpdateList } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
@@ -248,6 +252,21 @@ const pendingDoubleOptInNote = (doubleOptIn: boolean, list: List) => {
   }
 };
 
+const listSettingsSnapshot = (values: {
+  readonly body: string;
+  readonly buttonLabel: string;
+  readonly doubleOptIn: boolean;
+  readonly providerConnectionId: ProviderConnectionId | null;
+  readonly subject: string;
+}) =>
+  JSON.stringify([
+    values.doubleOptIn,
+    values.subject,
+    values.body,
+    values.buttonLabel,
+    values.providerConnectionId,
+  ]);
+
 const DoubleOptInSection = ({
   connectionsQuery,
   list,
@@ -299,6 +318,16 @@ const DoubleOptInSection = ({
   const previewSender = previewSenderOf(connectionsQuery, previewConnection);
   const pendingNote = pendingDoubleOptInNote(doubleOptIn, list);
 
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    listSettingsSnapshot({
+      body: list.confirmationEmail.body,
+      buttonLabel: list.confirmationEmail.buttonLabel,
+      doubleOptIn: list.doubleOptIn,
+      providerConnectionId: list.confirmationEmail.providerConnectionId,
+      subject: list.confirmationEmail.subject,
+    })
+  );
+
   const form = useForm({
     defaultValues: {
       body: list.confirmationEmail.body,
@@ -325,6 +354,15 @@ const DoubleOptInSection = ({
         },
         {
           onSuccess: () => {
+            setSavedSnapshot(
+              listSettingsSnapshot({
+                body: value.body,
+                buttonLabel: value.buttonLabel,
+                doubleOptIn,
+                providerConnectionId: effectiveProviderConnectionId,
+                subject: value.subject,
+              })
+            );
             toasts.add({
               title: doubleOptIn
                 ? `Saved double opt-in for ${list.name}`
@@ -336,6 +374,33 @@ const DoubleOptInSection = ({
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(DoubleOptInFormSchema) },
   });
+
+  const formValues = useStore(form.store, (state) => state.values);
+
+  const normalizedSavedSnapshot =
+    effectiveProviderConnectionId === null &&
+    providerConnectionId !== null &&
+    connectionsQuery.data !== undefined &&
+    !connectionsQuery.data.some((item) => item.id === providerConnectionId)
+      ? listSettingsSnapshot({
+          body: list.confirmationEmail.body,
+          buttonLabel: list.confirmationEmail.buttonLabel,
+          doubleOptIn: list.doubleOptIn,
+          providerConnectionId: null,
+          subject: list.confirmationEmail.subject,
+        })
+      : savedSnapshot;
+
+  const isDirty =
+    listSettingsSnapshot({
+      body: formValues.body,
+      buttonLabel: formValues.buttonLabel,
+      doubleOptIn,
+      providerConnectionId: effectiveProviderConnectionId,
+      subject: formValues.subject,
+    }) !== normalizedSavedSnapshot;
+
+  const guard = useUnsavedChangesGuard(isDirty);
 
   return (
     <SettingsSection
@@ -478,6 +543,7 @@ const DoubleOptInSection = ({
           />
         ) : null}
       </form>
+      <UnsavedChangesDialog guard={guard} />
     </SettingsSection>
   );
 };
