@@ -81,6 +81,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
                 id: "outbound",
                 name: "Default Transactional Stream",
                 streamType: "transactional",
+                unsubscribeHandling: "none",
               },
             ],
           });
@@ -113,6 +114,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
             id: "broadcast",
             name: "Broadcasts",
             streamType: "broadcast",
+            unsubscribeHandling: "postmark",
           });
 
           const created = yield* client.providerConnections.create({
@@ -636,6 +638,230 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           );
 
           assert.strictEqual(afterFailureStatus, 403);
+        })
+    );
+
+    it.effect(
+      "syncs Postmark SubscriptionChange unsubscribes for campaigns and existing contacts, ignores probes and reactivations, and never triggers bounces or auto-pause",
+      () =>
+        Effect.gen(function* subscriptionChangeSyncFlow() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const outbox = yield* PostmarkOutbox;
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+          });
+
+          yield* addReadySendingDomain(owner, "sub.acme.example");
+
+          const created = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: { serverToken: Redacted.make("test-pm-aaaa") },
+              from: { email: "news@sub.acme.example", name: "Acme News" },
+              name: "Postmark SubSync",
+              postmark: {
+                messageStream: "broadcast",
+                streamType: "broadcast",
+              },
+              provider: "postmark",
+            },
+          });
+
+          assert.strictEqual(created.provider, "postmark");
+
+          if (created.provider !== "postmark") {
+            return;
+          }
+
+          const { url: webhookUrl } =
+            yield* client.providerConnections.postmarkNotificationsUrl({
+              params: { ...params, providerConnectionId: created.id },
+            });
+
+          const setups = yield* outbox.webhookSetups;
+
+          const matchingSetup = setups.find(
+            (setup) =>
+              setup.messageStream === "broadcast" &&
+              setup.webhookUrl === webhookUrl
+          );
+
+          assert.isDefined(matchingSetup);
+
+          const webhookSecret = Redacted.value(
+            matchingSetup?.webhookSecret ?? Redacted.make("")
+          );
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { name: "SubSync Audience" },
+          });
+
+          const campaignContact = yield* client.contacts.create({
+            params,
+            payload: { email: "unsub-pm@example.com", listIds: [list.id] },
+          });
+
+          const manualContact = yield* client.contacts.create({
+            params,
+            payload: { email: "manual-pm@example.com", listIds: [list.id] },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@sub.acme.example" },
+              html: "<p>Postmark subsync campaign</p>",
+              listIds: [list.id],
+              providerConnectionId: created.id,
+              subject: "Postmark SubSync Issue",
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* TestClock.withLive((yield* QueueWorker).deliverAll);
+
+          const sentEmails = yield* outbox.sent;
+
+          const unsubSendIdx = sentEmails.findIndex(
+            (entry) =>
+              entry.email.subject === "Postmark SubSync Issue" &&
+              entry.email.to === "unsub-pm@example.com"
+          );
+
+          assert.isAtLeast(unsubSendIdx, 0);
+
+          const unsubMsgId = `postmark-msg-${unsubSendIdx + 1}`;
+
+          const probeStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T09:00:00Z",
+              MessageID: "00000000-0000-0000-0000-000000000000",
+              Origin: "Recipient",
+              Recipient: "john@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(probeStatus, 200);
+
+          const campaignUnsubStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T09:01:00Z",
+              MessageID: unsubMsgId,
+              Origin: "Recipient",
+              Recipient: "unsub-pm@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(campaignUnsubStatus, 200);
+
+          const duplicateUnsubDifferentTimestampStatus =
+            yield* postPostmarkWebhook(
+              webhookUrl,
+              JSON.stringify({
+                ChangedAt: "2026-12-20T09:01:30Z",
+                MessageID: unsubMsgId,
+                Origin: "Recipient",
+                Recipient: "unsub-pm@example.com",
+                RecordType: "SubscriptionChange",
+                SuppressSending: true,
+                SuppressionReason: "ManualSuppression",
+              }),
+              webhookSecret
+            );
+
+          assert.strictEqual(duplicateUnsubDifferentTimestampStatus, 200);
+
+          const manualUnsubStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T09:02:00Z",
+              MessageID: null,
+              Origin: "Customer",
+              Recipient: "manual-pm@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: true,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(manualUnsubStatus, 200);
+
+          const reactivateStatus = yield* postPostmarkWebhook(
+            webhookUrl,
+            JSON.stringify({
+              ChangedAt: "2026-12-20T09:03:00Z",
+              MessageID: unsubMsgId,
+              Origin: "Customer",
+              Recipient: "unsub-pm@example.com",
+              RecordType: "SubscriptionChange",
+              SuppressSending: false,
+              SuppressionReason: "ManualSuppression",
+            }),
+            webhookSecret
+          );
+
+          assert.strictEqual(reactivateStatus, 200);
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.unsubscribed, 1);
+          assert.strictEqual(report.bounced, 0);
+          assert.strictEqual(report.hardBounced, 0);
+          assert.strictEqual(report.complained, 0);
+
+          const updatedCampaignContact = yield* client.contacts.get({
+            params: { ...params, contactId: campaignContact.id },
+          });
+
+          assert.isNotNull(updatedCampaignContact.optedOutAt);
+
+          const updatedManualContact = yield* client.contacts.get({
+            params: { ...params, contactId: manualContact.id },
+          });
+
+          assert.isNotNull(updatedManualContact.optedOutAt);
+
+          const suppressions = yield* client.suppressions.list({
+            params,
+            query: {},
+          });
+
+          const byEmail = new Map(
+            suppressions.suppressions.map((entry) => [
+              entry.email,
+              entry.reason,
+            ])
+          );
+
+          assert.isUndefined(byEmail.get("john@example.com"));
+          assert.strictEqual(
+            byEmail.get("unsub-pm@example.com"),
+            "unsubscribed"
+          );
+          assert.strictEqual(
+            byEmail.get("manual-pm@example.com"),
+            "unsubscribed"
+          );
         })
     );
   }

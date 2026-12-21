@@ -15,12 +15,14 @@ import type {
   PostmarkSettings,
   PostmarkVerifyWebhookInput,
   ProviderFeedback,
+  ProviderUnsubscribe,
   VerifiedPostmarkWebhook,
 } from "@repo/core";
 import type {
   PostmarkAccountInspection,
   PostmarkCreatedStream,
   PostmarkDiscoveredStream,
+  PostmarkUnsubscribeHandling,
   Sender,
 } from "@repo/domain";
 import { PostmarkMessageStreamId, SendFailed } from "@repo/domain";
@@ -59,6 +61,8 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 const HARD_BOUNCE_TYPE_CODE = 1;
 
 const POSTMARK_AUTH_ERROR_CODE = 10;
+
+const POSTMARK_INACTIVE_RECIPIENT_ERROR_CODE = 406;
 
 const ENCODED_WORD_LENGTH = 52;
 
@@ -226,10 +230,20 @@ const ServerResponseSchema = Schema.fromJsonString(
 
 const decodeServerResponse = Schema.decodeUnknownOption(ServerResponseSchema);
 
+const SubscriptionManagementConfigurationSchema = Schema.optionalKey(
+  Schema.NullOr(
+    Schema.Struct({
+      UnsubscribeHandlingType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    })
+  )
+);
+
 const StreamSummarySchema = Schema.Struct({
   ID: Schema.String,
   MessageStreamType: Schema.optionalKey(Schema.String),
   Name: Schema.optionalKey(Schema.String),
+  SubscriptionManagementConfiguration:
+    SubscriptionManagementConfigurationSchema,
 });
 
 const MessageStreamsListSchema = Schema.fromJsonString(
@@ -246,6 +260,8 @@ const CreatedStreamResponseSchema = Schema.fromJsonString(
   Schema.Struct({
     ID: Schema.String,
     Name: Schema.optionalKey(Schema.String),
+    SubscriptionManagementConfiguration:
+      SubscriptionManagementConfigurationSchema,
   })
 );
 
@@ -270,11 +286,16 @@ const decodeWebhooksListResponse = Schema.decodeUnknownOption(
 
 const PostmarkWebhookPayloadSchema = Schema.fromJsonString(
   Schema.Struct({
+    ChangedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
     ID: Schema.optionalKey(
       Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
     ),
-    MessageID: Schema.optionalKey(Schema.String),
+    MessageID: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Origin: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Recipient: Schema.optionalKey(Schema.NullOr(Schema.String)),
     RecordType: Schema.String,
+    SuppressSending: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    SuppressionReason: Schema.optionalKey(Schema.NullOr(Schema.String)),
     Type: Schema.optionalKey(Schema.String),
     TypeCode: Schema.optionalKey(Schema.Number),
   })
@@ -285,6 +306,56 @@ const decodePostmarkWebhookPayload = Schema.decodeUnknownOption(
 );
 
 const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
+
+const mapUnsubscribeHandling = (
+  config:
+    | {
+        readonly UnsubscribeHandlingType?: string | null;
+      }
+    | null
+    | undefined
+) => {
+  const handling = config?.UnsubscribeHandlingType;
+
+  if (handling === "Postmark") {
+    return "postmark" satisfies PostmarkUnsubscribeHandling;
+  }
+
+  if (handling === "Custom") {
+    return "custom" satisfies PostmarkUnsubscribeHandling;
+  }
+
+  if (handling === "None") {
+    return "none" satisfies PostmarkUnsubscribeHandling;
+  }
+
+  return null;
+};
+
+const mapPostmarkUnsubscribe = (
+  payload: typeof PostmarkWebhookPayloadSchema.Type
+) => {
+  if (
+    payload.RecordType !== "SubscriptionChange" ||
+    payload.SuppressSending !== true ||
+    payload.SuppressionReason !== "ManualSuppression"
+  ) {
+    return Option.none<ProviderUnsubscribe>();
+  }
+
+  const recipient = payload.Recipient?.trim() ?? "";
+
+  if (recipient === "") {
+    return Option.none<ProviderUnsubscribe>();
+  }
+
+  const rawMessageId = payload.MessageID?.trim() ?? "";
+
+  return Option.some<ProviderUnsubscribe>({
+    providerMessageId: rawMessageId === "" ? null : rawMessageId,
+    recipient,
+  });
+};
 
 const mapPostmarkFeedback = (
   payload: typeof PostmarkWebhookPayloadSchema.Type
@@ -319,8 +390,8 @@ const mapPostmarkFeedback = (
 /**
  * Verifies an inbound Postmark webhook request against a connection's sealed
  * `X-Mailquilt-Webhook-Secret` header value in constant time using SHA-256
- * digests and `timingSafeEqual`, and maps Bounce and SpamComplaint records to
- * `ProviderFeedback`.
+ * digests and `timingSafeEqual`, and maps Bounce, SpamComplaint, and
+ * SubscriptionChange records to `ProviderFeedback` or `ProviderUnsubscribe`.
  */
 export const verifyPostmarkWebhook = (input: PostmarkVerifyWebhookInput) =>
   Effect.suspend(() => {
@@ -369,14 +440,22 @@ export const verifyPostmarkWebhook = (input: PostmarkVerifyWebhookInput) =>
         ? String(payload.ID).trim()
         : "";
 
-    const eventId =
-      rawId.length > 0
-        ? `postmark:${rawId}`
-        : `postmark:${payload.RecordType}:${messageId}`;
+    let eventId: string;
+
+    if (rawId.length > 0) {
+      eventId = `postmark:${rawId}`;
+    } else if (payload.RecordType === "SubscriptionChange") {
+      const recipient = payload.Recipient?.trim() ?? "";
+      const changedAt = payload.ChangedAt?.trim() ?? "";
+      eventId = `postmark:SubscriptionChange:${messageId || recipient}:${changedAt}`;
+    } else {
+      eventId = `postmark:${payload.RecordType}:${messageId}`;
+    }
 
     return Effect.succeed({
       eventId,
       feedback: mapPostmarkFeedback(payload),
+      unsubscribe: mapPostmarkUnsubscribe(payload),
     } satisfies VerifiedPostmarkWebhook);
   });
 
@@ -428,6 +507,14 @@ const classifySendError = (status: number, errorCode?: number) => {
     return new SendFailed({
       detail: "Postmark rejected the Server API token.",
       reason: "auth",
+    });
+  }
+
+  if (errorCode === POSTMARK_INACTIVE_RECIPIENT_ERROR_CODE) {
+    return new SendFailed({
+      detail:
+        "Postmark blocked sending because this recipient is inactive/suppressed on that Message Stream (ErrorCode 406, not billed).",
+      reason: "rejected",
     });
   }
 
@@ -534,6 +621,9 @@ const mapDiscoveredStreams = (
       id: decodedId.value,
       name: item.Name?.trim() || decodedId.value,
       streamType,
+      unsubscribeHandling: mapUnsubscribeHandling(
+        item.SubscriptionManagementConfiguration
+      ),
     });
   }
 
@@ -552,6 +642,7 @@ interface PostmarkWebhookPayload {
       readonly Enabled: true;
       readonly IncludeContent: false;
     };
+    readonly SubscriptionChange: { readonly Enabled: true };
   };
   readonly Url: string;
 }
@@ -571,6 +662,7 @@ const webhookPayloadFor = (
     Triggers: {
       Bounce: { Enabled: true, IncludeContent: false },
       SpamComplaint: { Enabled: true, IncludeContent: false },
+      SubscriptionChange: { Enabled: true },
     },
     Url: webhookUrl,
   };
@@ -868,6 +960,10 @@ export const postmarkProviderLayer = Layer.effect(
             id: id.value,
             name: decoded.value.Name?.trim() || input.name,
             streamType: "broadcast",
+            unsubscribeHandling:
+              mapUnsubscribeHandling(
+                decoded.value.SubscriptionManagementConfiguration
+              ) ?? "postmark",
           } satisfies typeof PostmarkCreatedStream.Type;
         }),
 
@@ -948,7 +1044,7 @@ export const postmarkProviderLayer = Layer.effect(
           }
 
           return {
-            eventsConfigured: ["Bounce", "SpamComplaint"],
+            eventsConfigured: ["Bounce", "SpamComplaint", "SubscriptionChange"],
             reason: null,
             webhookConfigured: true,
           } satisfies PostmarkConfiguredWebhooks;

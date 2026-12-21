@@ -24,6 +24,16 @@ export const PostmarkStreamTypeSchema = Schema.Literals([
 
 export type PostmarkStreamType = typeof PostmarkStreamTypeSchema.Type;
 
+/** How a Postmark Message Stream handles unsubscribes (`Postmark`, `Custom`, or `None`). */
+export const PostmarkUnsubscribeHandlingSchema = Schema.Literals([
+  "postmark",
+  "custom",
+  "none",
+]);
+
+export type PostmarkUnsubscribeHandling =
+  typeof PostmarkUnsubscribeHandlingSchema.Type;
+
 /** A Postmark Message Stream ID (such as `outbound` or `broadcast`). Spaces around it are trimmed. */
 export const PostmarkMessageStreamId = Schema.Trim.check(
   Schema.isNonEmpty({ message: "Enter the Postmark Message Stream ID." }),
@@ -77,7 +87,7 @@ export const PostmarkWebhookSecretInput = Schema.Struct({
   webhookSecret: AccessKeyPart("Enter the Postmark webhook secret."),
 });
 
-/** Result of attempting to automatically configure Postmark bounce and spam complaint webhooks. */
+/** Result of attempting to automatically configure Postmark bounce, spam complaint, and subscription change webhooks. */
 export const PostmarkWebhookSetupResult = Schema.Struct({
   eventsConfigured: Schema.Array(Schema.String),
   reason: Schema.NullOr(Schema.String),
@@ -89,6 +99,7 @@ export const PostmarkCreatedStream = Schema.Struct({
   id: PostmarkMessageStreamId,
   name: Schema.String,
   streamType: Schema.Literal("broadcast"),
+  unsubscribeHandling: Schema.NullOr(PostmarkUnsubscribeHandlingSchema),
 });
 
 /**

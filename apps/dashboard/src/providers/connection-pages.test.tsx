@@ -888,11 +888,13 @@ describe("connecting and editing an SMTP server", () => {
               id: "outbound",
               name: "Default Transactional Stream",
               streamType: "transactional",
+              unsubscribeHandling: "none",
             },
             {
               id: "broadcast",
               name: "Broadcasts",
               streamType: "broadcast",
+              unsubscribeHandling: "postmark",
             },
           ],
         })

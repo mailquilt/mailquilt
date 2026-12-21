@@ -132,19 +132,28 @@ export const receivePostmarkNotification = (
       secretHeader,
     });
 
-    if (Option.isNone(verified.feedback)) {
+    const expiresAt = DateTime.addDuration(now, POSTMARK_REPLAY_LIFETIME);
+
+    if (Option.isSome(verified.feedback)) {
+      const autoPaused = yield* feedback
+        .record({ expiresAt, id: verified.eventId }, verified.feedback.value)
+        .pipe(inOrganizationOf(target));
+
+      if (Option.isSome(autoPaused)) {
+        yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
+          inOrganizationOf(target)
+        );
+      }
+
       return;
     }
 
-    const expiresAt = DateTime.addDuration(now, POSTMARK_REPLAY_LIFETIME);
-
-    const autoPaused = yield* feedback
-      .record({ expiresAt, id: verified.eventId }, verified.feedback.value)
-      .pipe(inOrganizationOf(target));
-
-    if (Option.isSome(autoPaused)) {
-      yield* notifyOwnersCampaignAutoPaused(autoPaused.value).pipe(
-        inOrganizationOf(target)
-      );
+    if (Option.isSome(verified.unsubscribe)) {
+      yield* feedback
+        .recordUnsubscribe(
+          { expiresAt, id: verified.eventId },
+          verified.unsubscribe.value
+        )
+        .pipe(inOrganizationOf(target));
     }
   });

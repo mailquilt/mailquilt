@@ -19,6 +19,12 @@ export interface ProviderFeedback {
   readonly providerMessageId: string;
 }
 
+/** One unsubscribe reported by a Provider, optionally tied to `providerMessageId`. */
+export interface ProviderUnsubscribe {
+  readonly providerMessageId: string | null;
+  readonly recipient: string;
+}
+
 /** A webhook event that has been checked, kept until `expiresAt` so a second copy is known. */
 interface ReceivedWebhookEvent {
   readonly id: string;
@@ -81,6 +87,15 @@ export class DeliveryFeedback extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /**
+     * Records a provider-reported unsubscribe once per webhook event without
+     * downgrading existing bounce/complaint suppressions or inserting unknown
+     * addresses (such as Postmark webhook verification probes).
+     */
+    readonly recordUnsubscribe: (
+      message: ReceivedWebhookEvent,
+      unsubscribe: ProviderUnsubscribe
+    ) => Effect.Effect<void, never, CurrentOrganization>;
   }
 >()("@repo/core/DeliveryFeedback") {}
 

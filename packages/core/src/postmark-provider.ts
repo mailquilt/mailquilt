@@ -9,7 +9,10 @@ import type {
 import { Context } from "effect";
 import type { Effect, Option, Redacted } from "effect";
 
-import type { ProviderFeedback } from "./delivery-feedback.ts";
+import type {
+  ProviderFeedback,
+  ProviderUnsubscribe,
+} from "./delivery-feedback.ts";
 import type { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
 import type { Provider } from "./provider-port.ts";
 
@@ -53,10 +56,11 @@ export interface PostmarkVerifyWebhookInput {
   readonly secretHeader: string | undefined;
 }
 
-/** A verified Postmark webhook event with its namespaced replay ID (`postmark:...`) and mapped delivery feedback (if any). */
+/** A verified Postmark webhook event with its namespaced replay ID (`postmark:...`) and mapped delivery feedback or unsubscribe (if any). */
 export interface VerifiedPostmarkWebhook {
   readonly eventId: string;
   readonly feedback: Option.Option<ProviderFeedback>;
+  readonly unsubscribe: Option.Option<ProviderUnsubscribe>;
 }
 
 /**

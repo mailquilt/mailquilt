@@ -4,6 +4,7 @@ import { MailgunRegionSchema } from "./mailgun-connection.ts";
 import {
   PostmarkMessageStreamId,
   PostmarkStreamTypeSchema,
+  PostmarkUnsubscribeHandlingSchema,
 } from "./postmark-connection.ts";
 import { DkimSelector, DomainName } from "./sending-domain.ts";
 
@@ -58,6 +59,7 @@ export const PostmarkDiscoveredStream = Schema.Struct({
   id: PostmarkMessageStreamId,
   name: Schema.String,
   streamType: PostmarkStreamTypeSchema,
+  unsubscribeHandling: Schema.NullOr(PostmarkUnsubscribeHandlingSchema),
 });
 
 /** What Mailquilt learned by inspecting a Postmark Server API token before saving. */

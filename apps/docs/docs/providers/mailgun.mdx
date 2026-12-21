@@ -66,6 +66,10 @@ Verified events map cleanly into Mailquilt's deliverability guardrails:
 | `failed` (`severity: "temporary"`) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
 | `complained` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
 
+## Unsubscribe tracking
+
+Keep Mailgun's optional **Unsubscribe Tracking** turned off in your Mailgun domain settings so Mailquilt manages `List-Unsubscribe` headers and footers cleanly without duplicate unsubscribe links.
+
 ## Credential rotation and security
 
 - Editing a Mailgun connection's **name**, **sender**, or **sending rate** keeps your saved API key and HTTP webhook signing key intact.

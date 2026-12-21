@@ -10588,9 +10588,25 @@
                     "streamType": {
                       "type": "string",
                       "enum": ["broadcast"]
+                    },
+                    "unsubscribeHandling": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["postmark", "custom", "none"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
-                  "required": ["id", "name", "streamType"],
+                  "required": [
+                    "id",
+                    "name",
+                    "streamType",
+                    "unsubscribeHandling"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -11810,9 +11826,25 @@
                               "streamType": {
                                 "type": "string",
                                 "enum": ["broadcast", "transactional"]
+                              },
+                              "unsubscribeHandling": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": ["postmark", "custom", "none"]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
-                            "required": ["id", "name", "streamType"],
+                            "required": [
+                              "id",
+                              "name",
+                              "streamType",
+                              "unsubscribeHandling"
+                            ],
                             "additionalProperties": false
                           }
                         }
