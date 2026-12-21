@@ -13,7 +13,9 @@ Every Organization **Member** holds one of three roles:
 | --- | --- | --- | --- |
 | Contacts, Lists, Tags, Segments, Suppressions, Templates, Campaigns & Automations | Yes | Yes | Yes |
 | Provider Connections, Sending Domains, Tracking Domain & Postal address | Read-only | Yes | Yes |
-| Address checks, BYO verification, Incoming Webhooks & API keys | Read-only | Yes | Yes |
+| Address checks & BYO verification | Read-only | Yes | Yes |
+| Incoming Webhooks & API keys | No | Yes | Yes |
+| Organization security log | No | No | Yes |
 | Invite Members, revoke invitations, change roles & remove Members | No | No | Yes |
 | Delete Organization or manage Cloud Billing checkout / Plan changes | No | No | Yes |
 
@@ -30,7 +32,7 @@ Owners invite teammates under **Organization settings → Members**. Every invit
 
 ## Recent sign-in protection and security log
 
-Sensitive actions—managing Provider Connections, API keys, Sending Domains, Tracking Domains, or Organization deletion—require a sign-in within the last **10 minutes** (`403 RecentSignInRequired`). Security events (role changes, invitations, Provider edits, exports, and key changes) are recorded in the **90-day Organization security log**.
+Sensitive actions—managing Provider Connections and SMTP bounce mailboxes, creating API keys, exporting Contacts, managing Members or invitations, and deleting an Organization—require a sign-in within the last **10 minutes** (`403 RecentSignInRequired`). Security events (role changes, invitations, Provider edits, exports, and key changes) are recorded in the **90-day Organization security log**, visible to **Owners**.
 
 ## Instance settings & System Mailer (self-hosted)
 

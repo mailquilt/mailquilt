@@ -32,7 +32,7 @@ Mailquilt **v0.6.0** is live. Hosted Cloud plans include a cardless **14-day tri
 | **Billing & agency multi-org** | Creem subscriptions, metering & multi-org Agency billing | Bypassed (`MAILQUILT_HOSTED=false`); unlimited Organizations |
 | **License** | Managed service | AGPL-3.0 (optional commercial Business license in Phase 4) |
 
-- **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails or your SMTP relay) and never appears on a Mailquilt invoice.
+- **Provider billing:** Email sending cost is paid directly to your connected Provider (Amazon SES at $0.10 per 1,000 emails, Mailgun, Postmark, SendGrid, or your SMTP relay) and never appears on a Mailquilt invoice.
 - **No surprise overages:** Crossing 1M emails/month moves cleanly from Pro ($39) to Scale ($149); above 10M emails/month adds predictable 10M capacity blocks (+$150/mo each, with a quick account check on first burst past 10M/mo).
 - **No lifetime deals:** Hosted PostgreSQL storage, queue workers, and ongoing deliverability engineering have recurring costs.
 

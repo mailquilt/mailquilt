@@ -1099,7 +1099,7 @@ const StudioTopBar = ({
           </div>
           <div className="flex flex-wrap items-center gap-2.5 lg:ml-auto lg:shrink-0">
             <a
-              className="inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
               href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
               rel="noopener noreferrer"
               target="_blank"
