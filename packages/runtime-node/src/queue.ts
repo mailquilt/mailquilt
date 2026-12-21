@@ -409,6 +409,18 @@ const waitForBamDrain = (
 
       const statuses = yield* Effect.promise(() => instance.getBamStatus());
 
+      if (
+        statuses.some(
+          (entry) => String(entry.status) === "rejected" && entry.count > 0
+        )
+      ) {
+        return yield* Effect.die(
+          new Error(
+            "pg-boss background migration was rejected and cannot drain"
+          )
+        );
+      }
+
       if (!hasIncompleteBam(statuses) && !instance.isBamWorking()) {
         drained = true;
       } else {
@@ -443,9 +455,9 @@ export const runPgBossMigration = <T extends BossMigrationLifecycle>(
           runFork(logBossError(error));
         });
         instance.onBam((event) => {
-          if (event.status === "failed") {
+          if (event.status === "failed" || event.status === "rejected") {
             bamFailure = new Error(
-              `pg-boss background migration "${event.name}" failed: ${event.error ?? "unknown error"}`
+              `pg-boss background migration "${event.name}" ${event.status}: ${event.error ?? "unknown error"}`
             );
           }
         });
