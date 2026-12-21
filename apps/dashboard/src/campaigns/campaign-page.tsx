@@ -1416,7 +1416,6 @@ const CampaignHeaderActions = ({
   onOpenResume,
   onOpenSchedule,
   onOpenSend,
-  onOpenTestFromMenu,
   onPause,
   onResume,
   organization,
@@ -1444,7 +1443,6 @@ const CampaignHeaderActions = ({
   readonly onOpenResume: () => void;
   readonly onOpenSchedule: () => void;
   readonly onOpenSend: () => void;
-  readonly onOpenTestFromMenu: () => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
   readonly organization: Organization;
@@ -1557,6 +1555,7 @@ const CampaignHeaderActions = ({
     return (
       <>
         <EditLink href={editHref} variant="secondary" />
+        {sendTestButton}
         <Button
           icon={PaperPlaneTiltIcon}
           onClick={onOpenSend}
@@ -1576,12 +1575,6 @@ const CampaignHeaderActions = ({
           <DropdownMenu.Item icon={CalendarIcon} onClick={onOpenSchedule}>
             Schedule
           </DropdownMenu.Item>
-          <DropdownMenu.Item
-            icon={PaperPlaneTiltIcon}
-            onClick={onOpenTestFromMenu}
-          >
-            Send test
-          </DropdownMenu.Item>
         </MoreCampaignActions>
       </>
     );
@@ -1600,6 +1593,54 @@ const CampaignHeaderActions = ({
   );
 };
 
+const canAutoOpenTest = (campaign: Campaign, problem: Problem | undefined) =>
+  campaign.status === "draft" &&
+  (problem === undefined || canSendTest(problem));
+
+const useOpenTestOnMount = ({
+  canOpen,
+  onOpen,
+  onTestOpened,
+  openTestOnMount,
+}: {
+  readonly canOpen: boolean;
+  readonly onOpen: () => void;
+  readonly onTestOpened?: () => void;
+  readonly openTestOnMount?: boolean;
+}) => {
+  const handled = useRef(false);
+  const canOpenRef = useRef(canOpen);
+  const onOpenRef = useRef(onOpen);
+  const onTestOpenedRef = useRef(onTestOpened);
+
+  useLayoutEffect(() => {
+    canOpenRef.current = canOpen;
+    onOpenRef.current = onOpen;
+    onTestOpenedRef.current = onTestOpened;
+  });
+
+  useEffect(() => {
+    if (openTestOnMount !== true || handled.current) {
+      return;
+    }
+
+    if (!canOpenRef.current) {
+      handled.current = true;
+      onTestOpenedRef.current?.();
+
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      handled.current = true;
+      onOpenRef.current();
+      onTestOpenedRef.current?.();
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [openTestOnMount]);
+};
+
 const CampaignView = ({
   campaign,
   connections,
@@ -1608,6 +1649,8 @@ const CampaignView = ({
   lists,
   onMovedOn,
   onRefusal,
+  onTestOpened,
+  openTestOnMount,
   organization,
   segments,
 }: {
@@ -1618,6 +1661,8 @@ const CampaignView = ({
   lists: readonly List[];
   onMovedOn: () => Promise<Campaign | null | undefined>;
   onRefusal: () => void;
+  onTestOpened?: () => void;
+  openTestOnMount?: boolean;
   organization: Organization;
   segments: readonly Segment[];
 }) => {
@@ -1894,6 +1939,16 @@ const CampaignView = ({
     </Button>
   );
 
+  useOpenTestOnMount({
+    canOpen: canAutoOpenTest(campaign, problem),
+    onOpen: () => {
+      returnFocus.current = testButton.current;
+      testing.setOpen(true);
+    },
+    onTestOpened,
+    openTestOnMount,
+  });
+
   const sendTestButton = (
     <Button
       onClick={() => {
@@ -1932,10 +1987,6 @@ const CampaignView = ({
       onOpenSend={() => {
         returnFocus.current = sendButton.current;
         sending.setOpen(true);
-      }}
-      onOpenTestFromMenu={() => {
-        returnFocus.current = scheduleButton.current;
-        testing.setOpen(true);
       }}
       onPause={pause}
       onResume={resume}
@@ -2268,9 +2319,13 @@ const CampaignLoadError = ({
  */
 export const CampaignPage = ({
   campaignId,
+  onTestOpened,
+  openTestOnMount,
   organization,
 }: {
   campaignId: CampaignId;
+  onTestOpened?: () => void;
+  openTestOnMount?: boolean;
   organization: Organization;
 }) => {
   const campaign = useCampaign(organization.id, campaignId, { poll: true });
@@ -2428,6 +2483,8 @@ export const CampaignPage = ({
         count.refetch();
         void refreshOrganization();
       }}
+      onTestOpened={onTestOpened}
+      openTestOnMount={openTestOnMount}
       organization={organization}
       segments={segments.data}
     />

@@ -46,6 +46,10 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import {
   createDefaultStep,
@@ -905,6 +909,7 @@ const AutomationDetailWorkspace = ({
   );
 
   const [isDirty, setIsDirty] = useState(false);
+  const guard = useUnsavedChangesGuard(!readOnly && isDirty);
 
   const [selectedTarget, setSelectedTarget] = useState<InspectorTarget | null>(
     null
@@ -1514,6 +1519,7 @@ const AutomationDetailWorkspace = ({
           });
         },
         onSuccess: (created) => {
+          guard.allowNextNavigation();
           toasts.add({ title: `Duplicated as ${created.name}` });
           void navigate({
             params: { automationId: created.id },
@@ -1821,6 +1827,7 @@ const AutomationDetailWorkspace = ({
               onSuccess: () => {
                 draftGenerationRef.current += 1;
                 invalidatePendingUndo();
+                guard.allowNextNavigation();
                 toasts.add({ title: `Deleted ${draftName}` });
                 deleteDialog.setOpen(false);
                 void navigate({ to: "/automations" });
@@ -1841,6 +1848,7 @@ const AutomationDetailWorkspace = ({
           ) : null}
         </form>
       </ActionDialog>
+      <UnsavedChangesDialog guard={guard} />
     </div>
   );
 };

@@ -758,10 +758,10 @@ export const previewCampaign = (
   });
 
 /**
- * Sends a test copy of a Campaign exclusively to the signed-in member's own
- * email address (`CurrentUser.email`) through the Campaign's configured
- * Provider Connection. Enforces rate limits and Sending Domain readiness
- * without mutating Campaign status, recipients, or delivery totals.
+ * Sends a test copy of a Campaign through the Campaign's configured Provider
+ * Connection, defaulting `to` to the signed-in member's email address
+ * (`CurrentUser.email`) when omitted. Enforces rate limits and Sending Domain
+ * readiness without mutating Campaign status, recipients, or delivery totals.
  */
 export const sendCampaignTest = (
   id: CampaignId,
@@ -777,8 +777,9 @@ export const sendCampaignTest = (
     const connections = yield* ProviderConnections;
     const organizations = yield* Organizations;
 
+    const recipient = request.to ?? user.email;
     const campaign = yield* campaigns.get(id);
-    const context = yield* resolvePreviewContext(request, user.email);
+    const context = yield* resolvePreviewContext(request, recipient);
 
     yield* requireReadySendingDomain(campaign.from.email);
 
@@ -812,7 +813,7 @@ export const sendCampaignTest = (
       html: rendered.html,
       subject,
       text: rendered.text,
-      to: user.email,
+      to: recipient,
     };
 
     if (campaign.replyTo !== null) {

@@ -1,12 +1,20 @@
 import { Sidebar } from "@cloudflare/kumo";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountContext } from "../layout/session-gates.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { server } from "../test-setup.ts";
 import { OrganizationSwitcher } from "./organization-switcher.tsx";
-import { parentRouteForOrganizationSwitch } from "./organizations.tsx";
+import {
+  parentRouteForOrganizationSwitch,
+  useOrganizations,
+} from "./organizations.tsx";
 import {
   ACME,
   BOLT,
@@ -94,6 +102,34 @@ const makeTestOrg = (suffix: string, name: string) => ({
   id: `org_01h455vb4pex5vsknk084sn0${suffix}`,
   name,
 });
+
+const DirtyEditorBody = () => {
+  const [draft, setDraft] = useState("");
+  const guard = useUnsavedChangesGuard(draft !== "");
+
+  return (
+    <>
+      <label>
+        Campaign name
+        <input
+          onChange={(event) => setDraft(event.target.value)}
+          value={draft}
+        />
+      </label>
+      <UnsavedChangesDialog guard={guard} />
+    </>
+  );
+};
+
+const DirtyEditorHarness = () => {
+  const { active } = useOrganizations();
+
+  if (active === null) {
+    return null;
+  }
+
+  return <DirtyEditorBody key={active.id} />;
+};
 
 const PENDING_BOLT_INVITATION = {
   createdAt: "2026-12-09T10:00:00.000Z",
@@ -1055,5 +1091,166 @@ describe("organization switcher", () => {
     await expect(
       screen.findByRole("button", { name: "Organization: Zeta Studio, Owner" })
     ).resolves.toBeDefined();
+  });
+
+  it("prompts before switching organizations from a dirty detail editor and redirects once confirmed", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT]))
+    );
+
+    const detailPath = "/campaigns/cmp_01h455vb4pex5vsknk084sn02q/edit";
+
+    const router = renderWithOrganizations(
+      <>
+        <OrganizationSwitcher />
+        <DirtyEditorHarness />
+      </>,
+      { initialEntries: [detailPath] }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Campaign name"), {
+      target: { value: "Spring Launch" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Acme Newsletter/u })
+    );
+
+    const promptedForSameOrg =
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" }) !==
+      null;
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+
+    const pathnameWhileBlocked = router.state.location.pathname;
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+
+    expect({
+      orgButtonAfterStay:
+        screen.queryByRole("button", {
+          name: "Organization: Acme Newsletter, Owner",
+        }) !== null,
+      pathnameAfterStay: router.state.location.pathname,
+      pathnameWhileBlocked,
+      promptedForSameOrg,
+    }).toStrictEqual({
+      orgButtonAfterStay: true,
+      pathnameAfterStay: detailPath,
+      pathnameWhileBlocked: detailPath,
+      promptedForSameOrg: false,
+    });
+    expect(screen.getByLabelText("Campaign name")).toHaveProperty(
+      "value",
+      "Spring Launch"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
+    ).resolves.toBeDefined();
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+  });
+
+  it("prompts before switching organizations from a dirty new editor and keeps the route once confirmed", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME, BOLT]))
+    );
+
+    const router = renderWithOrganizations(
+      <>
+        <OrganizationSwitcher />
+        <DirtyEditorHarness />
+      </>,
+      { initialEntries: ["/campaigns/new"] }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Campaign name"), {
+      target: { value: "Draft Issue" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    ).toBeDefined();
+    expect(screen.getByLabelText("Campaign name")).toHaveProperty(
+      "value",
+      "Draft Issue"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Bolt Weekly/u })
+    );
+    await screen.findByRole("alertdialog", { name: "Leave without saving?" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+
+    await expect(
+      screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
+    ).resolves.toBeDefined();
+    await expect
+      .poll(() => ({
+        pathname: router.state.location.pathname,
+        value: screen.getByLabelText("Campaign name"),
+      }))
+      .toMatchObject({
+        pathname: "/campaigns/new",
+        value: { value: "" },
+      });
   });
 });

@@ -529,7 +529,7 @@ export const useCampaignPreview = (
     ],
   });
 
-/** Sends a test copy of a Campaign to the signed-in member's own email address. */
+/** Sends a test copy of a Campaign (defaults to the signed-in member's email). */
 export const useSendCampaignTest = (
   organizationId: OrganizationId,
   campaignId: CampaignId

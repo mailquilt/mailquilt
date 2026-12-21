@@ -7,7 +7,7 @@ import {
   SignupFormSuccessMessage,
 } from "@repo/domain";
 import type { List, ListId, Organization, SignupForm } from "@repo/domain";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useStore } from "@tanstack/react-form";
 import { Schema, SchemaTransformation } from "effect";
 import { useId, useRef, useState } from "react";
 
@@ -22,6 +22,10 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { useList, useSignupForm, useUpdateSignupForm } from "./audience-api.ts";
 
 const trimmedOptional = <S extends Schema.Codec<string, string>>(schema: S) =>
@@ -110,6 +114,7 @@ const submitSignupFormValues = (
   enabled: boolean,
   onSlugRequired: () => void,
   onSlugTaken: () => void,
+  onSaved: () => void,
   update: ReturnType<typeof useUpdateSignupForm>,
   toasts: ReturnType<typeof useConfirmationToast>
 ) => {
@@ -144,6 +149,7 @@ const submitSignupFormValues = (
         }
       },
       onSuccess: () => {
+        onSaved();
         toasts.add({ title: "Saved signup form" });
       },
     }
@@ -252,6 +258,23 @@ const EmbedSignupSection = ({
   </SettingsSection>
 );
 
+const signupFormSnapshot = (values: {
+  readonly buttonLabel: string;
+  readonly description: string;
+  readonly enabled: boolean;
+  readonly heading: string;
+  readonly slug: string;
+  readonly successMessage: string;
+}) =>
+  JSON.stringify([
+    values.enabled,
+    values.slug,
+    values.heading,
+    values.description,
+    values.buttonLabel,
+    values.successMessage,
+  ]);
+
 const SignupFormEditor = ({
   list,
   organization,
@@ -287,6 +310,17 @@ const SignupFormEditor = ({
     slugInput.current?.focus();
   };
 
+  const [savedSnapshot, setSavedSnapshot] = useState(() =>
+    signupFormSnapshot({
+      buttonLabel: signupForm.buttonLabel,
+      description: signupForm.description ?? "",
+      enabled: signupForm.enabled,
+      heading: signupForm.heading ?? "",
+      slug: signupForm.slug ?? "",
+      successMessage: signupForm.successMessage ?? "",
+    })
+  );
+
   const form = useForm({
     defaultValues: {
       buttonLabel: signupForm.buttonLabel,
@@ -303,12 +337,26 @@ const SignupFormEditor = ({
           setSlugError("Enter a page address before enabling the signup form."),
         () =>
           setSlugError("That page address is already in use. Choose another."),
+        () =>
+          setSavedSnapshot(
+            signupFormSnapshot({
+              ...value,
+              enabled,
+            })
+          ),
         update,
         toasts
       );
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(SignupFormSchema) },
   });
+
+  const formValues = useStore(form.store, (state) => state.values);
+
+  const isDirty =
+    signupFormSnapshot({ ...formValues, enabled }) !== savedSnapshot;
+
+  const guard = useUnsavedChangesGuard(isDirty);
 
   const failedOtherwise =
     update.isError &&
@@ -484,6 +532,7 @@ const SignupFormEditor = ({
         embedStatusNote={embedStatusNote}
         toasts={toasts}
       />
+      <UnsavedChangesDialog guard={guard} />
     </div>
   );
 };

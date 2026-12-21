@@ -42,6 +42,10 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
 import { hasOrgRole } from "../organizations/roles.ts";
@@ -1488,6 +1492,32 @@ const focusFirstInvalidControl = (form: HTMLFormElement) => {
   firstInvalid?.focus();
 };
 
+const stripRuleId = (rule: DraftRule) => {
+  const { id: _id, ...rest } = rule;
+
+  return rest;
+};
+
+const stripDraftIds = (items: DraftDefinition["rules"]) =>
+  items.map((item) => {
+    if (item.kind === "group") {
+      return {
+        kind: item.kind,
+        match: item.match,
+        rules: item.rules.map(stripRuleId),
+      };
+    }
+
+    return stripRuleId(item);
+  });
+
+const segmentSnapshot = (name: string, draft: DraftDefinition) =>
+  JSON.stringify({
+    match: draft.match,
+    name,
+    rules: stripDraftIds(draft.rules),
+  });
+
 const SegmentBuilderView = ({
   context,
   eventNameSuggestions,
@@ -1523,6 +1553,10 @@ const SegmentBuilderView = ({
       ? initialDraftDefinition(context)
       : definitionToDraft(segment.definition)
   );
+
+  const currentSnapshot = segmentSnapshot(name, draft);
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
 
   const [validationError, setValidationError] = useState<string | undefined>();
   const [nameInvalid, setNameInvalid] = useState(false);
@@ -1751,6 +1785,7 @@ const SegmentBuilderView = ({
     if (segment === undefined) {
       create.mutate(payload, {
         onSuccess: (created) => {
+          guard.allowNextNavigation();
           toasts.add({ title: `Created ${created.name}` });
           navigate({
             params: { segmentId: created.id },
@@ -1759,8 +1794,10 @@ const SegmentBuilderView = ({
         },
       });
     } else {
+      const submittedSnapshot = currentSnapshot;
       update.mutate(payload, {
         onSuccess: (updated) => {
+          setSavedSnapshot(submittedSnapshot);
           toasts.add({ title: `Saved ${updated.name}` });
         },
       });
@@ -1959,13 +1996,17 @@ const SegmentBuilderView = ({
         <DeleteSegmentDialog
           finalFocus={deleteButtonRef}
           key={deleting.key}
-          onDeleted={() => navigate({ to: "/segments" })}
+          onDeleted={() => {
+            guard.allowNextNavigation();
+            navigate({ to: "/segments" });
+          }}
           onExited={deleting.handleExited}
           onOpenChange={deleting.handleOpenChange}
           open={deleting.open}
           organization={organization}
           segment={segment}
         />
+        <UnsavedChangesDialog guard={guard} />
       </div>
     </PageFrame>
   );

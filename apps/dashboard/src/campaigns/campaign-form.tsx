@@ -51,6 +51,10 @@ import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
@@ -674,6 +678,58 @@ const HostedTrackingBanner = ({
   );
 };
 
+const CampaignFormActions = ({
+  busy,
+  busyLabel,
+  cancelHref,
+  onSaveAndTest,
+  onSubmitClick,
+  saveAndTestButtonRef,
+  savingAction,
+  submitLabel,
+}: {
+  readonly busy: boolean;
+  readonly busyLabel: string;
+  readonly cancelHref: string;
+  readonly onSaveAndTest?: () => void;
+  readonly onSubmitClick: () => void;
+  readonly saveAndTestButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  readonly savingAction: "save" | "test";
+  readonly submitLabel: string;
+}) => (
+  <>
+    <LinkButton href={cancelHref} variant="secondary">
+      Cancel
+    </LinkButton>
+    {onSaveAndTest === undefined ? null : (
+      <Button
+        aria-busy={busy && savingAction === "test"}
+        onClick={onSaveAndTest}
+        ref={saveAndTestButtonRef}
+        type="button"
+        variant="secondary"
+      >
+        {busy && savingAction === "test" ? "Saving…" : "Save & send test"}
+      </Button>
+    )}
+    <Button
+      aria-busy={busy && savingAction === "save"}
+      onClick={onSubmitClick}
+      type="submit"
+      variant="primary"
+    >
+      {busy && savingAction === "save" ? busyLabel : submitLabel}
+    </Button>
+  </>
+);
+
+export interface CampaignFormSubmitHelpers {
+  /** Lets the next programmatic route change skip the unsaved-changes prompt. */
+  readonly allowNextNavigation: () => void;
+  /** Marks the just-submitted values as the clean baseline for in-place saves. */
+  readonly markSaved: () => void;
+}
+
 /**
  * A Campaign's draft: the Lists it goes to and leaves out, with how many
  * Contacts they reach now, the Provider Connection it goes through and who
@@ -690,8 +746,11 @@ export const CampaignForm = ({
   failureMessage,
   initialSegmentId,
   lists,
+  onSaveAndTest,
   onSubmit,
   organization,
+  saveAndTestButtonRef,
+  savingAction = "save",
   segments = EMPTY_SEGMENTS,
   submitLabel,
   template,
@@ -708,8 +767,17 @@ export const CampaignForm = ({
   /** Optional Segment preselected for a new draft Campaign. */
   initialSegmentId?: SegmentId;
   lists: readonly List[];
-  onSubmit: (draft: typeof CampaignDraft.Type) => void;
+  onSaveAndTest?: (
+    draft: typeof CampaignDraft.Type,
+    helpers: CampaignFormSubmitHelpers
+  ) => void;
+  onSubmit: (
+    draft: typeof CampaignDraft.Type,
+    helpers: CampaignFormSubmitHelpers
+  ) => void;
   organization: Organization;
+  saveAndTestButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  savingAction?: "save" | "test";
   segments?: readonly Segment[];
   submitLabel: string;
   /** Optional Template whose content is copied into a new draft Campaign. */
@@ -723,6 +791,7 @@ export const CampaignForm = ({
 
   const templatePicker = useDialog();
   const templatePickerButton = useRef<HTMLButtonElement>(null);
+  const submitIntentRef = useRef<"save" | "test">("save");
   const toasts = useConfirmationToast();
   const sampleFirstTouched = useRef(campaign !== undefined);
   const sampleFirstId = useId();
@@ -753,21 +822,45 @@ export const CampaignForm = ({
       initialSegmentId
     ),
     onSubmit: ({ value }) => {
-      if (!busy) {
-        const chosen = connections.find(
-          (candidate) => candidate.id === value.providerConnectionId
-        );
-
-        const feedbackCapableConnection =
-          chosen !== undefined && isFeedbackCapableConnection(chosen);
-
-        onSubmit(
-          draftFrom(decodeValues(value), feedbackCapableConnection, campaign)
-        );
+      if (busy) {
+        return;
       }
+
+      const chosen = connections.find(
+        (candidate) => candidate.id === value.providerConnectionId
+      );
+
+      const feedbackCapableConnection =
+        chosen !== undefined && isFeedbackCapableConnection(chosen);
+
+      const draft = draftFrom(
+        decodeValues(value),
+        feedbackCapableConnection,
+        campaign
+      );
+
+      const submittedSnapshot = JSON.stringify(value);
+
+      const helpers: CampaignFormSubmitHelpers = {
+        allowNextNavigation: guard.allowNextNavigation,
+        markSaved: () => setSavedSnapshot(submittedSnapshot),
+      };
+
+      const intent = submitIntentRef.current;
+      submitIntentRef.current = "save";
+
+      if (intent === "test" && onSaveAndTest !== undefined) {
+        onSaveAndTest(draft, helpers);
+
+        return;
+      }
+
+      onSubmit(draft, helpers);
     },
     // WARNING: the HTML's error and its field show only on the HTML tab, and focus moves to the first field with an error once this returns, so the tab must be drawn before then.
     onSubmitInvalid: ({ formApi }) => {
+      submitIntentRef.current = "save";
+
       if ((formApi.getFieldMeta("html")?.errors.length ?? 0) > 0) {
         flushSync(() => setTab("html"));
       }
@@ -797,6 +890,10 @@ export const CampaignForm = ({
 
   const subject = useStore(form.store, (state) => state.values.subject);
   const htmlValue = useStore(form.store, (state) => state.values.html);
+  const formValues = useStore(form.store, (state) => state.values);
+  const currentSnapshot = JSON.stringify(formValues);
+  const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+  const guard = useUnsavedChangesGuard(currentSnapshot !== savedSnapshot);
 
   const connection = connections.find(
     (candidate) => candidate.id === connectionId
@@ -1233,14 +1330,32 @@ export const CampaignForm = ({
               )
             }
           </form.Subscribe>
-          <LinkButton href={cancelHref} variant="secondary">
-            Cancel
-          </LinkButton>
-          <Button aria-busy={busy} type="submit" variant="primary">
-            {busy ? busyLabel : submitLabel}
-          </Button>
+          <CampaignFormActions
+            busy={busy}
+            busyLabel={busyLabel}
+            cancelHref={cancelHref}
+            onSaveAndTest={
+              onSaveAndTest === undefined
+                ? undefined
+                : () => {
+                    if (busy) {
+                      return;
+                    }
+
+                    submitIntentRef.current = "test";
+                    void form.handleSubmit();
+                  }
+            }
+            onSubmitClick={() => {
+              submitIntentRef.current = "save";
+            }}
+            saveAndTestButtonRef={saveAndTestButtonRef}
+            savingAction={savingAction}
+            submitLabel={submitLabel}
+          />
         </div>
       </SettingsSection>
+      <UnsavedChangesDialog guard={guard} />
       <CampaignTemplatePickerDialog
         finalFocus={templatePickerButton}
         hasExistingHtml={htmlValue.trim() !== ""}

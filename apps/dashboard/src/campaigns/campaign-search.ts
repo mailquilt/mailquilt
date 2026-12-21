@@ -31,6 +31,15 @@ const SegmentSearchInUrl = Schema.Struct({
 export const readNewCampaignSegmentSearch =
   Schema.decodeUnknownSync(SegmentSearchInUrl);
 
+const CampaignDetailSearchInUrl = Schema.Struct({
+  sendTest: Schema.optionalKey(droppedIfInvalid(Schema.Literal(1))),
+});
+
+/** Decodes optional query parameters for `/campaigns/$campaignId`. */
+export const readCampaignDetailSearch = Schema.decodeUnknownSync(
+  CampaignDetailSearchInUrl
+);
+
 /** In place of a Campaigns page before the person has an Organization. */
 export const CAMPAIGNS_NEED_AN_ORGANIZATION =
   "Campaigns belong to an organization. Name yours on Home first.";

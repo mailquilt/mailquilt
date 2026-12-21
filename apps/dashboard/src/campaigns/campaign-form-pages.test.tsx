@@ -1652,4 +1652,86 @@ describe("writing and editing a campaign", () => {
     expect(screen.getByDisplayValue("Unsaved segment draft")).toBeDefined();
     expect(screen.queryByText("Segment not found")).toBeNull();
   });
+
+  it("saves draft changes and opens Send a test email on EditCampaignPage without leaving dirty state", async () => {
+    const savedCampaign = {
+      ...DRAFT,
+      subject: "Updated before test",
+    };
+
+    const update = answerWith(savedCampaign, 200);
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.put(CAMPAIGN, update.handler),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    type("Subject", "Updated before test");
+    fireEvent.click(screen.getByRole("button", { name: "Save & send test" }));
+
+    await expect(update.received).resolves.toMatchObject({
+      subject: "Updated before test",
+    });
+
+    await expect(
+      screen.findByRole("dialog", { name: "Send a test email" })
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("link", { name: "Cancel" }));
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
+    );
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).toBeNull();
+  });
+
+  it("creates a draft and navigates to ?sendTest=1 on NewCampaignPage Save & send test", async () => {
+    const create = answerWith(DRAFT, 201);
+
+    server.use(...ready(), http.post(CAMPAIGNS, create.handler));
+
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
+
+    await screen.findByLabelText("Subject");
+    type("Subject", "Launch update");
+    type("Content", "<p>Ready to test</p>");
+    fireEvent.click(screen.getByRole("button", { name: "Save & send test" }));
+
+    await expect(create.received).resolves.toMatchObject({
+      html: "<p>Ready to test</p>",
+      subject: "Launch update",
+    });
+
+    await waitFor(() =>
+      expect(router.state.location.href).toBe(
+        `/campaigns/${DRAFT.id}?sendTest=1`
+      )
+    );
+    expect(
+      screen.queryByRole("alertdialog", { name: "Leave without saving?" })
+    ).toBeNull();
+  });
 });

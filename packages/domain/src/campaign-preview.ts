@@ -32,13 +32,13 @@ export class CampaignPreview extends Schema.Class<CampaignPreview>(
 }) {}
 
 /**
- * Optional inputs for sending a test copy of a Campaign to the signed-in
- * member's own email address. Never accepts a recipient address: test sends go
- * only to the authenticated member's own email to prevent open-relay abuse.
+ * Optional inputs for sending a test copy of a Campaign. Defaults `to` to the
+ * signed-in member's own email address when omitted.
  */
 export const CampaignTestSendRequest = Schema.Struct({
   contactId: Schema.optionalKey(ContactIdSchema),
   fields: Schema.optionalKey(ContactFieldsSchema),
   html: Schema.optionalKey(CampaignHtml),
   subject: Schema.optionalKey(CampaignSubject),
+  to: Schema.optionalKey(MailAddress),
 });
