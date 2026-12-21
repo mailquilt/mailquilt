@@ -21,6 +21,7 @@ import {
   MAX_CAMPAIGN_SEGMENTS,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MIN_RECIPIENTS,
+  SAMPLE_FIRST_WAIT_MINUTES,
   SegmentIdSchema,
   SenderNameInput,
 } from "@repo/domain";
@@ -247,7 +248,7 @@ const sampleFirstDescription = ({
   }
 
   if (!effectiveChecked) {
-    return "Send a 5% test slice (100–1,000 contacts) and wait 30 min before dispatching the rest.";
+    return `Send a 5% test slice (100–1,000 contacts) and wait ${SAMPLE_FIRST_WAIT_MINUTES} min. The rest sends only if complaints stay under 0.2% and hard bounces under 5%.`;
   }
 
   const sampleN =
@@ -255,8 +256,8 @@ const sampleFirstDescription = ({
 
   const sendSummary =
     sampleN !== null && recipientCount !== undefined
-      ? `Sends 5% (${formatCount(sampleN)} contacts), waits 30 min, then sends the remaining ${formatCount(recipientCount - sampleN)} if healthy.`
-      : "Sends a 5% test slice (100–1,000 contacts), waits 30 min, then sends the rest if healthy.";
+      ? `Sends 5% (${formatCount(sampleN)} contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the remaining ${formatCount(recipientCount - sampleN)} if complaints stay under 0.2% and hard bounces under 5%.`
+      : `Sends a 5% test slice (100–1,000 contacts), waits ${SAMPLE_FIRST_WAIT_MINUTES} min, then sends the rest if complaints stay under 0.2% and hard bounces under 5%.`;
 
   const [firstImported] = importedLists;
 

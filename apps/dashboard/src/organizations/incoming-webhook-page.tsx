@@ -1,4 +1,11 @@
-import { Badge, Banner, Button, Input, Switch } from "@cloudflare/kumo";
+import {
+  Badge,
+  Banner,
+  Button,
+  Input,
+  LinkButton,
+  Switch,
+} from "@cloudflare/kumo";
 import {
   EventName,
   EventPropertyKey,
@@ -1675,7 +1682,7 @@ const EventSection = ({
             );
           })}
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               disabled={eventPropertyRows.length >= MAX_EVENT_PROPERTY_KEYS}
               onClick={onAddProperty}
@@ -1686,6 +1693,16 @@ const EventSection = ({
               <PlusIcon aria-hidden="true" className="size-4" />
               Add property
             </Button>
+            {eventNameError === undefined &&
+            Option.isSome(decodeEventName(eventName.trim())) ? (
+              <LinkButton
+                href={`/automations?event=${encodeURIComponent(eventName.trim())}`}
+                size="sm"
+                variant="secondary"
+              >
+                Create automation for this event
+              </LinkButton>
+            ) : null}
           </div>
         </>
       ) : null}
@@ -1715,6 +1732,7 @@ const WebhookEditorForm = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const updateWebhook = useUpdateIncomingWebhook(organization.id);
+  const formId = useId();
 
   const rotateDialog = useDialog();
   const pickerDialog = useDialog();
@@ -2031,7 +2049,48 @@ const WebhookEditorForm = ({
 
   return (
     <>
-      <form noValidate onSubmit={handleSubmit}>
+      <PageHeader
+        actions={
+          <BusyButton
+            busy={isSavingForm}
+            busyLabel="Saving…"
+            form={formId}
+            type="submit"
+            variant="primary"
+          >
+            Save webhook
+          </BusyButton>
+        }
+        crumbs={[
+          { href: "/settings", label: "Settings" },
+          {
+            href: "/settings?tab=incoming-webhooks",
+            label: "Incoming webhooks",
+          },
+        ]}
+        description={
+          <>
+            Configure signature verification and map JSON paths from captured
+            requests.{" "}
+            <a
+              className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              href="https://mailquilt.com/docs/guides/events-and-incoming-webhooks"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Read the guide
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </>
+        }
+        title={webhook.name}
+      />
+
+      <form id={formId} noValidate onSubmit={handleSubmit}>
         {totalErrorCount > 0 ? (
           <div className="mb-5">
             <Banner
@@ -2674,36 +2733,6 @@ export const IncomingWebhookDetailPage = ({
   return (
     <PageFrame>
       <div className="mq-capped">
-        <PageHeader
-          crumbs={[
-            { href: "/settings", label: "Settings" },
-            {
-              href: "/settings?tab=incoming-webhooks",
-              label: "Incoming webhooks",
-            },
-          ]}
-          description={
-            <>
-              Configure signature verification and map JSON paths from captured
-              requests.{" "}
-              <a
-                className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                href="https://mailquilt.com/docs/guides/events-and-incoming-webhooks"
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                Read the guide
-                <ArrowSquareOutIcon
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0"
-                />
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            </>
-          }
-          title={webhook.name}
-        />
-
         <WebhookEditorForm
           contactFields={fieldsQuery.data}
           key={webhook.id}

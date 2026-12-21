@@ -1,6 +1,16 @@
 type MjmlCompileResult =
-  | { readonly ok: true; readonly html: string }
+  | {
+      readonly ok: true;
+      readonly html: string;
+      readonly warnings: readonly string[];
+    }
   | { readonly ok: false; readonly error: string };
+
+const formatMjmlIssue = (issue: {
+  readonly formattedMessage?: string;
+  readonly line: number;
+  readonly message: string;
+}) => issue.formattedMessage ?? `Line ${issue.line}: ${issue.message}`;
 
 /**
  * Compiles MJML source to email HTML in the browser using `mjml-browser`,
@@ -19,25 +29,22 @@ export const compileMjml = async (source: string) => {
   try {
     const { default: mjml2html } = await import("mjml-browser");
     const result = await mjml2html(trimmed, { validationLevel: "soft" });
-    const firstError = result.errors?.[0];
-
-    if (firstError !== undefined) {
-      const detail =
-        firstError.formattedMessage ??
-        `Line ${firstError.line}: ${firstError.message}`;
-
-      return { error: detail, ok: false } satisfies MjmlCompileResult;
-    }
+    const warnings = (result.errors ?? []).map(formatMjmlIssue);
 
     if (result.html.trim() === "") {
       return {
         error:
+          warnings[0] ??
           "MJML produced no HTML. Check that your document has an <mjml> root.",
         ok: false,
       } satisfies MjmlCompileResult;
     }
 
-    return { html: result.html, ok: true } satisfies MjmlCompileResult;
+    return {
+      html: result.html,
+      ok: true,
+      warnings,
+    } satisfies MjmlCompileResult;
   } catch (error) {
     return {
       error:

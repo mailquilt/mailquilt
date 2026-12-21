@@ -21,7 +21,7 @@ import {
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { authClient } from "../auth/auth-client.ts";
 import { NewCampaignPage } from "../campaigns/campaign-form-pages.tsx";
@@ -179,6 +179,20 @@ const readBudgetIndicator = () => {
 };
 
 describe("templates dashboard UI", () => {
+  beforeEach(() => {
+    server.use(
+      http.get(`*/api/organizations/:organizationId/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+  });
+
   it("returns PageAreaLoading without rendering PageHeader during initial load", async () => {
     const requested = Deferred.makeUnsafe<boolean>();
     const release = Deferred.makeUnsafe<boolean>();
@@ -2135,7 +2149,7 @@ describe("templates dashboard UI", () => {
     const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
 
     fireEvent.change(mjmlInput, {
-      target: { value: "<mjml><mj-body><mj-text>Broken" },
+      target: { value: "<not-mjml><broken" },
     });
 
     await screen.findByText("MJML didn’t compile");
@@ -2164,5 +2178,225 @@ describe("templates dashboard UI", () => {
       rel: "noopener noreferrer",
       target: "_blank",
     });
+  });
+
+  it("shows soft MJML warnings in a non-blocking banner while still allowing save", async () => {
+    let saved: typeof TemplateDraft.Type | null = null;
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(TEMPLATES_URL, async ({ request }) => {
+        saved = decodeDraft(await request.json());
+
+        return HttpResponse.json(
+          {
+            ...HTML_TEMPLATE,
+            format: "mjml",
+            html: saved.html,
+            mjml: saved.mjml ?? null,
+            name: saved.name,
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "MJML" }));
+    fireEvent.change(screen.getByLabelText("Template name"), {
+      target: { value: "Soft Warning Template" },
+    });
+    fireEvent.change(screen.getByLabelText("MJML source"), {
+      target: {
+        value:
+          '<mjml><mj-body><mj-section><mj-column><mj-text bogus="1">Hi</mj-text></mj-column></mj-section></mj-body></mjml>',
+      },
+    });
+
+    await screen.findByText("MJML compiled with 1 warning");
+    expect(screen.getByText(/Attribute bogus is illegal/u)).toBeDefined();
+    expect(screen.queryByText("MJML didn’t compile")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
+
+    await expect(
+      screen.findByText("Saved “Soft Warning Template”.")
+    ).resolves.toBeDefined();
+    expect(saved).toMatchObject({
+      format: "mjml",
+      name: "Soft Warning Template",
+    });
+  });
+
+  it("renders preview controls in code mode, hides Upload image when disabled, and inserts uploaded image tags when enabled", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(false),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
+
+    expect(screen.queryByRole("button", { name: /Upload image/u })).toBeNull();
+
+    const mobileButton = screen.getByRole("button", { name: "Mobile" });
+    const darkButton = screen.getByRole("button", { name: "Dark" });
+    fireEvent.click(mobileButton);
+    fireEvent.click(darkButton);
+    expect(mobileButton.getAttribute("aria-pressed")).toBe("true");
+    expect(darkButton.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("combobox", { name: "Preview as" })).toBeDefined();
+
+    cleanup();
+
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(true),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(IMAGES_URL, () =>
+        HttpResponse.json(
+          {
+            byteSize: 4,
+            contentType: "image/png",
+            createdAt: "2026-12-04T10:00:00.000Z",
+            filename: "hero.png",
+            id: IMAGE_ID,
+            url: "https://cdn.example.com/hero.png",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+    fireEvent.change(htmlInput, { target: { value: "<p>Hello</p>" } });
+
+    const fileInput =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    expect(fileInput).not.toBeNull();
+
+    if (fileInput === null) {
+      return;
+    }
+
+    fireEvent.change(fileInput, {
+      target: {
+        files: [
+          new File([new Uint8Array([1, 2, 3, 4])], "hero.png", {
+            type: "image/png",
+          }),
+        ],
+      },
+    });
+
+    await expect
+      .poll(() => htmlInput.value)
+      .toContain('<img src="https://cdn.example.com/hero.png" alt="" />');
+
+    fireEvent.click(screen.getByRole("button", { name: "MJML" }));
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+    fireEvent.change(mjmlInput, { target: { value: "<mjml></mjml>" } });
+
+    const mjmlFileInput =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    if (mjmlFileInput === null) {
+      return;
+    }
+
+    fireEvent.change(mjmlFileInput, {
+      target: {
+        files: [
+          new File([new Uint8Array([1, 2, 3, 4])], "hero.png", {
+            type: "image/png",
+          }),
+        ],
+      },
+    });
+
+    await expect
+      .poll(() => mjmlInput.value)
+      .toContain('<mj-image src="https://cdn.example.com/hero.png" alt="" />');
+  });
+
+  it("keeps desktop code-mode preview full-width and resets textarea focus on format switch", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(true),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      ),
+      http.post(IMAGES_URL, () =>
+        HttpResponse.json(
+          {
+            byteSize: 4,
+            contentType: "image/png",
+            createdAt: "2026-12-04T10:00:00.000Z",
+            filename: "hero.png",
+            id: IMAGE_ID,
+            url: "https://cdn.example.com/hero.png",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "HTML" }));
+
+    const previewCard = document.querySelector(".mq-preview-card");
+
+    expect(previewCard?.classList.contains("w-full")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Mobile" }));
+
+    expect(previewCard?.classList.contains("w-full")).toBeTruthy();
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+    fireEvent.focus(htmlInput);
+    htmlInput.setSelectionRange(0, 0);
+
+    fireEvent.click(screen.getByRole("button", { name: "MJML" }));
+    const mjmlInput = screen.getByLabelText<HTMLTextAreaElement>("MJML source");
+    fireEvent.change(mjmlInput, { target: { value: "<mjml></mjml>" } });
+
+    const mjmlFileInput =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    if (mjmlFileInput === null) {
+      throw new Error("Expected file input for MJML image upload.");
+    }
+
+    fireEvent.change(mjmlFileInput, {
+      target: {
+        files: [
+          new File([new Uint8Array([1, 2, 3, 4])], "hero.png", {
+            type: "image/png",
+          }),
+        ],
+      },
+    });
+
+    await expect
+      .poll(() => mjmlInput.value)
+      .toContain('<mj-image src="https://cdn.example.com/hero.png" alt="" />');
+    expect(mjmlInput.value.startsWith("<mjml>")).toBeTruthy();
   });
 });

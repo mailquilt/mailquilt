@@ -25,9 +25,9 @@ const FOOTER_STYLE =
 
 const ADDRESS_SLOT_PARAGRAPH = `<p style="margin:6px 0 32px;${FOOTER_STYLE}"><span style="${DASHED_SLOT}">${ADDRESS_SLOT}</span></p>`;
 
-type Viewport = "desktop" | "mobile";
+export type PreviewViewport = "desktop" | "mobile";
 
-type PreviewTheme = "dark" | "light";
+export type PreviewTheme = "dark" | "light";
 
 const replaceLast = (text: string, search: string, replacement: string) => {
   const at = text.lastIndexOf(search);
@@ -118,7 +118,7 @@ const segmentClass = (active: boolean) =>
     ? `${SEGMENT_BASE} bg-(--mq-block-ink) text-kumo-inverse`
     : `${SEGMENT_BASE} text-kumo-subtle hover:text-kumo-strong`;
 
-const PreviewToolbar = ({
+export const PreviewToolbar = ({
   onTheme,
   onViewport,
   picker,
@@ -126,10 +126,10 @@ const PreviewToolbar = ({
   viewport,
 }: {
   onTheme: (theme: PreviewTheme) => void;
-  onViewport: (viewport: Viewport) => void;
+  onViewport: (viewport: PreviewViewport) => void;
   picker: ReturnType<typeof useContactPicker>;
   theme: PreviewTheme;
-  viewport: Viewport;
+  viewport: PreviewViewport;
 }) => {
   const fieldHint = firstFieldHint(picker.selectedContact);
   const dark = theme === "dark";
@@ -262,7 +262,7 @@ export const CampaignPreviewFrame = ({
   subject: string;
   useServerPreview?: boolean;
 }) => {
-  const [viewport, setViewport] = useState<Viewport>("desktop");
+  const [viewport, setViewport] = useState<PreviewViewport>("desktop");
   const [theme, setTheme] = useState<PreviewTheme>("light");
 
   const picker = useContactPicker(organization.id);

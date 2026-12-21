@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
+  BOLT,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
@@ -923,6 +924,72 @@ describe("automation flowchart builder", () => {
     await expect(
       screen.findByText(/Enter a valid date as YYYY-MM-DD/u)
     ).resolves.toBeTruthy();
+  });
+
+  it("explains past-date Wait until behavior and persists the chosen timezone scoped by organization and automation", async () => {
+    const otherAutId = "aut_01h455vb4pex5vsknk084sn02z";
+    const scopedSlot = `mailquilt-wait-until-tz:${organization.id}:${AUT_ID}:wait_1`;
+    const otherOrgSlot = `mailquilt-wait-until-tz:${BOLT.id}:${AUT_ID}:wait_1`;
+    const otherAutSlot = `mailquilt-wait-until-tz:${organization.id}:${otherAutId}:wait_1`;
+    const legacySlot = "mailquilt-wait-until-tz:wait_1";
+
+    localStorage.clear();
+    localStorage.setItem(otherOrgSlot, "Europe/London");
+    localStorage.setItem(otherAutSlot, "America/Chicago");
+    localStorage.setItem(legacySlot, "Australia/Sydney");
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u })
+    );
+    fireEvent.click(await screen.findByLabelText(/Until a date and time/u));
+
+    await expect(
+      screen.findByText(
+        /If this date and time has already passed when a contact reaches this step, Mailquilt skips the wait and continues immediately/u
+      )
+    ).resolves.toBeTruthy();
+
+    expect(screen.queryByText(/London/u)).toBeNull();
+    expect(screen.queryByText(/Chicago/u)).toBeNull();
+    expect(screen.queryByText(/Sydney/u)).toBeNull();
+
+    cleanup();
+    localStorage.setItem(scopedSlot, "Asia/Tokyo");
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 3 days/u })
+    );
+    fireEvent.click(await screen.findByLabelText(/Until a date and time/u));
+
+    await expect(screen.findByText(/Tokyo/u)).resolves.toBeTruthy();
+
+    localStorage.clear();
   });
 
   it("persists a visual Send email step document across closing the inspector, saving, and reloading", async () => {

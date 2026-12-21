@@ -192,6 +192,11 @@ describe("sample-first sending and auto-pause UI", () => {
     expect(
       screen.getByText(/Defaulted on because “Q4 Imported Leads” was imported/u)
     ).toBeDefined();
+    expect(
+      screen.getByText(
+        /if complaints stay under 0\.2% and hard bounces under 5%/u
+      )
+    ).toBeDefined();
     expect(screen.getByText(/240 contacts/u)).toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Subject"), {

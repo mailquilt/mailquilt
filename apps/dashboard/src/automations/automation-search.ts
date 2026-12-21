@@ -3,11 +3,27 @@ import {
   AutomationRunStatusSchema,
   AutomationVersionIdSchema,
   ContactSearch,
+  EventName,
 } from "@repo/domain";
 import { flow, Schema } from "effect";
 import type { Types } from "effect";
 
 import { droppedIfInvalid, oneCursor } from "../search-in-url.ts";
+
+const AutomationsIndexSearchInUrl = Schema.Struct({
+  event: Schema.optionalKey(droppedIfInvalid(EventName)),
+});
+
+/** URL search state for `/automations`, allowing deep-links to create an event-triggered automation (ADR 0012). */
+type AutomationsIndexSearch = typeof AutomationsIndexSearchInUrl.Type;
+
+const decodeIndexSearch = Schema.decodeUnknownSync(AutomationsIndexSearchInUrl);
+
+/** Decodes URL search params for `/automations`, dropping invalid values (ADR 0012). */
+export const readAutomationsIndexSearch = flow(
+  decodeIndexSearch,
+  (parsed: AutomationsIndexSearch) => parsed
+);
 
 const TabSchema = Schema.Literals(["flow", "runs"]);
 

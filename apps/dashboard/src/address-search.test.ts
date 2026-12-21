@@ -48,6 +48,18 @@ const SEARCH_CASES = [
     { after: ADA, listId: NEWS, status: "subscribed" },
   ],
   [
+    "an invalid event name on Automations",
+    "/automations?event=bad%20event!",
+    "/automations",
+    {},
+  ],
+  [
+    "a valid event name on Automations",
+    "/automations?event=waitlist_submitted",
+    "/automations?event=waitlist_submitted",
+    { event: "waitlist_submitted" },
+  ],
+  [
     "an unknown List detail status",
     `/lists/${NEWS}?status=bogus`,
     `/lists/${NEWS}`,

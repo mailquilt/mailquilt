@@ -1,12 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
-import { AUTOMATIONS_NEED_AN_ORGANIZATION } from "../../../automations/automation-search.ts";
+import {
+  AUTOMATIONS_NEED_AN_ORGANIZATION,
+  readAutomationsIndexSearch,
+} from "../../../automations/automation-search.ts";
 import { AutomationsPage } from "../../../automations/automations-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 
 const Automations = () => {
   const { active } = useOrganizations();
+  const search = Route.useSearch();
 
   if (!active) {
     return (
@@ -17,10 +21,25 @@ const Automations = () => {
     );
   }
 
-  return <AutomationsPage key={active.id} organization={active} />;
+  return (
+    <AutomationsPage
+      initialEventName={search.event}
+      key={active.id}
+      organization={active}
+    />
+  );
 };
 
 export const Route = createFileRoute("/_app/automations/")({
+  // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
+  beforeLoad: ({ search }) => {
+    const cleaned = readAutomationsIndexSearch(search);
+
+    if (!deepEqual(cleaned, search)) {
+      throw redirect({ search: cleaned, to: "/automations" });
+    }
+  },
   component: Automations,
   head: () => ({ meta: [{ title: "Automations - Mailquilt" }] }),
+  validateSearch: readAutomationsIndexSearch,
 });
