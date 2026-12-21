@@ -750,6 +750,7 @@ const OptOutUnsubscribedRow = ({
   hasLists,
   onChange,
   selectedListCount,
+  selectingListTurnsOffOptOut,
   unsubscribedCount,
 }: {
   readonly checked: boolean;
@@ -757,6 +758,7 @@ const OptOutUnsubscribedRow = ({
   readonly hasLists: boolean;
   readonly onChange: (next: boolean) => void;
   readonly selectedListCount: number;
+  readonly selectingListTurnsOffOptOut: boolean;
   readonly unsubscribedCount: number;
 }) => {
   const switchId = useId();
@@ -767,12 +769,21 @@ const OptOutUnsubscribedRow = ({
   const usingOptOutFallback = selectedListCount === 0 && checked;
 
   const warningDescription = hasLists
-    ? "Without a target list, unsubscribed rows are imported as regular contacts unless organization-wide opt-out stays on or you select a target list below."
-    : "Without a target list, unsubscribed rows are imported as regular contacts unless organization-wide opt-out stays on.";
+    ? "Without a target list, unsubscribed rows are imported as regular contacts unless you turn organization-wide opt-out on or select a target list below."
+    : "Without a target list, unsubscribed rows are imported as regular contacts unless you turn organization-wide opt-out on.";
 
-  const fallbackDescription = hasLists
-    ? "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to record list-level unsubscribes instead."
-    : "No target list is available yet, so unsubscribed rows will be recorded as organization-wide opt-outs.";
+  let fallbackDescription: string;
+
+  if (!hasLists) {
+    fallbackDescription =
+      "No target list is available yet, so unsubscribed rows will be recorded as organization-wide opt-outs.";
+  } else if (selectingListTurnsOffOptOut) {
+    fallbackDescription =
+      "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to record list-level unsubscribes instead.";
+  } else {
+    fallbackDescription =
+      "No target list is selected, so unsubscribed rows will be recorded as organization-wide opt-outs. Select a list below to also record list-level unsubscribes (you can then turn organization-wide opt-out off).";
+  }
 
   return (
     <div className="flex flex-col gap-3 px-4 py-3">
@@ -828,6 +839,7 @@ const PlatformFidelityCard = ({
   onOptOutChange,
   optOutUnsubscribed,
   selectedListCount,
+  selectingListTurnsOffOptOut,
 }: {
   readonly disabled: boolean;
   readonly hasLists: boolean;
@@ -836,6 +848,7 @@ const PlatformFidelityCard = ({
   readonly onOptOutChange: (next: boolean) => void;
   readonly optOutUnsubscribed: boolean;
   readonly selectedListCount: number;
+  readonly selectingListTurnsOffOptOut: boolean;
 }) => {
   const platform = platformOptionFor(job.sourcePlatform);
   const summary = job.previewSummary;
@@ -906,6 +919,7 @@ const PlatformFidelityCard = ({
                 hasLists={hasLists}
                 onChange={onOptOutChange}
                 selectedListCount={selectedListCount}
+                selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
                 unsubscribedCount={summary.unsubscribed}
               />
             ) : null}
@@ -1018,6 +1032,7 @@ const PlatformFidelityCard = ({
               hasLists={hasLists}
               onChange={onOptOutChange}
               selectedListCount={selectedListCount}
+              selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
               unsubscribedCount={summary.unsubscribed}
             />
           ) : null}
@@ -1204,9 +1219,16 @@ const StepMapping = ({
 
   const [selectedLists, setSelectedLists] = useState<readonly ListId[]>([]);
 
-  const [optOutUnsubscribed, setOptOutUnsubscribed] = useState(
-    () => job.previewSummary.unsubscribed > 0
-  );
+  const [optOutOverride, setOptOutOverride] = useState<boolean | null>(null);
+
+  const defaultOptOutUnsubscribed =
+    job.previewSummary.unsubscribed > 0 &&
+    (selectedLists.length === 0 || job.sourcePlatform === "mailchimp");
+
+  const optOutUnsubscribed = optOutOverride ?? defaultOptOutUnsubscribed;
+
+  const selectingListTurnsOffOptOut =
+    optOutOverride === null && job.sourcePlatform !== "mailchimp";
 
   const [skipAddressVerification, setSkipAddressVerification] = useState(false);
   const [validationError, setValidationError] = useState<string | undefined>();
@@ -1358,6 +1380,21 @@ const StepMapping = ({
     ];
   }, [customFields, job.previewSummary.detectedTagCount, job.sourcePlatform]);
 
+  const statusMappingOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      mappingOptions.map((option) =>
+        option.id === SKIP_COLUMN
+          ? {
+              detail: "Auto-detected",
+              id: SKIP_COLUMN,
+              label: "Mapped as status",
+              searchText: "mapped status auto detected skip ignore none",
+            }
+          : option
+      ),
+    [mappingOptions]
+  );
+
   const targetLabels = useMemo(
     () =>
       new Map<string, string>(
@@ -1421,10 +1458,11 @@ const StepMapping = ({
           job={job}
           onOptOutChange={(next) => {
             clearStartError();
-            setOptOutUnsubscribed(next);
+            setOptOutOverride(next);
           }}
           optOutUnsubscribed={optOutUnsubscribed}
           selectedListCount={selectedLists.length}
+          selectingListTurnsOffOptOut={selectingListTurnsOffOptOut}
         />
       ) : null}
 
@@ -1522,6 +1560,17 @@ const StepMapping = ({
                 helperText = sampleValuesFor(job.sampleRows, index);
               }
 
+              const isStatusColumn = statusColumns.has(index);
+
+              const emptyTargetLabel = isStatusColumn
+                ? "Mapped as status"
+                : "Skip column";
+
+              const triggerLabel =
+                currentTarget === SKIP_COLUMN
+                  ? emptyTargetLabel
+                  : (targetLabels.get(currentTarget) ?? emptyTargetLabel);
+
               return (
                 <div
                   className="grid grid-cols-1 gap-2 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center sm:gap-4"
@@ -1535,34 +1584,28 @@ const StepMapping = ({
                       {helperText}
                     </p>
                   </div>
-                  {statusColumns.has(index) && currentTarget === SKIP_COLUMN ? (
-                    <div className="flex sm:justify-end">
-                      <StatusChip label="Mapped as status" tone="ink" />
-                    </div>
-                  ) : (
-                    <SearchablePicker
-                      align="end"
-                      emptyMessage="No matching fields"
-                      itemPlural="fields"
-                      itemSingular="field"
-                      label={`Map ${columnLabel}`}
-                      mode="single"
-                      onSelect={(next) => {
-                        setColumnTargets((current) => ({
-                          ...current,
-                          [index]: next,
-                        }));
-                        clearStartError();
-                      }}
-                      options={mappingOptions}
-                      searchPlaceholder="Search fields"
-                      triggerClassName="w-full"
-                      triggerValue={
-                        targetLabels.get(currentTarget) ?? "Skip column"
-                      }
-                      value={currentTarget}
-                    />
-                  )}
+                  <SearchablePicker
+                    align="end"
+                    emptyMessage="No matching fields"
+                    itemPlural="fields"
+                    itemSingular="field"
+                    label={`Map ${columnLabel}`}
+                    mode="single"
+                    onSelect={(next) => {
+                      setColumnTargets((current) => ({
+                        ...current,
+                        [index]: next,
+                      }));
+                      clearStartError();
+                    }}
+                    options={
+                      isStatusColumn ? statusMappingOptions : mappingOptions
+                    }
+                    searchPlaceholder="Search fields"
+                    triggerClassName="w-full"
+                    triggerValue={triggerLabel}
+                    value={currentTarget}
+                  />
                 </div>
               );
             })}
@@ -1636,13 +1679,23 @@ const progressToneFor = (isDone: boolean, isFailed: boolean) => {
   return "ink" as const;
 };
 
-const consentSubnoteFor = (
-  unsubscribedCount: number,
-  optedOutCount: number,
-  previewUnsubscribed: number,
-  listCount: number,
-  optOutUnsubscribed: boolean
-) => {
+const consentSubnoteFor = ({
+  isInProgress,
+  listCount,
+  optOutUnsubscribed,
+  optedOutCount,
+  previewOptedOut,
+  previewUnsubscribed,
+  unsubscribedCount,
+}: {
+  readonly isInProgress: boolean;
+  readonly listCount: number;
+  readonly optOutUnsubscribed: boolean;
+  readonly optedOutCount: number;
+  readonly previewOptedOut: number;
+  readonly previewUnsubscribed: number;
+  readonly unsubscribedCount: number;
+}) => {
   if (unsubscribedCount > 0 && optedOutCount > 0) {
     return `${formatCount(unsubscribedCount)} unsubscribed, ${formatCount(optedOutCount)} opted out`;
   }
@@ -1655,8 +1708,15 @@ const consentSubnoteFor = (
     return `${formatCount(unsubscribedCount)} unsubscribed`;
   }
 
-  if (previewUnsubscribed > 0) {
-    return listCount === 0 && !optOutUnsubscribed
+  if (previewUnsubscribed > 0 || previewOptedOut > 0) {
+    if (isInProgress) {
+      return "Pending";
+    }
+
+    return listCount === 0 &&
+      !optOutUnsubscribed &&
+      previewUnsubscribed > 0 &&
+      previewOptedOut === 0
       ? "Not recorded (no list selected)"
       : "None newly recorded";
   }
@@ -1846,13 +1906,15 @@ const StepProgress = ({
 
   const progressTone = progressToneFor(isDone, isFailed);
 
-  const consentSubnote = consentSubnoteFor(
-    job.unsubscribedCount,
-    job.optedOutCount,
-    job.previewSummary.unsubscribed,
-    job.listIds.length,
-    job.optOutUnsubscribed
-  );
+  const consentSubnote = consentSubnoteFor({
+    isInProgress: !isDone && !isFailed,
+    listCount: job.listIds.length,
+    optOutUnsubscribed: job.optOutUnsubscribed,
+    optedOutCount: job.optedOutCount,
+    previewOptedOut: job.previewSummary.optedOut,
+    previewUnsubscribed: job.previewSummary.unsubscribed,
+    unsubscribedCount: job.unsubscribedCount,
+  });
 
   return (
     <div className="flex flex-col gap-4">
