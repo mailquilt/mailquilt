@@ -19,6 +19,7 @@ import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage as page,
+  publicPageFooter,
   seeOther,
   tokenParam,
 } from "../public-pages/responses.ts";
@@ -59,31 +60,39 @@ const isOneClick = formFields.pipe(
 
 const showPage = Effect.gen(function* showUnsubscribePage() {
   const token = yield* tokenParam;
+  const footer = yield* publicPageFooter;
 
   return yield* unsubscribePage(token).pipe(
     Effect.map((unsubscription) => {
       if (unsubscription.optedOut) {
-        return page(stoppedAllPage(unsubscription));
+        return page(stoppedAllPage(unsubscription, footer));
       }
 
       if (unsubscription.optOutOnUnsubscribe) {
-        return page(confirmOptOutPage(unsubscription, pathOf(token)));
+        return page(confirmOptOutPage(unsubscription, pathOf(token), footer));
       }
 
       if (unsubscription.subscribed) {
-        return page(confirmPage(unsubscription, pathOf(token)));
+        return page(
+          confirmPage(
+            unsubscription,
+            pathOf(token),
+            stopAllPathOf(token),
+            footer
+          )
+        );
       }
 
       return unsubscription.listNames.length === 0
-        ? page(noActiveListsPage(unsubscription, stopAllPathOf(token)))
-        : page(unsubscribedPage(unsubscription, stopAllPathOf(token)));
+        ? page(noActiveListsPage(unsubscription, stopAllPathOf(token), footer))
+        : page(unsubscribedPage(unsubscription, stopAllPathOf(token), footer));
     }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(page(brokenLinkPage(), 404))
+      Effect.succeed(page(brokenLinkPage(footer), 404))
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
-        Effect.as(page(failedPage("load", pathOf(token)), 500))
+        Effect.as(page(failedPage("load", pathOf(token), footer), 500))
       )
     )
   );
@@ -108,6 +117,7 @@ const act = (step: {
     const oneClick = yield* isOneClick;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authConfig = yield* AuthConfig;
+    const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
     return yield* step.run(token, { oneClick, proof }).pipe(
@@ -118,7 +128,7 @@ const act = (step: {
         Effect.succeed(
           oneClick
             ? oneClickText("This unsubscribe link doesn’t work.", 404)
-            : page(brokenLinkPage(), 404)
+            : page(brokenLinkPage(footer), 404)
         )
       ),
       Effect.catchDefect((defect) =>
@@ -126,7 +136,7 @@ const act = (step: {
           Effect.as(
             oneClick
               ? oneClickText("Unsubscribing didn’t work.", 500)
-              : page(failedPage(step.failed, step.path(token)), 500)
+              : page(failedPage(step.failed, step.path(token), footer), 500)
           )
         )
       )

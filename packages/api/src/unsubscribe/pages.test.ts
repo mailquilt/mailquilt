@@ -23,7 +23,12 @@ const WITHOUT_BREAKS = /<wbr\/>/gu;
 const textOf = (html: string) => html.replaceAll(WITHOUT_BREAKS, "");
 
 const pages = [
-  ["confirm", textOf(confirmPage(HOSTILE, "/unsubscribe?token=t"))],
+  [
+    "confirm",
+    textOf(
+      confirmPage(HOSTILE, "/unsubscribe?token=t", "/unsubscribe/all?token=t")
+    ),
+  ],
   [
     "confirm opt-out",
     textOf(
@@ -68,8 +73,28 @@ describe("unsubscribe pages", () => {
 
   it("shows every List the Campaign targeted, escaped", () => {
     assert.include(
-      confirmPage(HOSTILE, "/unsubscribe?token=t"),
+      confirmPage(HOSTILE, "/unsubscribe?token=t", "/unsubscribe/all?token=t"),
       "&lt;script&gt;alert(1)&lt;/script&gt; and Tom &amp; Jerry&#x27;s"
     );
+  });
+
+  it("offers Manage preferences and Stop all marketing email on step 1 and caps heading list names", () => {
+    const manyLists = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"] as const;
+
+    const html = confirmPage(
+      { ...HOSTILE, listNames: manyLists },
+      "/unsubscribe?token=t",
+      "/unsubscribe/all?token=t"
+    );
+
+    assert.include(
+      html,
+      "<h1>Unsubscribe from Alpha, Beta, Gamma, and 2 more?</h1>"
+    );
+    assert.include(html, "Alpha, Beta, Gamma, Delta and Epsilon");
+    assert.include(html, 'href="/preferences?token=t"');
+    assert.include(html, "Manage preferences");
+    assert.include(html, 'action="/unsubscribe/all?token=t"');
+    assert.include(html, "Stop all marketing email");
   });
 });

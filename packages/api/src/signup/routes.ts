@@ -14,9 +14,11 @@ import { AuthConfig } from "../auth/config.ts";
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import {
   formFields,
+  publicPageFooter,
   seeOther,
   signupHtmlPage,
 } from "../public-pages/responses.ts";
+import type { PublicPageFooter } from "../public-pages/shell.ts";
 import {
   failedSignupPage,
   notFoundSignupPage,
@@ -52,17 +54,21 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
 const showPage = Effect.gen(function* showSignupPage() {
   const slug = yield* slugParam;
   const submitted = yield* submittedParam;
+  const footer = yield* publicPageFooter;
 
   return yield* publicSignupPage(slug).pipe(
     Effect.map(({ challenge, form }) => {
       if (submitted) {
-        return signupHtmlPage(submittedSignupPage(form), { turnstile: false });
+        return signupHtmlPage(submittedSignupPage(form, footer), {
+          turnstile: false,
+        });
       }
 
       return signupHtmlPage(
         signupFormPage({
           action: pathOf(form.slug),
           challenge,
+          footer,
           form,
         }),
         { turnstile: challenge.kind === "turnstile" }
@@ -70,13 +76,16 @@ const showPage = Effect.gen(function* showSignupPage() {
     }),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
-        signupHtmlPage(notFoundSignupPage(), { status: 404, turnstile: false })
+        signupHtmlPage(notFoundSignupPage(footer), {
+          status: 404,
+          turnstile: false,
+        })
       )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
-          signupHtmlPage(failedSignupPage(pathOf(slug)), {
+          signupHtmlPage(failedSignupPage(pathOf(slug), footer), {
             status: 500,
             turnstile: false,
           })
@@ -86,31 +95,11 @@ const showPage = Effect.gen(function* showSignupPage() {
   );
 });
 
-const renderFormError = (slug: string, email: string, error: string) =>
-  publicSignupPage(slug).pipe(
-    Effect.map(({ challenge, form }) =>
-      signupHtmlPage(
-        signupFormPage({
-          action: pathOf(form.slug),
-          challenge,
-          email,
-          error,
-          form,
-        }),
-        { status: 400, turnstile: challenge.kind === "turnstile" }
-      )
-    ),
-    Effect.catchTag("SignupFormNotFound", () =>
-      Effect.succeed(
-        signupHtmlPage(notFoundSignupPage(), { status: 404, turnstile: false })
-      )
-    )
-  );
-
-const renderTypoSuggestion = (
+const renderFormError = (
   slug: string,
   email: string,
-  typoSuggestion: EmailTypoSuggestion
+  error: string,
+  footer: PublicPageFooter
 ) =>
   publicSignupPage(slug).pipe(
     Effect.map(({ challenge, form }) =>
@@ -119,6 +108,37 @@ const renderTypoSuggestion = (
           action: pathOf(form.slug),
           challenge,
           email,
+          error,
+          footer,
+          form,
+        }),
+        { status: 400, turnstile: challenge.kind === "turnstile" }
+      )
+    ),
+    Effect.catchTag("SignupFormNotFound", () =>
+      Effect.succeed(
+        signupHtmlPage(notFoundSignupPage(footer), {
+          status: 404,
+          turnstile: false,
+        })
+      )
+    )
+  );
+
+const renderTypoSuggestion = (
+  slug: string,
+  email: string,
+  typoSuggestion: EmailTypoSuggestion,
+  footer: PublicPageFooter
+) =>
+  publicSignupPage(slug).pipe(
+    Effect.map(({ challenge, form }) =>
+      signupHtmlPage(
+        signupFormPage({
+          action: pathOf(form.slug),
+          challenge,
+          email,
+          footer,
           form,
           typoSuggestion,
         }),
@@ -127,7 +147,10 @@ const renderTypoSuggestion = (
     ),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
-        signupHtmlPage(notFoundSignupPage(), { status: 404, turnstile: false })
+        signupHtmlPage(notFoundSignupPage(footer), {
+          status: 404,
+          turnstile: false,
+        })
       )
     )
   );
@@ -136,6 +159,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
   const slug = yield* slugParam;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const authConfig = yield* AuthConfig;
+  const footer = yield* publicPageFooter;
   const fields = yield* formFields;
 
   const rawEmail = fieldOf(fields, "email");
@@ -169,7 +193,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     Effect.map((result) => seeOther(`${pathOf(result.slug)}?submitted=1`)),
     Effect.catchTag("RateLimited", (limited) =>
       Effect.succeed(
-        signupHtmlPage(rateLimitedSignupPage(), {
+        signupHtmlPage(rateLimitedSignupPage(footer), {
           retryAfterSeconds: limited.retryAfterSeconds,
           status: 429,
           turnstile: false,
@@ -178,33 +202,43 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     ),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
-        signupHtmlPage(notFoundSignupPage(), { status: 404, turnstile: false })
+        signupHtmlPage(notFoundSignupPage(footer), {
+          status: 404,
+          turnstile: false,
+        })
       )
     ),
     Effect.catchTag("InvalidSignupEmail", () =>
       renderFormError(
         slug,
         email,
-        "Enter an email address like name@example.com."
+        "Enter an email address like name@example.com.",
+        footer
       )
     ),
     Effect.catchTag("SignupEmailTypo", ({ suggestion }) =>
-      renderTypoSuggestion(slug, email, suggestion)
+      renderTypoSuggestion(slug, email, suggestion, footer)
     ),
     Effect.catchTag("AddressBlocked", (blocked) =>
-      renderFormError(slug, email, addressBlockedSignupMessage(blocked.reason))
+      renderFormError(
+        slug,
+        email,
+        addressBlockedSignupMessage(blocked.reason),
+        footer
+      )
     ),
     Effect.catchTag("CaptchaFailed", () =>
       renderFormError(
         slug,
         email,
-        "We couldn’t verify your submission. Please try again."
+        "We couldn’t verify your submission. Please try again.",
+        footer
       )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
-          signupHtmlPage(failedSignupPage(pathOf(slug)), {
+          signupHtmlPage(failedSignupPage(pathOf(slug), footer), {
             status: 500,
             turnstile: false,
           })

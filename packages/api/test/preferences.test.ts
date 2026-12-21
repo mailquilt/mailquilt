@@ -1,4 +1,5 @@
 import { assert, layer } from "@effect/vitest";
+import { SignedTokens, signedTokensLayer } from "@repo/core";
 import { Deferred, Duration, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -13,7 +14,7 @@ import {
   unsubscribePath,
 } from "./campaign-emails.ts";
 import type { Owner } from "./campaign-emails.ts";
-import { APP_URL, TestApp } from "./harness.ts";
+import { APP_URL, TEST_ENCRYPTION_KEYS, TestApp } from "./harness.ts";
 
 const PREFERENCES_LINK = /href="(?<url>[^"]+\/preferences\?token=[^"]+)"/u;
 
@@ -153,12 +154,14 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
         );
 
         assert.strictEqual(stopped.status, 303);
-        assertPreferencesRedirect(stopped.location, path);
+        assert.strictEqual(stopped.location, `${path}&stopped=1`);
 
-        const stoppedPage = yield* open(path);
+        const stoppedPage = yield* open(stopped.location ?? assert.fail());
 
         assert.strictEqual(stoppedPage.status, 200);
         assert.include(stoppedPage.html, "You’ve stopped all marketing email");
+        assert.include(stoppedPage.html, 'role="status"');
+        assert.include(stoppedPage.html, "You’ve stopped all marketing email.");
         assert.deepStrictEqual(
           (yield* sendCampaign(owner, weekly.id, ["grace@example.com"])).map(
             (sent) => sent.to
@@ -442,6 +445,77 @@ layer(TestApp, { timeout: "2 minutes" })("Preferences", (test) => {
 
         assert.strictEqual(preferencesPage.status, 200);
         assert.include(preferencesPage.html, "Choose what you get");
+      })
+  );
+
+  test.effect(
+    "shows pending subscriptions as Waiting for confirmation and allows no-list Contacts to opt out",
+    () =>
+      Effect.gen(function* pendingAndNoLists() {
+        const owner: Owner = yield* ownOrganization;
+        const { client, params } = owner;
+
+        const doiList = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Pending digest" },
+        });
+
+        const pendingContact = yield* client.contacts.create({
+          params,
+          payload: { email: "pending@example.com", listIds: [doiList.id] },
+        });
+
+        const noListContact = yield* client.contacts.create({
+          params,
+          payload: { email: "event-only@example.com" },
+        });
+
+        const signPrefs = (contactId: string) =>
+          Effect.gen(function* sign() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign(
+              "preferences",
+              [params.organizationId, contactId].join(".")
+            );
+          }).pipe(Effect.provide(signedTokensLayer(TEST_ENCRYPTION_KEYS)));
+
+        const pendingPath = `/preferences?token=${encodeURIComponent(
+          yield* signPrefs(pendingContact.id)
+        )}`;
+
+        const pendingPage = yield* open(pendingPath);
+
+        assert.strictEqual(pendingPage.status, 200);
+        assert.include(pendingPage.html, "Pending digest");
+        assert.include(pendingPage.html, "Waiting for confirmation");
+        assert.notInclude(pendingPage.html, "You don’t get these");
+
+        const noListPath = `/preferences?token=${encodeURIComponent(
+          yield* signPrefs(noListContact.id)
+        )}`;
+
+        const noListPage = yield* open(noListPath);
+
+        assert.strictEqual(noListPage.status, 200);
+        assert.include(noListPage.html, "You’re not on any lists");
+        assert.include(noListPage.html, "Stop all marketing email");
+
+        const stoppedNoList = yield* post(
+          noListPath.replace("/preferences?", "/preferences/all?"),
+          ""
+        );
+
+        assert.strictEqual(stoppedNoList.status, 303);
+        assert.strictEqual(stoppedNoList.location, `${noListPath}&stopped=1`);
+
+        const afterStop = yield* open(stoppedNoList.location ?? assert.fail());
+
+        assert.strictEqual(afterStop.status, 200);
+        assert.include(afterStop.html, "You’ve stopped all marketing email");
+        assert.include(afterStop.html, 'role="status"');
+        assert.include(afterStop.html, "You’ve stopped all marketing email.");
+        assert.notInclude(afterStop.html, "Stop all marketing email</button>");
       })
   );
 });

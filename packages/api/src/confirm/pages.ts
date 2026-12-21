@@ -8,11 +8,13 @@ import {
   page,
   PostButton,
 } from "../public-pages/shell.ts";
+import type { PublicPageFooter } from "../public-pages/shell.ts";
 
 /** Asks the Contact to confirm their Subscription. Opening the link changes nothing. */
 export const confirmSubscriptionPage = (
   confirmation: SubscriptionConfirmation,
-  action: string
+  action: string,
+  footer?: PublicPageFooter
 ) =>
   page({
     block: "empty",
@@ -26,18 +28,29 @@ export const confirmSubscriptionPage = (
         h(Email, { address: confirmation.email }),
         "."
       ),
+      confirmation.optedOut
+        ? h(
+            "p",
+            null,
+            `You previously stopped all marketing email from ${confirmation.organizationName}. Confirming resumes ${confirmation.listName} only; other lists stay off.`
+          )
+        : null,
       h(PostButton, {
         action,
         label: "Confirm subscription",
         variant: "primary",
       })
     ),
+    footer,
     sender: confirmation.organizationName,
     title: `Confirm your subscription to ${confirmation.listName}?`,
   });
 
 /** Says the Contact is subscribed to the List, and offers their preferences page. */
-export const confirmedPage = (confirmation: ConfirmationPage) =>
+export const confirmedPage = (
+  confirmation: ConfirmationPage,
+  footer?: PublicPageFooter
+) =>
   page({
     block: "full",
     body: h(
@@ -52,12 +65,16 @@ export const confirmedPage = (confirmation: ConfirmationPage) =>
       ),
       h(ManagePreferences, { href: confirmation.preferencesPath })
     ),
+    footer,
     sender: confirmation.organizationName,
     title: `You’re subscribed to ${confirmation.listName}`,
   });
 
 /** Says the Contact already unsubscribed from the List, and offers their preferences page. */
-export const unsubscribedConfirmationPage = (confirmation: ConfirmationPage) =>
+export const unsubscribedConfirmationPage = (
+  confirmation: ConfirmationPage,
+  footer?: PublicPageFooter
+) =>
   page({
     block: "empty",
     body: h(
@@ -72,12 +89,13 @@ export const unsubscribedConfirmationPage = (confirmation: ConfirmationPage) =>
       ),
       h(ManagePreferences, { href: confirmation.preferencesPath })
     ),
+    footer,
     sender: confirmation.organizationName,
     title: `You unsubscribed from ${confirmation.listName}`,
   });
 
 /** For a confirmation link that expired, was cut short, changed, or no longer names anyone. */
-export const brokenConfirmationLinkPage = () =>
+export const brokenConfirmationLinkPage = (footer?: PublicPageFooter) =>
   page({
     block: "empty",
     body: h(
@@ -85,6 +103,7 @@ export const brokenConfirmationLinkPage = () =>
       null,
       "It may have expired or been cut short when it was copied. Contact the sender if you still want to join."
     ),
+    footer,
     title: "This confirmation link doesn’t work",
   });
 
@@ -99,7 +118,8 @@ const FAILED_TITLES: Readonly<Record<ConfirmationStep, string>> = {
 /** When the server failed. Nothing changed. Try again repeats the step. */
 export const failedConfirmationPage = (
   step: ConfirmationStep,
-  action: string
+  action: string,
+  footer?: PublicPageFooter
 ) =>
   page({
     body: h(
@@ -114,5 +134,6 @@ export const failedConfirmationPage = (
           )
         : h(PostButton, { action, label: "Try again", variant: "primary" })
     ),
+    footer,
     title: FAILED_TITLES[step],
   });

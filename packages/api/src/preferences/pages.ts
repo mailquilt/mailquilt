@@ -3,6 +3,7 @@ import type { ContactPreferences, PreferenceList } from "@repo/core";
 import { createElement as h, Fragment } from "react";
 
 import { Block, Email, page, StopAllForm } from "../public-pages/shell.ts";
+import type { PublicPageFooter } from "../public-pages/shell.ts";
 
 /** Where each form on the page posts, all carrying the link's token. */
 export interface PreferencesActions {
@@ -12,10 +13,9 @@ export interface PreferencesActions {
 }
 
 /** What the Contact just changed, said at the top of the page they come back to. */
-export interface PreferencesNotice {
-  readonly change: "subscribed" | "unsubscribed";
-  readonly listId: string;
-}
+export type PreferencesNotice =
+  | { readonly change: "subscribed" | "unsubscribed"; readonly listId: string }
+  | { readonly change: "stopped" };
 
 const Check = () =>
   h(
@@ -44,29 +44,48 @@ const Notice = ({ text }: { readonly text: string }) =>
 
 const noticeText = (
   lists: readonly PreferenceList[],
+  optedOut: boolean,
   notice: PreferencesNotice | undefined
 ) => {
-  const list = lists.find((candidate) => candidate.id === notice?.listId);
-
-  if (notice === undefined || list === undefined) {
+  if (notice === undefined) {
     return;
   }
 
-  if (notice.change === "subscribed" && list.subscribed) {
+  if (notice.change === "stopped") {
+    return optedOut ? "You’ve stopped all marketing email." : undefined;
+  }
+
+  const list = lists.find((candidate) => candidate.id === notice.listId);
+
+  if (list === undefined) {
+    return;
+  }
+
+  if (notice.change === "subscribed" && list.status === "subscribed") {
     return `You’re subscribed to ${list.name}.`;
   }
 
-  if (notice.change === "unsubscribed" && !list.subscribed) {
+  if (notice.change === "unsubscribed" && list.status === "unsubscribed") {
     return `You’re unsubscribed from ${list.name}.`;
   }
 };
 
 const statusOf = (list: PreferenceList, justChanged: boolean) => {
   if (justChanged) {
-    return list.subscribed ? "Subscribed just now" : "Unsubscribed just now";
+    return list.status === "subscribed"
+      ? "Subscribed just now"
+      : "Unsubscribed just now";
   }
 
-  return list.subscribed ? "You get these" : "You don’t get these";
+  if (list.status === "subscribed") {
+    return "You get these";
+  }
+
+  if (list.status === "pending") {
+    return "Waiting for confirmation";
+  }
+
+  return "You don’t get these";
 };
 
 const ListRow = ({
@@ -77,13 +96,15 @@ const ListRow = ({
   readonly actions: PreferencesActions;
   readonly justChanged: boolean;
   readonly list: PreferenceList;
-}) =>
-  h(
+}) => {
+  const isSubscribed = list.status === "subscribed";
+
+  return h(
     "li",
     null,
     h(Block, {
       className: "mq-list-block",
-      kind: list.subscribed ? "full" : "empty",
+      kind: isSubscribed ? "full" : "empty",
     }),
     h(
       "span",
@@ -94,21 +115,22 @@ const ListRow = ({
     h(
       "form",
       {
-        action: list.subscribed ? actions.unsubscribe : actions.subscribe,
+        action: isSubscribed ? actions.unsubscribe : actions.subscribe,
         method: "post",
       },
       h("input", { name: "list", type: "hidden", value: list.id }),
       h(
         Button,
         {
-          "aria-label": `${list.subscribed ? "Unsubscribe from" : "Subscribe to"} ${list.name}`,
+          "aria-label": `${isSubscribed ? "Unsubscribe from" : "Subscribe to"} ${list.name}`,
           type: "submit",
           variant: "secondary",
         },
-        list.subscribed ? "Unsubscribe" : "Subscribe"
+        isSubscribed ? "Unsubscribe" : "Subscribe"
       )
     )
   );
+};
 
 /**
  * The Lists the Contact has a Subscription to, each with its own button,
@@ -119,14 +141,15 @@ const ListRow = ({
 export const preferencesPage = (
   preferences: ContactPreferences,
   actions: PreferencesActions,
-  notice?: PreferencesNotice
+  notice?: PreferencesNotice,
+  footer?: PublicPageFooter
 ) => {
   const lists = preferences.lists.map((list) => ({
     ...list,
-    subscribed: list.subscribed && !preferences.optedOut,
+    status: preferences.optedOut ? ("unsubscribed" as const) : list.status,
   }));
 
-  const said = noticeText(lists, notice);
+  const said = noticeText(lists, preferences.optedOut, notice);
   const { organizationName } = preferences;
 
   const intro = preferences.optedOut
@@ -157,7 +180,11 @@ export const preferencesPage = (
         ...lists.map((list) =>
           h(ListRow, {
             actions,
-            justChanged: said !== undefined && list.id === notice?.listId,
+            justChanged:
+              said !== undefined &&
+              notice !== undefined &&
+              notice.change !== "stopped" &&
+              list.id === notice.listId,
             key: list.id,
             list,
           })
@@ -167,6 +194,7 @@ export const preferencesPage = (
         ? null
         : h(StopAllForm, { action: actions.stopAll, organizationName })
     ),
+    footer,
     lead: h(
       "div",
       { "aria-hidden": true, className: "mq-quilt" },
@@ -174,35 +202,68 @@ export const preferencesPage = (
         h(Block, {
           className: "mq-quilt-block",
           key: list.id,
-          kind: list.subscribed ? "full" : "empty",
+          kind: list.status === "subscribed" ? "full" : "empty",
         })
       )
     ),
     sender: organizationName,
-    tabTitle: said,
+    tabTitle: notice?.change === "stopped" ? undefined : said,
     title: preferences.optedOut
       ? "You’ve stopped all marketing email"
       : "Choose what you get",
   });
 };
 
-/** For a Contact with no Subscription to any List: nothing to change. */
-export const noListsPage = (preferences: ContactPreferences) =>
-  page({
-    block: "empty",
+/**
+ * For a Contact with no Subscription to any List (for example, an
+ * event-triggered Automation recipient). Still offers the Organization-wide
+ * Opt-out until they stop all marketing email.
+ */
+export const noListsPage = (
+  preferences: ContactPreferences,
+  actions: PreferencesActions,
+  notice?: PreferencesNotice,
+  footer?: PublicPageFooter
+) => {
+  const { organizationName } = preferences;
+  const said = noticeText([], preferences.optedOut, notice);
+
+  return page({
+    block: preferences.optedOut ? "all" : "empty",
     body: h(
-      "p",
+      Fragment,
       null,
-      `${preferences.organizationName} doesn’t send any lists to `,
-      h(Email, { address: preferences.email }),
-      ", so there’s nothing to change here."
+      preferences.optedOut
+        ? h(
+            "p",
+            null,
+            `${organizationName} won’t send newsletters or offers to `,
+            h(Email, { address: preferences.email }),
+            " again."
+          )
+        : h(
+            "p",
+            null,
+            `${organizationName} doesn’t send any lists to `,
+            h(Email, { address: preferences.email }),
+            "."
+          ),
+      said === undefined ? null : h(Notice, { text: said }),
+      preferences.optedOut
+        ? null
+        : h(StopAllForm, { action: actions.stopAll, organizationName })
     ),
-    sender: preferences.organizationName,
-    title: "You’re not on any lists",
+    footer,
+    sender: organizationName,
+    tabTitle: notice?.change === "stopped" ? undefined : said,
+    title: preferences.optedOut
+      ? "You’ve stopped all marketing email"
+      : "You’re not on any lists",
   });
+};
 
 /** For a link that was cut short, changed, or no longer names anyone. */
-export const brokenPreferencesLinkPage = () =>
+export const brokenPreferencesLinkPage = (footer?: PublicPageFooter) =>
   page({
     block: "empty",
     body: h(
@@ -210,6 +271,7 @@ export const brokenPreferencesLinkPage = () =>
       null,
       "It may have been cut short when it was copied. Open it again from the email, or use the link in a newer email from the same sender."
     ),
+    footer,
     title: "This preferences link doesn’t work",
   });
 
@@ -234,7 +296,8 @@ const FAILED_TITLES: Readonly<Record<PreferencesStep, string>> = {
 export const failedPreferencesPage = (
   step: PreferencesStep,
   action: string,
-  list = ""
+  list = "",
+  footer?: PublicPageFooter
 ) =>
   page({
     body: h(
@@ -262,5 +325,6 @@ export const failedPreferencesPage = (
             )
           )
     ),
+    footer,
     title: FAILED_TITLES[step],
   });

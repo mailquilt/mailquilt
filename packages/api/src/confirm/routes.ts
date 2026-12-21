@@ -8,7 +8,12 @@ import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import { AuthConfig } from "../auth/config.ts";
 import { consentProofFromRequest } from "../client-ip.ts";
-import { htmlPage, seeOther, tokenParam } from "../public-pages/responses.ts";
+import {
+  htmlPage,
+  publicPageFooter,
+  seeOther,
+  tokenParam,
+} from "../public-pages/responses.ts";
 import {
   brokenConfirmationLinkPage,
   confirmedPage,
@@ -27,25 +32,30 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
 
 const showPage = Effect.gen(function* showConfirmationPage() {
   const token = yield* tokenParam;
+  const footer = yield* publicPageFooter;
 
   return yield* confirmationPage(token).pipe(
     Effect.map((confirmation) => {
       if (confirmation.status === "subscribed") {
-        return htmlPage(confirmedPage(confirmation));
+        return htmlPage(confirmedPage(confirmation, footer));
       }
 
       if (confirmation.status === "unsubscribed") {
-        return htmlPage(unsubscribedConfirmationPage(confirmation));
+        return htmlPage(unsubscribedConfirmationPage(confirmation, footer));
       }
 
-      return htmlPage(confirmSubscriptionPage(confirmation, pathOf(token)));
+      return htmlPage(
+        confirmSubscriptionPage(confirmation, pathOf(token), footer)
+      );
     }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenConfirmationLinkPage(), 404))
+      Effect.succeed(htmlPage(brokenConfirmationLinkPage(footer), 404))
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
-        Effect.as(htmlPage(failedConfirmationPage("load", pathOf(token)), 500))
+        Effect.as(
+          htmlPage(failedConfirmationPage("load", pathOf(token), footer), 500)
+        )
       )
     )
   );
@@ -55,17 +65,21 @@ const confirm = Effect.gen(function* submitConfirmation() {
   const token = yield* tokenParam;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const authConfig = yield* AuthConfig;
+  const footer = yield* publicPageFooter;
   const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
   return yield* confirmSubscription(token, proof).pipe(
     Effect.as(seeOther(pathOf(token))),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenConfirmationLinkPage(), 404))
+      Effect.succeed(htmlPage(brokenConfirmationLinkPage(footer), 404))
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
         Effect.as(
-          htmlPage(failedConfirmationPage("confirm", pathOf(token)), 500)
+          htmlPage(
+            failedConfirmationPage("confirm", pathOf(token), footer),
+            500
+          )
         )
       )
     )

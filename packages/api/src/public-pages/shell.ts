@@ -63,7 +63,9 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-signup-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--mq-focus-border, var(--mq-block-ink)), 0 0 0 3px var(--mq-focus-halo, rgb(17 17 19 / 0.08)); }
 .mq-signup-input-error { border-color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
 .mq-public .mq-signup-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
-.mq-signup-typo { margin-top: 4px; padding: 10px 12px; border-radius: 8px; background: var(--color-kumo-tint); border: 1px solid var(--color-kumo-hairline); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-default); }
+.mq-signup-typo-slot { width: 100%; max-width: 20rem; text-align: left; }
+.mq-signup-typo-slot:empty { margin-top: -12px; }
+.mq-signup-typo { padding: 10px 12px; border-radius: 8px; background: var(--color-kumo-tint); border: 1px solid var(--color-kumo-hairline); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-default); }
 .mq-signup-typo-text { overflow-wrap: anywhere; }
 .mq-signup-typo-text strong { font-weight: 600; color: var(--text-color-kumo-strong); }
 .mq-signup-typo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -206,6 +208,12 @@ export const PostButton = ({
     h(Button, { className: "mq-public-action", type: "submit", variant }, label)
   );
 
+/** Controls which operator-specific links appear in the public page footer. */
+export interface PublicPageFooter {
+  readonly hosted: boolean;
+  readonly showAbuseLink: boolean;
+}
+
 /**
  * A whole public page: the shell, a block or another picture (`lead`) at
  * the top, the sender and title, and the body.
@@ -215,6 +223,7 @@ export const page = ({
   block,
   body,
   extraHead,
+  footer,
   lead,
   sender,
   tabTitle,
@@ -225,6 +234,8 @@ export const page = ({
   readonly body: ReactNode;
   /** Optional raw `<head>` tags (e.g. Cloudflare Turnstile widget script). */
   readonly extraHead?: string | undefined;
+  /** Operator-specific footer flags; defaults to hiding Cloud and abuse links. */
+  readonly footer?: PublicPageFooter | undefined;
   readonly lead?: ReactNode;
   readonly sender?: string;
   /** What the browser's tab says, and a screen reader reads first on load, when it isn't the title, such as what just changed. */
@@ -264,12 +275,18 @@ export const page = ({
           "footer",
           { className: "mq-public-footer" },
           h("span", null, "Sent with Mailquilt"),
-          h("a", { href: "/abuse" }, "Report abuse"),
+          footer?.showAbuseLink === true
+            ? h("a", { href: "/abuse" }, "Report abuse")
+            : null,
           h("a", { href: "/legal/terms" }, "Terms"),
           h("a", { href: "/legal/privacy" }, "Privacy"),
           h("a", { href: "/legal/acceptable-use" }, "Acceptable use"),
-          h("a", { href: "/legal/dpa" }, "DPA"),
-          h("a", { href: "/legal/subprocessors" }, "Subprocessors")
+          footer?.hosted === true
+            ? h("a", { href: "/legal/dpa" }, "DPA")
+            : null,
+          footer?.hosted === true
+            ? h("a", { href: "/legal/subprocessors" }, "Subprocessors")
+            : null
         )
       )
     ),

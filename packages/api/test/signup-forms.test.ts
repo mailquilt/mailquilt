@@ -725,11 +725,17 @@ layer(TestApp, { timeout: 60_000 })(
   }
 );
 
+const verifiedTurnstileTokens: string[] = [];
+
 const HostedTurnstileApp = makeTestApp({
   captcha: Layer.succeed(Captcha, {
     challenge: { kind: "turnstile", siteKey: "0x4HOSTEDSITEKEY" },
     verify: (submission) =>
-      Effect.succeed(submission.token === "valid-turnstile-token"),
+      Effect.sync(() => {
+        verifiedTurnstileTokens.push(submission.token);
+
+        return submission.token === "valid-turnstile-token";
+      }),
   }),
   hosted: true,
   setupTurnstileToken: "valid-turnstile-token",
@@ -739,7 +745,7 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
   "hosted mode signup defaults and Turnstile",
   (it) => {
     it.effect(
-      "defaults new Lists to double opt-in, lets members turn it off, and requires Turnstile",
+      "defaults new Lists to double opt-in, checks typos before Turnstile verify, and requires Turnstile",
       () =>
         Effect.gen(function* hostedDefaults() {
           const client = yield* clientWithCookie(yield* InstanceAdminCookie);
@@ -786,18 +792,56 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
             turnstileCspTokens.has("https://challenges.cloudflare.com")
           );
 
-          const missingToken = yield* postSignup("hosted-default", {
-            email: uniqueEmail(),
-          });
+          const beforeVerifyCalls = verifiedTurnstileTokens.length;
+          const typoIp = uniqueIp();
+
+          const typoResponse = yield* postSignup(
+            "hosted-default",
+            {
+              email: "alex@gamil.com",
+              [TURNSTILE_RESPONSE_FIELD]: "single-use-turnstile-token",
+            },
+            typoIp
+          );
+
+          assert.strictEqual(typoResponse.status, 200);
+          const typoHtml = yield* Effect.promise(() => typoResponse.text());
+
+          assert.include(typoHtml, "Did you mean ");
+          assert.include(typoHtml, "alex@gmail.com");
+          assert.strictEqual(verifiedTurnstileTokens.length, beforeVerifyCalls);
+
+          const formHtml = typoHtml.slice(typoHtml.indexOf("<form"));
+          const submitIndex = formHtml.indexOf("mq-public-action");
+          const slotIndex = formHtml.indexOf('id="signup-typo-slot"');
+
+          assert.isAbove(submitIndex, -1);
+          assert.isAbove(slotIndex, submitIndex);
+
+          const missingToken = yield* postSignup(
+            "hosted-default",
+            {
+              email: uniqueEmail(),
+            },
+            typoIp
+          );
 
           assert.strictEqual(missingToken.status, 400);
+          assert.strictEqual(
+            verifiedTurnstileTokens.length,
+            beforeVerifyCalls + 1
+          );
 
           const validTokenEmail = uniqueEmail();
 
-          const withValidToken = yield* postSignup("hosted-default", {
-            email: validTokenEmail,
-            [TURNSTILE_RESPONSE_FIELD]: "valid-turnstile-token",
-          });
+          const withValidToken = yield* postSignup(
+            "hosted-default",
+            {
+              email: validTokenEmail,
+              [TURNSTILE_RESPONSE_FIELD]: "valid-turnstile-token",
+            },
+            typoIp
+          );
 
           assert.strictEqual(withValidToken.status, 303);
           assert.strictEqual(
@@ -814,6 +858,28 @@ layer(HostedTurnstileApp, { timeout: 60_000 })(
           assert.strictEqual(
             contacts.contacts[0]?.subscriptions[0]?.status,
             "subscribed"
+          );
+
+          for (let attempt = 3; attempt < 10; attempt += 1) {
+            const filler = yield* postSignup(
+              "hosted-default",
+              { email: `user-${attempt}@gamil.com` },
+              typoIp
+            );
+
+            assert.strictEqual(filler.status, 200);
+          }
+
+          const rateLimitedTypo = yield* postSignup(
+            "hosted-default",
+            { email: "eleventh@gamil.com" },
+            typoIp
+          );
+
+          assert.strictEqual(rateLimitedTypo.status, 429);
+          assert.strictEqual(
+            verifiedTurnstileTokens.length,
+            beforeVerifyCalls + 2
           );
         })
     );

@@ -1,8 +1,8 @@
-import { AbuseContact, DeploymentMode } from "@repo/core";
+import { AbuseContact } from "@repo/core";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter } from "effect/http";
 
-import { legalHtmlPage } from "../public-pages/responses.ts";
+import { legalHtmlPage, publicPageFooter } from "../public-pages/responses.ts";
 import {
   renderAbusePage,
   renderAcceptableUsePage,
@@ -14,14 +14,31 @@ import {
 
 const handleAbusePage = Effect.gen(function* abusePage() {
   const { email } = yield* AbuseContact;
+  const footer = yield* publicPageFooter;
 
-  return legalHtmlPage(renderAbusePage(Option.getOrNull(email)));
+  return legalHtmlPage(renderAbusePage(Option.getOrNull(email), footer));
+});
+
+const handleTermsPage = Effect.gen(function* termsPage() {
+  return legalHtmlPage(renderTermsPage(yield* publicPageFooter));
 });
 
 const handlePrivacyPage = Effect.gen(function* privacyPage() {
-  const { hosted } = yield* DeploymentMode;
+  const footer = yield* publicPageFooter;
 
-  return legalHtmlPage(renderPrivacyPage({ hosted }));
+  return legalHtmlPage(renderPrivacyPage({ footer, hosted: footer.hosted }));
+});
+
+const handleAcceptableUsePage = Effect.gen(function* acceptableUsePage() {
+  return legalHtmlPage(renderAcceptableUsePage(yield* publicPageFooter));
+});
+
+const handleDpaPage = Effect.gen(function* dpaPage() {
+  return legalHtmlPage(renderDpaPage(yield* publicPageFooter));
+});
+
+const handleSubprocessorsPage = Effect.gen(function* subprocessorsPage() {
+  return legalHtmlPage(renderSubprocessorsPage(yield* publicPageFooter));
 });
 
 /**
@@ -31,17 +48,9 @@ const handlePrivacyPage = Effect.gen(function* privacyPage() {
  */
 export const LegalRoutes = Layer.mergeAll(
   HttpRouter.add("GET", "/abuse", handleAbusePage),
-  HttpRouter.add("GET", "/legal/terms", () =>
-    Effect.succeed(legalHtmlPage(renderTermsPage()))
-  ),
+  HttpRouter.add("GET", "/legal/terms", handleTermsPage),
   HttpRouter.add("GET", "/legal/privacy", handlePrivacyPage),
-  HttpRouter.add("GET", "/legal/acceptable-use", () =>
-    Effect.succeed(legalHtmlPage(renderAcceptableUsePage()))
-  ),
-  HttpRouter.add("GET", "/legal/dpa", () =>
-    Effect.succeed(legalHtmlPage(renderDpaPage()))
-  ),
-  HttpRouter.add("GET", "/legal/subprocessors", () =>
-    Effect.succeed(legalHtmlPage(renderSubprocessorsPage()))
-  )
+  HttpRouter.add("GET", "/legal/acceptable-use", handleAcceptableUsePage),
+  HttpRouter.add("GET", "/legal/dpa", handleDpaPage),
+  HttpRouter.add("GET", "/legal/subprocessors", handleSubprocessorsPage)
 );

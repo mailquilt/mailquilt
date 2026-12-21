@@ -1,10 +1,17 @@
 import { currentOrganizationId, Preferences } from "@repo/core";
-import { EMPTY_CONSENT_PROOF, ListIdSchema } from "@repo/domain";
+import type { ListId, SubscriptionStatus } from "@repo/domain";
+import {
+  EMPTY_CONSENT_PROOF,
+  ListIdSchema,
+  SubscriptionStatusSchema,
+} from "@repo/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 
 import { Database } from "./database.ts";
 import { contactConsentEvents, contacts } from "./schema.ts";
+
+const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
 
 interface PreferencesRow {
   readonly organization_name: string;
@@ -13,7 +20,7 @@ interface PreferencesRow {
   readonly lists: readonly {
     readonly id: string;
     readonly name: string;
-    readonly subscribed: boolean;
+    readonly status: string;
   }[];
 }
 
@@ -40,7 +47,7 @@ export const PreferencesLive = Layer.effect(
               coalesce(
                 (
                   select json_agg(
-                    json_build_object('id', l.id, 'name', l.name, 'subscribed', s.status = 'subscribed')
+                    json_build_object('id', l.id, 'name', l.name, 'status', s.status)
                     order by l.name, l.id
                   )
                   from subscriptions s
@@ -54,16 +61,32 @@ export const PreferencesLive = Layer.effect(
             where c.organization_id = ${organization} and c.id = ${contactId}
           `);
 
-          return Option.map(Option.fromNullishOr(rows[0]), (row) => ({
-            email: row.email,
-            lists: row.lists.map((list) => ({
+          const [row] = rows;
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const lists: {
+            readonly id: ListId;
+            readonly name: string;
+            readonly status: SubscriptionStatus;
+          }[] = [];
+
+          for (const list of row.lists) {
+            lists.push({
               id: ListIdSchema.make(list.id),
               name: list.name,
-              subscribed: list.subscribed,
-            })),
+              status: yield* decodeStatus(list.status),
+            });
+          }
+
+          return Option.some({
+            email: row.email,
+            lists,
             optedOut: row.opted_out,
             organizationName: row.organization_name,
-          }));
+          });
         }).pipe(Effect.orDie),
 
       // WARNING: lock the Contact row FOR NO KEY UPDATE before the single-statement Opt-out lift and Subscription update so concurrent subscribes serialize and each sees committed consent state.

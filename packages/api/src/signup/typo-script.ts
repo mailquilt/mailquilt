@@ -6,7 +6,7 @@ const serializedTypos = JSON.stringify(COMMON_DOMAIN_TYPOS);
 
 /**
  * Progressive-enhancement script for public signup forms (`/subscribe/:slug`).
- * Shows a non-destructive inline typo suggestion below `#signup-email` using
+ * Shows a non-destructive inline typo suggestion below the submit button using
  * DOM nodes only (`textContent`, never `innerHTML`), without making network
  * requests or revealing whether any address is already subscribed, opted out,
  * or Suppressed. Allowed by its exact SHA-256 CSP hash.

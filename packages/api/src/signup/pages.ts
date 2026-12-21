@@ -9,6 +9,7 @@ import type { EmailTypoSuggestion, SignupFormChallenge } from "@repo/domain";
 import { createElement as h, Fragment } from "react";
 
 import { page } from "../public-pages/shell.ts";
+import type { PublicPageFooter } from "../public-pages/shell.ts";
 import { SIGNUP_TYPO_SCRIPT } from "./typo-script.ts";
 
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
@@ -21,6 +22,7 @@ export const signupFormPage = ({
   challenge,
   email,
   error,
+  footer,
   form,
   typoSuggestion,
 }: {
@@ -28,6 +30,7 @@ export const signupFormPage = ({
   readonly challenge: SignupFormChallenge;
   readonly email?: string | undefined;
   readonly error?: string | undefined;
+  readonly footer?: PublicPageFooter | undefined;
   readonly form: PublicSignupForm;
   readonly typoSuggestion?: EmailTypoSuggestion | undefined;
 }) =>
@@ -70,59 +73,6 @@ export const signupFormPage = ({
             name: "keep_email",
             type: "hidden",
           }),
-          h(
-            "div",
-            { "aria-live": "polite", id: "signup-typo-slot" },
-            typoSuggestion === undefined
-              ? null
-              : h(
-                  "div",
-                  {
-                    className: "mq-signup-typo",
-                    "data-domain": typoSuggestion.suggestedDomain,
-                    "data-suggested": typoSuggestion.suggested,
-                    role: "status",
-                  },
-                  h("input", {
-                    defaultValue: typoSuggestion.suggested,
-                    name: "suggested_email",
-                    type: "hidden",
-                  }),
-                  h(
-                    "span",
-                    { className: "mq-signup-typo-text" },
-                    "Did you mean ",
-                    h("strong", null, typoSuggestion.suggested),
-                    "?"
-                  ),
-                  h(
-                    "div",
-                    { className: "mq-signup-typo-actions" },
-                    h(
-                      "button",
-                      {
-                        className: "mq-signup-typo-btn mq-signup-typo-use",
-                        "data-typo-use": "1",
-                        name: "email_action",
-                        type: "submit",
-                        value: "use_suggested",
-                      },
-                      `Use ${typoSuggestion.suggestedDomain}`
-                    ),
-                    h(
-                      "button",
-                      {
-                        className: "mq-signup-typo-btn mq-signup-typo-keep",
-                        "data-typo-keep": "1",
-                        name: "email_action",
-                        type: "submit",
-                        value: "keep",
-                      },
-                      "Keep"
-                    )
-                  )
-                )
-          ),
           error === undefined
             ? null
             : h(
@@ -159,6 +109,63 @@ export const signupFormPage = ({
           Button,
           { className: "mq-public-action", type: "submit", variant: "primary" },
           form.buttonLabel
+        ),
+        h(
+          "div",
+          {
+            "aria-live": "polite",
+            className: "mq-signup-typo-slot",
+            id: "signup-typo-slot",
+          },
+          typoSuggestion === undefined
+            ? null
+            : h(
+                "div",
+                {
+                  className: "mq-signup-typo",
+                  "data-domain": typoSuggestion.suggestedDomain,
+                  "data-suggested": typoSuggestion.suggested,
+                  role: "status",
+                },
+                h("input", {
+                  defaultValue: typoSuggestion.suggested,
+                  name: "suggested_email",
+                  type: "hidden",
+                }),
+                h(
+                  "span",
+                  { className: "mq-signup-typo-text" },
+                  "Did you mean ",
+                  h("strong", null, typoSuggestion.suggested),
+                  "?"
+                ),
+                h(
+                  "div",
+                  { className: "mq-signup-typo-actions" },
+                  h(
+                    "button",
+                    {
+                      className: "mq-signup-typo-btn mq-signup-typo-use",
+                      "data-typo-use": "1",
+                      name: "email_action",
+                      type: "submit",
+                      value: "use_suggested",
+                    },
+                    `Use ${typoSuggestion.suggestedDomain}`
+                  ),
+                  h(
+                    "button",
+                    {
+                      className: "mq-signup-typo-btn mq-signup-typo-keep",
+                      "data-typo-keep": "1",
+                      name: "email_action",
+                      type: "submit",
+                      value: "keep",
+                    },
+                    "Keep"
+                  )
+                )
+              )
         )
       )
     ),
@@ -166,6 +173,7 @@ export const signupFormPage = ({
       challenge.kind === "turnstile"
         ? `${TURNSTILE_HEAD}${SIGNUP_TYPO_HEAD}`
         : SIGNUP_TYPO_HEAD,
+    footer,
     sender: form.organizationName,
     title: form.heading ?? form.listName,
   });
@@ -174,7 +182,10 @@ export const signupFormPage = ({
  * Confirmation page shown after submitting a signup form. Never reveals
  * whether the email address was already subscribed, opted out, or suppressed.
  */
-export const submittedSignupPage = (form: PublicSignupForm) => {
+export const submittedSignupPage = (
+  form: PublicSignupForm,
+  footer?: PublicPageFooter
+) => {
   const defaultMessage = form.doubleOptIn
     ? DEFAULT_SIGNUP_CONFIRMATION_MESSAGE
     : DEFAULT_SIGNUP_SUCCESS_MESSAGE;
@@ -182,6 +193,7 @@ export const submittedSignupPage = (form: PublicSignupForm) => {
   return page({
     block: "full",
     body: h("p", null, form.successMessage ?? defaultMessage),
+    footer,
     sender: form.organizationName,
     tabTitle: "Submitted —",
     title: form.doubleOptIn ? "Check your email" : "You’re subscribed",
@@ -189,23 +201,25 @@ export const submittedSignupPage = (form: PublicSignupForm) => {
 };
 
 /** Shown when a signup slug doesn't exist or its signup form is unpublished. */
-export const notFoundSignupPage = () =>
+export const notFoundSignupPage = (footer?: PublicPageFooter) =>
   page({
     block: "empty",
     body: h("p", null, "This signup page isn’t available."),
+    footer,
     title: "Signup page not found",
   });
 
 /** Shown when an IP exceeds the 10-per-minute signup form submission rate limit. */
-export const rateLimitedSignupPage = () =>
+export const rateLimitedSignupPage = (footer?: PublicPageFooter) =>
   page({
     block: "empty",
     body: h("p", null, "Too many attempts. Please try again in a moment."),
+    footer,
     title: "Slow down a little",
   });
 
 /** Shown when an unexpected server error occurs while loading or submitting. */
-export const failedSignupPage = (action: string) =>
+export const failedSignupPage = (action: string, footer?: PublicPageFooter) =>
   page({
     body: h(
       Fragment,
@@ -217,5 +231,6 @@ export const failedSignupPage = (action: string) =>
         "Try again"
       )
     ),
+    footer,
     title: "This page didn’t load",
   });

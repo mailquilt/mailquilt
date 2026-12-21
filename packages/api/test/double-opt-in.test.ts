@@ -353,6 +353,10 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
           "Confirm your subscription to Weekly dispatch?"
         );
         assert.include(openedHtml, "ada@example.com");
+        assert.notInclude(
+          openedHtml,
+          "You previously stopped all marketing email"
+        );
         assert.strictEqual(
           yield* statusOn(owner, list.id, "ada@example.com"),
           "pending"
@@ -845,6 +849,18 @@ layer(TestApp, { timeout: "2 minutes" })("Double opt-in Lists", (test) => {
         );
 
         assert.strictEqual(optedOutAll.status, 303);
+
+        const beforeConfirm = yield* open(confirmPath);
+
+        assert.strictEqual(beforeConfirm.status, 200);
+        assert.include(
+          beforeConfirm.html,
+          "You previously stopped all marketing email"
+        );
+        assert.include(
+          beforeConfirm.html,
+          "Confirming resumes Double opt-in list only; other lists stay off."
+        );
 
         const confirmedPending = yield* post(confirmPath, "from=page");
 

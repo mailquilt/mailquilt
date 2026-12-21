@@ -388,7 +388,7 @@ export {
   Unsubscribes,
 } from "./unsubscribe.ts";
 
-export type { UnsubscribePage, Unsubscription } from "./unsubscribe.ts";
+export type { UnsubscribePage } from "./unsubscribe.ts";
 
 export {
   preferencesPage,
