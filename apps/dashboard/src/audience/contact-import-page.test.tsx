@@ -1201,4 +1201,691 @@ describe("Contact import page", () => {
       )
     ).toBeTruthy();
   });
+
+  it("defaults opt-out on for Kit imports with unsubscribed rows and 0 lists, marks state as status, and reports opted-out count", async () => {
+    let startPayload: unknown;
+
+    const kitUploadedJob = {
+      ...UPLOADED_CSV_JOB,
+      filename: "kit-subscribers.csv",
+      headers: ["email", "state", "tags"],
+      previewSummary: {
+        ...EMPTY_PREVIEW,
+        detectedTagCount: 1,
+        sampleTags: ["vip"],
+        subscribed: 2,
+        unsubscribed: 1,
+      },
+      sampleRows: [
+        ["priya@example.com", "active", "vip"],
+        ["sam@example.com", "cancelled", ""],
+      ],
+      sourceFiles: [],
+      sourcePlatform: "kit",
+      totalRows: 3,
+    };
+
+    const kitCompletedJob = {
+      ...kitUploadedJob,
+      completedAt: "2026-11-22T09:00:10.000Z",
+      createdCount: 3,
+      listIds: [],
+      mapping: {
+        attributesColumn: null,
+        emailColumn: 0,
+        fields: {},
+        tagsColumn: 2,
+      },
+      optedOutCount: 1,
+      optOutUnsubscribed: true,
+      processedRows: 3,
+      startedAt: "2026-11-22T09:00:02.000Z",
+      status: "completed",
+      taggedCount: 1,
+      unsubscribedCount: 0,
+      updatedCount: 0,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(kitUploadedJob, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async ({ request }) => {
+          startPayload = await request.json();
+
+          return HttpResponse.json(kitCompletedJob);
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(kitCompletedJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Kit\b/u }));
+
+    const csvFile = new File(
+      [
+        "email,state,tags\npriya@example.com,active,vip\nsam@example.com,cancelled,\n",
+      ],
+      "kit-subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByRole("heading", {
+      name: "Kit status & consent mapping",
+    });
+
+    const optOutSwitch = screen.getByRole("switch", {
+      name: "Also mark unsubscribed rows as organization-wide opt-out",
+    });
+
+    expect({
+      hasMatchedCount:
+        screen.queryByText("3 columns matched automatically") !== null,
+      hasNoListsNote:
+        screen.queryByText(/No lists in this organization yet/u) !== null,
+      hasOldHeading:
+        screen.queryByRole("heading", {
+          name: "Target list & pre-mapped columns",
+        }) !== null,
+      hasOldKeepCopy:
+        screen.queryByText(/keep their unsubscribed status/u) !== null,
+      hasOldSubscribeCopy:
+        screen.queryByText(/will subscribe to your selected list/u) !== null,
+      hasOptOutCopy:
+        screen.queryByText(
+          /will be recorded with an organization-wide opt-out so they are never emailed/u
+        ) !== null,
+      hasPreMappedHeading:
+        screen.queryByRole("heading", { name: "Pre-mapped columns" }) !== null,
+      hasStatePicker:
+        screen.queryByRole("button", { name: "Map state" }) !== null,
+      hasStateStatusLabel:
+        screen
+          .getByRole("button", { name: "Map state" })
+          .textContent?.includes("Mapped as status") ?? false,
+      hasWithoutListCopy:
+        screen.queryByText(
+          /will be imported as contacts without subscribing to a list/u
+        ) !== null,
+      optOutChecked: optOutSwitch.getAttribute("aria-checked"),
+    }).toStrictEqual({
+      hasMatchedCount: true,
+      hasNoListsNote: true,
+      hasOldHeading: false,
+      hasOldKeepCopy: false,
+      hasOldSubscribeCopy: false,
+      hasOptOutCopy: true,
+      hasPreMappedHeading: true,
+      hasStatePicker: true,
+      hasStateStatusLabel: true,
+      hasWithoutListCopy: true,
+      optOutChecked: "true",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+
+    expect(startPayload).toStrictEqual({
+      mapping: { emailColumn: 0, fields: {}, tagsColumn: 2 },
+      optOutUnsubscribed: true,
+    });
+    expect(screen.queryByText("1 opted out")).not.toBeNull();
+    expect(screen.queryByText("Consent preserved")).toBeNull();
+  });
+
+  it("warns when unchecking opt-out with 0 lists and does not show Consent preserved when 0 unsubscribes or opt-outs were recorded", async () => {
+    let startPayload: unknown;
+
+    const kitUploadedJob = {
+      ...UPLOADED_CSV_JOB,
+      filename: "kit-subscribers.csv",
+      headers: ["email", "state"],
+      previewSummary: {
+        ...EMPTY_PREVIEW,
+        subscribed: 2,
+        unsubscribed: 1,
+      },
+      sampleRows: [
+        ["priya@example.com", "active"],
+        ["sam@example.com", "cancelled"],
+      ],
+      sourceFiles: [],
+      sourcePlatform: "kit",
+      totalRows: 3,
+    };
+
+    const kitCompletedJob = {
+      ...kitUploadedJob,
+      completedAt: "2026-11-22T09:00:10.000Z",
+      createdCount: 3,
+      listIds: [],
+      mapping: {
+        attributesColumn: null,
+        emailColumn: 0,
+        fields: {},
+        tagsColumn: null,
+      },
+      optedOutCount: 0,
+      optOutUnsubscribed: false,
+      processedRows: 3,
+      startedAt: "2026-11-22T09:00:02.000Z",
+      status: "completed",
+      unsubscribedCount: 0,
+      updatedCount: 0,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(kitUploadedJob, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async ({ request }) => {
+          startPayload = await request.json();
+
+          return HttpResponse.json(kitCompletedJob);
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(kitCompletedJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Kit\b/u }));
+
+    const csvFile = new File(
+      ["email,state\npriya@example.com,active\nsam@example.com,cancelled\n"],
+      "kit-subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByRole("heading", {
+      name: "Kit status & consent mapping",
+    });
+
+    const optOutSwitch = screen.getByRole("switch", {
+      name: "Also mark unsubscribed rows as organization-wide opt-out",
+    });
+
+    fireEvent.click(optOutSwitch);
+
+    expect({
+      hasNotPreserved: screen.queryByText("Not preserved") !== null,
+      hasWarning:
+        screen.queryByText("Unsubscribed rows won’t be recorded") !== null,
+      hasWithoutOptOutCopy:
+        screen.queryByText(
+          /will be imported as contacts without recording an unsubscribe or opt-out/u
+        ) !== null,
+      optOutChecked: optOutSwitch.getAttribute("aria-checked"),
+    }).toStrictEqual({
+      hasNotPreserved: true,
+      hasWarning: true,
+      hasWithoutOptOutCopy: true,
+      optOutChecked: "false",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+
+    expect(startPayload).toStrictEqual({
+      mapping: { emailColumn: 0, fields: {} },
+    });
+    expect({
+      hasConsentPreserved: screen.queryByText("Consent preserved") !== null,
+      hasNotRecorded:
+        screen.queryByText("Not recorded (no list selected)") !== null,
+    }).toStrictEqual({
+      hasConsentPreserved: false,
+      hasNotRecorded: true,
+    });
+  });
+
+  it("warns when clearing selected lists on Mailchimp after unchecking opt-out and reports no new changes accurately", async () => {
+    const mailchimpNoNewChangesJob = {
+      ...COMPLETED_MAILCHIMP_JOB,
+      optedOutCount: 0,
+      optOutUnsubscribed: false,
+      unsubscribedCount: 0,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([FIRST_NAME_FIELD, PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(UPLOADED_MAILCHIMP_JOB, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        () => HttpResponse.json(mailchimpNoNewChangesJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(mailchimpNoNewChangesJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    const zipFile = new File(["PK\u0003\u0004"], "audience-export.zip", {
+      type: "application/zip",
+    });
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [zipFile] },
+    });
+
+    await screen.findByRole("heading", { name: "Detected Mailchimp files" });
+
+    const hasWithoutListBeforeSelect =
+      screen.queryByText(
+        /will be imported as contacts without subscribing to a list/u
+      ) !== null;
+
+    fireEvent.click(await screen.findByText("Weekly Roast"));
+
+    const hasSubscribeAfterSelect =
+      screen.queryByText(/will subscribe to your selected list/u) !== null;
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Also mark unsubscribed rows as organization-wide opt-out",
+      })
+    );
+
+    const hasWarningWithList =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+
+    const hasWarningAfterClear =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
+
+    const hasWithoutOptOutAfterClear =
+      screen.queryByText(
+        /will be imported as contacts without recording an unsubscribe or opt-out/u
+      ) !== null;
+
+    fireEvent.click(screen.getByText("Weekly Roast"));
+
+    const hasWarningAfterReselect =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
+
+    expect({
+      hasSubscribeAfterSelect,
+      hasWarningAfterClear,
+      hasWarningAfterReselect,
+      hasWarningWithList,
+      hasWithoutListBeforeSelect,
+      hasWithoutOptOutAfterClear,
+    }).toStrictEqual({
+      hasSubscribeAfterSelect: true,
+      hasWarningAfterClear: true,
+      hasWarningAfterReselect: false,
+      hasWarningWithList: false,
+      hasWithoutListBeforeSelect: true,
+      hasWithoutOptOutAfterClear: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (15 rows)" })
+    );
+
+    await screen.findByRole("heading", { name: "15 of 15 rows processed" });
+
+    expect({
+      hasConsentPreserved: screen.queryByText("Consent preserved") !== null,
+      hasNoneNewlyRecorded: screen.queryByText("None newly recorded") !== null,
+    }).toStrictEqual({
+      hasConsentPreserved: false,
+      hasNoneNewlyRecorded: true,
+    });
+  });
+
+  it("starts opt-out off on non-Mailchimp imports when lists exist, warns until a list or opt-out is chosen, and keeps status columns mappable", async () => {
+    let startPayload: unknown;
+
+    const kitUploadedJob = {
+      ...UPLOADED_CSV_JOB,
+      filename: "kit-subscribers.csv",
+      headers: ["email", "state"],
+      previewSummary: {
+        ...EMPTY_PREVIEW,
+        subscribed: 2,
+        unsubscribed: 1,
+      },
+      sampleRows: [
+        ["priya@example.com", "active"],
+        ["sam@example.com", "cancelled"],
+      ],
+      sourceFiles: [],
+      sourcePlatform: "kit",
+      totalRows: 3,
+    };
+
+    const kitCompletedJob = {
+      ...kitUploadedJob,
+      completedAt: "2026-11-22T09:00:10.000Z",
+      createdCount: 3,
+      listIds: [NEWS.id],
+      mapping: {
+        attributesColumn: null,
+        emailColumn: 0,
+        fields: {},
+        tagsColumn: null,
+      },
+      optedOutCount: 0,
+      optOutUnsubscribed: false,
+      processedRows: 3,
+      startedAt: "2026-11-22T09:00:02.000Z",
+      status: "completed",
+      unsubscribedCount: 1,
+      updatedCount: 0,
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.post("*/api/organizations/:organizationId/contact-imports", () =>
+        HttpResponse.json(kitUploadedJob, { status: 201 })
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contact-imports/:importId/start",
+        async ({ request }) => {
+          startPayload = await request.json();
+
+          return HttpResponse.json(kitCompletedJob);
+        }
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(kitCompletedJob)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/skipped-rows",
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            rows: [],
+            start: 0,
+            total: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Kit\b/u }));
+
+    const csvFile = new File(
+      ["email,state\npriya@example.com,active\nsam@example.com,cancelled\n"],
+      "kit-subscribers.csv",
+      { type: "text/csv" }
+    );
+
+    fireEvent.change(await screen.findByLabelText("Import file"), {
+      target: { files: [csvFile] },
+    });
+
+    await screen.findByRole("heading", {
+      name: "Kit status & consent mapping",
+    });
+
+    const optOutSwitch = screen.getByRole("switch", {
+      name: "Also mark unsubscribed rows as organization-wide opt-out",
+    });
+
+    const optOutBeforeList = optOutSwitch.getAttribute("aria-checked");
+
+    const hasWarningBeforeList =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
+
+    fireEvent.click(await screen.findByText("Weekly Roast"));
+
+    const optOutAfterList = optOutSwitch.getAttribute("aria-checked");
+
+    const hasWarningAfterList =
+      screen.queryByText("Unsubscribed rows won’t be recorded") !== null;
+
+    const statePicker = screen.getByRole("button", { name: "Map state" });
+    fireEvent.click(statePicker);
+    fireEvent.click(await screen.findByText("Plan (text)"));
+
+    const labelAfterMappingToField = screen.getByRole("button", {
+      name: "Map state",
+    }).textContent;
+
+    fireEvent.click(screen.getByRole("button", { name: "Map state" }));
+    fireEvent.click(await screen.findByText("Mapped as status"));
+
+    const labelAfterReturningToStatus = screen.getByRole("button", {
+      name: "Map state",
+    }).textContent;
+
+    expect({
+      hasWarningAfterList,
+      hasWarningBeforeList,
+      labelAfterMappingToField:
+        labelAfterMappingToField?.includes("Plan (text)") ?? false,
+      labelAfterReturningToStatus:
+        labelAfterReturningToStatus?.includes("Mapped as status") ?? false,
+      optOutAfterList,
+      optOutBeforeList,
+    }).toStrictEqual({
+      hasWarningAfterList: false,
+      hasWarningBeforeList: true,
+      labelAfterMappingToField: true,
+      labelAfterReturningToStatus: true,
+      optOutAfterList: "false",
+      optOutBeforeList: "false",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start import (3 rows)" })
+    );
+
+    await screen.findByRole("heading", { name: "3 of 3 rows processed" });
+
+    expect(startPayload).toStrictEqual({
+      listIds: [NEWS.id],
+      mapping: { emailColumn: 0, fields: {} },
+    });
+  });
+
+  it.each([
+    {
+      filename: "substack.csv",
+      headers: ["email", "email_disabled", "active_subscription"],
+      ignoredHeaders: ["active_subscription"],
+      platform: "substack" as const,
+      sourceFiles: [],
+      statusHeaders: ["email_disabled"],
+    },
+    {
+      filename: "substack-active-only.csv",
+      headers: ["email", "active_subscription"],
+      ignoredHeaders: [],
+      platform: "substack" as const,
+      sourceFiles: [],
+      statusHeaders: ["active_subscription"],
+    },
+    {
+      filename: "sendy.csv",
+      headers: ["email", "unsubscribed", "bounced"],
+      ignoredHeaders: [],
+      platform: "sendy" as const,
+      sourceFiles: [],
+      statusHeaders: ["unsubscribed", "bounced"],
+    },
+    {
+      filename: "mailchimp.csv",
+      headers: ["Email Address", "STATUS"],
+      ignoredHeaders: [],
+      platform: "mailchimp" as const,
+      sourceFiles: [],
+      statusHeaders: ["STATUS"],
+    },
+    {
+      filename: "unsubscribed_members.csv",
+      headers: ["Email Address", "STATUS"],
+      ignoredHeaders: ["STATUS"],
+      platform: "mailchimp" as const,
+      sourceFiles: [],
+      statusHeaders: [],
+    },
+    {
+      filename: "standard.csv",
+      headers: ["email", "status"],
+      ignoredHeaders: ["status"],
+      platform: "csv" as const,
+      sourceFiles: [],
+      statusHeaders: [],
+    },
+  ])(
+    "labels auto-detected $platform status columns ($filename) as Mapped as status instead of Skip column",
+    async ({
+      filename,
+      headers,
+      ignoredHeaders,
+      platform,
+      sourceFiles,
+      statusHeaders,
+    }) => {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get("*/api/organizations/:organizationId/lists", () =>
+          HttpResponse.json([])
+        ),
+        http.get("*/api/organizations/:organizationId/contact-fields", () =>
+          HttpResponse.json([])
+        ),
+        http.post("*/api/organizations/:organizationId/contact-imports", () =>
+          HttpResponse.json(
+            {
+              ...UPLOADED_CSV_JOB,
+              filename,
+              headers,
+              sampleRows: [],
+              sourceFiles,
+              sourcePlatform: platform,
+            },
+            { status: 201 }
+          )
+        )
+      );
+
+      renderWithOrganizations(
+        <ContactImportPage organization={organization} />
+      );
+
+      const file = new File(
+        [`${headers.join(",")}\na@example.com\n`],
+        filename,
+        { type: "text/csv" }
+      );
+
+      fireEvent.change(await screen.findByLabelText("Import file"), {
+        target: { files: [file] },
+      });
+
+      await screen.findByRole("heading", { name: "Pre-mapped columns" });
+
+      expect({
+        ignoredLabels: ignoredHeaders.map((header) =>
+          screen
+            .getByRole("button", { name: `Map ${header}` })
+            .textContent?.includes("Skip column")
+        ),
+        statusLabels: statusHeaders.map((header) =>
+          screen
+            .getByRole("button", { name: `Map ${header}` })
+            .textContent?.includes("Mapped as status")
+        ),
+      }).toStrictEqual({
+        ignoredLabels: ignoredHeaders.map(() => true),
+        statusLabels: statusHeaders.map(() => true),
+      });
+    }
+  );
 });
