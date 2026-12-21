@@ -14,7 +14,9 @@ import type {
   List,
   ListId,
   Organization,
+  Subscription,
   SubscriptionStatus,
+  Tag,
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -31,6 +33,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
   CopyIcon,
   DotsThreeIcon,
+  FileArrowUpIcon,
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
@@ -50,8 +53,10 @@ import {
   useContactPage,
   useList,
   useLists,
+  useTags,
 } from "./audience-api.ts";
 import type { ContactPageResult } from "./audience-api.ts";
+import { BulkTagsDialog } from "./bulk-tags-dialog.tsx";
 import { ContactRowMenu } from "./contact-row-menu.tsx";
 import { copySignupLink, signupPathOf } from "./copy-signup-link.ts";
 import { DataTable } from "./data-table.tsx";
@@ -60,14 +65,17 @@ import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { DeleteListDialog } from "./delete-list-dialog.tsx";
 import { EditContactDialog } from "./edit-contact-dialog.tsx";
 import { EmailSearchInput } from "./email-search-input.tsx";
+import { ExportContactsDialog } from "./export-contacts-dialog.tsx";
 import { formatCount, formatDay } from "./format.ts";
 import type { ListDetailSearch } from "./list-detail-search.ts";
 import { RenameListDialog } from "./rename-list-dialog.tsx";
 import {
+  ContactStatusBadges,
   STATUS_LABELS,
   StatusBlock,
   SubscriptionStatusLabel,
 } from "./subscription-status.tsx";
+import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
 const ALL_STATUSES = "all";
 
@@ -117,6 +125,11 @@ interface ScopedContactRow {
   ) => void;
   readonly handleEdit: (
     contact: Contact,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  readonly handleUnsubscribe: (
+    contact: Contact,
+    subscription: Subscription,
     trigger: HTMLButtonElement | null
   ) => void;
 }
@@ -190,7 +203,10 @@ const SCOPED_COLUMNS = helper.columns([
       );
 
       return subscription === undefined ? null : (
-        <SubscriptionStatusLabel status={subscription.status} />
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <SubscriptionStatusLabel status={subscription.status} />
+          <ContactStatusBadges contact={row.original.contact} />
+        </span>
       );
     },
     header: "Status",
@@ -212,15 +228,32 @@ const SCOPED_COLUMNS = helper.columns([
     id: "joined",
   }),
   helper.display({
-    cell: ({ row }) => (
-      <ContactRowMenu
-        canAddToList={row.original.canAddToList}
-        contact={row.original.contact}
-        onAddToList={row.original.handleAddToList}
-        onDelete={row.original.handleDelete}
-        onEdit={row.original.handleEdit}
-      />
-    ),
+    cell: ({ row }) => {
+      const subscription = row.original.contact.subscriptions.find(
+        (item) => item.listId === row.original.listId
+      );
+
+      const canUnsubscribe =
+        subscription !== undefined &&
+        (subscription.status === "subscribed" ||
+          subscription.status === "pending");
+
+      return (
+        <ContactRowMenu
+          canAddToList={row.original.canAddToList}
+          contact={row.original.contact}
+          onAddToList={row.original.handleAddToList}
+          onDelete={row.original.handleDelete}
+          onEdit={row.original.handleEdit}
+          onUnsubscribe={
+            canUnsubscribe
+              ? (contact, trigger) =>
+                  row.original.handleUnsubscribe(contact, subscription, trigger)
+              : undefined
+          }
+        />
+      );
+    },
     header: () => <span className="sr-only">Actions</span>,
     id: "actions",
   }),
@@ -332,11 +365,17 @@ const ListDetailContactsSection = ({
   onDeleteContact,
   onEditContact,
   onSearch,
+  onTagContacts,
+  onUnsubscribeContact,
+  onUntagContacts,
   page,
   query,
   search,
   shownSearch,
   shownSearchKey,
+  tagButton,
+  tags,
+  untagButton,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
   addToListButton: React.RefObject<HTMLButtonElement | null>;
@@ -351,11 +390,21 @@ const ListDetailContactsSection = ({
   ) => void;
   onEditContact: (contact: Contact, trigger: HTMLButtonElement | null) => void;
   onSearch: (next: ListDetailSearch) => void;
+  onTagContacts: (contactIds: readonly ContactId[]) => void;
+  onUnsubscribeContact: (
+    contact: Contact,
+    subscription: Subscription,
+    trigger: HTMLButtonElement | null
+  ) => void;
+  onUntagContacts: (contactIds: readonly ContactId[]) => void;
   page: Exclude<ContactPageResult, null>;
   query: ReturnType<typeof useContactPage>;
   search: ListDetailSearch;
   shownSearch: ListDetailSearch;
   shownSearchKey: string;
+  tagButton: React.RefObject<HTMLButtonElement | null>;
+  tags: readonly Tag[];
+  untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [selectionFor, setSelectionFor] = useState(shownSearchKey);
@@ -376,6 +425,7 @@ const ListDetailContactsSection = ({
         handleAddToList: onAddRowToList,
         handleDelete: onDeleteContact,
         handleEdit: onEditContact,
+        handleUnsubscribe: onUnsubscribeContact,
       })),
     [
       canAddToList,
@@ -383,6 +433,7 @@ const ListDetailContactsSection = ({
       onAddRowToList,
       onDeleteContact,
       onEditContact,
+      onUnsubscribeContact,
       page.contacts,
     ]
   );
@@ -403,6 +454,11 @@ const ListDetailContactsSection = ({
 
   const totalCount = totalOf(list);
 
+  const emptyDescription =
+    list.signupFormUrl === null
+      ? "Add a contact to this list, or turn on its signup form so people can subscribe themselves."
+      : "Add a contact to this list, or share its signup form link so people can subscribe themselves.";
+
   const completelyEmpty =
     totalCount === 0 && page.total === 0 && !hasActiveFilter(shownSearch);
 
@@ -421,6 +477,13 @@ const ListDetailContactsSection = ({
                 Add contact
               </Button>
               <LinkButton
+                href="/contacts/import"
+                icon={FileArrowUpIcon}
+                variant="secondary"
+              >
+                Import CSV
+              </LinkButton>
+              <LinkButton
                 href={`/lists/${list.id}/signup-form`}
                 variant="secondary"
               >
@@ -430,7 +493,7 @@ const ListDetailContactsSection = ({
               </LinkButton>
             </>
           }
-          description="Add a contact to this list, or turn on its signup form so people can subscribe themselves."
+          description={emptyDescription}
           title={`No one is on ${list.name} yet`}
         />
       </TableRegion>
@@ -510,7 +573,7 @@ const ListDetailContactsSection = ({
             Add contact
           </Button>
         }
-        description="Add a contact to this list, or turn on its signup form so people can subscribe themselves."
+        description={emptyDescription}
         title={`No one is on ${list.name} yet`}
       />
     );
@@ -557,16 +620,37 @@ const ListDetailContactsSection = ({
 
       <SelectionBar
         actions={
-          <button
-            className="mq-selbar-button"
-            data-strong=""
-            disabled={!canAddToList}
-            onClick={() => onAddSelectedToList(selected)}
-            ref={addToListButton}
-            type="button"
-          >
-            Add to list
-          </button>
+          <>
+            <button
+              className="mq-selbar-button"
+              data-strong=""
+              disabled={!canAddToList}
+              onClick={() => onAddSelectedToList(selected)}
+              ref={addToListButton}
+              type="button"
+            >
+              Add to list
+            </button>
+            <button
+              className="mq-selbar-button"
+              data-strong=""
+              disabled={tags.length === 0}
+              onClick={() => onTagContacts(selected)}
+              ref={tagButton}
+              type="button"
+            >
+              Tag
+            </button>
+            <button
+              className="mq-selbar-button"
+              disabled={tags.length === 0}
+              onClick={() => onUntagContacts(selected)}
+              ref={untagButton}
+              type="button"
+            >
+              Untag
+            </button>
+          </>
         }
         count={selected.length}
         label="Selected contacts"
@@ -622,19 +706,25 @@ const ListDetailContactsSection = ({
 
 const ListDetailHeaderActions = ({
   addContactButton,
+  canExport,
   emptyStateOffersAdd,
+  exportDisabled,
   list,
   moreActionsButton,
   onAddContact,
   onDelete,
+  onExport,
   onRename,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
+  canExport: boolean;
   emptyStateOffersAdd: boolean;
+  exportDisabled: boolean;
   list: List;
   moreActionsButton: React.RefObject<HTMLButtonElement | null>;
   onAddContact: () => void;
   onDelete: () => void;
+  onExport: () => void;
   onRename: () => void;
 }) => {
   const toasts = useConfirmationToast();
@@ -642,14 +732,23 @@ const ListDetailHeaderActions = ({
   return (
     <>
       {emptyStateOffersAdd ? null : (
-        <Button
-          icon={PlusIcon}
-          onClick={onAddContact}
-          ref={addContactButton}
-          variant="primary"
-        >
-          Add contact
-        </Button>
+        <>
+          <LinkButton
+            href="/contacts/import"
+            icon={FileArrowUpIcon}
+            variant="secondary"
+          >
+            Import CSV
+          </LinkButton>
+          <Button
+            icon={PlusIcon}
+            onClick={onAddContact}
+            ref={addContactButton}
+            variant="primary"
+          >
+            Add contact
+          </Button>
+        </>
       )}
       <DropdownMenu>
         <DropdownMenu.Trigger
@@ -675,6 +774,11 @@ const ListDetailHeaderActions = ({
               Copy signup link
             </DropdownMenu.Item>
           )}
+          {canExport ? (
+            <DropdownMenu.Item disabled={exportDisabled} onClick={onExport}>
+              Export CSV
+            </DropdownMenu.Item>
+          ) : null}
           <DropdownMenu.Separator />
           <DropdownMenu.Item
             icon={TrashIcon}
@@ -691,6 +795,47 @@ const ListDetailHeaderActions = ({
 
 const EMPTY_LISTS: readonly List[] = [];
 const EMPTY_FIELDS: readonly ContactField[] = [];
+const EMPTY_TAGS: readonly Tag[] = [];
+
+const resolveLiveContact = (
+  editingContact: Contact | undefined,
+  page: Exclude<ContactPageResult, null>
+) =>
+  editingContact === undefined
+    ? undefined
+    : (page.contacts.find((candidate) => candidate.id === editingContact.id) ??
+      editingContact);
+
+interface RetryableQuery {
+  readonly isError: boolean;
+  readonly refetch: () => void;
+}
+
+const retryErroredQueries = (
+  queries: readonly RetryableQuery[],
+  pageQuery: { readonly refetch: () => void }
+) => {
+  for (const query of queries) {
+    if (query.isError) {
+      query.refetch();
+    }
+  }
+
+  pageQuery.refetch();
+};
+
+const listHasAllData = (
+  listQuery: ReturnType<typeof useList>,
+  listsQuery: ReturnType<typeof useLists>,
+  tagsQuery: ReturnType<typeof useTags>,
+  customFieldsQuery: ReturnType<typeof useContactFields>,
+  pageQuery: ReturnType<typeof useContactPage>
+) =>
+  listQuery.data !== undefined &&
+  listsQuery.data !== undefined &&
+  tagsQuery.data !== undefined &&
+  customFieldsQuery.data !== undefined &&
+  pageQuery.data !== undefined;
 
 /**
  * Tabless List detail page: header with Rename/Copy/Delete actions, a compact
@@ -712,6 +857,7 @@ export const ListDetailPage = ({
   const navigate = useNavigate();
   const listQuery = useList(organization.id, listId);
   const listsQuery = useLists(organization.id);
+  const tagsQuery = useTags(organization.id);
   const customFieldsQuery = useContactFields(organization.id);
 
   const contactsSearch = useMemo(
@@ -723,7 +869,11 @@ export const ListDetailPage = ({
 
   const addingContact = useDialog();
   const addingToList = useDialog();
+  const tagging = useDialog();
+  const untagging = useDialog();
+  const exporting = useDialog();
   const editingContactDialog = useDialog();
+  const unsubscribingDialog = useDialog();
   const deletingContactDialog = useDialog();
   const renamingList = useDialog();
   const deletingList = useDialog();
@@ -731,15 +881,27 @@ export const ListDetailPage = ({
   const { setOpen: setAddingToListOpen } = addingToList;
   const { setOpen: setDeletingContactOpen } = deletingContactDialog;
   const { setOpen: setEditingOpen } = editingContactDialog;
+  const { setOpen: setUnsubscribingOpen } = unsubscribingDialog;
 
   const [addToListIds, setAddToListIds] = useState<readonly ContactId[]>([]);
+  const [bulkTagIds, setBulkTagIds] = useState<readonly ContactId[]>([]);
+  const [bulkUntagIds, setBulkUntagIds] = useState<readonly ContactId[]>([]);
   const [editingContact, setEditingContact] = useState<Contact | undefined>();
+
+  const [unsubscribingTarget, setUnsubscribingTarget] = useState<
+    | { readonly contact: Contact; readonly subscription: Subscription }
+    | undefined
+  >();
+
   const [deletingContact, setDeletingContact] = useState<Contact | undefined>();
 
   const addContactButton = useRef<HTMLButtonElement>(null);
   const addToListButton = useRef<HTMLButtonElement>(null);
+  const tagButton = useRef<HTMLButtonElement>(null);
+  const untagButton = useRef<HTMLButtonElement>(null);
   const addToListFinalFocusRef = useRef<HTMLElement | null>(null);
   const editTriggerRef = useRef<HTMLElement | null>(null);
+  const unsubscribeTriggerRef = useRef<HTMLElement | null>(null);
   const deleteContactTriggerRef = useRef<HTMLElement | null>(null);
   const moreActionsButton = useRef<HTMLButtonElement>(null);
 
@@ -753,6 +915,8 @@ export const ListDetailPage = ({
   ) {
     setShownSearch(search);
     addingToList.setOpen(false);
+    tagging.setOpen(false);
+    untagging.setOpen(false);
   }
 
   const startAddingSelectedToList = useCallback(
@@ -773,6 +937,16 @@ export const ListDetailPage = ({
     [setAddingToListOpen]
   );
 
+  const startTagging = (contactIds: readonly ContactId[]) => {
+    setBulkTagIds(contactIds);
+    tagging.setOpen(true);
+  };
+
+  const startUntagging = (contactIds: readonly ContactId[]) => {
+    setBulkUntagIds(contactIds);
+    untagging.setOpen(true);
+  };
+
   const startEditingContact = useCallback(
     (contact: Contact, trigger: HTMLButtonElement | null) => {
       editTriggerRef.current = trigger;
@@ -780,6 +954,19 @@ export const ListDetailPage = ({
       setEditingOpen(true);
     },
     [setEditingOpen]
+  );
+
+  const startUnsubscribingContact = useCallback(
+    (
+      contact: Contact,
+      subscription: Subscription,
+      trigger: HTMLButtonElement | null
+    ) => {
+      unsubscribeTriggerRef.current = trigger;
+      setUnsubscribingTarget({ contact, subscription });
+      setUnsubscribingOpen(true);
+    },
+    [setUnsubscribingOpen]
   );
 
   const startDeletingContact = useCallback(
@@ -794,6 +981,7 @@ export const ListDetailPage = ({
   const queries = [
     listQuery,
     listsQuery,
+    tagsQuery,
     customFieldsQuery,
     pageQuery,
   ] as const;
@@ -825,9 +1013,14 @@ export const ListDetailPage = ({
 
   if (
     failed ||
+    !listHasAllData(
+      listQuery,
+      listsQuery,
+      tagsQuery,
+      customFieldsQuery,
+      pageQuery
+    ) ||
     listQuery.data === undefined ||
-    listsQuery.data === undefined ||
-    customFieldsQuery.data === undefined ||
     pageQuery.data === undefined
   ) {
     return (
@@ -836,26 +1029,41 @@ export const ListDetailPage = ({
           <h1 className="sr-only">List</h1>
           <LoadFailed
             onRetry={() => {
-              if (listQuery.isError) {
-                listQuery.refetch();
-              }
-
-              if (listsQuery.isError) {
-                listsQuery.refetch();
-              }
-
-              if (customFieldsQuery.isError) {
-                customFieldsQuery.refetch();
-              }
-
-              pageQuery.refetch();
+              retryErroredQueries(
+                [
+                  {
+                    isError: listQuery.isError,
+                    refetch: () => {
+                      listQuery.refetch();
+                    },
+                  },
+                  {
+                    isError: listsQuery.isError,
+                    refetch: () => {
+                      listsQuery.refetch();
+                    },
+                  },
+                  {
+                    isError: tagsQuery.isError,
+                    refetch: () => {
+                      tagsQuery.refetch();
+                    },
+                  },
+                  {
+                    isError: customFieldsQuery.isError,
+                    refetch: () => {
+                      customFieldsQuery.refetch();
+                    },
+                  },
+                ],
+                {
+                  refetch: () => {
+                    pageQuery.refetch();
+                  },
+                }
+              );
             }}
-            retrying={
-              listQuery.isFetching ||
-              listsQuery.isFetching ||
-              customFieldsQuery.isFetching ||
-              pageQuery.isFetching
-            }
+            retrying={queries.some((query) => query.isFetching)}
             title="This list didn’t load"
           />
         </div>
@@ -865,9 +1073,12 @@ export const ListDetailPage = ({
 
   const list = listQuery.data;
   const loadedLists = listsQuery.data ?? EMPTY_LISTS;
+  const loadedTags = tagsQuery.data ?? EMPTY_TAGS;
   const loadedCustomFields = customFieldsQuery.data ?? EMPTY_FIELDS;
   const loadedPage = pageQuery.data;
   const totalCount = totalOf(list);
+  const shownExportSearch = { ...shownSearch, listId: list.id };
+  const liveEditingContact = resolveLiveContact(editingContact, loadedPage);
 
   const emptyStateOffersAdd =
     totalCount === 0 && loadedPage.total === 0 && !hasActiveFilter(shownSearch);
@@ -878,11 +1089,18 @@ export const ListDetailPage = ({
         actions={
           <ListDetailHeaderActions
             addContactButton={addContactButton}
+            canExport={loadedPage.total > 0}
             emptyStateOffersAdd={emptyStateOffersAdd}
+            exportDisabled={pageQuery.isPlaceholderData}
             list={list}
             moreActionsButton={moreActionsButton}
             onAddContact={() => addingContact.setOpen(true)}
             onDelete={() => deletingList.setOpen(true)}
+            onExport={() => {
+              if (!pageQuery.isPlaceholderData) {
+                exporting.setOpen(true);
+              }
+            }}
             onRename={() => renamingList.setOpen(true)}
           />
         }
@@ -906,11 +1124,17 @@ export const ListDetailPage = ({
         onDeleteContact={startDeletingContact}
         onEditContact={startEditingContact}
         onSearch={onSearch}
+        onTagContacts={startTagging}
+        onUnsubscribeContact={startUnsubscribingContact}
+        onUntagContacts={startUntagging}
         page={loadedPage}
         query={pageQuery}
         search={search}
         shownSearch={shownSearch}
         shownSearchKey={JSON.stringify(shownSearch)}
+        tagButton={tagButton}
+        tags={loadedTags}
+        untagButton={untagButton}
       />
 
       <AddContactDialog
@@ -939,8 +1163,52 @@ export const ListDetailPage = ({
         organization={organization}
       />
 
+      <BulkTagsDialog
+        contactIds={bulkTagIds}
+        finalFocus={tagButton}
+        key={tagging.key}
+        mode="attach"
+        onExited={() => {
+          tagging.handleExited();
+          setBulkTagIds([]);
+        }}
+        onOpenChange={tagging.handleOpenChange}
+        open={tagging.open}
+        organization={organization}
+        tags={loadedTags}
+      />
+
+      <BulkTagsDialog
+        contactIds={bulkUntagIds}
+        finalFocus={untagButton}
+        key={untagging.key}
+        mode="detach"
+        onExited={() => {
+          untagging.handleExited();
+          setBulkUntagIds([]);
+        }}
+        onOpenChange={untagging.handleOpenChange}
+        open={untagging.open}
+        organization={organization}
+        tags={loadedTags}
+      />
+
+      <ExportContactsDialog
+        count={loadedPage.total}
+        customFields={loadedCustomFields}
+        finalFocus={moreActionsButton}
+        key={exporting.key}
+        list={list}
+        onExited={exporting.handleExited}
+        onOpenChange={exporting.handleOpenChange}
+        open={exporting.open}
+        organization={organization}
+        search={shownExportSearch}
+        stale={pageQuery.isPlaceholderData}
+      />
+
       <EditContactDialog
-        contact={editingContact}
+        contact={liveEditingContact}
         customFields={loadedCustomFields}
         finalFocus={editTriggerRef}
         key={editingContactDialog.key}
@@ -951,7 +1219,24 @@ export const ListDetailPage = ({
         onOpenChange={editingContactDialog.handleOpenChange}
         open={editingContactDialog.open}
         organization={organization}
+        tags={loadedTags}
       />
+
+      {unsubscribingTarget === undefined ? null : (
+        <UnsubscribeContactDialog
+          contact={unsubscribingTarget.contact}
+          finalFocus={unsubscribeTriggerRef}
+          key={unsubscribingDialog.key}
+          onExited={() => {
+            unsubscribingDialog.handleExited();
+            setUnsubscribingTarget(undefined);
+          }}
+          onOpenChange={unsubscribingDialog.handleOpenChange}
+          open={unsubscribingDialog.open}
+          organization={organization}
+          subscription={unsubscribingTarget.subscription}
+        />
+      )}
 
       <DeleteContactDialog
         contact={deletingContact}

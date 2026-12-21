@@ -1,8 +1,10 @@
 import {
   ContactEmail,
+  ContactSearch,
   MAX_SUPPRESSIONS_ADDED_AT_ONCE,
   SuppressionIdSchema,
   SuppressionPage,
+  SuppressionReasonSchema,
   SuppressionsAdded,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -17,9 +19,14 @@ import {
   SuppressionNotFoundError,
   SuppressionNotRemovableError,
 } from "./errors.ts";
-import { cursorPageQuery, organizationParams } from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
 
-const SuppressionQuery = cursorPageQuery(SuppressionIdSchema);
+const SuppressionQuery = Schema.Struct({
+  after: Schema.optionalKey(SuppressionIdSchema),
+  before: Schema.optionalKey(SuppressionIdSchema),
+  reason: Schema.optionalKey(SuppressionReasonSchema),
+  search: Schema.optionalKey(ContactSearch),
+}).check(singleCursorFilter);
 
 /**
  * An Organization's Suppressions. `add` Suppresses addresses by hand, up to

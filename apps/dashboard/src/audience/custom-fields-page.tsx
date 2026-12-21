@@ -1,6 +1,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
 import { Badge, Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import {
+  collectSegmentReferences,
   ContactFieldKey,
   ContactFieldName,
   ContactFieldTypeSchema,
@@ -40,10 +41,12 @@ import {
   useContactFields,
   useCreateContactField,
   useDeleteContactField,
+  useSegments,
   useUpdateContactField,
 } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
+import { SegmentImpactNotice } from "./segment-impact-notice.tsx";
 
 const DESKTOP = "(min-width: 640px)";
 const DESKTOP_ROW_HEIGHT = 48;
@@ -439,6 +442,7 @@ const DeleteFieldDialog = ({
   onOpenChange,
   open,
   organization,
+  segmentsQuery,
 }: {
   field: ContactField | undefined;
   finalFocus: React.RefObject<HTMLElement | null>;
@@ -447,6 +451,7 @@ const DeleteFieldDialog = ({
   onOpenChange: (open: boolean) => void;
   open: boolean;
   organization: Organization;
+  segmentsQuery: ReturnType<typeof useSegments>;
 }) => {
   const remove = useDeleteContactField(organization.id);
   const toasts = useConfirmationToast();
@@ -472,6 +477,7 @@ const DeleteFieldDialog = ({
       }
     >
       <form
+        className="flex flex-col gap-3"
         id={formId}
         noValidate
         onSubmit={(event) => {
@@ -490,6 +496,17 @@ const DeleteFieldDialog = ({
           });
         }}
       >
+        {target === undefined ? null : (
+          <SegmentImpactNotice
+            itemNoun="field"
+            matches={(segment) =>
+              collectSegmentReferences(segment.definition).fieldKeys.includes(
+                target.key
+              )
+            }
+            segmentsQuery={segmentsQuery}
+          />
+        )}
         {remove.isError ? (
           <Banner
             role="alert"
@@ -658,6 +675,7 @@ export const CustomFieldsPage = ({
   organization: Organization;
 }) => {
   const fieldsQuery = useContactFields(organization.id);
+  const segmentsQuery = useSegments(organization.id);
   const adding = useDialog();
   const editing = useDialog();
   const deleting = useDialog();
@@ -883,6 +901,7 @@ export const CustomFieldsPage = ({
         onOpenChange={deleting.handleOpenChange}
         open={deleting.open}
         organization={organization}
+        segmentsQuery={segmentsQuery}
       />
     </PageFrame>
   );

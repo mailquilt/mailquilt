@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1621,6 +1622,61 @@ describe("contacts page", () => {
 
     await waitFor(() => {
       expect(addedListId).toBe(twoHundredLists[191]?.id);
+    });
+  });
+
+  it("shows Opted out, Suppressed, and Flagged indicators on all-contacts and list-filtered rows", async () => {
+    const blocked = {
+      ...ADA,
+      addressFlags: ["disposable"],
+      optedOutAt: "2026-11-21T10:00:00.000Z",
+      suppression: {
+        createdAt: "2026-11-21T11:00:00.000Z",
+        id: "sup_01h455vb4pex5vsknk084sn02q",
+        reason: "hard-bounce",
+      },
+    };
+
+    server.use(...audience({ contacts: page([blocked, ALAN]) }));
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const allRow = await screen.findByRole("row", { name: /ada@/u });
+
+    expect({
+      flagged: within(allRow).queryByText("Flagged") !== null,
+      optedOut: within(allRow).queryByText("Opted out") !== null,
+      suppressed: within(allRow).queryByText("Suppressed") !== null,
+    }).toStrictEqual({ flagged: true, optedOut: true, suppressed: true });
+
+    cleanup();
+
+    renderWithOrganizations(
+      <ContactsPage
+        onSearch={vi.fn<(next: ContactSearch) => void>()}
+        organization={organization}
+        search={{ listId: ListIdSchema.make(NEWS.id) }}
+      />
+    );
+
+    const listRow = await screen.findByRole("row", { name: /ada@/u });
+
+    expect({
+      flagged: within(listRow).queryByText("Flagged") !== null,
+      optedOut: within(listRow).queryByText("Opted out") !== null,
+      subscribed: within(listRow).queryByText("Subscribed") !== null,
+      suppressed: within(listRow).queryByText("Suppressed") !== null,
+    }).toStrictEqual({
+      flagged: true,
+      optedOut: true,
+      subscribed: true,
+      suppressed: true,
     });
   });
 });

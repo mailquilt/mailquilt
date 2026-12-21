@@ -399,7 +399,7 @@ describe("Contact detail page", () => {
       hasSuppressionBanner: true,
       liftButton: null,
       suppressionLabel: "Hard bounce",
-      suppressionsHref: "/suppressions",
+      suppressionsHref: `/suppressions?search=${encodeURIComponent(BLOCKED_CONTACT.email)}`,
     });
   });
 
@@ -582,6 +582,31 @@ describe("Contact detail page", () => {
     await waitFor(() => {
       expect(receivedBody).toStrictEqual({ fields: { city: "Seattle" } });
     });
+  });
+
+  it("preserves unsaved custom field edits when switching between Custom fields and Overview tabs", async () => {
+    setupHandlers();
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const cityInput = await screen.findByLabelText("City");
+
+    fireEvent.change(cityInput, { target: { value: "Seattle" } });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    await screen.findByText("Lifetime engagement");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
+
+    const restoredInput = await screen.findByLabelText("City");
+
+    expect(
+      restoredInput instanceof HTMLInputElement ? restoredInput.value : ""
+    ).toBe("Seattle");
   });
 
   it("deletes a contact via a destructive dialog explaining suppression preservation and navigates back to /contacts", async () => {

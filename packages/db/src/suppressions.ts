@@ -1,5 +1,9 @@
 import { currentOrganizationId, Suppressions } from "@repo/core";
-import type { OrganizationId, SuppressionId } from "@repo/domain";
+import type {
+  OrganizationId,
+  SuppressionId,
+  SuppressionReason,
+} from "@repo/domain";
 import {
   newSuppressionId,
   SuppressionNotFound,
@@ -7,7 +11,7 @@ import {
   SuppressionPage,
   SuppressionsAdded,
 } from "@repo/domain";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
@@ -25,6 +29,24 @@ const suppressionColumns = {
   id: suppressions.id,
   reason: suppressions.reason,
 };
+
+const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
+
+const escapeLikePattern = (value: string) =>
+  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
+
+const searchPredicate = (search: string | undefined) => {
+  if (search === undefined) {
+    return;
+  }
+
+  const pattern = `%${escapeLikePattern(search)}%`;
+
+  return sql`lower(${suppressions.email}) like lower(${pattern}) escape '\\'`;
+};
+
+const reasonPredicate = (reason: SuppressionReason | undefined) =>
+  reason === undefined ? undefined : eq(suppressions.reason, reason);
 
 const inOrganization = (organization: OrganizationId, id: SuppressionId) =>
   and(eq(suppressions.organizationId, organization), eq(suppressions.id, id));
@@ -92,6 +114,10 @@ export const SuppressionsLive = Layer.effect(
                 const { items, ...page } = yield* newestFirstPage(db, {
                   cursor: filter,
                   id: suppressions.id,
+                  matching: and(
+                    searchPredicate(filter.search),
+                    reasonPredicate(filter.reason)
+                  ),
                   scope: eq(suppressions.organizationId, organization),
                   rows: (where, order, limit) =>
                     db

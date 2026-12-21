@@ -19,22 +19,36 @@ import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
-import { TableRegion } from "../layout/table-region.tsx";
+import { TableRegion, Toolbar } from "../layout/table-region.tsx";
 import { useSuppressionPage } from "./audience-api.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
+import { EmailSearchInput } from "./email-search-input.tsx";
 import { formatCount, formatDay } from "./format.ts";
 import { ImportSuppressionsDialog } from "./import-suppressions-dialog.tsx";
+import { LabeledSelect } from "./labeled-select.tsx";
 import { RemoveSuppressionDialog } from "./remove-suppression-dialog.tsx";
+import { SUPPRESSION_REASON_LABELS } from "./subscription-status.tsx";
 import { SuppressAddressesDialog } from "./suppress-addresses-dialog.tsx";
 import type { SuppressionSearch } from "./suppression-search.ts";
 
-const REASON_LABELS: Record<SuppressionReason, string> = {
-  complaint: "Spam complaint",
-  "hard-bounce": "Hard bounce",
-  manual: "Added by hand",
-  "soft-bounce": "Soft bounces",
-  unsubscribed: "Unsubscribed",
+const ALL_REASONS = "all";
+
+const REASONS: readonly SuppressionReason[] = [
+  "hard-bounce",
+  "soft-bounce",
+  "complaint",
+  "unsubscribed",
+  "manual",
+];
+
+const hasActiveFilter = (search: SuppressionSearch) =>
+  search.search !== undefined || search.reason !== undefined;
+
+const withoutCursors = (search: SuppressionSearch) => {
+  const { after: _a, before: _b, ...rest } = search;
+
+  return rest satisfies SuppressionSearch;
 };
 
 const REASON_FILLS: Record<SuppressionReason, string> = {
@@ -58,7 +72,7 @@ const ReasonLabel = ({
       className={`inline-block size-3 shrink-0 rounded-quilt ${REASON_FILLS[reason]}`}
     />
     <span>
-      {REASON_LABELS[reason]}
+      {SUPPRESSION_REASON_LABELS[reason]}
       {day === undefined ? null : (
         <span className="text-kumo-subtle"> on {day}</span>
       )}
@@ -220,6 +234,17 @@ export const SuppressionsPage = ({
     readonly email: string;
   }>();
 
+  const [shownSearch, setShownSearch] = useState(search);
+  const searchKey = JSON.stringify(search);
+
+  if (
+    page.data !== undefined &&
+    !page.isPlaceholderData &&
+    JSON.stringify(shownSearch) !== searchKey
+  ) {
+    setShownSearch(search);
+  }
+
   useEffect(() => {
     const element = removedAnnouncementRef.current;
 
@@ -273,6 +298,57 @@ export const SuppressionsPage = ({
 
   const failed = failedWithoutRealData(page);
   const total = failed ? 0 : (page.data?.total ?? 0);
+  const filtered = hasActiveFilter(shownSearch);
+  const completelyEmpty = !failed && total === 0 && !filtered;
+
+  const toolbar = (
+    <Toolbar>
+      <EmailSearchInput
+        ariaLabel="Search suppressions"
+        onApply={(emailQuery) => {
+          const base = withoutCursors(search);
+
+          if (emailQuery === undefined) {
+            const { search: _removed, ...rest } = base;
+            onSearch(rest);
+          } else {
+            onSearch({ ...base, search: emailQuery });
+          }
+        }}
+        value={search.search}
+      />
+      <LabeledSelect
+        aria-label="Reason"
+        className="max-sm:w-full sm:min-w-48"
+        onValueChange={(value) => {
+          const { reason: _removed, ...rest } = withoutCursors(search);
+          const nextReason = REASONS.find((reason) => reason === value);
+
+          onSearch(
+            nextReason === undefined ? rest : { ...rest, reason: nextReason }
+          );
+        }}
+        renderValue={() => (
+          <span>
+            <span className="text-kumo-subtle">Reason </span>
+            {search.reason === undefined
+              ? "All"
+              : SUPPRESSION_REASON_LABELS[search.reason]}
+          </span>
+        )}
+        value={search.reason ?? ALL_REASONS}
+      >
+        <LabeledSelect.Option value={ALL_REASONS}>
+          All reasons
+        </LabeledSelect.Option>
+        {REASONS.map((reason) => (
+          <LabeledSelect.Option key={reason} value={reason}>
+            <ReasonLabel reason={reason} />
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+    </Toolbar>
+  );
 
   const body = () => {
     if (failed || page.data === undefined) {
@@ -288,6 +364,29 @@ export const SuppressionsPage = ({
     }
 
     if (total === 0) {
+      if (filtered) {
+        return (
+          <>
+            {toolbar}
+            <TableRegion
+              bordered
+              busy={page.isPlaceholderData}
+              label="Suppressions"
+            >
+              <EmptyState
+                actions={
+                  <Button onClick={() => onSearch({})} variant="secondary">
+                    Clear filters
+                  </Button>
+                }
+                description="No suppressed addresses match your current search or reason filter."
+                title="No matching suppressions"
+              />
+            </TableRegion>
+          </>
+        );
+      }
+
       return (
         <TableRegion bordered label="Suppressions">
           <EmptyState
@@ -307,39 +406,47 @@ export const SuppressionsPage = ({
     const shown = page.data;
 
     return (
-      <TableRegion
-        bordered
-        busy={page.isPlaceholderData}
-        footer={
-          <CursorPager
-            label="Pages of suppressions"
-            loading={page.isPlaceholderData}
-            next={shown.next}
-            onPage={onSearch}
-            previous={shown.previous}
-            shown={shown.suppressions.length}
-            start={shown.start}
-            total={shown.total}
+      <>
+        {toolbar}
+        <TableRegion
+          bordered
+          busy={page.isPlaceholderData}
+          footer={
+            <CursorPager
+              label="Pages of suppressions"
+              loading={page.isPlaceholderData}
+              next={shown.next}
+              onPage={(cursor) =>
+                onSearch({
+                  ...withoutCursors(search),
+                  ...cursor,
+                })
+              }
+              previous={shown.previous}
+              shown={shown.suppressions.length}
+              start={shown.start}
+              total={shown.total}
+            />
+          }
+          label="Suppressions"
+        >
+          <SuppressionsTable
+            rows={shown.suppressions.map((suppression) => ({
+              onRemoved,
+              organization,
+              removedFocus: removedAnnouncementRef,
+              suppression,
+            }))}
           />
-        }
-        label="Suppressions"
-      >
-        <SuppressionsTable
-          rows={shown.suppressions.map((suppression) => ({
-            onRemoved,
-            organization,
-            removedFocus: removedAnnouncementRef,
-            suppression,
-          }))}
-        />
-      </TableRegion>
+        </TableRegion>
+      </>
     );
   };
 
   return (
     <TablePage
       actions={
-        total === 0 ? undefined : (
+        completelyEmpty ? undefined : (
           <div className="flex flex-wrap-reverse gap-2 *:whitespace-nowrap max-sm:*:grow max-sm:*:justify-center">
             {importCsv}
             {suppress}

@@ -929,6 +929,8 @@ export { SuppressionPage } from "./suppression-page.ts";
 
 export { Suppression } from "./suppression.ts";
 
+export { SuppressionReasonSchema } from "./suppression-reason.ts";
+
 export type { SuppressionReason } from "./suppression-reason.ts";
 
 export {

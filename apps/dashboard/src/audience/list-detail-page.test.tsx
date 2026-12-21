@@ -123,6 +123,9 @@ const renderDetail = ({
     http.get("*/api/organizations/:organizationId/lists", () =>
       HttpResponse.json([list, OTHER_LIST])
     ),
+    http.get("*/api/organizations/:organizationId/tags", () =>
+      HttpResponse.json([])
+    ),
     http.get("*/api/organizations/:organizationId/contact-fields", () =>
       HttpResponse.json([])
     ),
@@ -202,6 +205,7 @@ describe("list detail page", () => {
       "View contact",
       "Edit contact",
       "Add to list",
+      "Unsubscribe from list",
       "Delete contact",
     ]);
     expect(
@@ -222,6 +226,9 @@ describe("list detail page", () => {
       ),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([WEEKLY_LIST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
@@ -311,6 +318,9 @@ describe("list detail page", () => {
       ),
       http.get("*/api/organizations/:organizationId/lists", () =>
         HttpResponse.json([currentList])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
       ),
       http.get("*/api/organizations/:organizationId/contact-fields", () =>
         HttpResponse.json([])
@@ -435,5 +445,302 @@ describe("list detail page", () => {
     );
 
     expect(invalid).toStrictEqual({});
+  });
+
+  it("loads organization tags in EditContactDialog and reflects live updates while open", async () => {
+    const vipTag = {
+      contactCount: 1,
+      createdAt: "2026-11-12T09:00:00.000Z",
+      id: "tag_01h455vb4pex5vsknk084sn02q",
+      name: "VIP customer",
+    };
+
+    let currentTags: { readonly id: string; readonly name: string }[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(WEEKLY_LIST)
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([WEEKLY_LIST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([vipTag])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([{ ...ADA, tags: currentTags }]))
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/tags/:tagId",
+        () => {
+          currentTags = [{ id: vipTag.id, name: vipTag.name }];
+
+          return HttpResponse.json({ ...ADA, tags: currentTags });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ListDetailPage
+        listId={LIST_ID}
+        onSearch={vi.fn<(next: ListDetailSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More for ada@example.com" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit contact" })
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit contact" });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add tag" }));
+
+    expect(
+      screen.queryByText("No tags yet. Type a name to create one.")
+    ).toBeNull();
+
+    fireEvent.click(
+      await screen.findByRole("option", { name: /VIP customer/u })
+    );
+
+    await expect(
+      within(dialog).findByRole("button", { name: "Remove VIP customer tag" })
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows Opted out, Suppressed, and Flagged indicators, unsubscribes subscribed or pending rows only, supports Import CSV, Export CSV, and bulk Tag/Untag, and adapts live empty copy", async () => {
+    const vipTag = {
+      contactCount: 1,
+      createdAt: "2026-11-12T09:00:00.000Z",
+      id: "tag_01h455vb4pex5vsknk084sn02q",
+      name: "VIP customer",
+    };
+
+    const blockedContact = {
+      ...ADA,
+      addressFlags: ["role"],
+      email: "alex@example.com",
+      id: "cnt_01h455vb4pex5vsknk084sn02p",
+      optedOutAt: "2026-11-21T10:00:00.000Z",
+      suppression: {
+        createdAt: "2026-11-21T11:00:00.000Z",
+        id: "sup_01h455vb4pex5vsknk084sn02q",
+        reason: "hard-bounce",
+      },
+    };
+
+    const unsubscribedContact = {
+      ...ADA,
+      email: "grace@example.com",
+      id: "cnt_01h455vb4pex5vsknk084sn02n",
+      subscriptions: [
+        {
+          ...ADA.subscriptions[0],
+          status: "unsubscribed",
+        },
+      ],
+    };
+
+    let unsubscribedListId = "";
+    let attachPayload: unknown;
+    let detachPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(WEEKLY_LIST)
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([WEEKLY_LIST, OTHER_LIST])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([vipTag])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json(page([blockedContact, unsubscribedContact]))
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/:contactId/subscriptions/:listId/unsubscribe",
+        ({ params }) => {
+          unsubscribedListId = `${params.listId}`;
+
+          return HttpResponse.json({
+            ...blockedContact,
+            subscriptions: [
+              {
+                ...blockedContact.subscriptions[0],
+                status: "unsubscribed",
+              },
+            ],
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/attach",
+        async ({ request }) => {
+          attachPayload = await request.json();
+
+          return HttpResponse.json({ alreadyAttached: 0, attached: 1 });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/detach",
+        async ({ request }) => {
+          detachPayload = await request.json();
+
+          return HttpResponse.json({ detached: 1, notAttached: 0 });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <ListDetailPage
+        listId={LIST_ID}
+        onSearch={vi.fn<(next: ListDetailSearch) => void>()}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const blockedRow = await screen.findByRole("row", { name: /alex@/u });
+
+    expect({
+      flagged: within(blockedRow).queryByText("Flagged") !== null,
+      importHref: screen
+        .getByRole("link", { name: "Import CSV" })
+        .getAttribute("href"),
+      optedOut: within(blockedRow).queryByText("Opted out") !== null,
+      subscribed: within(blockedRow).queryByText("Subscribed") !== null,
+      suppressed: within(blockedRow).queryByText("Suppressed") !== null,
+    }).toStrictEqual({
+      flagged: true,
+      importHref: "/contacts/import",
+      optedOut: true,
+      subscribed: true,
+      suppressed: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "More list actions" }));
+    await expect(
+      screen.findByRole("menuitem", { name: "Export CSV" })
+    ).resolves.toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export CSV" }));
+
+    const exportDialog = await screen.findByRole("dialog", {
+      name: "Export contacts to CSV",
+    });
+
+    const exportContainsList =
+      exportDialog.textContent?.includes("List: Weekly roast notes") ?? false;
+
+    fireEvent.click(
+      within(exportDialog).getByRole("button", { name: "Cancel" })
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Export contacts to CSV" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for grace@example.com" })
+    );
+    await screen.findByRole("menuitem", { name: "Delete contact" });
+
+    const unsubItemOnUnsubscribed = screen.queryByRole("menuitem", {
+      name: "Unsubscribe from list",
+    });
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More for alex@example.com" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Unsubscribe from list" })
+    );
+
+    const unsubDialog = await screen.findByRole("dialog", {
+      name: "Unsubscribe from Weekly roast notes?",
+    });
+
+    fireEvent.click(
+      within(unsubDialog).getByRole("button", { name: "Unsubscribe" })
+    );
+    await waitFor(() => {
+      expect(unsubscribedListId).toBe(LIST_ID);
+    });
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select alex@example.com" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tag" }));
+
+    const tagDialog = await screen.findByRole("dialog", {
+      name: "Tag 1 contact",
+    });
+
+    fireEvent.click(
+      within(tagDialog).getByRole("option", { name: /VIP customer/u })
+    );
+    fireEvent.submit(tagDialog.querySelector("form") ?? document.body);
+    await waitFor(() => {
+      expect(attachPayload).toStrictEqual({
+        contactIds: [blockedContact.id],
+        tagIds: [vipTag.id],
+      });
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Untag" }));
+
+    const untagDialog = await screen.findByRole("dialog", {
+      name: "Untag 1 contact",
+    });
+
+    fireEvent.click(
+      within(untagDialog).getByRole("option", { name: /VIP customer/u })
+    );
+    fireEvent.submit(untagDialog.querySelector("form") ?? document.body);
+    await waitFor(() => {
+      expect(detachPayload).toStrictEqual({
+        contactIds: [blockedContact.id],
+        tagIds: [vipTag.id],
+      });
+    });
+
+    expect({ exportContainsList, unsubItemOnUnsubscribed }).toStrictEqual({
+      exportContainsList: true,
+      unsubItemOnUnsubscribed: null,
+    });
+  });
+
+  it("adapts empty-state copy when the signup form is already live", async () => {
+    renderDetail({
+      contacts: page([]),
+      list: {
+        ...EMPTY_LIST,
+        signupFormUrl: WEEKLY_LIST.signupFormUrl,
+      },
+    });
+
+    await expect(
+      screen.findByText("No one is on Weekly roast notes yet")
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(/turn on its signup form/iu)).toBeNull();
+    expect(screen.getByText(/share its signup form link/iu)).toBeTruthy();
   });
 });
