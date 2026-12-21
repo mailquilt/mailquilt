@@ -1075,4 +1075,155 @@ describe("providers page", () => {
       `/providers/${sendgrid.id}/bounces`
     );
   });
+
+  it("shows webhook health for Mailgun, Postmark, and SendGrid rows and links unconfigured webhooks to bounces setup", async () => {
+    const mailgunUnconfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "eu",
+        webhookConfigured: false,
+      },
+      name: "Mailgun Unconfigured",
+      provider: "mailgun",
+    };
+
+    const postmarkConfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Postmark Configured",
+      postmark: {
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      },
+      provider: "postmark",
+    };
+
+    const sendgridUnconfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@sg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02y",
+      name: "SendGrid Unconfigured",
+      provider: "sendgrid",
+      sendgrid: {
+        webhookConfigured: false,
+        webhookId: null,
+      },
+    };
+
+    withConnections([
+      mailgunUnconfigured,
+      postmarkConfigured,
+      sendgridUnconfigured,
+      SES,
+    ]);
+    renderPage();
+
+    const mailgunRow = await screen.findByRole("row", {
+      name: /^Mailgun Unconfigured/u,
+    });
+
+    const postmarkRow = screen.getByRole("row", {
+      name: /^Postmark Configured/u,
+    });
+
+    const sendgridRow = screen.getByRole("row", {
+      name: /^SendGrid Unconfigured/u,
+    });
+
+    const sesRow = screen.getByRole("row", { name: /^SES/u });
+
+    expect(
+      within(mailgunRow)
+        .getByRole("link", { name: "Webhook not set up" })
+        .getAttribute("href")
+    ).toBe(`/providers/${mailgunUnconfigured.id}/bounces`);
+    expect(
+      within(sendgridRow)
+        .getByRole("link", { name: "Webhook not set up" })
+        .getAttribute("href")
+    ).toBe(`/providers/${sendgridUnconfigured.id}/bounces`);
+    expect(postmarkRow.textContent).toContain("Webhook configured");
+    expect(sesRow.textContent).not.toContain("Webhook not set up");
+  });
+
+  it("shows Webhook not set up as plain warning text instead of a link for a member", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    const mailgunUnconfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "eu",
+        webhookConfigured: false,
+      },
+      name: "Mailgun Unconfigured",
+      provider: "mailgun",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgunUnconfigured]))
+    );
+    renderPage({ organization: memberOrg });
+
+    const row = await screen.findByRole("row", {
+      name: /^Mailgun Unconfigured/u,
+    });
+
+    expect(row.textContent).toContain("Webhook not set up");
+    expect(
+      within(row).queryByRole("link", { name: "Webhook not set up" })
+    ).toBeNull();
+  });
+
+  it("mentions missing webhook setup instead of only connected when opening a just-connected unconfigured API provider", async () => {
+    const mailgunUnconfigured = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "eu",
+        webhookConfigured: false,
+      },
+      name: "Mailgun Unconfigured",
+      provider: "mailgun",
+    };
+
+    withConnections([mailgunUnconfigured]);
+    renderPage({
+      justConnected: ProviderConnectionIdSchema.make(mailgunUnconfigured.id),
+    });
+
+    const dialog = await screen.findByRole("dialog");
+
+    expect(dialog.textContent).toContain("webhooks aren’t set up yet");
+  });
 });

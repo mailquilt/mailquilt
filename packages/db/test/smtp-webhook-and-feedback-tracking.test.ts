@@ -377,13 +377,44 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             const mailboxes = yield* SmtpBounceMailboxes;
             const campaigns = yield* Campaigns;
 
-            const sendgrid = yield* connections.create({
+            const sendgridUnconfigured = yield* connections.create({
               credentials: { apiKey: Redacted.make("sg-key") },
+              emailsPerMinute: Option.none(),
+              from: { email: FROM_EMAIL, name: FROM_NAME },
+              name: ProviderConnectionName.make("SendGrid unconfigured"),
+              provider: "sendgrid",
+              sendgrid: { webhookConfigured: false, webhookId: null },
+            });
+
+            const sgUnconfiguredDraft = yield* campaigns.create(
+              makeDraft(sendgridUnconfigured.id, true)
+            );
+
+            assert.isFalse(sgUnconfiguredDraft.sampleFirst);
+
+            const sgUnconfiguredStarted = yield* campaigns.startSending(
+              sgUnconfiguredDraft.id,
+              50,
+              CHECKED_SEND,
+              () => Effect.void
+            );
+
+            assert.isFalse(sgUnconfiguredStarted.sampleFirst);
+            assert.isNull(sgUnconfiguredStarted.sampleSize);
+
+            const sgUnconfiguredReport = yield* campaigns.report(
+              sgUnconfiguredDraft.id
+            );
+
+            assert.isFalse(sgUnconfiguredReport.feedbackTracked);
+
+            const sendgrid = yield* connections.create({
+              credentials: { apiKey: Redacted.make("sg-key-configured") },
               emailsPerMinute: Option.none(),
               from: { email: FROM_EMAIL, name: FROM_NAME },
               name: ProviderConnectionName.make("SendGrid"),
               provider: "sendgrid",
-              sendgrid: { webhookConfigured: false, webhookId: null },
+              sendgrid: { webhookConfigured: true, webhookId: "wh_sg_1" },
             });
 
             const sgDraft = yield* campaigns.create(

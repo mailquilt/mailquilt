@@ -24,11 +24,44 @@ describe("campaign deliverability guardrails", () => {
     assert.strictEqual(computeSampleSize(50_000), 1000);
   });
 
-  it("gates feedback capability per connection including SMTP bounce mailbox and webhook", () => {
+  it("gates feedback capability per connection including API webhook configuration and SMTP channels", () => {
     assert.isTrue(isFeedbackCapableConnection({ provider: "ses" }));
-    assert.isTrue(isFeedbackCapableConnection({ provider: "mailgun" }));
-    assert.isTrue(isFeedbackCapableConnection({ provider: "postmark" }));
-    assert.isTrue(isFeedbackCapableConnection({ provider: "sendgrid" }));
+    assert.isFalse(
+      isFeedbackCapableConnection({
+        mailgun: { webhookConfigured: false },
+        provider: "mailgun",
+      })
+    );
+    assert.isTrue(
+      isFeedbackCapableConnection({
+        mailgun: { webhookConfigured: true },
+        provider: "mailgun",
+      })
+    );
+    assert.isFalse(
+      isFeedbackCapableConnection({
+        postmark: { webhookConfigured: false },
+        provider: "postmark",
+      })
+    );
+    assert.isTrue(
+      isFeedbackCapableConnection({
+        postmark: { webhookConfigured: true },
+        provider: "postmark",
+      })
+    );
+    assert.isFalse(
+      isFeedbackCapableConnection({
+        provider: "sendgrid",
+        sendgrid: { webhookConfigured: false },
+      })
+    );
+    assert.isTrue(
+      isFeedbackCapableConnection({
+        provider: "sendgrid",
+        sendgrid: { webhookConfigured: true },
+      })
+    );
 
     assert.isFalse(
       isFeedbackCapableConnection({

@@ -292,6 +292,7 @@ const sampleHealthOf = (
 const connectionSupportsFeedback = (connection: {
   readonly hasBounceMailbox: boolean;
   readonly provider: string;
+  readonly providerWebhookConfigured: boolean;
   readonly smtpWebhookConfigured: boolean;
 }) => {
   if (connection.provider === "smtp") {
@@ -302,13 +303,29 @@ const connectionSupportsFeedback = (connection: {
     });
   }
 
-  if (
-    connection.provider === "ses" ||
-    connection.provider === "mailgun" ||
-    connection.provider === "postmark" ||
-    connection.provider === "sendgrid"
-  ) {
-    return isFeedbackCapableConnection({ provider: connection.provider });
+  if (connection.provider === "ses") {
+    return isFeedbackCapableConnection({ provider: "ses" });
+  }
+
+  if (connection.provider === "mailgun") {
+    return isFeedbackCapableConnection({
+      mailgun: { webhookConfigured: connection.providerWebhookConfigured },
+      provider: "mailgun",
+    });
+  }
+
+  if (connection.provider === "postmark") {
+    return isFeedbackCapableConnection({
+      postmark: { webhookConfigured: connection.providerWebhookConfigured },
+      provider: "postmark",
+    });
+  }
+
+  if (connection.provider === "sendgrid") {
+    return isFeedbackCapableConnection({
+      provider: "sendgrid",
+      sendgrid: { webhookConfigured: connection.providerWebhookConfigured },
+    });
   }
 
   return false;
@@ -562,6 +579,7 @@ const requireConnection = (
       )`,
       id: providerConnections.id,
       provider: providerConnections.provider,
+      providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
       smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
     })
     .from(providerConnections)
@@ -1163,6 +1181,7 @@ export const CampaignsLive = Layer.effect(
               hardBounced: campaignTotals.hardBounced,
               hasBounceMailbox: sql<boolean>`${smtpBounceMailboxes.providerConnectionId} is not null`,
               opened: campaignTotals.opened,
+              providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
               recipientsFailed: campaigns.recipientsFailed,
               sent: campaignTotals.sent,
               smtpWebhookConfigured: sql<boolean>`coalesce(${providerConnections.smtpWebhookSecret} is not null, false)`,
@@ -1239,6 +1258,7 @@ export const CampaignsLive = Layer.effect(
             connectionSupportsFeedback({
               hasBounceMailbox: row.hasBounceMailbox,
               provider: row.connectionProvider,
+              providerWebhookConfigured: row.providerWebhookConfigured,
               smtpWebhookConfigured: row.smtpWebhookConfigured,
             });
 
@@ -2443,6 +2463,7 @@ export const CampaignsLive = Layer.effect(
                   )`,
                   id: providerConnections.id,
                   provider: providerConnections.provider,
+                  providerWebhookConfigured: sql<boolean>`coalesce(${providerConnections.settings}->>'webhookConfigured' = 'true', false)`,
                   smtpWebhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
                 })
                 .from(providerConnections)
