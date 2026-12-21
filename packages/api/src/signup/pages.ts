@@ -1,5 +1,8 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
-import { TURNSTILE_SCRIPT_URL } from "@repo/core";
+import {
+  CONFIRMATION_TOKEN_LIFETIME_DAYS,
+  TURNSTILE_SCRIPT_URL,
+} from "@repo/core";
 import type { PublicSignupForm } from "@repo/core";
 import {
   DEFAULT_SIGNUP_CONFIRMATION_MESSAGE,
@@ -190,9 +193,22 @@ export const submittedSignupPage = (
     ? DEFAULT_SIGNUP_CONFIRMATION_MESSAGE
     : DEFAULT_SIGNUP_SUCCESS_MESSAGE;
 
+  const body = form.doubleOptIn
+    ? h(
+        Fragment,
+        null,
+        h("p", null, form.successMessage ?? defaultMessage),
+        h(
+          "p",
+          null,
+          `Don’t see the email? Check your spam or junk folder. Confirmation links expire after ${CONFIRMATION_TOKEN_LIFETIME_DAYS} days.`
+        )
+      )
+    : h("p", null, form.successMessage ?? defaultMessage);
+
   return page({
     block: "full",
-    body: h("p", null, form.successMessage ?? defaultMessage),
+    body,
     footer,
     sender: form.organizationName,
     tabTitle: "Submitted —",
