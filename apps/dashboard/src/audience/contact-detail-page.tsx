@@ -73,6 +73,7 @@ import { formatCount, formatDay, wrappableAddress } from "./format.ts";
 import {
   StatusBlock,
   SubscriptionStatusLabel,
+  SUPPRESSION_REASON_LABELS,
 } from "./subscription-status.tsx";
 import { UnsubscribeContactDialog } from "./unsubscribe-contact-dialog.tsx";
 
@@ -82,14 +83,6 @@ type ContactDetailTab = "consent" | "fields" | "overview";
 
 const isContactDetailTab = (value: string): value is ContactDetailTab =>
   value === "overview" || value === "fields" || value === "consent";
-
-const SUPPRESSION_REASON_LABEL: Record<SuppressionReason, string> = {
-  complaint: "Spam complaint",
-  "hard-bounce": "Hard bounce",
-  manual: "Added by hand",
-  "soft-bounce": "Soft bounces",
-  unsubscribed: "Unsubscribed",
-};
 
 const SUPPRESSION_BANNER_PREFIX: Record<SuppressionReason, string> = {
   complaint: "Address suppressed after a spam complaint on",
@@ -755,8 +748,10 @@ const CustomFieldsTabPanel = ({
   const formId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
 
+  const savedDrafts = draftsFromFields(customFields, contact.fields);
+
   const drafts = {
-    ...draftsFromFields(customFields, contact.fields),
+    ...savedDrafts,
     ...edits,
   };
 
@@ -806,6 +801,7 @@ const CustomFieldsTabPanel = ({
     onErrorsChange({});
 
     if (Object.keys(dirtyPatch).length === 0) {
+      onEditsChange({});
       toasts.add({ title: `Saved ${wrappableAddress(contact.email)}` });
 
       return;
@@ -871,7 +867,17 @@ const CustomFieldsTabPanel = ({
               drafts={drafts}
               errors={errors}
               onChange={(key, nextValue) => {
-                onEditsChange((current) => ({ ...current, [key]: nextValue }));
+                onEditsChange((current) => {
+                  if (nextValue === (savedDrafts[key] ?? "")) {
+                    return Object.fromEntries(
+                      Object.entries(current).filter(
+                        ([entryKey]) => entryKey !== key
+                      )
+                    );
+                  }
+
+                  return { ...current, [key]: nextValue };
+                });
 
                 if (Object.hasOwn(errors, key)) {
                   onErrorsChange((current) =>
@@ -943,6 +949,11 @@ const ContactDetailContent = ({
 
   const hasSubscriptions = contact.subscriptions.length > 0;
   const hasLists = lists.length > 0;
+  const savedDrafts = draftsFromFields(customFields, contact.fields);
+
+  const hasUnsavedFields = Object.entries(fieldEdits).some(
+    ([key, value]) => value !== (savedDrafts[key] ?? "")
+  );
 
   const openAddToList = (trigger: HTMLButtonElement | null) => {
     addToListFocusRef.current = trigger;
@@ -980,7 +991,7 @@ const ContactDetailContent = ({
           <span className="text-kumo-subtle tabular-nums">
             {formatCount(customFields.length)}
           </span>
-          {Object.keys(fieldEdits).length > 0 ? (
+          {hasUnsavedFields ? (
             <span className="text-xs text-kumo-subtle">· Unsaved</span>
           ) : null}
         </span>
@@ -1237,7 +1248,7 @@ const ContactDetailContent = ({
             <dd className="text-sm font-semibold text-kumo-strong">
               {contact.suppression === null
                 ? "None"
-                : SUPPRESSION_REASON_LABEL[contact.suppression.reason]}
+                : SUPPRESSION_REASON_LABELS[contact.suppression.reason]}
             </dd>
           </div>
         </dl>

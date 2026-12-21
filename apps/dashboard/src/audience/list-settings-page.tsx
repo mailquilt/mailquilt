@@ -158,9 +158,9 @@ const ProviderConnectionField = ({
 
   const connections = connectionsQuery.data;
 
-  const defaultConnection = connections.find(
-    (connection) => connection.defaultForCampaigns
-  );
+  const defaultConnection =
+    connections.find((connection) => connection.defaultForCampaigns) ??
+    connections[0];
 
   const defaultLabel =
     defaultConnection === undefined
@@ -210,12 +210,21 @@ const ProviderConnectionField = ({
 };
 
 const previewSenderOf = (
+  connectionsQuery: ReturnType<typeof useProviderConnections>,
   connection:
     | {
         readonly from: { readonly email: string; readonly name: string | null };
       }
     | undefined
 ) => {
+  if (loadingFirstTime(connectionsQuery)) {
+    return "Loading…";
+  }
+
+  if (connectionsQuery.data === undefined) {
+    return "Unavailable (provider connections didn’t load)";
+  }
+
   if (connection === undefined) {
     return "No provider connection configured";
   }
@@ -275,9 +284,10 @@ const DoubleOptInSection = ({
       ? null
       : providerConnectionId;
 
-  const defaultConnection = connectionsQuery.data?.find(
-    (connection) => connection.defaultForCampaigns
-  );
+  const defaultConnection =
+    connectionsQuery.data?.find(
+      (connection) => connection.defaultForCampaigns
+    ) ?? connectionsQuery.data?.[0];
 
   const previewConnection =
     effectiveProviderConnectionId === null
@@ -286,7 +296,7 @@ const DoubleOptInSection = ({
           (connection) => connection.id === effectiveProviderConnectionId
         );
 
-  const previewSender = previewSenderOf(previewConnection);
+  const previewSender = previewSenderOf(connectionsQuery, previewConnection);
   const pendingNote = pendingDoubleOptInNote(doubleOptIn, list);
 
   const form = useForm({

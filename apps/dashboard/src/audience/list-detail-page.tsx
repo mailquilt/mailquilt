@@ -1222,21 +1222,19 @@ export const ListDetailPage = ({
         tags={loadedTags}
       />
 
-      {unsubscribingTarget === undefined ? null : (
-        <UnsubscribeContactDialog
-          contact={unsubscribingTarget.contact}
-          finalFocus={unsubscribeTriggerRef}
-          key={unsubscribingDialog.key}
-          onExited={() => {
-            unsubscribingDialog.handleExited();
-            setUnsubscribingTarget(undefined);
-          }}
-          onOpenChange={unsubscribingDialog.handleOpenChange}
-          open={unsubscribingDialog.open}
-          organization={organization}
-          subscription={unsubscribingTarget.subscription}
-        />
-      )}
+      <UnsubscribeContactDialog
+        contact={unsubscribingTarget?.contact}
+        finalFocus={unsubscribeTriggerRef}
+        key={unsubscribingDialog.key}
+        onExited={() => {
+          unsubscribingDialog.handleExited();
+          setUnsubscribingTarget(undefined);
+        }}
+        onOpenChange={unsubscribingDialog.handleOpenChange}
+        open={unsubscribingDialog.open}
+        organization={organization}
+        subscription={unsubscribingTarget?.subscription}
+      />
 
       <DeleteContactDialog
         contact={deletingContact}

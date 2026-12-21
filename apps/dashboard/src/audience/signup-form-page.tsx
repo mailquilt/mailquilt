@@ -177,6 +177,7 @@ const HostedSignupUrlCard = ({
             variant="secondary"
           >
             Open hosted page
+            <span className="sr-only"> (opens in a new tab)</span>
           </LinkButton>
         ) : null}
         <Button

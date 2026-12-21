@@ -712,7 +712,7 @@ describe("List double opt-in and signup form pages", () => {
     );
 
     const openLink = await screen.findByRole("link", {
-      name: "Open hosted page",
+      name: "Open hosted page (opens in a new tab)",
     });
 
     expect({
@@ -723,6 +723,114 @@ describe("List double opt-in and signup form pages", () => {
       href: SIGNUP_FORM.hostedUrl,
       rel: "noopener noreferrer",
       target: "_blank",
+    });
+  });
+
+  it("shows an unavailable sender preview on fetch error and falls back to the oldest connection when none is default", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists/:listId", () =>
+        HttpResponse.json(NEWS)
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json(
+          { _tag: "InternalError", message: "boom" },
+          { status: 500 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    await screen.findByText("Provider connections didn’t load.");
+
+    const errorPreview = screen.getByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    expect({
+      hasMissingConfigCopy:
+        errorPreview.textContent?.includes(
+          "No provider connection configured"
+        ) ?? false,
+      hasUnavailableCopy:
+        errorPreview.textContent?.includes(
+          "Unavailable (provider connections didn’t load)"
+        ) ?? false,
+    }).toStrictEqual({
+      hasMissingConfigCopy: false,
+      hasUnavailableCopy: true,
+    });
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([
+          {
+            bounceMailbox: null,
+            createdAt: "2026-10-01T09:00:00.000Z",
+            defaultForCampaigns: false,
+            defaultForTransactional: false,
+            emailsPerMinute: null,
+            from: { email: "oldest@acme.example", name: "Oldest Sender" },
+            id: "pcn_01h455vb4pex5vsknk084sn02q",
+            name: "Oldest SMTP",
+            provider: "smtp",
+            signsIn: true,
+            webhookConfigured: false,
+            smtp: {
+              host: "smtp.oldest.example",
+              port: 587,
+              security: "starttls",
+            },
+          },
+          {
+            bounceMailbox: null,
+            createdAt: "2026-11-22T09:00:00.000Z",
+            defaultForCampaigns: false,
+            defaultForTransactional: false,
+            emailsPerMinute: null,
+            from: { email: "newer@acme.example", name: "Newer Sender" },
+            id: "pcn_01h455vb4pex5vsknk084sn02r",
+            name: "Newer SMTP",
+            provider: "smtp",
+            signsIn: true,
+            webhookConfigured: false,
+            smtp: {
+              host: "smtp.newer.example",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(
+      <ListSettingsPage listId={LIST_ID} organization={organization} />
+    );
+
+    const connectionTrigger = await screen.findByRole("button", {
+      name: "Send confirmation through",
+    });
+
+    const fallbackPreview = screen.getByRole("region", {
+      name: "Confirmation email preview",
+    });
+
+    expect({
+      previewText: fallbackPreview.textContent?.includes(
+        "Oldest Sender <oldest@acme.example>"
+      ),
+      triggerLabel: connectionTrigger.textContent?.includes(
+        "Default for new campaigns (Oldest SMTP)"
+      ),
+    }).toStrictEqual({
+      previewText: true,
+      triggerLabel: true,
     });
   });
 });
