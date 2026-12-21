@@ -209,9 +209,12 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               html: "<p>Hello SendGrid</p>",
               listIds: [list.id],
               providerConnectionId: created.id,
+              sampleFirst: true,
               subject: "SendGrid Newsletter",
             },
           });
+
+          assert.isTrue(campaign.sampleFirst);
 
           yield* client.campaigns.send({
             params: { ...params, campaignId: campaign.id },

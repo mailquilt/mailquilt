@@ -334,6 +334,7 @@ describe("Postmark provider adapter", () => {
         if (rejected406._tag === "SendFailed") {
           assert.strictEqual(rejected406.reason, "rejected");
           assert.include(rejected406.detail, "406");
+          assert.include(rejected406.detail, "not billed");
         }
 
         const deferred429 = yield* provider
@@ -449,6 +450,30 @@ describe("Postmark provider adapter", () => {
                   ID: "outbound",
                   MessageStreamType: "Transactional",
                   Name: "Default Transactional Stream",
+                  SubscriptionManagementConfiguration: {
+                    UnsubscribeHandlingType: "None",
+                  },
+                },
+                {
+                  ID: "broadcast-default",
+                  MessageStreamType: "Broadcasts",
+                  Name: "Broadcast Default",
+                  SubscriptionManagementConfiguration: {
+                    UnsubscribeHandlingType: "Postmark",
+                  },
+                },
+                {
+                  ID: "broadcast-custom",
+                  MessageStreamType: "Broadcasts",
+                  Name: "Broadcast Custom",
+                  SubscriptionManagementConfiguration: {
+                    UnsubscribeHandlingType: "Custom",
+                  },
+                },
+                {
+                  ID: "broadcast-unknown",
+                  MessageStreamType: "Broadcasts",
+                  Name: "Broadcast Unknown",
                 },
                 {
                   ID: "inbound",
@@ -475,7 +500,7 @@ describe("Postmark provider adapter", () => {
 
         assert.deepStrictEqual(inspection, {
           canConfigureWebhooks: true,
-          hasBroadcastStream: false,
+          hasBroadcastStream: true,
           provider: "postmark",
           serverName: "Production Mail",
           streams: [
@@ -483,6 +508,25 @@ describe("Postmark provider adapter", () => {
               id: "outbound",
               name: "Default Transactional Stream",
               streamType: "transactional",
+              unsubscribeHandling: "none",
+            },
+            {
+              id: "broadcast-default",
+              name: "Broadcast Default",
+              streamType: "broadcast",
+              unsubscribeHandling: "postmark",
+            },
+            {
+              id: "broadcast-custom",
+              name: "Broadcast Custom",
+              streamType: "broadcast",
+              unsubscribeHandling: "custom",
+            },
+            {
+              id: "broadcast-unknown",
+              name: "Broadcast Unknown",
+              streamType: "broadcast",
+              unsubscribeHandling: null,
             },
           ],
         });
@@ -497,6 +541,7 @@ describe("Postmark provider adapter", () => {
           id: "broadcast",
           name: "Broadcasts",
           streamType: "broadcast",
+          unsubscribeHandling: "postmark",
         });
 
         const requests = yield* fake.requests;
@@ -565,7 +610,7 @@ describe("Postmark provider adapter", () => {
         });
 
         assert.deepStrictEqual(created, {
-          eventsConfigured: ["Bounce", "SpamComplaint"],
+          eventsConfigured: ["Bounce", "SpamComplaint", "SubscriptionChange"],
           reason: null,
           webhookConfigured: true,
         });
@@ -603,6 +648,7 @@ describe("Postmark provider adapter", () => {
           Triggers: {
             Bounce: { Enabled: true, IncludeContent: false },
             SpamComplaint: { Enabled: true, IncludeContent: false },
+            SubscriptionChange: { Enabled: true },
           },
           Url: webhookUrl,
         });
@@ -727,6 +773,93 @@ describe("Postmark provider adapter", () => {
 
         assert.strictEqual(ignored.eventId, "postmark:88");
         assert.isTrue(Option.isNone(ignored.feedback));
+        assert.isTrue(Option.isNone(ignored.unsubscribe));
+
+        const manualUnsubWithMsgId = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ChangedAt: "2026-12-20T10:00:00Z",
+            MessageID: "pm-sub-1",
+            Origin: "Recipient",
+            Recipient: "reader@example.com",
+            RecordType: "SubscriptionChange",
+            SuppressSending: true,
+            SuppressionReason: "ManualSuppression",
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.strictEqual(
+          manualUnsubWithMsgId.eventId,
+          "postmark:SubscriptionChange:pm-sub-1:2026-12-20T10:00:00Z"
+        );
+        assert.isTrue(Option.isNone(manualUnsubWithMsgId.feedback));
+        assert.deepStrictEqual(
+          manualUnsubWithMsgId.unsubscribe,
+          Option.some({
+            providerMessageId: "pm-sub-1",
+            recipient: "reader@example.com",
+          })
+        );
+
+        const manualUnsubNullMsgId = yield* verifyPostmarkWebhook({
+          expectedSecret,
+          rawBody: JSON.stringify({
+            ChangedAt: "2026-12-20T10:05:00Z",
+            MessageID: null,
+            Origin: "Customer",
+            Recipient: "manual@example.com",
+            RecordType: "SubscriptionChange",
+            SuppressSending: true,
+            SuppressionReason: "ManualSuppression",
+          }),
+          secretHeader: WEBHOOK_SECRET,
+        });
+
+        assert.strictEqual(
+          manualUnsubNullMsgId.eventId,
+          "postmark:SubscriptionChange:manual@example.com:2026-12-20T10:05:00Z"
+        );
+        assert.deepStrictEqual(
+          manualUnsubNullMsgId.unsubscribe,
+          Option.some({
+            providerMessageId: null,
+            recipient: "manual@example.com",
+          })
+        );
+
+        for (const ignoredPayload of [
+          {
+            MessageID: "pm-sub-2",
+            Recipient: "hb@example.com",
+            RecordType: "SubscriptionChange",
+            SuppressSending: true,
+            SuppressionReason: "HardBounce",
+          },
+          {
+            MessageID: "pm-sub-3",
+            Recipient: "sc@example.com",
+            RecordType: "SubscriptionChange",
+            SuppressSending: true,
+            SuppressionReason: "SpamComplaint",
+          },
+          {
+            MessageID: "pm-sub-4",
+            Recipient: "reactivated@example.com",
+            RecordType: "SubscriptionChange",
+            SuppressSending: false,
+            SuppressionReason: "ManualSuppression",
+          },
+        ]) {
+          const parsed = yield* verifyPostmarkWebhook({
+            expectedSecret,
+            rawBody: JSON.stringify(ignoredPayload),
+            secretHeader: WEBHOOK_SECRET,
+          });
+
+          assert.isTrue(Option.isNone(parsed.feedback));
+          assert.isTrue(Option.isNone(parsed.unsubscribe));
+        }
       })
   );
 });

@@ -595,6 +595,7 @@ export type {
   AutoPausedCampaign,
   ProviderFeedback,
   ProviderFeedbackKind,
+  ProviderUnsubscribe,
   SesFeedback,
   SesFeedbackKind,
 } from "./delivery-feedback.ts";

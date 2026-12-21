@@ -1,9 +1,9 @@
 ---
 title: Connect SendGrid
-description: Connect SendGrid (Email API v3) to Mailquilt with 1-click scope and authenticated domain discovery, DKIM import, and dedicated ECDSA-signed Event Webhooks.
+description: Connect Twilio SendGrid (Email API v3) to Mailquilt with 1-click scope and authenticated domain discovery, DKIM import, and dedicated ECDSA-signed Event Webhooks.
 ---
 
-SendGrid is a native Provider Connection in Mailquilt. Mailquilt connects directly to SendGrid's fixed Email API v3 endpoint (`api.sendgrid.com`) with zero vendor SDKs, inspects API key scopes and authenticated domains before saving, and automatically configures a dedicated ECDSA P-256 signed Event Webhook without overwriting your existing webhooks.
+Twilio SendGrid (shown as **SendGrid** in Mailquilt) is a native Provider Connection in Mailquilt. Mailquilt connects directly to SendGrid's fixed Email API v3 endpoint (`api.sendgrid.com`) with zero vendor SDKs, inspects API key scopes and authenticated domains before saving, and automatically configures a dedicated ECDSA P-256 signed Event Webhook without overwriting your existing webhooks.
 
 ## Prerequisites
 
@@ -64,6 +64,11 @@ SendGrid's `sg_message_id` is normalized to its base prefix (before `.`) to matc
 | `bounce` (`type: "blocked"` or `4xx`) or `deferred` | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
 | `spamreport` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
 | `delivered`, `processed`, `open`, `click`, etc. | Ignored cleanly (`200 OK`) |
+
+## Unsubscribe tracking and billing
+
+- **Keep Subscription Tracking disabled** in SendGrid **Mail Settings → Subscription Tracking**. Mailquilt manages unsubscribe links, `List-Unsubscribe` headers, and consent history directly so leaving SendGrid's tracker off prevents duplicate footers and split suppression state.
+- **Volume-only billing:** Mailquilt sends through SendGrid's `/v3/mail/send` Email API, which bills by email volume only (no SendGrid Marketing Campaigns contact billing). Note that if you send to an address already on SendGrid's suppression list, SendGrid counts the resulting API `dropped` attempt as 1 credit until Mailquilt's Event Webhook suppresses the address locally.
 
 ## Credential rotation and security
 

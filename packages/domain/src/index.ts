@@ -671,9 +671,19 @@ export {
   StoredPostmarkCredentials,
 } from "./postmark-connection.ts";
 
+/**
+ * Postmark Message Stream unsubscribe handling mode schema (`"postmark"`, `"custom"`, or `"none"`).
+ *
+ * @public
+ */
+export { PostmarkUnsubscribeHandlingSchema } from "./postmark-connection.ts";
+
 export { PostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
 
-export type { PostmarkStreamType } from "./postmark-connection.ts";
+export type {
+  PostmarkStreamType,
+  PostmarkUnsubscribeHandling,
+} from "./postmark-connection.ts";
 
 export {
   normalizeSendGridWebhookPublicKey,

@@ -3,7 +3,7 @@ title: Connect Postmark
 description: Connect Postmark to Mailquilt with Broadcast and Transactional Message Stream discovery, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.
 ---
 
-Postmark is a native Provider Connection in Mailquilt. Mailquilt connects directly to Postmark's fixed REST API (`api.postmarkapp.com`) with zero vendor SDKs, discovers your server's Broadcast and Transactional Message Streams, can create a Broadcast stream in one click, and automatically registers bounce and spam complaint webhooks authenticated with a random secret header.
+Postmark is a native Provider Connection in Mailquilt. Mailquilt connects directly to Postmark's fixed REST API (`api.postmarkapp.com`) with zero vendor SDKs, discovers your server's Broadcast and Transactional Message Streams (including each stream's unsubscribe handling mode), can create a Broadcast stream in one click, and automatically registers bounce, spam complaint, and subscription change webhooks authenticated with a random secret header.
 
 ## Prerequisites
 
@@ -24,8 +24,8 @@ Postmark is a native Provider Connection in Mailquilt. Mailquilt connects direct
   <Step title="Choose a Message Stream (or create a Broadcast stream)">
     Pick one of the discovered streams to fill **Message stream ID** and **Stream type**:
 
-    - **Broadcast stream** (such as `broadcast`) — required by Postmark for Campaigns and bulk newsletters. If your server does not have a Broadcast stream yet, click **Create Broadcast stream** to create `broadcast` (`Broadcasts`) in one click and select it automatically.
-    - **Transactional stream** (such as `outbound`) — for 1:1 transactional emails and double opt-in confirmations.
+    - **Broadcast stream** (such as `broadcast`) — required by Postmark for Campaigns and bulk newsletters. Mailquilt sends bulk emails, headers, and your Mailquilt unsubscribe link through this stream. If your server does not have a Broadcast stream yet, click **Create Broadcast stream** to create `broadcast` (`Broadcasts`) in one click and select it automatically.
+    - **Transactional stream** (such as `outbound`) — for 1:1 transactional emails and double opt-in confirmations. Postmark does not add an unsubscribe footer or header to Transactional streams.
 
   </Step>
 
@@ -34,12 +34,19 @@ Postmark is a native Provider Connection in Mailquilt. Mailquilt connects direct
 
     1. Reserves the connection's permanent signed webhook URL (`/api/webhooks/postmark?token=…`).
     2. Generates a random 32-byte hex webhook secret and seals it alongside your Server API token under row-bound AES-256-GCM encryption.
-    3. Creates (or updates) a Postmark webhook on your chosen Message Stream for `Bounce` and `SpamComplaint` events with the custom HTTP header `X-Mailquilt-Webhook-Secret`.
+    3. Creates (or updates) a Postmark webhook on your chosen Message Stream for `Bounce`, `SpamComplaint`, and `SubscriptionChange` events with the custom HTTP header `X-Mailquilt-Webhook-Secret`.
 
     If automatic webhook registration is refused, Mailquilt still saves the connection so you can finish manual webhook setup or retry later from **Bounces and complaints**.
 
   </Step>
 </Steps>
+
+## Unsubscribe handling
+
+By default, every Postmark Broadcast Message Stream uses **`Postmark`** unsubscribe handling, which injects Postmark's own unsubscribe footer and `List-Unsubscribe` header alongside Mailquilt's link.
+
+- **Default (`Postmark`) mode:** Mailquilt detects this during stream discovery and shows a subtle notice when you select that stream. Any unsubscribe performed through Postmark is synced back into Mailquilt automatically via the `SubscriptionChange` webhook so the contact stays opted out and suppressed everywhere.
+- **Custom (`Custom`) mode:** to use only Mailquilt's unsubscribe link and headers with no duplicate Postmark footer, ask Postmark Support to enable _"Manage unsubscribes on your own"_ on your account or Broadcast stream. Once enabled, Mailquilt detects `Custom` mode and hides the notice automatically.
 
 ## Manual webhook setup or repair
 
@@ -62,6 +69,9 @@ Verified events map cleanly into Mailquilt's deliverability guardrails:
 | `Bounce` (`Type: "HardBounce"` or `TypeCode: 1`) | Hard bounce — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
 | `Bounce` (`SoftBounce`, `Transient`, `DnsError`, `Blocked`, etc.) | Soft bounce — Suppresses the address after 3 soft bounces within 7 days |
 | `SpamComplaint` | Complaint — Suppresses the address immediately and counts toward auto-pause and Sample-first guardrails |
+| `SubscriptionChange` (`SuppressSending: true`, `SuppressionReason: "ManualSuppression"`) | Unsubscribe — Marks the matched delivery unsubscribed, opts out the Contact (`source: "incoming-webhook"`), and adds an `unsubscribed` Suppression without downgrading existing bounces/complaints or polluting Suppressions with Postmark's verification probes. `HardBounce`, `SpamComplaint`, and `SuppressSending: false` reactivation events are ignored cleanly. |
+
+When Postmark blocks a send to an inactive or suppressed recipient on a Message Stream, it returns **`ErrorCode: 406`** (rejected without consuming monthly sending quota). Mailquilt records the send as rejected with a clear message explaining the inactive recipient.
 
 ## Credential rotation and security
 

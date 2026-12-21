@@ -1443,6 +1443,7 @@ describe("provider and domain onboarding assistants", () => {
               id: "outbound",
               name: "Default Transactional Stream",
               streamType: "transactional",
+              unsubscribeHandling: "none",
             },
           ],
         })
@@ -1457,6 +1458,7 @@ describe("provider and domain onboarding assistants", () => {
               id: "broadcast",
               name: "Broadcasts",
               streamType: "broadcast",
+              unsubscribeHandling: "postmark",
             },
             { status: 201 }
           );
@@ -1497,6 +1499,62 @@ describe("provider and domain onboarding assistants", () => {
       screen.getByLabelText<HTMLInputElement>("Message stream ID").value
     ).toBe("broadcast");
     expect(document.activeElement).toBe(broadcastChip);
+    expect(
+      screen.getByText(
+        "This Broadcast stream uses Postmark’s default unsubscribe footer and header. Mailquilt syncs Postmark unsubscribes back automatically, or ask Postmark Support to enable “Manage unsubscribes on your own” on this stream to use only Mailquilt’s unsubscribe link."
+      )
+    ).toBeTruthy();
+  });
+
+  it("shows the Postmark unsubscribe notice for default Broadcast streams and hides it for Custom mode", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(INSPECT, () =>
+        HttpResponse.json({
+          canConfigureWebhooks: true,
+          hasBroadcastStream: true,
+          provider: "postmark",
+          serverName: "Acme Mail",
+          streams: [
+            {
+              id: "broadcast-default",
+              name: "Broadcast Default",
+              streamType: "broadcast",
+              unsubscribeHandling: "postmark",
+            },
+            {
+              id: "broadcast-custom",
+              name: "Broadcast Custom",
+              streamType: "broadcast",
+              unsubscribeHandling: "custom",
+            },
+          ],
+        })
+      )
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Postmark$/u);
+    fireEvent.change(
+      screen.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: "test-pm-aaaa" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check token and discover streams" })
+    );
+
+    const noticeText =
+      "This Broadcast stream uses Postmark’s default unsubscribe footer and header. Mailquilt syncs Postmark unsubscribes back automatically, or ask Postmark Support to enable “Manage unsubscribes on your own” on this stream to use only Mailquilt’s unsubscribe link.";
+
+    await screen.findByText(noticeText);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "broadcast-custom (Broadcast)" })
+    );
+
+    expect(screen.queryByText(noticeText)).toBeNull();
   });
 
   it("discovers authenticated SendGrid domains and auto-adds the selected domain on connect", async () => {

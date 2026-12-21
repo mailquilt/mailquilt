@@ -14,6 +14,7 @@ import {
   PostmarkCredentials,
   PostmarkMessageStreamId,
   PostmarkStreamTypeSchema,
+  PostmarkUnsubscribeHandlingSchema,
   StoredPostmarkCredentials,
 } from "./postmark-connection.ts";
 import { SesAccount, SesCredentials, SmtpHost } from "./provider-connection.ts";
@@ -200,6 +201,10 @@ describe("Postmark schemas", () => {
   const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
   const decodeStreamType = Schema.decodeUnknownOption(PostmarkStreamTypeSchema);
 
+  const decodeUnsubscribeHandling = Schema.decodeUnknownOption(
+    PostmarkUnsubscribeHandlingSchema
+  );
+
   it("validates stream IDs, stream types, and trims Server API tokens and webhook secrets", () => {
     assert.deepStrictEqual(
       decodeStreamType("broadcast"),
@@ -210,6 +215,20 @@ describe("Postmark schemas", () => {
       Option.some("transactional")
     );
     assert.isTrue(Option.isNone(decodeStreamType("inbound")));
+
+    assert.deepStrictEqual(
+      decodeUnsubscribeHandling("postmark"),
+      Option.some("postmark")
+    );
+    assert.deepStrictEqual(
+      decodeUnsubscribeHandling("custom"),
+      Option.some("custom")
+    );
+    assert.deepStrictEqual(
+      decodeUnsubscribeHandling("none"),
+      Option.some("none")
+    );
+    assert.isTrue(Option.isNone(decodeUnsubscribeHandling("invalid")));
 
     assert.deepStrictEqual(
       decodeStreamId("  broadcast_main-1  "),

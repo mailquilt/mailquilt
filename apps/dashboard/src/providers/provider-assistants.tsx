@@ -1179,82 +1179,100 @@ const PostmarkInspectionSummary = ({
   onPickStream: (stream: typeof PostmarkDiscoveredStream.Type) => void;
   selectedStreamId?: string | undefined;
   streamButtonRefs: React.RefObject<Map<string, HTMLButtonElement>>;
-}) => (
-  <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
-    <DoneLine>
-      Postmark server “{inspection.serverName}” verified. Automatic webhook
-      setup is ready.
-    </DoneLine>
+}) => {
+  const selectedStream = inspection.streams.find(
+    (stream) => stream.id === selectedStreamId
+  );
 
-    {inspection.streams.length === 0 ? (
-      <p className="text-sm text-kumo-subtle">
-        No outbound Message Streams were found on this Postmark server yet.
-      </p>
-    ) : (
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium text-kumo-strong">
-          Discovered Message Streams. Choose one to fill Message stream ID.
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
+      <DoneLine>
+        Postmark server “{inspection.serverName}” verified. Automatic webhook
+        setup is ready.
+      </DoneLine>
+
+      {inspection.streams.length === 0 ? (
+        <p className="text-sm text-kumo-subtle">
+          No outbound Message Streams were found on this Postmark server yet.
         </p>
-        <div className="flex flex-wrap gap-2">
-          {inspection.streams.map((stream) => {
-            const isSelected = selectedStreamId === stream.id;
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium text-kumo-strong">
+            Discovered Message Streams. Choose one to fill Message stream ID.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {inspection.streams.map((stream) => {
+              const isSelected = selectedStreamId === stream.id;
 
-            return (
-              <Button
-                aria-pressed={isSelected}
-                className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
-                key={stream.id}
-                onClick={() => onPickStream(stream)}
-                ref={(element) => {
-                  if (element === null) {
-                    streamButtonRefs.current.delete(stream.id);
-                  } else {
-                    streamButtonRefs.current.set(stream.id, element);
-                  }
-                }}
-                size="sm"
-                type="button"
-                variant={isSelected ? "primary" : "secondary"}
-              >
-                {stream.id} ({streamTypeLabel(stream.streamType)})
-              </Button>
-            );
-          })}
+              return (
+                <Button
+                  aria-pressed={isSelected}
+                  className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+                  key={stream.id}
+                  onClick={() => onPickStream(stream)}
+                  ref={(element) => {
+                    if (element === null) {
+                      streamButtonRefs.current.delete(stream.id);
+                    } else {
+                      streamButtonRefs.current.set(stream.id, element);
+                    }
+                  }}
+                  size="sm"
+                  type="button"
+                  variant={isSelected ? "primary" : "secondary"}
+                >
+                  {stream.id} ({streamTypeLabel(stream.streamType)})
+                </Button>
+              );
+            })}
+          </div>
         </div>
-      </div>
-    )}
+      )}
 
-    {inspection.hasBroadcastStream ? null : (
-      <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-2.5">
-        <p className="text-sm text-pretty text-kumo-subtle">
-          This server doesn’t have a Broadcast stream yet. Postmark requires a
-          Broadcast stream for Campaigns and bulk newsletters.
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            aria-disabled={creatingStream || undefined}
-            onClick={onCreateBroadcastStream}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {creatingStream
-              ? "Creating Broadcast stream…"
-              : "Create Broadcast stream"}
-          </Button>
+      {selectedStream?.streamType === "broadcast" &&
+      selectedStream.unsubscribeHandling === "postmark" ? (
+        <div className="border-t border-kumo-hairline pt-2.5">
+          <p className="text-sm text-pretty text-kumo-subtle">
+            This Broadcast stream uses Postmark’s default unsubscribe footer and
+            header. Mailquilt syncs Postmark unsubscribes back automatically, or
+            ask Postmark Support to enable “Manage unsubscribes on your own” on
+            this stream to use only Mailquilt’s unsubscribe link.
+          </p>
         </div>
-        {createError === null ? null : (
-          <Banner
-            description={inspectErrorText(createError)}
-            role="alert"
-            title="Couldn’t create Broadcast stream"
-            variant="error"
-          />
-        )}
-      </div>
-    )}
-  </div>
-);
+      ) : null}
+
+      {inspection.hasBroadcastStream ? null : (
+        <div className="flex flex-col gap-2 border-t border-kumo-hairline pt-2.5">
+          <p className="text-sm text-pretty text-kumo-subtle">
+            This server doesn’t have a Broadcast stream yet. Postmark requires a
+            Broadcast stream for Campaigns and bulk newsletters.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              aria-disabled={creatingStream || undefined}
+              onClick={onCreateBroadcastStream}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {creatingStream
+                ? "Creating Broadcast stream…"
+                : "Create Broadcast stream"}
+            </Button>
+          </div>
+          {createError === null ? null : (
+            <Banner
+              description={inspectErrorText(createError)}
+              role="alert"
+              title="Couldn’t create Broadcast stream"
+              variant="error"
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
 
 /**
  * Live Postmark Server API token verification, Message Stream discovery, and
@@ -1409,6 +1427,7 @@ export const PostmarkVerifyAndDiscover = ({
             id: created.id,
             name: created.name,
             streamType: "broadcast",
+            unsubscribeHandling: created.unsubscribeHandling,
           };
 
           setInspection((current) =>

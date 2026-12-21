@@ -728,8 +728,8 @@ const PostmarkBounces = ({
           <Badge variant="outline">Secret header verified</Badge>
         </div>
         <p className={`max-w-[42rem] ${BODY}`}>
-          Postmark sends Bounce and SpamComplaint events to this connection’s
-          signed webhook URL. Mailquilt checks the{" "}
+          Postmark sends Bounce, SpamComplaint, and SubscriptionChange events to
+          this connection’s signed webhook URL. Mailquilt checks the{" "}
           <span className="font-mono text-kumo-strong">
             X-Mailquilt-Webhook-Secret
           </span>{" "}
@@ -795,8 +795,8 @@ const PostmarkBounces = ({
         <span className="font-medium text-kumo-strong">
           {connection.postmark.messageStream}
         </span>
-        , add a webhook for Bounce and Spam complaint events using this URL and
-        a custom HTTP header named{" "}
+        , add a webhook for Bounce, Spam complaint, and Subscription change
+        events using this URL and a custom HTTP header named{" "}
         <span className="font-mono text-kumo-strong">
           X-Mailquilt-Webhook-Secret
         </span>
@@ -1109,7 +1109,7 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
   mailgun:
     "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
   postmark:
-    "Mailquilt verifies Postmark bounce and spam complaint webhooks with a secret header so addresses that bounce or complain stop getting Campaigns.",
+    "Mailquilt verifies Postmark bounce, spam complaint, and subscription change webhooks with a secret header so addresses that bounce, complain, or unsubscribe stop getting Campaigns.",
   sendgrid:
     "Mailquilt verifies SendGrid Event Webhooks with ECDSA P-256 so addresses that bounce or complain stop getting Campaigns.",
   ses: "Have SES report them to Mailquilt through Amazon SNS, so addresses that bounce or complain stop getting Campaigns. It takes a few minutes in the AWS console.",
