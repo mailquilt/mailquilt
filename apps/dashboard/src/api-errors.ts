@@ -64,7 +64,27 @@ export const rateLimitedMessage = (error: Error) => {
   return "Too many requests. Wait a moment and try again.";
 };
 
-const organizationLimitReachedMessage = (error: Error) => {
+const defaultOrganizationLimitNextStep = (plan: Plan | null) => {
+  if (plan === "agency") {
+    return "Go to Settings → Billing to add extra organizations.";
+  }
+
+  if (plan === null) {
+    return "Go to Settings → Billing to upgrade or add extra organizations.";
+  }
+
+  return "Go to Settings → Billing to upgrade to Agency for more organizations.";
+};
+
+/**
+ * Plain-English organization-limit copy, keeping plan and limit formatting in
+ * one place so callers can supply a different follow-up sentence when
+ * Settings → Billing isn't reachable for the user's own billing account.
+ */
+export const organizationLimitReachedMessage = (
+  error: Error,
+  nextStep: (plan: Plan | null) => string = defaultOrganizationLimitNextStep
+) => {
   if (
     Predicate.hasProperty(error, "plan") &&
     (error.plan === "pro" ||
@@ -78,14 +98,10 @@ const organizationLimitReachedMessage = (error: Error) => {
     const orgNoun = error.limit === 1 ? "organization" : "organizations";
     const limitLabel = error.limit.toLocaleString("en");
 
-    if (error.plan === "agency") {
-      return `Your Agency plan limit of ${limitLabel} ${orgNoun} has been reached. Go to Settings → Billing to add extra organizations.`;
-    }
-
-    return `Your ${PLAN_LABELS[error.plan]} plan limit of ${limitLabel} ${orgNoun} has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.`;
+    return `Your ${PLAN_LABELS[error.plan]} plan limit of ${limitLabel} ${orgNoun} has been reached. ${nextStep(error.plan)}`;
   }
 
-  return "You’ve reached your plan’s organization limit. Go to Settings → Billing to upgrade or add extra organizations.";
+  return `You’ve reached your plan’s organization limit. ${nextStep(null)}`;
 };
 
 const DEFAULT_API_ERROR_MESSAGES: Record<

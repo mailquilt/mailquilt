@@ -13,6 +13,28 @@ const FormOnHome = () => {
   return <CreateOrganizationForm create={create} layout="step" />;
 };
 
+const FormInDialog = ({
+  billingAction,
+}: {
+  readonly billingAction: "open" | "switch-org" | "none";
+}) => {
+  const create = useCreateOrganization();
+
+  return (
+    <>
+      <CreateOrganizationForm
+        billingAction={billingAction}
+        create={create}
+        id="dialog-org-form"
+        layout="dialog"
+      />
+      <button form="dialog-org-form" type="submit">
+        Create organization
+      </button>
+    </>
+  );
+};
+
 const ActiveName = () => {
   const { active } = useOrganizations();
 
@@ -126,7 +148,56 @@ describe("create organization form", () => {
     ).resolves.toBeDefined();
   });
 
-  it("shows an actionable billing error and link when OrganizationLimitReached is returned", async () => {
+  it("shows contact-support guidance without an Open billing link on step layout when OrganizationLimitReached is returned", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("First Org");
+
+    await expect(
+      screen.findByText(
+        "Your Pro plan limit of 1 organization has been reached. Contact support to upgrade to Agency or adjust your plan limit."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(/Check your connection, then try again/u)
+    ).toBeNull();
+    expect(screen.queryByText(/Settings → Billing/u)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("shows contact-support guidance without an Open billing link on step layout when BillingAccountReadOnly is returned", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+      )
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("First Org");
+
+    await expect(
+      screen.findByText(
+        "Your billing account is read-only, so you can’t create a new organization right now. Contact support to pick or reactivate a plan."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(/Check your connection, then try again/u)
+    ).toBeNull();
+    expect(screen.queryByText(/Settings → Billing/u)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("shows an actionable billing error and link in dialog layout when billingAction is open", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", () =>
@@ -137,7 +208,7 @@ describe("create organization form", () => {
       )
     );
 
-    renderWithOrganizations(<FormOnHome />);
+    renderWithOrganizations(<FormInDialog billingAction="open" />);
     await submitName("Second Org");
 
     await expect(
@@ -146,14 +217,11 @@ describe("create organization form", () => {
       )
     ).resolves.toBeDefined();
     expect(
-      screen.queryByText(/Check your connection, then try again/u)
-    ).toBeNull();
-    expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
     ).toBe("/settings?tab=billing");
   });
 
-  it("shows an actionable billing error and link when BillingAccountReadOnly is returned", async () => {
+  it("shows a read-only billing error and link in dialog layout when billingAction is open", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.post("*/api/organizations", () =>
@@ -161,7 +229,7 @@ describe("create organization form", () => {
       )
     );
 
-    renderWithOrganizations(<FormOnHome />);
+    renderWithOrganizations(<FormInDialog billingAction="open" />);
     await submitName("Second Org");
 
     await expect(
@@ -169,9 +237,6 @@ describe("create organization form", () => {
         "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
       )
     ).resolves.toBeDefined();
-    expect(
-      screen.queryByText(/Check your connection, then try again/u)
-    ).toBeNull();
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
     ).toBe("/settings?tab=billing");

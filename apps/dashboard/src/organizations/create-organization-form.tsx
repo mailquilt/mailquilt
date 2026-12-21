@@ -1,10 +1,14 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
 import { OrganizationName } from "@repo/domain";
-import type { BillingAccount, Organization } from "@repo/domain";
+import type { BillingAccount, Organization, Plan } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
 
-import { isApiErrorTag, matchApiError } from "../api-errors.ts";
+import {
+  isApiErrorTag,
+  matchApiError,
+  organizationLimitReachedMessage,
+} from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { planDefinition } from "../billing/billing-plans.ts";
 import { FormField } from "../forms/form-field.tsx";
@@ -12,6 +16,8 @@ import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import type { useCreateOrganization } from "./organizations.tsx";
+
+export type BillingAction = "open" | "switch-org" | "none";
 
 const NewOrganization = Schema.Struct({ name: OrganizationName });
 
@@ -21,18 +27,137 @@ const isBillingActionError = (error: Error) =>
   isApiErrorTag(error, "OrganizationLimitReached") ||
   isApiErrorTag(error, "BillingAccountReadOnly");
 
-const createOrganizationErrorMessage = (error: Error) =>
+const readOnlyErrorMessage = (billingAction: BillingAction) => {
+  if (billingAction === "open") {
+    return "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan.";
+  }
+
+  if (billingAction === "switch-org") {
+    return "Your billing account is read-only, so you can’t create a new organization right now. Switch to an organization on your own billing account and open Settings → Billing to pick or reactivate a plan.";
+  }
+
+  return "Your billing account is read-only, so you can’t create a new organization right now. Contact support to pick or reactivate a plan.";
+};
+
+const organizationLimitNextStep = (
+  billingAction: BillingAction,
+  plan: Plan | null
+) => {
+  if (billingAction === "open") {
+    if (plan === "agency") {
+      return "Go to Settings → Billing to add extra organizations.";
+    }
+
+    if (plan === null) {
+      return "Go to Settings → Billing to upgrade or add extra organizations.";
+    }
+
+    return "Go to Settings → Billing to upgrade to Agency for more organizations.";
+  }
+
+  if (billingAction === "switch-org") {
+    if (plan === "agency") {
+      return "Switch to an organization on your own billing account and open Settings → Billing to add extra organizations.";
+    }
+
+    if (plan === null) {
+      return "Switch to an organization on your own billing account and open Settings → Billing to upgrade or add extra organizations.";
+    }
+
+    return "Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations.";
+  }
+
+  if (plan === "agency") {
+    return "Contact support to add extra organizations.";
+  }
+
+  return "Contact support to upgrade to Agency or adjust your plan limit.";
+};
+
+const createOrganizationErrorMessage = (
+  error: Error,
+  billingAction: BillingAction
+) =>
   matchApiError(error, {
     fallback:
       "Mailquilt couldn’t create the organization. Check your connection, then try again.",
     overrides: {
-      BillingAccountReadOnly:
-        "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan.",
+      BillingAccountReadOnly: () => readOnlyErrorMessage(billingAction),
+      OrganizationLimitReached: (limitError) =>
+        organizationLimitReachedMessage(limitError, (plan) =>
+          organizationLimitNextStep(billingAction, plan)
+        ),
     },
   });
 
+const readOnlyNoticeMessage = (billingAction: BillingAction) => {
+  if (billingAction === "open") {
+    return "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan.";
+  }
+
+  if (billingAction === "switch-org") {
+    return "Your billing account is read-only, so you can’t create a new organization right now. Switch to an organization on your own billing account and open Settings → Billing to pick or reactivate a plan.";
+  }
+
+  return "Your billing account is read-only, so you can’t create a new organization right now. Contact support to pick or reactivate a plan.";
+};
+
+const billingScopePhrase = (
+  billingAccount: Pick<BillingAccount, "plan" | "status">,
+  mode: "limit" | "available"
+) => {
+  if (billingAccount.status === "trialing") {
+    return mode === "limit" ? "included in your trial" : "in your trial";
+  }
+
+  if (billingAccount.status === "beta") {
+    return mode === "limit"
+      ? "included in your beta access"
+      : "in your beta access";
+  }
+
+  return `on your ${planDefinition(billingAccount.plan).name} plan`;
+};
+
+const betaLimitNextStep = (billingAction: BillingAction) => {
+  if (billingAction === "open") {
+    return "Choose a paid plan in Settings → Billing to create more.";
+  }
+
+  if (billingAction === "switch-org") {
+    return "Switch to an organization on your own billing account and open Settings → Billing to choose a paid plan.";
+  }
+
+  return "Contact support to adjust your plan limit.";
+};
+
+const agencyLimitNextStep = (billingAction: BillingAction) => {
+  if (billingAction === "open") {
+    return "Add extra organizations in Settings → Billing to create another.";
+  }
+
+  if (billingAction === "switch-org") {
+    return "Switch to an organization on your own billing account and open Settings → Billing to add extra organizations.";
+  }
+
+  return "Contact support to add extra organizations.";
+};
+
+const upgradeLimitNextStep = (billingAction: BillingAction) => {
+  if (billingAction === "open") {
+    return "Upgrade to Agency in Settings → Billing to create more.";
+  }
+
+  if (billingAction === "switch-org") {
+    return "Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations.";
+  }
+
+  return "Contact support to upgrade to Agency or adjust your plan limit.";
+};
+
 const resolveBillingNotice = (
-  billingAccount: BillingAccount | null | undefined
+  billingAccount: BillingAccount | null | undefined,
+  billingAction: BillingAction
 ) => {
   if (billingAccount === null || billingAccount === undefined) {
     return null;
@@ -47,27 +172,24 @@ const resolveBillingNotice = (
   if (billingAccount.status === "read_only") {
     return {
       kind: "read_only",
-      message:
-        "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan.",
+      message: readOnlyNoticeMessage(billingAction),
     } as const;
   }
 
   if (billingAccount.organizationCount >= billingAccount.organizationLimit) {
-    if (billingAccount.plan === "agency") {
-      return {
-        kind: "limit",
-        message: `You’re using ${count} of ${limit} ${orgNoun} on your Agency plan. Add extra organizations in Settings → Billing to create another.`,
-      } as const;
-    }
+    const scopePhrase = billingScopePhrase(billingAccount, "limit");
 
-    const planPhrase =
-      billingAccount.status === "trialing"
-        ? "included in your trial"
-        : `on your ${planDefinition(billingAccount.plan).name} plan`;
+    let nextStep = upgradeLimitNextStep(billingAction);
+
+    if (billingAccount.status === "beta") {
+      nextStep = betaLimitNextStep(billingAction);
+    } else if (billingAccount.plan === "agency") {
+      nextStep = agencyLimitNextStep(billingAction);
+    }
 
     return {
       kind: "limit",
-      message: `You’re using ${count} of ${limit} ${orgNoun} ${planPhrase}. Upgrade to Agency in Settings → Billing to create more.`,
+      message: `You’re using ${count} of ${limit} ${orgNoun} ${scopePhrase}. ${nextStep}`,
     } as const;
   }
 
@@ -75,26 +197,27 @@ const resolveBillingNotice = (
     billingAccount.organizationLimit - billingAccount.organizationCount
   );
 
-  const planPhrase =
-    billingAccount.status === "trialing"
-      ? "in your trial"
-      : `on your ${planDefinition(billingAccount.plan).name} plan`;
+  const scopePhrase = billingScopePhrase(billingAccount, "available");
 
   return {
     kind: "available",
-    message: `${count} of ${limit} ${orgNoun} used (${remaining} remaining ${planPhrase}).`,
+    message: `${count} of ${limit} ${orgNoun} used (${remaining} remaining ${scopePhrase}).`,
   } as const;
 };
 
 const BillingActionBanner = ({
+  busy = false,
   message,
   onOpenBilling,
   role,
+  showLink,
   variant,
 }: {
+  readonly busy?: boolean;
   readonly message: string;
   readonly onOpenBilling?: () => void;
   readonly role?: "alert";
+  readonly showLink: boolean;
   readonly variant: "alert" | "error";
 }) => (
   <Banner
@@ -110,14 +233,26 @@ const BillingActionBanner = ({
   >
     <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
       <p className="text-sm leading-snug text-pretty">{message}</p>
-      <LinkButton
-        href="/settings?tab=billing"
-        onClick={onOpenBilling}
-        size="sm"
-        variant="secondary"
-      >
-        Open billing
-      </LinkButton>
+      {showLink ? (
+        <LinkButton
+          className="max-sm:h-10"
+          disabled={busy}
+          href="/settings?tab=billing"
+          onClick={(event) => {
+            if (busy) {
+              event.preventDefault();
+
+              return;
+            }
+
+            onOpenBilling?.();
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          Open billing
+        </LinkButton>
+      ) : null}
     </div>
   </Banner>
 );
@@ -130,6 +265,7 @@ const BillingActionBanner = ({
  */
 export const CreateOrganizationForm = ({
   billingAccount,
+  billingAction = "none",
   create,
   fieldRef,
   id,
@@ -139,6 +275,7 @@ export const CreateOrganizationForm = ({
   submitVariant = "primary",
 }: {
   billingAccount?: BillingAccount | null;
+  billingAction?: BillingAction;
   create: ReturnType<typeof useCreateOrganization>;
   fieldRef?: React.Ref<HTMLInputElement>;
   id?: string;
@@ -163,18 +300,26 @@ export const CreateOrganizationForm = ({
 
   const billingNotice = create.isError
     ? null
-    : resolveBillingNotice(billingAccount);
+    : resolveBillingNotice(billingAccount, billingAction);
 
   const renderFeedback = () => {
+    const showLink = billingAction === "open";
+
     if (create.isError) {
-      const errorMessage = createOrganizationErrorMessage(create.error);
+      const errorMessage = createOrganizationErrorMessage(
+        create.error,
+        billingAction
+      );
 
       if (isBillingActionError(create.error)) {
         return (
           <BillingActionBanner
+            busy={create.isPending}
+            key="error"
             message={errorMessage}
             onOpenBilling={onOpenBilling}
             role="alert"
+            showLink={showLink}
             variant="error"
           />
         );
@@ -204,8 +349,11 @@ export const CreateOrganizationForm = ({
 
     return (
       <BillingActionBanner
+        busy={create.isPending}
+        key="notice"
         message={billingNotice.message}
         onOpenBilling={onOpenBilling}
+        showLink={showLink}
         variant={billingNotice.kind === "read_only" ? "error" : "alert"}
       />
     );

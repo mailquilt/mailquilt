@@ -80,6 +80,7 @@ const renderSwitcherAs = (userId: string) =>
       <TestOrganizationsProvider>
         <Sidebar.Provider>
           <OrganizationSwitcher />
+          <main id="main" tabIndex={-1} />
         </Sidebar.Provider>
       </TestOrganizationsProvider>
     </AccountContext>
@@ -461,11 +462,12 @@ describe("organization switcher", () => {
     );
 
     const router = renderSwitcherAs(OWNER_USER_ID);
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Organization: Acme Newsletter, Owner",
-      })
-    );
+
+    const switcher = await screen.findByRole("button", {
+      name: "Organization: Acme Newsletter, Owner",
+    });
+
+    fireEvent.click(switcher);
 
     const newItem = await screen.findByRole("menuitem", {
       name: /New organization\s+1\/1\s+organizations used/u,
@@ -493,6 +495,9 @@ describe("organization switcher", () => {
     await expect
       .poll(() => screen.queryByRole("dialog", { name: "New organization" }))
       .toBeNull();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
   });
 
   it("surfaces remaining Agency organization quota and extra-org guidance when at cap", async () => {
@@ -557,7 +562,9 @@ describe("organization switcher", () => {
     ).toBe("/settings?tab=billing");
   });
 
-  it("flags read-only billing state and replaces the notice with the server error on submit", async () => {
+  it("flags read-only billing state, mounts a fresh alert on submit error, and disables Open billing while busy", async () => {
+    const submitGate = Promise.withResolvers<Response>();
+
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -571,9 +578,7 @@ describe("organization switcher", () => {
           })
         )
       ),
-      http.post("*/api/organizations", () =>
-        HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
-      )
+      http.post("*/api/organizations", () => submitGate.promise)
     );
 
     renderSwitcherAs(OWNER_USER_ID);
@@ -588,11 +593,12 @@ describe("organization switcher", () => {
       })
     );
 
-    await expect(
-      screen.findByText(
-        "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan."
-      )
-    ).resolves.toBeDefined();
+    const noticeText = await screen.findByText(
+      "Your billing account is read-only, so you can’t create a new organization until you pick or reactivate a plan."
+    );
+
+    const noticeBanner = noticeText.parentElement?.parentElement ?? null;
+    expect(noticeBanner?.getAttribute("role")).toBeNull();
 
     fireEvent.change(await screen.findByLabelText("Organization name"), {
       target: { value: "Bolt Weekly" },
@@ -601,17 +607,28 @@ describe("organization switcher", () => {
       screen.getByRole("button", { name: "Create organization" })
     );
 
-    await expect(
-      screen.findByText(
-        "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+    await expect
+      .poll(
+        () =>
+          screen
+            .queryByRole("button", { name: "Open billing" })
+            ?.hasAttribute("disabled") ?? false
       )
-    ).resolves.toBeDefined();
-    expect(screen.getAllByRole("link", { name: "Open billing" })).toHaveLength(
-      1
+      .toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+
+    submitGate.resolve(
+      HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
     );
+
+    const alertNode = await screen.findByRole("alert");
+    expect(alertNode.textContent).toContain(
+      "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+    );
+    expect(noticeBanner?.isConnected).toBeFalsy();
   });
 
-  it("omits another owner's quota while still mapping OrganizationLimitReached on submit", async () => {
+  it("omits another owner's quota and Open billing link while guiding the user to switch organizations", async () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
@@ -656,11 +673,107 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "Your Scale plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations."
+        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
       )
     ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("omits Open billing when the user is not an owner on the active organization", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "admin" }])
+      ),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            plan: "pro",
+          })
+        )
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Admin",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+1\/1\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+  });
+
+  it("describes beta access cleanly instead of falling through to Pro", async () => {
+    let payload = billingPayload({
+      organizationCount: 1,
+      organizationLimit: 3,
+      plan: "pro",
+      status: "beta",
+    });
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`*/api/organizations/${ACME.id}/billing`, () =>
+        HttpResponse.json(payload)
+      )
+    );
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+1\/3\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "1 of 3 organizations used (2 remaining in your beta access)."
+      )
+    ).resolves.toBeDefined();
+
+    cleanup();
+    payload = billingPayload({
+      organizationCount: 3,
+      organizationLimit: 3,
+      plan: "pro",
+      status: "beta",
+    });
+
+    renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: /New organization\s+3\/3\s+organizations used/u,
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "You’re using 3 of 3 organizations included in your beta access. Choose a paid plan in Settings → Billing to create more."
+      )
+    ).resolves.toBeDefined();
   });
 });

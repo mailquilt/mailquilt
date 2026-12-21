@@ -1,6 +1,6 @@
 import { DropdownMenu, useSidebar } from "@cloudflare/kumo";
 import type { BillingAccount, Organization } from "@repo/domain";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
@@ -109,7 +109,10 @@ const ActiveOrganizationSwitcher = ({
   const acceptPending = useAcceptPendingInvitation();
   const formId = useId();
   const switcherButton = useRef<HTMLButtonElement>(null);
+  const noFocus = useRef<HTMLElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
+  const [leavingToBilling, setLeavingToBilling] = useState(false);
+  const canOpenBilling = ownBillingAccount !== null && active.role === "owner";
   const besideCollapsedSidebar = !isMobile && state === "collapsed";
   const pending = pendingInvitations.data ?? [];
   const pendingCount = pending.length;
@@ -315,17 +318,21 @@ const ActiveOrganizationSwitcher = ({
         actionLabel="Create organization"
         busy={create.isPending}
         description="Make one for each brand or newsletter you send for. Its contacts, campaigns and sending settings stay separate from your others."
-        finalFocus={switcherButton}
+        finalFocus={leavingToBilling ? noFocus : switcherButton}
         formId={formId}
         initialFocus={nameField}
         key={creating.key}
-        onExited={creating.handleExited}
+        onExited={() => {
+          setLeavingToBilling(false);
+          creating.handleExited();
+        }}
         onOpenChange={creating.handleOpenChange}
         open={creating.open}
         title="New organization"
       >
         <CreateOrganizationForm
           billingAccount={ownBillingAccount}
+          billingAction={canOpenBilling ? "open" : "switch-org"}
           create={create}
           fieldRef={nameField}
           id={formId}
@@ -348,6 +355,7 @@ const ActiveOrganizationSwitcher = ({
             });
           }}
           onOpenBilling={() => {
+            setLeavingToBilling(true);
             creating.setOpen(false);
 
             if (isMobile) {
