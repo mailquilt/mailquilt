@@ -1191,7 +1191,9 @@ describe("Organization settings tabs (Direction A)", () => {
       <AccountContext value={INSTANCE_ADMIN}>
         <TestOrganizationsProvider>
           <Sidebar.Provider>
-            <Page initialTab="members" />
+            <div id="main" tabIndex={-1}>
+              <Page initialTab="members" />
+            </div>
           </Sidebar.Provider>
         </TestOrganizationsProvider>
       </AccountContext>
@@ -1233,15 +1235,17 @@ describe("Organization settings tabs (Direction A)", () => {
 
     const dialog = within(await screen.findByRole("dialog"));
 
+    const dialogConfigureLink = dialog.getByRole("link", {
+      name: "Configure account emails",
+    });
+
     expect({
       bannerShown:
         dialog.queryByText(
           "Account emails aren’t configured, so invitation emails can’t be delivered yet."
         ) !== null,
       closeShown: dialog.queryByRole("button", { name: "Close" }) !== null,
-      configureHref: dialog
-        .getByRole("link", { name: "Configure account emails" })
-        .getAttribute("href"),
+      configureHref: dialogConfigureLink.getAttribute("href"),
       sendButton: dialog.queryByRole("button", { name: "Send invitation" }),
     }).toStrictEqual({
       bannerShown: true,
@@ -1249,9 +1253,18 @@ describe("Organization settings tabs (Direction A)", () => {
       configureHref: "/instance",
       sendButton: null,
     });
+
+    fireEvent.click(dialogConfigureLink, { button: 0, ctrlKey: true });
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+
+    fireEvent.click(dialogConfigureLink, { button: 0 });
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+    await expect
+      .poll(() => document.activeElement)
+      .toBe(document.querySelector("#main"));
   });
 
-  it("waits for instance status before warning non-admin owners to ask an instance administrator", async () => {
+  it("holds back the owner members view until instance status resolves, then warns non-admin owners", async () => {
     const releaseStatus = Effect.runSync(Deferred.make<undefined>());
 
     try {
@@ -1296,18 +1309,20 @@ describe("Organization settings tabs (Direction A)", () => {
 
       renderWithOrganizations(<Page initialTab="members" />);
 
-      const resendBeforeStatus = await screen.findByRole("button", {
-        name: "Resend invitation to alex@fernhillcoffee.com",
-      });
+      await expect(
+        screen.findByRole("status", { name: "Loading members" })
+      ).resolves.toBeDefined();
 
       expect({
-        bannerWhileLoading: screen.queryByText(
-          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
-        ),
-        resendDisabledWhileLoading: resendBeforeStatus.hasAttribute("disabled"),
+        inviteButton: screen.queryByRole("button", { name: "Invite member" }),
+        memberRow: screen.queryByText("Ada Lovelace"),
+        resendButton: screen.queryByRole("button", {
+          name: "Resend invitation to alex@fernhillcoffee.com",
+        }),
       }).toStrictEqual({
-        bannerWhileLoading: null,
-        resendDisabledWhileLoading: false,
+        inviteButton: null,
+        memberRow: null,
+        resendButton: null,
       });
 
       Effect.runSync(Deferred.succeed(releaseStatus, undefined));
@@ -1318,6 +1333,10 @@ describe("Organization settings tabs (Direction A)", () => {
         )
       ).resolves.toBeDefined();
 
+      const resendButton = await screen.findByRole("button", {
+        name: "Resend invitation to alex@fernhillcoffee.com",
+      });
+
       expect({
         askAdminShown:
           screen.queryByText(
@@ -1326,7 +1345,7 @@ describe("Organization settings tabs (Direction A)", () => {
         configureLink: screen.queryByRole("link", {
           name: "Configure account emails",
         }),
-        resendDisabled: resendBeforeStatus.hasAttribute("disabled"),
+        resendDisabled: resendButton.hasAttribute("disabled"),
       }).toStrictEqual({
         askAdminShown: true,
         configureLink: null,
@@ -1353,6 +1372,92 @@ describe("Organization settings tabs (Direction A)", () => {
       });
     } finally {
       Deferred.doneUnsafe(releaseStatus, Effect.succeed(undefined));
+    }
+  });
+
+  it("shows LoadFailed when instance status fails for an owner and retries only instance status", async () => {
+    let failStatus = true;
+    let membersCalls = 0;
+    const releaseRetry = Effect.runSync(Deferred.make<undefined>());
+
+    try {
+      server.use(
+        http.get("*/api/instance", async () => {
+          if (failStatus) {
+            return new HttpResponse(null, { status: 503 });
+          }
+
+          await Effect.runPromise(Deferred.await(releaseRetry));
+
+          return HttpResponse.json({
+            hosted: false,
+            magicLinkEnabled: false,
+            setUp: true,
+            signUp: "invite-only",
+            socialProviders: { github: false, google: false },
+            trackingCnameTarget: null,
+            turnstileSiteKey: null,
+          });
+        }),
+        http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+        http.get(`*/api/organizations/${BOLT.id}/members`, () => {
+          membersCalls += 1;
+
+          return HttpResponse.json([
+            {
+              createdAt: "2026-12-01T10:00:00.000Z",
+              email: "ada@example.com",
+              id: "mem_01h455vb4pex5vsknk084sn02q",
+              name: "Ada Lovelace",
+              role: "owner",
+            },
+          ]);
+        }),
+        http.get(`*/api/organizations/${BOLT.id}/invitations`, () =>
+          HttpResponse.json([])
+        )
+      );
+
+      renderWithOrganizations(<Page initialTab="members" />);
+
+      await screen.findByText("Members didn’t load");
+
+      expect({
+        inviteButton: screen.queryByRole("button", { name: "Invite member" }),
+        membersCalls,
+      }).toStrictEqual({
+        inviteButton: null,
+        membersCalls: 1,
+      });
+
+      failStatus = false;
+
+      const retry = screen.getByRole("button", { name: "Try again" });
+
+      retry.focus();
+      fireEvent.click(retry);
+
+      await expect
+        .poll(() => ({
+          active: document.activeElement === retry,
+          busy: retry.getAttribute("aria-busy"),
+          label: retry.textContent,
+        }))
+        .toStrictEqual({
+          active: true,
+          busy: "true",
+          label: "Trying again…",
+        });
+
+      Effect.runSync(Deferred.succeed(releaseRetry, undefined));
+
+      await screen.findByText("Ada Lovelace");
+      await screen.findByText(
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+      );
+      expect(membersCalls).toBe(1);
+    } finally {
+      Deferred.doneUnsafe(releaseRetry, Effect.succeed(undefined));
     }
   });
 });

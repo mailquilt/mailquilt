@@ -133,16 +133,16 @@ const SignUpSection = ({
             value="open"
           />
         </Radio.Group>
-        {chosen === "open" && !systemMailerConfigured ? (
-          <output className="block">
+        <output className="block empty:hidden">
+          {chosen === "open" && !systemMailerConfigured ? (
             <Banner
               description="People who sign up can’t verify their email address until Account emails is configured below."
               icon={<WarningIcon />}
               title="Account emails aren’t configured yet."
               variant="alert"
             />
-          </output>
-        ) : null}
+          ) : null}
+        </output>
         {update.isError ? (
           <Banner
             role="alert"

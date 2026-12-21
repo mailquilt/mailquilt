@@ -154,7 +154,21 @@ const AccountEmailsUnconfiguredBanner = ({
           <Link
             className="font-medium underline"
             href="/instance"
-            onClick={onNavigate}
+            onClick={
+              onNavigate
+                ? (event) => {
+                    if (
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey &&
+                      event.button === 0
+                    ) {
+                      onNavigate();
+                    }
+                  }
+                : undefined
+            }
           >
             Configure account emails
           </Link>{" "}
@@ -191,6 +205,8 @@ const InviteMemberDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const emailRef = useRef<HTMLInputElement>(null);
+  const noFocus = useRef<HTMLElement | null>(null);
+  const [leavingToInstance, setLeavingToInstance] = useState(false);
 
   const form = useForm({
     defaultValues: DEFAULT_INVITE_VALUES,
@@ -220,10 +236,13 @@ const InviteMemberDialog = ({
       busy={create.isPending}
       description={description}
       dismissLabel={accountEmailsUnconfigured ? "Close" : "Cancel"}
-      finalFocus={finalFocus}
+      finalFocus={leavingToInstance ? noFocus : finalFocus}
       formId={accountEmailsUnconfigured ? undefined : formId}
       initialFocus={emailRef}
-      onExited={onExited}
+      onExited={() => {
+        setLeavingToInstance(false);
+        onExited();
+      }}
       onOpenChange={onOpenChange}
       open={open}
       title="Invite member"
@@ -231,7 +250,15 @@ const InviteMemberDialog = ({
       {accountEmailsUnconfigured ? (
         <AccountEmailsUnconfiguredBanner
           isInstanceAdmin={isInstanceAdmin}
-          onNavigate={() => onOpenChange(false)}
+          onNavigate={() => {
+            setLeavingToInstance(true);
+            onOpenChange(false);
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>("#main")
+                ?.focus({ preventScroll: true })
+            );
+          }}
         />
       ) : (
         <form
@@ -600,22 +627,38 @@ export const MembersTab = ({
 
   const members = membersQuery.data ?? [];
 
+  const membersFailed =
+    failedWithoutRealData(membersQuery) || membersQuery.data === undefined;
+
+  const statusFailed =
+    isOwner &&
+    (failedWithoutRealData(instanceStatus) ||
+      instanceStatus.data === undefined);
+
   let content: React.ReactNode;
 
-  if (loadingFirstTime(membersQuery)) {
-    content = <TabLoading label="Loading members" />;
-  } else if (
-    failedWithoutRealData(membersQuery) ||
-    membersQuery.data === undefined
+  if (
+    loadingFirstTime(membersQuery) ||
+    (isOwner && loadingFirstTime(instanceStatus))
   ) {
+    content = <TabLoading label="Loading members" />;
+  } else if (membersFailed || statusFailed) {
     content = (
       <div className="mt-8">
         <TableRegion label="Members">
           <LoadFailed
             onRetry={() => {
-              void membersQuery.refetch();
+              if (membersFailed) {
+                void membersQuery.refetch();
+              }
+
+              if (statusFailed) {
+                void instanceStatus.refetch();
+              }
             }}
-            retrying={membersQuery.isFetching}
+            retrying={
+              membersQuery.isFetching || (isOwner && instanceStatus.isFetching)
+            }
             title="Members didn’t load"
           />
         </TableRegion>

@@ -138,7 +138,13 @@ const useSaveSettings = () => {
     await Promise.all([
       updateQueryData(queryClient, SETTINGS_KEY, () => settings),
       updateQueryData<InstanceStatus>(queryClient, STATUS_KEY, (cached) =>
-        cached === undefined ? cached : { ...cached, signUp: settings.signUp }
+        cached === undefined
+          ? cached
+          : {
+              ...cached,
+              magicLinkEnabled: settings.systemMailer !== null,
+              signUp: settings.signUp,
+            }
       ),
     ]);
   };

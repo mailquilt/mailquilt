@@ -50,13 +50,17 @@ const renderPage = () => {
     ]),
   });
 
+  const queryClient = createTestQueryClient({ retry: true });
+
   render(
-    <QueryClientProvider client={createTestQueryClient({ retry: true })}>
+    <QueryClientProvider client={queryClient}>
       <Toasty>
         <RouterProvider router={router} />
       </Toasty>
     </QueryClientProvider>
   );
+
+  return queryClient;
 };
 
 const answerSettings = (
@@ -750,26 +754,55 @@ describe("Instance settings", () => {
     ).resolves.toBeDefined();
   });
 
-  it("warns when open sign-up is selected or active without Account emails, and clears the warning once configured", async () => {
+  it("warns when open sign-up is selected or active without Account emails, still saves open sign-up, and clears the warning and syncs instance status once configured", async () => {
+    let savedSignUp: unknown;
+
     answerSettings({ signUp: "invite-only", systemMailer: null });
     server.use(
+      http.put(`${SETTINGS}/sign-up`, async ({ request }) => {
+        savedSignUp = await request.json();
+
+        return HttpResponse.json({
+          signUp: "open",
+          systemMailer: null,
+          telemetry: TELEMETRY,
+        });
+      }),
       http.put(`${SETTINGS}/system-mailer`, () =>
         HttpResponse.json({
-          signUp: "invite-only",
+          signUp: "open",
           systemMailer: SAVED,
           telemetry: TELEMETRY,
         })
       )
     );
-    renderPage();
+    const queryClient = renderPage();
 
     const signUpSection = within(
       await screen.findByRole("region", { name: "Who can sign up" })
     );
 
-    expect(
-      signUpSection.queryByText("Account emails aren’t configured yet.")
-    ).toBeNull();
+    const signUpRegion = screen.getByRole("region", {
+      name: "Who can sign up",
+    });
+
+    await expect
+      .poll(() =>
+        queryClient.getQueryData<{ readonly magicLinkEnabled: boolean }>([
+          "instance",
+        ])
+      )
+      .toMatchObject({ magicLinkEnabled: false });
+
+    expect({
+      initialOutputMounted: signUpRegion.querySelector("output") !== null,
+      initialWarning: signUpSection.queryByText(
+        "Account emails aren’t configured yet."
+      ),
+    }).toStrictEqual({
+      initialOutputMounted: true,
+      initialWarning: null,
+    });
 
     fireEvent.click(signUpSection.getByRole("radio", { name: /^Anyone/u }));
 
@@ -783,15 +816,31 @@ describe("Instance settings", () => {
       title: expect.anything(),
     });
 
+    fireEvent.click(
+      signUpSection.getByRole("button", { name: "Save changes" })
+    );
+
+    await screen.findByText("Saved who can sign up");
+
     type("Host", "smtp.example.com");
     type("Username", "user");
     type("Password", "secret");
     type("From email", "accounts@example.com");
     fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
 
-    await expect(
-      screen.findByText("Saved account-email settings")
-    ).resolves.toBeDefined();
+    await screen.findByText("Saved account-email settings");
+
+    const afterSaveWarning = signUpSection.queryByText(
+      "Account emails aren’t configured yet."
+    );
+
+    const afterSaveOutputMounted =
+      signUpRegion.querySelector("output") !== null;
+
+    const cachedStatusAfterSave = queryClient.getQueryData<{
+      readonly magicLinkEnabled: boolean;
+      readonly signUp: string;
+    }>(["instance"]);
 
     cleanup();
     answerSettings({ signUp: "open", systemMailer: null });
@@ -818,16 +867,22 @@ describe("Instance settings", () => {
 
     expect({
       activeOpenWarning: activeOpenWarning !== null,
-      afterSaveWarning: signUpSection.queryByText(
-        "Account emails aren’t configured yet."
-      ),
+      afterSaveOutputMounted,
+      afterSaveWarning,
+      cachedMagicLinkEnabled: cachedStatusAfterSave?.magicLinkEnabled,
+      cachedSignUp: cachedStatusAfterSave?.signUp,
       envMailerWarning: envMailerSection.queryByText(
         "Account emails aren’t configured yet."
       ),
+      savedSignUp,
     }).toStrictEqual({
       activeOpenWarning: true,
+      afterSaveOutputMounted: true,
       afterSaveWarning: null,
+      cachedMagicLinkEnabled: true,
+      cachedSignUp: "open",
       envMailerWarning: null,
+      savedSignUp: { signUp: "open" },
     });
   });
 });
