@@ -107,8 +107,7 @@ export const planDescription = (plan: Plan, interval: BillingInterval) => {
   return interval === "annual" ? def.annualDescription : def.monthlyDescription;
 };
 
-/** Shared plain-English headline for `past_due` payment-failure banners. */
-export const formatPastDueHeadline = (graceDaysLeft: number | null) => {
+const formatPastDueHeadline = (graceDaysLeft: number | null) => {
   if (graceDaysLeft === null) {
     return "Payment failed — update your payment method";
   }
@@ -118,6 +117,61 @@ export const formatPastDueHeadline = (graceDaysLeft: number | null) => {
   }
 
   return `Payment failed — ${graceDaysLeft === 1 ? "1 day" : `${formatCount(graceDaysLeft)} days`} left in your grace period`;
+};
+
+/** Shared plain-English title and description for `past_due` payment-failure banners. */
+export const formatPastDueBannerCopy = (input: {
+  readonly graceDaysLeft: number | null;
+  readonly graceShortDate: string | null;
+  readonly organizationCount: number;
+}) => {
+  const { graceDaysLeft, graceShortDate, organizationCount } = input;
+
+  const scopeSuffix =
+    organizationCount > 1
+      ? ` across all ${formatCount(organizationCount)} organizations on this billing account`
+      : "";
+
+  const description =
+    graceShortDate === null
+      ? `Sending continues during your 7-day grace window. Update your payment method to avoid read-only mode${scopeSuffix}.`
+      : `Sending continues until ${graceShortDate}. Update your payment method to avoid read-only mode${scopeSuffix}.`;
+
+  return {
+    description,
+    title: formatPastDueHeadline(graceDaysLeft),
+  };
+};
+
+/** Shared plain-English title and description for `read_only` banners. */
+export const formatReadOnlyBannerCopy = (input: {
+  readonly deleteShortDate: string | null;
+  readonly organizationCount: number;
+  readonly organizationName: string;
+}) => {
+  const { deleteShortDate, organizationCount, organizationName } = input;
+  const isSharedAccount = organizationCount > 1;
+  const orgCountLabel = formatCount(organizationCount);
+
+  const subject = isSharedAccount
+    ? `This billing account is read-only (${orgCountLabel} organizations)`
+    : `${organizationName} is read-only`;
+
+  const title =
+    deleteShortDate === null
+      ? subject
+      : `${subject} — permanent deletion on ${deleteShortDate}`;
+
+  const scopePrefix = isSharedAccount
+    ? `All ${orgCountLabel} organizations sharing this billing account (including ${organizationName}) are affected. `
+    : "";
+
+  const description =
+    deleteShortDate === null
+      ? `${scopePrefix}Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan to keep your data.`
+      : `${scopePrefix}Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan before ${deleteShortDate} to keep your data.`;
+
+  return { description, title };
 };
 
 /** Display label for a hosted billing cadence. */

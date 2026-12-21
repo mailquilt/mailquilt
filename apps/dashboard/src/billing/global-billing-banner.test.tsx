@@ -251,6 +251,43 @@ describe(GlobalBillingBanner, () => {
     ).toBe("/settings?tab=billing");
   });
 
+  it("states multi-organization billing account scope on read_only Agency banners", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            deleteAfter: "2027-01-19T00:00:00.000Z",
+            monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            readOnlySince: "2026-12-20T00:00:00.000Z",
+            status: "read_only",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(
+        "This billing account is read-only (3 organizations) — permanent deletion on Jan 19, 2027"
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        /All 3 organizations sharing this billing account \(including Bolt Weekly\) are affected\./u
+      )
+    ).toBeDefined();
+  });
+
   it("shows Priority 2 past_due banner with grace deadline and Update payment link", async () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
@@ -274,6 +311,38 @@ describe(GlobalBillingBanner, () => {
     expect(
       screen.getByRole("link", { name: "Update payment" }).getAttribute("href")
     ).toBe("/settings?tab=billing");
+  });
+
+  it("states multi-organization billing account scope on past_due Agency banners", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            graceEndsAt: "2026-12-24T00:00:00.000Z",
+            monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+            status: "past_due",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(screen.findByText(/Payment failed/u)).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        /avoid read-only mode across all 3 organizations on this billing account\./u
+      )
+    ).toBeDefined();
   });
 
   it("suppresses the global banner on /settings?tab=billing to avoid duplicate banners", async () => {
@@ -352,6 +421,9 @@ describe(GlobalBillingBanner, () => {
           billingAccount: {
             ...encodedAccount,
             monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
             plan: "agency",
           },
           billingConfigured: true,
@@ -393,6 +465,118 @@ describe(GlobalBillingBanner, () => {
     await screen.findByText("Campaigns page");
     expect(
       screen.queryByText("84% of your monthly send allowance used")
+    ).toBeNull();
+  });
+
+  it("states multi-organization billing account scope on combined-pool usage_80 and usage_100 banners and omits it for per-organization caps", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            combinedAllowance: 10_000_000,
+            combinedSentCount: 8_420_000,
+            combinedSoftBufferLimit: 11_000_000,
+            sentCount: 500_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    const warningHeading = await screen.findByText(
+      "84% of your monthly send allowance used"
+    );
+
+    expect(warningHeading.parentElement?.textContent).toContain(
+      "Applies to all 3 organizations on this billing account."
+    );
+
+    cleanup();
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            combinedAllowance: 10_000_000,
+            combinedSentCount: 10_250_000,
+            combinedSoftBufferLimit: 11_000_000,
+            sentCount: 500_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    const capHeading = await screen.findByText(
+      "Monthly send cap reached — new campaigns are paused"
+    );
+
+    expect(capHeading.parentElement?.textContent).toContain(
+      "Applies to all 3 organizations on this billing account."
+    );
+
+    cleanup();
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            monthlySendLimit: 10_000_000,
+            organizationCount: 3,
+            organizationLimit: 5,
+            perOrganizationMonthlySendLimit: 1_000_000,
+            plan: "agency",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            ...encodedUsage,
+            combinedAllowance: 10_000_000,
+            combinedSentCount: 4_500_000,
+            combinedSoftBufferLimit: 11_000_000,
+            monthlyAllowance: 1_000_000,
+            sentCount: 1_000_000,
+            softBufferLimit: 1_100_000,
+          },
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(
+        "Bolt Weekly monthly send cap reached — new campaigns are paused"
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(
+        /Applies to all 3 organizations on this billing account\./u
+      )
     ).toBeNull();
   });
 

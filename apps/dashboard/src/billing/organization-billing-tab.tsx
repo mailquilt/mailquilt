@@ -43,8 +43,9 @@ import {
   EXTRA_VOLUME_BLOCK_PRICE,
   formatBillingDate,
   formatOrganizationsIncluded,
-  formatPastDueHeadline,
+  formatPastDueBannerCopy,
   formatPlanPrice,
+  formatReadOnlyBannerCopy,
   formatSendAllowance,
   formatShortBillingDate,
   formatUsd,
@@ -54,8 +55,7 @@ import {
   planDefinition,
 } from "./billing-plans.ts";
 import {
-  formatUsage80Copy,
-  formatUsage100Copy,
+  formatUsageAlertCopy,
   resolveUsageAlert,
   resolveUsageCta,
 } from "./billing-usage.ts";
@@ -198,15 +198,12 @@ const UsageAlertBanner = ({
   readonly requestVerificationBusy?: boolean;
   readonly usage: OrganizationBillingUsage;
 }) => {
-  const copy =
-    alert.kind === "usage_100"
-      ? formatUsage100Copy({ account, alert, detailed: true, organizationName })
-      : formatUsage80Copy({ account, alert, organizationName });
-
-  const sharedAccountNote =
-    alert.scope === "account" && account.organizationCount > 1
-      ? ` Applies to all ${formatCount(account.organizationCount)} organizations on this billing account.`
-      : "";
+  const copy = formatUsageAlertCopy({
+    account,
+    alert,
+    detailed: alert.kind === "usage_100",
+    organizationName,
+  });
 
   const cta = resolveUsageCta({ account, alert, isOwner, usage });
 
@@ -255,10 +252,7 @@ const UsageAlertBanner = ({
       <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="text-sm leading-snug font-medium">{copy.title}</p>
-          <p className="text-sm leading-snug text-pretty">
-            {copy.description}
-            {sharedAccountNote}
-          </p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
         </div>
         {actionControl}
       </div>
@@ -527,10 +521,14 @@ const BetaBillingView = ({
     );
   } else {
     betaAction = (
-      <Banner
-        icon={<WarningIcon />}
-        title="Billing provider isn’t configured on this install yet. Paid plans and the billing portal are unavailable until an administrator configures billing."
-        variant="alert"
+      <BillingNotConfiguredBanner
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        message={
+          account.hasProviderCustomer
+            ? "Billing provider isn’t configured on this install yet. Paid plans and the billing portal are unavailable until an administrator configures billing."
+            : "Billing provider isn’t configured on this install yet. Paid plans are unavailable until an administrator configures billing."
+        }
       />
     );
   }
@@ -626,33 +624,18 @@ const ReadOnlyBanner = ({
   readonly organizationCount: number;
   readonly organizationName: string;
 }) => {
-  const isSharedAccount = organizationCount > 1;
-  const orgCountLabel = formatCount(organizationCount);
-
-  const subject = isSharedAccount
-    ? `This billing account is read-only (${orgCountLabel} organizations)`
-    : `${organizationName} is read-only`;
-
-  const headline =
-    deleteShortDate === null
-      ? subject
-      : `${subject} — permanent deletion on ${deleteShortDate}`;
-
-  const scopePrefix = isSharedAccount
-    ? `All ${orgCountLabel} organizations sharing this billing account (including ${organizationName}) are affected. `
-    : "";
-
-  const description =
-    deleteShortDate === null
-      ? `${scopePrefix}Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan to keep your data.`
-      : `${scopePrefix}Campaign sending, contact imports, and edits are blocked. Reports and CSV exports remain open for 30 days. Reactivate a plan before ${deleteShortDate} to keep your data.`;
+  const copy = formatReadOnlyBannerCopy({
+    deleteShortDate,
+    organizationCount,
+    organizationName,
+  });
 
   return (
     <Banner icon={<WarningCircleIcon />} variant="error">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm leading-snug font-medium">{headline}</p>
-          <p className="text-sm leading-snug text-pretty">{description}</p>
+          <p className="text-sm leading-snug font-medium">{copy.title}</p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
         </div>
         {isOwner ? (
           <Button
@@ -1054,23 +1037,18 @@ const PastDueBanner = ({
   readonly organizationCount: number;
   readonly portalBusy: boolean;
 }) => {
-  const scopeSuffix =
-    organizationCount > 1
-      ? ` across all ${formatCount(organizationCount)} organizations on this billing account`
-      : "";
+  const copy = formatPastDueBannerCopy({
+    graceDaysLeft,
+    graceShortDate,
+    organizationCount,
+  });
 
   return (
     <Banner icon={<WarningIcon />} variant="alert">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-sm leading-snug font-medium">
-            {formatPastDueHeadline(graceDaysLeft)}
-          </p>
-          <p className="text-sm leading-snug text-pretty">
-            {graceShortDate === null
-              ? `Sending continues during your 7-day grace window. Update your payment method to avoid read-only mode${scopeSuffix}.`
-              : `Sending continues until ${graceShortDate}. Update your payment method to avoid read-only mode${scopeSuffix}.`}
-          </p>
+          <p className="text-sm leading-snug font-medium">{copy.title}</p>
+          <p className="text-sm leading-snug text-pretty">{copy.description}</p>
         </div>
         {isOwner && hasProviderCustomer ? (
           <BusyButton

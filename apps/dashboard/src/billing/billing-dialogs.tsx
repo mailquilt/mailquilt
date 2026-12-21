@@ -5,6 +5,7 @@ import {
   monthlySendLimitFor,
   organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
+  softBufferLimitFor,
 } from "@repo/domain";
 import type {
   BillingAccount,
@@ -125,27 +126,64 @@ const resolveUsageCapWarning = (input: {
     usage,
   } = input;
 
+  const introducesLowerPerOrgCap =
+    nextPerOrgLimit !== null &&
+    (account.perOrganizationMonthlySendLimit === null ||
+      nextPerOrgLimit < account.perOrganizationMonthlySendLimit);
+
   const shouldWarn =
     selectedPlan !== account.plan ||
-    nextMonthlySendLimit < account.monthlySendLimit;
+    nextMonthlySendLimit < account.monthlySendLimit ||
+    introducesLowerPerOrgCap;
 
   if (!shouldWarn || usage === null) {
     return null;
   }
 
   const currentPeriodSentCount = usage.combinedSentCount ?? usage.sentCount;
+  const combinedSoftBufferLimit = softBufferLimitFor(nextMonthlySendLimit);
 
-  if (currentPeriodSentCount > nextMonthlySendLimit) {
+  const canComparePerOrgUsage =
+    usage.combinedSentCount !== null || account.organizationCount <= 1;
+
+  const perOrgSoftBufferLimit =
+    nextPerOrgLimit === null ? null : softBufferLimitFor(nextPerOrgLimit);
+
+  if (currentPeriodSentCount >= combinedSoftBufferLimit) {
     return {
-      description: `You’ve already sent ${formatCount(currentPeriodSentCount)} emails this billing period, which is above ${planName}’s ${formatCount(nextMonthlySendLimit)} emails/month allowance. Starting or scheduling new campaigns will be paused until the next billing period.`,
-      title: "Current usage exceeds the target plan’s monthly cap",
+      description: `You’ve already sent ${formatCount(currentPeriodSentCount)} emails this billing period, which is at or above ${planName}’s ${formatCount(combinedSoftBufferLimit)} soft buffer (${formatCount(nextMonthlySendLimit)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations will be blocked until the next billing period.`,
+      title: "Current usage has reached the target plan’s soft buffer",
     };
   }
 
-  if (nextPerOrgLimit !== null && usage.sentCount > nextPerOrgLimit) {
+  if (
+    canComparePerOrgUsage &&
+    nextPerOrgLimit !== null &&
+    perOrgSoftBufferLimit !== null &&
+    usage.sentCount >= perOrgSoftBufferLimit
+  ) {
     return {
-      description: `This organization has already sent ${formatCount(usage.sentCount)} emails this billing period, which is above ${planName}’s ${formatCount(nextPerOrgLimit)} emails/month per-organization cap. Starting or scheduling new campaigns for this organization will be paused until the next billing period.`,
-      title: `Current usage exceeds ${planName}’s per-organization cap`,
+      description: `This organization has already sent ${formatCount(usage.sentCount)} emails this billing period, which is at or above ${planName}’s ${formatCount(perOrgSoftBufferLimit)} per-organization soft buffer (${formatCount(nextPerOrgLimit)} allowance + 10% buffer). New or scheduled campaigns, transactional emails, active automations, and double opt-in confirmations for this organization will be blocked until the next billing period.`,
+      title: `Current usage has reached ${planName}’s per-organization soft buffer`,
+    };
+  }
+
+  if (currentPeriodSentCount >= nextMonthlySendLimit) {
+    return {
+      description: `You’ve already sent ${formatCount(currentPeriodSentCount)} emails this billing period, which has reached ${planName}’s ${formatCount(nextMonthlySendLimit)} emails/month allowance. Starting or scheduling new campaigns will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(combinedSoftBufferLimit)} emails until the next billing period.`,
+      title: "Current usage has reached the target plan’s monthly cap",
+    };
+  }
+
+  if (
+    canComparePerOrgUsage &&
+    nextPerOrgLimit !== null &&
+    perOrgSoftBufferLimit !== null &&
+    usage.sentCount >= nextPerOrgLimit
+  ) {
+    return {
+      description: `This organization has already sent ${formatCount(usage.sentCount)} emails this billing period, which has reached ${planName}’s ${formatCount(nextPerOrgLimit)} emails/month per-organization cap. Starting or scheduling new campaigns for this organization will be paused while transactional emails and active automations continue through the 10% soft buffer up to ${formatCount(perOrgSoftBufferLimit)} emails until the next billing period.`,
+      title: `Current usage has reached ${planName}’s per-organization cap`,
     };
   }
 
@@ -432,30 +470,32 @@ export const ChangePlanDialog = ({
             </p>
           ) : null}
         </div>
-        {state.removedAddOnsWarning === null ? null : (
-          <Banner icon={<WarningIcon />} variant="alert">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">
-                {state.removedAddOnsWarning.title}
-              </p>
-              <p className="text-sm leading-snug text-pretty">
-                {state.removedAddOnsWarning.description}
-              </p>
-            </div>
-          </Banner>
-        )}
-        {state.usageCapWarning === null ? null : (
-          <Banner icon={<WarningIcon />} variant="alert">
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm leading-snug font-medium">
-                {state.usageCapWarning.title}
-              </p>
-              <p className="text-sm leading-snug text-pretty">
-                {state.usageCapWarning.description}
-              </p>
-            </div>
-          </Banner>
-        )}
+        <div aria-live="polite" className="flex flex-col gap-4 empty:hidden">
+          {state.removedAddOnsWarning === null ? null : (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-sm leading-snug font-medium">
+                  {state.removedAddOnsWarning.title}
+                </p>
+                <p className="text-sm leading-snug text-pretty">
+                  {state.removedAddOnsWarning.description}
+                </p>
+              </div>
+            </Banner>
+          )}
+          {state.usageCapWarning === null ? null : (
+            <Banner icon={<WarningIcon />} variant="alert">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <p className="text-sm leading-snug font-medium">
+                  {state.usageCapWarning.title}
+                </p>
+                <p className="text-sm leading-snug text-pretty">
+                  {state.usageCapWarning.description}
+                </p>
+              </div>
+            </Banner>
+          )}
+        </div>
         {displayedError === null ? null : (
           <Banner
             icon={<WarningCircleIcon />}

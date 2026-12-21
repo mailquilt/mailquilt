@@ -479,7 +479,10 @@ describe("Organization Billing tab", () => {
     );
 
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+    const liveRegion = dialog.querySelector('[aria-live="polite"]');
 
+    expect(liveRegion).not.toBeNull();
+    expect(liveRegion?.textContent).toBe("");
     expect(within(dialog).getAllByText("$390/year")).toHaveLength(2);
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Update plan" })
@@ -1238,12 +1241,19 @@ describe("Organization Billing tab", () => {
     expect(addOnsRegion.textContent).toMatch(
       /Verification requested on .+ — pending review\. Check back here to add \+10M blocks once approved; no email is sent on approval\./u
     );
-    expect(
-      within(addOnsRegion).queryByRole("button", {
-        name: "Request verification",
-      })
-    ).toBeNull();
-    expect(document.activeElement).not.toBe(document.body);
+    expect({
+      activeElementIsBody: document.activeElement === document.body,
+      hasBadge:
+        within(addOnsRegion).queryByText("Verification requested") !== null,
+      hasRequestButton:
+        within(addOnsRegion).queryByRole("button", {
+          name: "Request verification",
+        }) !== null,
+    }).toStrictEqual({
+      activeElementIsBody: false,
+      hasBadge: true,
+      hasRequestButton: false,
+    });
   });
 
   it("does not steer Agency owners to buy +10M blocks when a single organization hits its 1M cap", async () => {
@@ -1532,16 +1542,17 @@ describe("Organization Billing tab", () => {
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
 
     fireEvent.click(within(dialog).getByText("Scale"));
-    expect(dialog.textContent).toContain(
+
+    const liveRegion = dialog.querySelector('[aria-live="polite"]');
+
+    expect(liveRegion?.textContent).toContain(
       "Switching to Scale removes 2 extra organizations"
     );
     expect(dialog.textContent).not.toContain("volume block");
-    expect(dialog.textContent).not.toContain(
-      "Current usage exceeds the target plan’s monthly cap"
-    );
+    expect(dialog.textContent).not.toContain("Current usage has reached");
   });
 
-  it("previews removed add-ons and warns when target plan cap is below current usage when switching to Pro", async () => {
+  it("previews removed add-ons and warns when usage exhausts the target plan’s soft buffer when switching to Pro", async () => {
     server.use(
       http.get(BILLING_URL, () =>
         HttpResponse.json(
@@ -1585,17 +1596,78 @@ describe("Organization Billing tab", () => {
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
 
     fireEvent.click(within(dialog).getByText("Pro"));
-    expect(dialog.textContent).toContain(
+
+    const liveRegion = dialog.querySelector('[aria-live="polite"]');
+
+    expect(liveRegion?.textContent).toContain(
       "Switching to Pro removes 2 extra organizations and 1 extra +10M volume block"
     );
-    expect(dialog.textContent).toContain(
-      "Current usage exceeds the target plan’s monthly cap"
+    expect(liveRegion?.textContent).toContain(
+      "Current usage has reached the target plan’s soft buffer"
     );
-    expect(dialog.textContent).toContain("2,500,000");
-    expect(dialog.textContent).toContain("1,000,000");
+    expect(liveRegion?.textContent).toMatch(
+      /2,500,000.*1,100,000.*double opt-in confirmations.*blocked until the next billing period/u
+    );
   });
 
-  it("warns when downgrading from Scale to Agency if the organization already exceeds Agency’s per-organization cap", async () => {
+  it("previews removed volume blocks only and warns that the soft buffer remains when switching from Scale to Pro between 100% and 110%", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              extraOrganizations: 0,
+              extraVolumeBlocks: 1,
+              highVolumeVerifiedAt: "2026-12-05T00:00:00.000Z",
+              monthlySendLimit: 20_000_000,
+              organizationCount: 1,
+              organizationLimit: 1,
+              perOrganizationMonthlySendLimit: null,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 20_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_050_000,
+                softBufferLimit: 22_000_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+
+    fireEvent.click(within(dialog).getByText("Pro"));
+    expect(dialog.textContent).toContain(
+      "Switching to Pro removes 1 extra +10M volume block"
+    );
+    expect(dialog.textContent).not.toContain("extra organization");
+    expect(dialog.textContent).toContain(
+      "Current usage has reached the target plan’s monthly cap"
+    );
+    expect(dialog.textContent).toMatch(
+      /1,050,000.*1,000,000.*transactional emails and active automations continue through the 10% soft buffer.*1,100,000/u
+    );
+    expect(dialog.textContent).not.toContain("double opt-in confirmations");
+  });
+
+  it("warns when downgrading from Scale to Agency if the organization exhausts Agency’s per-organization soft buffer", async () => {
     server.use(
       http.get(BILLING_URL, () =>
         HttpResponse.json(
@@ -1634,10 +1706,171 @@ describe("Organization Billing tab", () => {
 
     fireEvent.click(within(dialog).getByText("Agency"));
     expect(dialog.textContent).toContain(
-      "Current usage exceeds Agency’s per-organization cap"
+      "Current usage has reached Agency’s per-organization soft buffer"
     );
     expect(dialog.textContent).toContain("2,500,000");
+    expect(dialog.textContent).toContain("1,100,000");
+    expect(dialog.textContent).toContain("double opt-in confirmations");
+    expect(dialog.textContent).toContain(
+      "blocked until the next billing period"
+    );
+  });
+
+  it("warns at the exact 1,000,000 per-organization cap boundary when downgrading from Scale to Agency", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              monthlySendLimit: 10_000_000,
+              organizationCount: 1,
+              plan: "scale",
+              status: "active",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_000_000,
+                softBufferLimit: 11_000_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+
+    fireEvent.click(within(dialog).getByText("Agency"));
+    expect(dialog.textContent).toContain(
+      "Current usage has reached Agency’s per-organization cap"
+    );
+    expect(dialog.textContent).not.toContain("per-organization soft buffer");
     expect(dialog.textContent).toContain("1,000,000");
+    expect(dialog.textContent).toContain("1,100,000");
+    expect(dialog.textContent).toContain(
+      "transactional emails and active automations continue through the 10% soft buffer"
+    );
+  });
+
+  it("prioritizes Agency per-organization soft-buffer exhaustion over combined 100% cap for single-organization beta accounts", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              betaMonthlyLimit: 12_000_000,
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 12_000_000,
+              organizationCount: 1,
+              organizationLimit: 5,
+              perOrganizationMonthlySendLimit: null,
+              plan: "agency",
+              status: "beta",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 12_000_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 10_200_000,
+                softBufferLimit: 13_200_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    const planRegion = await screen.findByRole("region", { name: "Plan" });
+
+    fireEvent.click(
+      within(planRegion).getByRole("button", { name: "Choose a paid plan" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Choose a paid plan",
+    });
+
+    expect(dialog.textContent).toContain(
+      "Current usage has reached Agency’s per-organization soft buffer"
+    );
+    expect(dialog.textContent).toContain("10,200,000");
+    expect(dialog.textContent).toContain("1,100,000");
+    expect(dialog.textContent).toContain("double opt-in confirmations");
+  });
+
+  it("omits per-organization cap warning for multi-organization beta Agency accounts without per-organization usage", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              betaMonthlyLimit: 2_500_000,
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 2_500_000,
+              organizationCount: 3,
+              organizationLimit: 5,
+              perOrganizationMonthlySendLimit: null,
+              plan: "agency",
+              status: "beta",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 2_500_000,
+                organizationBreakdown: null,
+                periodEnd: "2027-01-01T00:00:00.000Z",
+                periodStart: "2026-12-01T00:00:00.000Z",
+                sentCount: 1_500_000,
+                softBufferLimit: 2_750_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Choose a paid plan" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Choose a paid plan",
+    });
+
+    expect(dialog.textContent).not.toContain("Current usage has reached");
   });
 
   it("shows cancellation and 30-day read-only retention rules on active plans", async () => {
@@ -1799,7 +2032,35 @@ describe("Organization Billing tab", () => {
 
     await expect(
       screen.findByText(
-        /Billing provider isn’t configured on this install yet\. Paid plans and the billing portal are unavailable/u
+        "Billing provider isn’t configured on this install yet. Paid plans are unavailable until an administrator configures billing."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/billing portal/iu)).toBeNull();
+  });
+
+  it("mentions the billing portal when billing is not configured on beta accounts with a provider customer", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              betaMonthlyLimit: 2_500_000,
+              hasProviderCustomer: true,
+              hasProviderSubscription: false,
+              monthlySendLimit: 2_500_000,
+              status: "beta",
+            },
+            { billingConfigured: false }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText(
+        "Billing provider isn’t configured on this install yet. Paid plans and the billing portal are unavailable until an administrator configures billing."
       )
     ).resolves.toBeDefined();
   });
