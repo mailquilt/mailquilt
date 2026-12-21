@@ -11,6 +11,7 @@ import {
   ContactImports,
   credentialCipherLayer,
   DeliveryEventPartitions,
+  DeliveryFeedback,
   deploymentModeLayer,
   handleQueueMessage,
   HoneypotCaptchaLive,
@@ -19,6 +20,7 @@ import {
   PublicUrl,
   SecurityEvents,
   sesSetupConfigLayer,
+  SignedTokens,
   signedTokensLayer,
   SystemMailerConfig,
   SystemMailerLive,
@@ -655,7 +657,12 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           DeliveryEventPartitions,
           Context.get(databasePorts, DeliveryEventPartitions)
         ),
+        Context.add(
+          DeliveryFeedback,
+          Context.get(databasePorts, DeliveryFeedback)
+        ),
         Context.add(SecurityEvents, Context.get(databasePorts, SecurityEvents)),
+        Context.add(SignedTokens, Context.get(databasePorts, SignedTokens)),
         Context.add(
           TransactionalMessages,
           Context.get(databasePorts, TransactionalMessages)

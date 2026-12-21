@@ -16,6 +16,7 @@ const ALL_PURPOSE_MAP = {
   preferences: true,
   "sendgrid-notifications": true,
   "ses-notifications": true,
+  "smtp-bounce": true,
   "track-click": true,
   "track-open": true,
   unsubscribe: true,
@@ -90,7 +91,7 @@ describe("signed tokens", () => {
       Effect.gen(function* wrongPurposeMatrix() {
         const tokens = yield* SignedTokens;
 
-        assert.strictEqual(ALL_PURPOSES.length, 11);
+        assert.strictEqual(ALL_PURPOSES.length, 12);
 
         for (const signPurpose of ALL_PURPOSES) {
           const token = yield* tokens.sign(signPurpose, PAYLOAD);

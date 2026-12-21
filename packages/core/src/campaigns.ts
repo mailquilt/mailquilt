@@ -82,11 +82,16 @@ import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
+import type { SendBounced, SyncBounceKind } from "./send-bounced.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
 import type { SendDeferred } from "./send-deferred.ts";
 import type { SendGridProvider } from "./sendgrid-provider.ts";
 import { requireReadySendingDomain } from "./sending-domains.ts";
 import type { SesProvider } from "./ses-provider.ts";
+import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "./smtp-feedback-token.ts";
 import type { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import {
@@ -153,7 +158,11 @@ export type RecipientOutcome =
       readonly contactId: ContactId;
       readonly sent: { readonly messageId: string };
     }
-  | { readonly contactId: ContactId; readonly failed: SendFailed };
+  | {
+      readonly contactId: ContactId;
+      readonly failed: SendFailed;
+      readonly syncBounce?: SyncBounceKind;
+    };
 
 /**
  * The Campaign fields verified by `requireCampaignReadyToSend` before
@@ -366,12 +375,18 @@ export class Campaigns extends Context.Service<
     /**
      * Records what happened to a recipient this delivery claimed, adds it to
      * the Campaign's counts and, for an email the Provider accepted, writes a
-     * `sent` delivery event, in one statement.
+     * `sent` delivery event, in one statement. Returns `Some(autoPaused)` only
+     * when a synchronous hard bounce atomically crossed the auto-pause
+     * threshold.
      */
     readonly recordOutcome: (
       id: CampaignId,
       outcome: RecipientOutcome
-    ) => Effect.Effect<void, never, CurrentOrganization>;
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
     /**
      * Puts a recipient this delivery claimed back in the queue, for the
      * batch's next delivery to try.
@@ -788,7 +803,10 @@ export const sendCampaignTest = (
           },
         })
       ),
-      Effect.catchTag("SendDeferred", ({ failed }) => Effect.fail(failed))
+      Effect.catchTags({
+        SendBounced: ({ failed }) => Effect.fail(failed),
+        SendDeferred: ({ failed }) => Effect.fail(failed),
+      })
     );
 
     yield* captureTelemetry({
@@ -1526,9 +1544,28 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           html = injectOpenPixel(html, openUrl);
         }
 
+        const currentConnection = yield* Ref.get(activeConnection);
+        const baseHeaders = unsubscribeHeaders(unsubscribe);
+
+        const headers =
+          Option.isSome(currentConnection) &&
+          currentConnection.value.provider === "smtp"
+            ? {
+                ...baseHeaders,
+                [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+                  message.organizationId,
+                  {
+                    campaignId: message.campaignId,
+                    contactId: recipient.contactId,
+                    kind: "campaign",
+                  }
+                ),
+              }
+            : baseHeaders;
+
         const email: Types.Mutable<OutgoingEmail> = {
           from: batch.from,
-          headers: unsubscribeHeaders(unsubscribe),
+          headers,
           html,
           subject,
           text: withFooterText(text, footer),
@@ -1539,11 +1576,9 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           email.replyTo = batch.replyTo;
         }
 
-        const currentConnection = yield* Ref.get(activeConnection);
-
         const sent: Effect.Effect<
           SentEmail,
-          SendFailed | SendDeferred,
+          SendFailed | SendDeferred | SendBounced,
           | SmtpProvider
           | SesProvider
           | MailgunProvider
@@ -1576,6 +1611,10 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
                 })
               ),
               Effect.tapError((notSent) => {
+                if (notSent._tag === "SendBounced") {
+                  return Effect.void;
+                }
+
                 const failed =
                   notSent._tag === "SendDeferred" ? notSent.failed : notSent;
 
@@ -1597,17 +1636,40 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       );
 
     const recordFor = (recipient: QueuedRecipient, sent: SentEmail) =>
-      campaigns
-        .recordOutcome(message.campaignId, {
+      Effect.gen(function* recordAccepted() {
+        const autoPaused = yield* campaigns.recordOutcome(message.campaignId, {
           contactId: recipient.contactId,
           sent,
-        })
-        .pipe(Effect.andThen(recordHostedAcceptedSend));
+        });
 
-    const failFor = (recipient: QueuedRecipient, failed: SendFailed) =>
-      campaigns.recordOutcome(message.campaignId, {
-        contactId: recipient.contactId,
-        failed,
+        yield* recordHostedAcceptedSend;
+
+        if (Option.isSome(autoPaused)) {
+          yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+          yield* Ref.set(stopped, true);
+        }
+      });
+
+    const failFor = (
+      recipient: QueuedRecipient,
+      failed: SendFailed,
+      syncBounce?: SyncBounceKind
+    ) =>
+      Effect.gen(function* recordFailure() {
+        const outcome: RecipientOutcome =
+          syncBounce === undefined
+            ? { contactId: recipient.contactId, failed }
+            : { contactId: recipient.contactId, failed, syncBounce };
+
+        const autoPaused = yield* campaigns.recordOutcome(
+          message.campaignId,
+          outcome
+        );
+
+        if (Option.isSome(autoPaused)) {
+          yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+          yield* Ref.set(stopped, true);
+        }
       });
 
     const putOff = (recipient: QueuedRecipient) =>
@@ -1652,10 +1714,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
 
         yield* sendUnlessServerFailed(deliverable).pipe(
           Effect.matchEffect({
-            onFailure: (error) =>
-              error._tag === "SendDeferred"
-                ? putOff(recipient)
-                : failFor(recipient, error),
+            onFailure: (error) => {
+              if (error._tag === "SendDeferred") {
+                return putOff(recipient);
+              }
+
+              if (error._tag === "SendBounced") {
+                return failFor(recipient, error.failed, error.kind);
+              }
+
+              return failFor(recipient, error);
+            },
             onSuccess: (sent) => recordFor(recipient, sent),
           })
         );

@@ -2,6 +2,7 @@ import type { SendFailed } from "@repo/domain";
 import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 import type { OutgoingEmail } from "./provider-port.ts";
+import type { SendBounced } from "./send-bounced.ts";
 import type { SendDeferred } from "./send-deferred.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import type { SmtpSettings } from "./smtp-provider.ts";
@@ -23,7 +24,14 @@ export class SmtpOutbox extends Context.Service<
   {
     readonly sent: Effect.Effect<readonly RecordedSend[]>;
     readonly failNextSend: (
-      error: SendFailed | SendDeferred
+      error: SendFailed | SendDeferred | SendBounced
+    ) => Effect.Effect<void>;
+    readonly failSendWhen: (
+      predicate:
+        | ((
+            email: OutgoingEmail
+          ) => SendFailed | SendDeferred | SendBounced | undefined)
+        | undefined
     ) => Effect.Effect<void>;
     readonly failNextVerify: (error: SendFailed) => Effect.Effect<void>;
     readonly afterNextSend: (
@@ -42,8 +50,15 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
     const sent: RecordedSend[] = [];
 
     const nextFailure = yield* Ref.make(
-      Option.none<SendFailed | SendDeferred>()
+      Option.none<SendFailed | SendDeferred | SendBounced>()
     );
+
+    const failurePredicate = yield* Ref.make<
+      | ((
+          email: OutgoingEmail
+        ) => SendFailed | SendDeferred | SendBounced | undefined)
+      | undefined
+    >(undefined);
 
     const nextVerifyFailure = yield* Ref.make(Option.none<SendFailed>());
 
@@ -56,6 +71,16 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
 
           if (Option.isSome(failure)) {
             return yield* failure.value;
+          }
+
+          const predicate = yield* Ref.get(failurePredicate);
+
+          if (predicate !== undefined) {
+            const matched = predicate(email);
+
+            if (matched !== undefined) {
+              return yield* matched;
+            }
           }
 
           const at = yield* DateTime.now;
@@ -84,6 +109,7 @@ export const RecordingSmtpProviderLive = Layer.effectContext(
       Context.add(SmtpOutbox, {
         afterNextSend: (effect) => Ref.set(afterNext, Option.some(effect)),
         failNextSend: (error) => Ref.set(nextFailure, Option.some(error)),
+        failSendWhen: (predicate) => Ref.set(failurePredicate, predicate),
         failNextVerify: (error) =>
           Ref.set(nextVerifyFailure, Option.some(error)),
         sent: Effect.sync(() => [...sent]),

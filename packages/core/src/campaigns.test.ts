@@ -254,6 +254,7 @@ const commonBatchLayers = Layer.mergeAll(
     confirmationOf: unused,
     pendingFor: unused,
     recordDelivery: unused,
+    recordSyncBounce: unused,
   }),
   Layer.succeed(ContactImports, {
     createFromStream: unused,
@@ -544,6 +545,8 @@ describe("campaign sending and resume reliability", () => {
                 recordOutcome: (_id, outcome) =>
                   Effect.sync(() => {
                     outcomes.push(outcome);
+
+                    return Option.none();
                   }),
                 report: unused,
                 resume: unused,
@@ -667,7 +670,7 @@ describe("campaign sending and resume reliability", () => {
                 pause: unused,
                 putBack: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
-                recordOutcome: () => Effect.void,
+                recordOutcome: () => Effect.succeed(Option.none()),
                 report: unused,
                 resume: unused,
                 schedule: unused,

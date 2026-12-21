@@ -42,6 +42,7 @@ import { Context } from "effect";
 import type { DateTime, Effect, Option } from "effect";
 
 import type { CurrentOrganization } from "./current-organization.ts";
+import type { SyncBounceKind } from "./send-bounced.ts";
 
 /** Event payload emitted to evaluate active Automation Triggers for one Contact. */
 export type AutomationTriggerSignal =
@@ -429,6 +430,11 @@ export class Automations extends Context.Service<
       readonly detail: string;
       readonly runId: AutomationRunId;
       readonly stepId: StepId;
+      readonly syncBounce?: {
+        readonly contactEmail: string;
+        readonly contactId: ContactId;
+        readonly kind: SyncBounceKind;
+      };
       readonly versionId: AutomationVersionId;
     }) => Effect.Effect<void, never, CurrentOrganization>;
     /** Advances a Run past a Step that was already recorded in `automation_run_steps`. */

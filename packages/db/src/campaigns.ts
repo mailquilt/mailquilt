@@ -29,6 +29,7 @@ import {
   CampaignReport,
   ContactIdSchema,
   duplicateCampaignSubject,
+  evaluateDeliveryHealth,
   evaluateSampleHealth,
   isFeedbackCapableProvider,
   ListIdSchema,
@@ -76,6 +77,7 @@ import {
   campaignRecipientsSql,
   loadFieldsForSegments,
 } from "./segment-compiler.ts";
+import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const decodeCampaign = Schema.decodeUnknownEffect(Campaign);
 
@@ -263,6 +265,28 @@ const matchesCheckedSend = (checked: CheckedCampaignSend) =>
     eq(campaigns.trackOpens, checked.trackOpens),
     eq(campaigns.trackClicks, checked.trackClicks)
   );
+
+const sampleHealthOf = (
+  totals:
+    | {
+        readonly complained: number;
+        readonly hardBounced: number;
+        readonly sent: number;
+        readonly syncBounced: number;
+      }
+    | undefined
+) => {
+  const acceptedSent = totals?.sent ?? 0;
+  const hardBounced = totals?.hardBounced ?? 0;
+  const syncBounced = totals?.syncBounced ?? 0;
+
+  return evaluateSampleHealth({
+    complained: totals?.complained ?? 0,
+    hardBounced,
+    sent:
+      acceptedSent === 0 && hardBounced === 0 ? 0 : acceptedSent + syncBounced,
+  });
+};
 
 const isFeedbackCapable = (provider: string) =>
   (provider === "smtp" ||
@@ -1110,6 +1134,7 @@ export const CampaignsLive = Layer.effect(
               opened: campaignTotals.opened,
               sent: campaignTotals.sent,
               softBounced: campaignTotals.softBounced,
+              syncBounced: campaignTotals.syncBounced,
               unsubscribed: campaignTotals.unsubscribed,
             })
             .from(campaigns)
@@ -1149,12 +1174,14 @@ export const CampaignsLive = Layer.effect(
 
           const sent = row.sent ?? 0;
           const bounced = row.bounced ?? 0;
+          const syncBounced = row.syncBounced ?? 0;
+          const asyncBounced = Math.max(0, bounced - syncBounced);
 
           return yield* decodeReport({
             bounced,
             clicked: row.clicked ?? 0,
             complained: row.complained ?? 0,
-            delivered: Math.max(0, sent - bounced),
+            delivered: Math.max(0, sent - asyncBounced),
             hardBounced: row.hardBounced ?? 0,
             links,
             opened: row.opened ?? 0,
@@ -1628,68 +1655,290 @@ export const CampaignsLive = Layer.effect(
           return row.consents ? ("consents" as const) : ("left" as const);
         }).pipe(Effect.orDie),
 
-      recordOutcome: (id, outcome) =>
-        Effect.gen(function* recordOutcome() {
-          const organization = yield* currentOrganizationId;
+      recordOutcome: (id, outcome) => {
+        const tryAutoPauseCampaign = (
+          organization: OrganizationId,
+          totals:
+            | {
+                readonly complained: number;
+                readonly hard_bounced: number;
+                readonly sent: number;
+                readonly sync_bounced: number;
+              }
+            | undefined
+        ) =>
+          Effect.gen(function* evaluateAndPause() {
+            if (totals === undefined) {
+              return Option.none<AutoPausedCampaign>();
+            }
 
-          yield* db.execute(sql`
-            with outcome (contact_id, status, provider_message_id, failure_reason, failure_detail) as (
-              values ${outcomeValues([outcome])}
-            ),
-            recorded as (
-              update ${campaignRecipients} as r
-              set status = outcome.status,
-                provider_message_id = outcome.provider_message_id,
-                failure_reason = outcome.failure_reason,
-                failure_detail = outcome.failure_detail,
-                processed_at = now()
-              from outcome
-              where r.organization_id = ${organization}
-                and r.campaign_id = ${id}
-                and r.contact_id = outcome.contact_id
-                and r.status = 'sending'
-              returning r.organization_id, r.campaign_id, r.contact_id, r.status, r.provider_message_id, r.processed_at
-            ),
-            events as (
-              insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
-              select organization_id, campaign_id, contact_id, 'sent', provider_message_id
-              from recorded
-              where status = 'sent'
-            ),
-            totals as (
-              insert into ${campaignTotals} (organization_id, campaign_id, sent)
-              select ${organization}, ${id}, count(*)::int
-              from recorded
-              where status = 'sent'
-              having count(*) > 0
-              on conflict (campaign_id) do update
-                set sent = ${campaignTotals}.sent + excluded.sent,
+            const breach = evaluateDeliveryHealth({
+              complained: totals.complained,
+              enforceMinSent: true,
+              hardBounced: totals.hard_bounced,
+              sent: totals.sent + totals.sync_bounced,
+            });
+
+            if (breach === null) {
+              return Option.none<AutoPausedCampaign>();
+            }
+
+            // WARNING: the conditional update locks the Campaign row so concurrent feedback events can transition `sending` -> `paused` at most once and never send duplicate owner alerts. Campaigns currently in a 30-minute sample hold (`sample_evaluate_at is not null and sample_evaluated_at is null`) have no in-flight sends and are evaluated with `sample-failed` by `EvaluateCampaignSample`.
+            const { rows: pausedRows } = yield* db.execute<{
+              readonly id: string;
+              readonly recipients_failed: number;
+              readonly recipients_sent: number;
+              readonly recipients_total: number;
+              readonly subject: string;
+            }>(sql`
+              update campaigns
+              set status = 'paused',
+                pause_reason = ${breach.reason},
+                pause_detail = ${breach.detail},
+                updated_at = now()
+              where organization_id = ${organization}
+                and id = ${id}
+                and status = 'sending'
+                and auto_pause_overridden_at is null
+                and (sample_evaluate_at is null or sample_evaluated_at is not null)
+                and recipients_sent + recipients_failed < recipients_total
+              returning id, subject, recipients_total, recipients_sent, recipients_failed
+            `);
+
+            const [paused] = pausedRows;
+
+            if (paused === undefined) {
+              return Option.none<AutoPausedCampaign>();
+            }
+
+            return Option.some<AutoPausedCampaign>({
+              campaignId: CampaignIdSchema.make(paused.id),
+              campaignSubject: paused.subject,
+              detail: breach.detail,
+              reason: breach.reason,
+              remaining: Math.max(
+                0,
+                paused.recipients_total -
+                  paused.recipients_sent -
+                  paused.recipients_failed
+              ),
+            });
+          });
+
+        if ("sent" in outcome || outcome.syncBounce === undefined) {
+          return Effect.gen(function* recordOutcome() {
+            const organization = yield* currentOrganizationId;
+
+            const { rows: updatedTotals } = yield* db.execute<{
+              readonly complained: number;
+              readonly hard_bounced: number;
+              readonly sent: number;
+              readonly sync_bounced: number;
+            }>(sql`
+              with outcome (contact_id, status, provider_message_id, failure_reason, failure_detail) as (
+                values ${outcomeValues([outcome])}
+              ),
+              recorded as (
+                update ${campaignRecipients} as r
+                set status = outcome.status,
+                  provider_message_id = outcome.provider_message_id,
+                  failure_reason = outcome.failure_reason,
+                  failure_detail = outcome.failure_detail,
+                  processed_at = now()
+                from outcome
+                where r.organization_id = ${organization}
+                  and r.campaign_id = ${id}
+                  and r.contact_id = outcome.contact_id
+                  and r.status = 'sending'
+                returning r.organization_id, r.campaign_id, r.contact_id, r.status, r.provider_message_id, r.processed_at
+              ),
+              events as (
+                insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
+                select organization_id, campaign_id, contact_id, 'sent', provider_message_id
+                from recorded
+                where status = 'sent'
+              ),
+              totals as (
+                insert into ${campaignTotals} (organization_id, campaign_id, sent)
+                select ${organization}, ${id}, count(*)::int
+                from recorded
+                where status = 'sent'
+                having count(*) > 0
+                on conflict (campaign_id) do update
+                  set sent = ${campaignTotals}.sent + excluded.sent,
+                    updated_at = now()
+                returning sent, sync_bounced, hard_bounced, complained
+              ),
+              engagement as (
+                insert into ${contactEngagement} (organization_id, contact_id, sent_count, last_sent_at)
+                select r.organization_id, r.contact_id, 1, r.processed_at
+                from recorded as r
+                join ${contacts} as c
+                  on c.organization_id = r.organization_id
+                  and c.id = r.contact_id
+                where r.status = 'sent'
+                on conflict (contact_id) do update
+                  set sent_count = ${contactEngagement}.sent_count + excluded.sent_count,
+                    last_sent_at = greatest(
+                      coalesce(${contactEngagement}.last_sent_at, excluded.last_sent_at),
+                      excluded.last_sent_at
+                    ),
+                    updated_at = now()
+              ),
+              updated_campaign as (
+                update ${campaigns}
+                set recipients_sent = recipients_sent + (select count(*) from recorded where status = 'sent'),
+                  recipients_failed = recipients_failed + (select count(*) from recorded where status = 'failed'),
                   updated_at = now()
-            ),
-            engagement as (
-              insert into ${contactEngagement} (organization_id, contact_id, sent_count, last_sent_at)
-              select r.organization_id, r.contact_id, 1, r.processed_at
-              from recorded as r
-              join ${contacts} as c
-                on c.organization_id = r.organization_id
-                and c.id = r.contact_id
-              where r.status = 'sent'
-              on conflict (contact_id) do update
-                set sent_count = ${contactEngagement}.sent_count + excluded.sent_count,
-                  last_sent_at = greatest(
-                    coalesce(${contactEngagement}.last_sent_at, excluded.last_sent_at),
-                    excluded.last_sent_at
-                  ),
+                where organization_id = ${organization} and id = ${id}
+                  and exists (select 1 from recorded)
+              )
+              select sent, sync_bounced, hard_bounced, complained
+              from totals
+            `);
+
+            const [totals] = updatedTotals;
+
+            if (
+              totals === undefined ||
+              (totals.hard_bounced === 0 && totals.complained === 0)
+            ) {
+              return Option.none<AutoPausedCampaign>();
+            }
+
+            return yield* tryAutoPauseCampaign(organization, totals);
+          }).pipe(Effect.orDie);
+        }
+
+        const { contactId, failed, syncBounce } = outcome;
+
+        return db
+          .transaction(() =>
+            Effect.gen(function* recordSyncBounceOutcome() {
+              const organization = yield* currentOrganizationId;
+              const isHardBounce = syncBounce === "hard-bounce";
+              const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
+              const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
+              const eventKind = isHardBounce ? "bounced" : "soft-bounced";
+              const hardBouncedDelta = isHardBounce ? 1 : 0;
+              const softBouncedDelta = isHardBounce ? 0 : 1;
+
+              const { rows: recordedRows } = yield* db.execute<{
+                readonly email: string | null;
+              }>(sql`
+                update ${campaignRecipients}
+                set status = 'failed',
+                  failure_reason = ${failed.reason},
+                  failure_detail = ${failed.detail},
+                  processed_at = now(),
+                  hard_bounced_at = ${hardBouncedAtSql},
+                  soft_bounced_at = ${softBouncedAtSql}
+                where organization_id = ${organization}
+                  and campaign_id = ${id}
+                  and contact_id = ${contactId}
+                  and status = 'sending'
+                returning email
+              `);
+
+              const [recorded] = recordedRows;
+
+              if (recorded === undefined) {
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              // WARNING: lock order matches `recordOutcome` (sent) and `DeliveryFeedbackLive.recordFor`: `campaign_recipients` -> `campaign_totals` -> `campaigns`, preventing AB-BA 40P01 deadlocks across concurrent batches.
+              yield* db.execute(sql`
+                insert into delivery_events (
+                  organization_id,
+                  campaign_id,
+                  contact_id,
+                  kind,
+                  provider_message_id
+                )
+                values (
+                  ${organization},
+                  ${id},
+                  ${contactId},
+                  ${eventKind},
+                  null
+                )
+              `);
+
+              const { rows: updatedTotals } = yield* db.execute<{
+                readonly complained: number;
+                readonly hard_bounced: number;
+                readonly sent: number;
+                readonly sync_bounced: number;
+              }>(sql`
+                insert into ${campaignTotals} (
+                  organization_id,
+                  campaign_id,
+                  bounced,
+                  sync_bounced,
+                  hard_bounced,
+                  soft_bounced
+                )
+                values (
+                  ${organization},
+                  ${id},
+                  1,
+                  1,
+                  ${hardBouncedDelta},
+                  ${softBouncedDelta}
+                )
+                on conflict (campaign_id) do update
+                  set bounced = ${campaignTotals}.bounced + 1,
+                    sync_bounced = ${campaignTotals}.sync_bounced + 1,
+                    hard_bounced = ${campaignTotals}.hard_bounced + excluded.hard_bounced,
+                    soft_bounced = ${campaignTotals}.soft_bounced + excluded.soft_bounced,
+                    updated_at = now()
+                returning sent, sync_bounced, hard_bounced, complained
+              `);
+
+              yield* db.execute(sql`
+                insert into ${contactEngagement} (
+                  organization_id,
+                  contact_id,
+                  bounced_count
+                )
+                select ${organization}, c.id, 1
+                from ${contacts} as c
+                where c.organization_id = ${organization}
+                  and c.id = ${contactId}
+                on conflict (contact_id) do update
+                  set bounced_count = ${contactEngagement}.bounced_count + 1,
+                    updated_at = now()
+              `);
+
+              yield* db.execute(sql`
+                update ${campaigns}
+                set recipients_failed = recipients_failed + 1,
                   updated_at = now()
-            )
-            update ${campaigns}
-            set recipients_sent = recipients_sent + (select count(*) from recorded where status = 'sent'),
-              recipients_failed = recipients_failed + (select count(*) from recorded where status = 'failed'),
-              updated_at = now()
-            where organization_id = ${organization} and id = ${id}
-              and exists (select 1 from recorded)
-          `);
-        }).pipe(Effect.orDie),
+                where organization_id = ${organization}
+                  and id = ${id}
+              `);
+
+              if (recorded.email !== null) {
+                yield* suppressAddressForFeedback(
+                  db,
+                  random,
+                  organization,
+                  recorded.email,
+                  syncBounce
+                );
+              }
+
+              const [totals] = updatedTotals;
+
+              if (!isHardBounce) {
+                return Option.none<AutoPausedCampaign>();
+              }
+
+              return yield* tryAutoPauseCampaign(organization, totals);
+            })
+          )
+          .pipe(Effect.orDie);
+      },
 
       putBack: (id, contactId) =>
         Effect.gen(function* putBack() {
@@ -1968,6 +2217,7 @@ export const CampaignsLive = Layer.effect(
                   complained: campaignTotals.complained,
                   hardBounced: campaignTotals.hardBounced,
                   sent: campaignTotals.sent,
+                  syncBounced: campaignTotals.syncBounced,
                 })
                 .from(campaignTotals)
                 .where(
@@ -1978,11 +2228,7 @@ export const CampaignsLive = Layer.effect(
                 )
                 .pipe(Effect.orDie);
 
-              const breach = evaluateSampleHealth({
-                complained: totals?.complained ?? 0,
-                hardBounced: totals?.hardBounced ?? 0,
-                sent: totals?.sent ?? 0,
-              });
+              const breach = sampleHealthOf(totals);
 
               if (breach !== null) {
                 yield* db

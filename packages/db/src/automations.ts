@@ -91,6 +91,7 @@ import {
   providerConnections,
   tags,
 } from "./schema.ts";
+import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const decodeAutomation = Schema.decodeUnknownEffect(Automation);
 
@@ -3408,6 +3409,89 @@ export const AutomationsLive = Layer.effect(
                     and status = 'running'
                 `)
                 .pipe(Effect.orDie);
+
+              if (input.syncBounce !== undefined) {
+                const { contactEmail, contactId, kind } = input.syncBounce;
+                const isHardBounce = kind === "hard-bounce";
+                const eventKind = isHardBounce ? "bounced" : "soft-bounced";
+                const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
+                const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
+
+                const { rows: insertedDelivery } = yield* db
+                  .execute(sql`
+                    insert into automation_deliveries (
+                      organization_id,
+                      run_id,
+                      step_id,
+                      contact_id,
+                      email,
+                      provider_message_id,
+                      hard_bounced_at,
+                      soft_bounced_at
+                    )
+                    values (
+                      ${organization},
+                      ${input.runId},
+                      ${input.stepId},
+                      ${contactId},
+                      ${contactEmail},
+                      null,
+                      ${hardBouncedAtSql},
+                      ${softBouncedAtSql}
+                    )
+                    on conflict (run_id, step_id) do nothing
+                    returning 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                if (insertedDelivery.length > 0) {
+                  yield* db
+                    .execute(sql`
+                      insert into delivery_events (
+                        organization_id,
+                        automation_run_id,
+                        automation_step_id,
+                        contact_id,
+                        kind,
+                        provider_message_id
+                      )
+                      values (
+                        ${organization},
+                        ${input.runId},
+                        ${input.stepId},
+                        ${contactId},
+                        ${eventKind},
+                        null
+                      )
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* db
+                    .execute(sql`
+                      insert into contact_engagement (
+                        organization_id,
+                        contact_id,
+                        bounced_count
+                      )
+                      select ${organization}, c.id, 1
+                      from contacts as c
+                      where c.organization_id = ${organization}
+                        and c.id = ${contactId}
+                      on conflict (contact_id) do update
+                        set bounced_count = contact_engagement.bounced_count + 1,
+                          updated_at = now()
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* suppressAddressForFeedback(
+                    db,
+                    random,
+                    organization,
+                    contactEmail,
+                    kind
+                  ).pipe(Effect.orDie);
+                }
+              }
             })
           )
           .pipe(Effect.orDie),

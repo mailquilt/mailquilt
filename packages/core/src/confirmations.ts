@@ -16,6 +16,7 @@ import type {
   SubscriptionStatus,
 } from "@repo/domain";
 import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
+import type { Types } from "effect";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { BatchDeferred } from "./batch-deferred.ts";
@@ -29,11 +30,17 @@ import type { CurrentOrganization as CurrentOrganizationTag } from "./current-or
 import { InvalidToken } from "./invalid-token.ts";
 import { preferencesPath } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
+import type { OutgoingEmail } from "./provider-port.ts";
 import { sendingRateOf, sendThrough } from "./provider.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
+import type { SyncBounceKind } from "./send-bounced.ts";
 import type { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignedTokens } from "./signed-tokens.ts";
+import {
+  signSmtpFeedbackToken,
+  SMTP_FEEDBACK_HEADER,
+} from "./smtp-feedback-token.ts";
 
 /** How many days a signed double opt-in confirmation link stays valid. */
 export const CONFIRMATION_TOKEN_LIFETIME_DAYS = 7;
@@ -129,6 +136,16 @@ export class Confirmations extends Context.Service<
     readonly recordDelivery: (
       delivery: ConfirmationDelivery
     ) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    /**
+     * Records a synchronous SMTP recipient bounce for a confirmation email in
+     * `confirmation_deliveries` and applies Suppression rules without an
+     * accepted Provider message ID.
+     */
+    readonly recordSyncBounce: (bounce: {
+      readonly contactId: ContactId;
+      readonly email: string;
+      readonly kind: SyncBounceKind;
+    }) => Effect.Effect<void, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Confirmations") {}
 
@@ -389,13 +406,27 @@ export const sendConfirmationEmail = (
       organizationName: current.organizationName,
     };
 
-    const sent = yield* sendThrough(active, {
+    const email: Types.Mutable<OutgoingEmail> = {
       from: active.connection.from,
       html: confirmationEmailHtml(content),
       subject: current.subject,
       text: confirmationEmailText(content),
       to: current.email,
-    }).pipe(
+    };
+
+    if (active.provider === "smtp") {
+      email.headers = {
+        [SMTP_FEEDBACK_HEADER]: yield* signSmtpFeedbackToken(
+          message.organizationId,
+          {
+            contactId: message.contactId,
+            kind: "confirmation",
+          }
+        ),
+      };
+    }
+
+    const sent = yield* sendThrough(active, email).pipe(
       Effect.map(Option.some),
       Effect.catchTag("SendDeferred", (deferred) => {
         if (attempt <= QUEUE_RETRIES) {
@@ -407,6 +438,23 @@ export const sendConfirmationEmail = (
           `Confirmation email couldn't be sent after retries (${deferred.failed.reason})`
         ).pipe(Effect.as(Option.none()));
       }),
+      Effect.catchTag("SendBounced", (bounced) =>
+        confirmations
+          .recordSyncBounce({
+            contactId: message.contactId,
+            email: current.email,
+            kind: bounced.kind,
+          })
+          .pipe(
+            Effect.andThen(
+              // WARNING: never log the recipient's email address or message content (docs/security.md).
+              Effect.logWarning(
+                `Confirmation email bounced synchronously (${bounced.kind})`
+              )
+            ),
+            Effect.as(Option.none())
+          )
+      ),
       Effect.catchTag("SendFailed", (failed) =>
         Effect.logWarning(
           `Confirmation email couldn't be sent (${failed.reason})`

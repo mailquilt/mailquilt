@@ -3,13 +3,19 @@ import { rootCertificates } from "node:tls";
 import type { ConnectionOptions } from "node:tls";
 import { domainToASCII } from "node:url";
 
-import { OutboundGuard, SendDeferred, SmtpProvider } from "@repo/core";
+import {
+  OutboundGuard,
+  SendBounced,
+  SendDeferred,
+  SmtpProvider,
+} from "@repo/core";
 import type {
   HostLookupFailed,
   HostNotFound,
   OutboundBlocked,
   OutgoingEmail,
   SmtpSettings,
+  SyncBounceKind,
 } from "@repo/core";
 import type { SendFailureReason } from "@repo/domain";
 import { SendFailed } from "@repo/domain";
@@ -53,8 +59,9 @@ const CERTIFICATE_OR_HANDSHAKE_CODE =
 const NodemailerError = Schema.Struct({
   code: Schema.optionalKey(Schema.String),
   command: Schema.optionalKey(Schema.String),
-  originalCode: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
+  originalCode: Schema.optionalKey(Schema.String),
+  response: Schema.optionalKey(Schema.String),
   responseCode: Schema.optionalKey(Schema.Number),
   syscall: Schema.optionalKey(Schema.String),
   timeoutType: Schema.optionalKey(Schema.String),
@@ -74,12 +81,115 @@ const SERVICE_NOT_AVAILABLE = 421;
 
 const TRY_LATER_REPLY = { max: 499, min: 400 };
 
-const PERMANENT_GREETING_REFUSAL = { max: 599, min: 500 };
+const PERMANENT_REPLY = { max: 599, min: 500 };
 
-const isPermanentGreetingRefusal = (responseCode: number | undefined) =>
+const isPermanentReply = (responseCode: number | undefined) =>
   responseCode !== undefined &&
-  responseCode >= PERMANENT_GREETING_REFUSAL.min &&
-  responseCode <= PERMANENT_GREETING_REFUSAL.max;
+  responseCode >= PERMANENT_REPLY.min &&
+  responseCode <= PERMANENT_REPLY.max;
+
+const NON_BOUNCE_COMMANDS = new Set([
+  "AUTH",
+  "CONN",
+  "EHLO",
+  "HELO",
+  "MAIL FROM",
+  "STARTTLS",
+]);
+
+// WARNING: anchor enhanced status codes to the RFC 2034 / RFC 3463 position immediately after a 3-digit 5xx reply code so IPv4 addresses like `[10.5.1.1]` in policy replies never match.
+const ENHANCED_STATUS_CODE =
+  /(?:^|[\r\n]|\s)5\d\d[ -](?<code>5\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?=\s|$)/u;
+
+const ENHANCED_BOUNCE_KINDS = new Map<string, SyncBounceKind>([
+  ["5.1.1", "hard-bounce"],
+  ["5.1.2", "hard-bounce"],
+  ["5.1.3", "hard-bounce"],
+  ["5.1.6", "hard-bounce"],
+  ["5.1.10", "hard-bounce"],
+  ["5.2.2", "soft-bounce"],
+  ["5.3.1", "soft-bounce"],
+]);
+
+const POLICY_OR_SENDER_CUE =
+  /policy|spam|blocked|blacklist|blocklist|denylist|reputation|relay|rcpthosts|auth|unauthorized|not permitted|administrative prohibition|verification failed|client host|spf|dmarc|dkim|forbidden|rate limit|sender|account quota|daily quota|sending quota|message size|too large|domain not verified|denied/iu;
+
+const MAILBOX_QUOTA_CUE =
+  /\b(?:mailbox\s+(?:is\s+)?full|over\s+quota|(?:recipient|user|mailbox)\s+quota\s+exceeded|insufficient\s+(?:system\s+)?storage|storage\s+allocation)\b/iu;
+
+const HARD_BOUNCE_PHRASE =
+  /\b(?:user\s+unknown|unknown\s+user|no\s+such\s+(?:user|recipient|mailbox|person)|user\s+(?:not\s+found|doesn'?t\s+exist)|mailbox\s+(?:unavailable|not\s+found|disabled)|does\s+not\s+exist|doesn'?t\s+exist|invalid\s+(?:recipient|mailbox|address)|bad\s+destination|unroutable\s+address|recipient\s+(?:address\s+rejected|unknown|not\s+found))\b/iu;
+
+const HARD_BOUNCE_REPLY_CODES = new Set([550, 551, 553]);
+
+const QUOTA_REPLY_CODES = new Set([550, 552]);
+
+const classifyWithoutEnhancedCode = (responseCode: number, text: string) => {
+  if (POLICY_OR_SENDER_CUE.test(text)) {
+    return null;
+  }
+
+  if (QUOTA_REPLY_CODES.has(responseCode) && MAILBOX_QUOTA_CUE.test(text)) {
+    return "soft-bounce";
+  }
+
+  if (
+    HARD_BOUNCE_REPLY_CODES.has(responseCode) &&
+    HARD_BOUNCE_PHRASE.test(text)
+  ) {
+    return "hard-bounce";
+  }
+
+  return null;
+};
+
+const isBounceCandidate = ({
+  code,
+  command,
+  responseCode,
+}: typeof NodemailerError.Type) => {
+  if (!isPermanentReply(responseCode)) {
+    return false;
+  }
+
+  if (command !== undefined && NON_BOUNCE_COMMANDS.has(command)) {
+    return false;
+  }
+
+  return (
+    command === "RCPT TO" ||
+    command === "DATA" ||
+    (command === undefined && (code === "EENVELOPE" || code === "EMESSAGE"))
+  );
+};
+
+/**
+ * Classifies a Nodemailer SMTP error as a synchronous recipient-level hard or
+ * soft bounce, or returns `null` when the failure is temporary, connection-,
+ * auth-, sender-, policy-related, or ambiguous.
+ */
+export const classifySmtpSyncBounce = (error: typeof NodemailerError.Type) => {
+  if (!isBounceCandidate(error) || error.responseCode === undefined) {
+    return null;
+  }
+
+  const text = error.response ?? error.message ?? "";
+  const enhancedCode = ENHANCED_STATUS_CODE.exec(text)?.groups?.code;
+
+  if (enhancedCode !== undefined) {
+    return ENHANCED_BOUNCE_KINDS.get(enhancedCode) ?? null;
+  }
+
+  const isRcptOrEnvelope =
+    error.command === "RCPT TO" ||
+    (error.command === undefined && error.code === "EENVELOPE");
+
+  if (!isRcptOrEnvelope) {
+    return null;
+  }
+
+  return classifyWithoutEnhancedCode(error.responseCode, text);
+};
 
 // WARNING: only a failure that shows the server never took the email may be tried again; a connection lost or timed out later may be after the server took it, and trying again would send it twice.
 const showsNotTaken = ({
@@ -119,7 +229,7 @@ const toSendFailed = (error: typeof NodemailerError.Type) => {
   if (
     isConnectionProtocolError &&
     responseCode !== SERVICE_NOT_AVAILABLE &&
-    !isPermanentGreetingRefusal(responseCode)
+    !isPermanentReply(responseCode)
   ) {
     return new SendFailed({
       detail: "The server didn't answer as an SMTP server.",
@@ -141,13 +251,22 @@ const toSendFailure = (parsed: Option.Option<typeof NodemailerError.Type>) => {
 
   const failed = toSendFailed(error);
 
-  if (!showsNotTaken(error)) {
-    return failed;
+  if (showsNotTaken(error)) {
+    return error.responseCode === SERVICE_NOT_AVAILABLE
+      ? new SendDeferred({ everyEmail: true, failed })
+      : new SendDeferred({ failed });
   }
 
-  return error.responseCode === SERVICE_NOT_AVAILABLE
-    ? new SendDeferred({ everyEmail: true, failed })
-    : new SendDeferred({ failed });
+  const kind = classifySmtpSyncBounce(error);
+
+  if (kind !== null) {
+    return new SendBounced({
+      failed: new SendFailed({ detail: failed.detail, reason: "rejected" }),
+      kind,
+    });
+  }
+
+  return failed;
 };
 
 const refused = (error: OutboundBlocked | HostNotFound | HostLookupFailed) => {
@@ -320,6 +439,10 @@ const messageFor = (email: OutgoingEmail) => {
     message.headers = { ...email.headers };
   }
 
+  if (email.envelopeFrom !== undefined) {
+    message.envelope = { from: email.envelopeFrom, to: email.to };
+  }
+
   return message;
 };
 
@@ -332,7 +455,8 @@ const messageFor = (email: OutgoingEmail) => {
  * server's greeting, and 30 seconds for any reply, and a whole send,
  * looking up the host included, at most 60 seconds; giving up, or the request being cancelled, closes the
  * connection. A 4xx reply, or a connection that never opened, fails with
- * `SendDeferred`, since the email can be tried again later; anything else,
+ * `SendDeferred`, since the email can be tried again later; a recognized
+ * recipient-level 5xx bounce fails with `SendBounced`; anything else,
  * such as a connection lost after the message was sent, fails with
  * `SendFailed`. Nothing is logged.
  */

@@ -1,0 +1,68 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "139f7fe0-65a8-4152-9dcd-2f8300b1454c",
+  "prevIds": ["52ed9863-09e8-416a-83ff-f5b292084cbc"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaign_totals",
+        "sync_bounced"
+      ],
+      "writes": [
+        "s|col|public.campaign_totals.sync_bounced",
+        "n|col|public.campaign_totals.sync_bounced",
+        "e|col|public.campaign_totals.sync_bounced"
+      ],
+      "reads": ["n|tbl|public.campaign_totals", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaign_totals"],
+      "writes": [
+        "s|ck|public.campaign_totals.campaign_totals_sync_bounced_check",
+        "n|ck|public.campaign_totals.campaign_totals_sync_bounced_check",
+        "e|ck|public.campaign_totals.campaign_totals_sync_bounced_check",
+        "n|con|public.campaign_totals.campaign_totals_sync_bounced_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_totals",
+        "n|sch|public",
+        "n|col|public.campaign_totals.sync_bounced",
+        "n|col|public.campaign_totals.bounced"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "sync_bounced",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_totals",
+        "name": "campaign_totals_sync_bounced_check",
+        "value": "\"sync_bounced\" >= 0 and \"sync_bounced\" <= \"bounced\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

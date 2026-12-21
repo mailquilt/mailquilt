@@ -1400,9 +1400,11 @@ export const campaignRecipients = pgTable(
 /**
  * Counts for one Campaign's report, stored separately from `delivery_events`
  * so dropping old monthly partitions never loses history. `bounced` counts
- * distinct recipients whose email bounced (hard or soft), while
- * `hard_bounced` and `soft_bounced` keep each kind separate. `delivered` is
- * derived as `sent - bounced` (clamped at 0).
+ * distinct recipients whose email bounced (hard or soft, synchronous or
+ * asynchronous), `sync_bounced` tracks synchronous SMTP bounces that were
+ * never counted in `sent`, and `hard_bounced` / `soft_bounced` keep each kind
+ * separate. `delivered` is derived as `sent - (bounced - sync_bounced)`
+ * (clamped at 0).
  */
 export const campaignTotals = pgTable(
   "campaign_totals",
@@ -1411,6 +1413,7 @@ export const campaignTotals = pgTable(
     campaignId: text("campaign_id").primaryKey(),
     sent: integer("sent").notNull().default(0),
     bounced: integer("bounced").notNull().default(0),
+    syncBounced: integer("sync_bounced").notNull().default(0),
     hardBounced: integer("hard_bounced").notNull().default(0),
     softBounced: integer("soft_bounced").notNull().default(0),
     complained: integer("complained").notNull().default(0),
@@ -1428,6 +1431,10 @@ export const campaignTotals = pgTable(
     check(
       "campaign_totals_non_negative_check",
       sql`${table.sent} >= 0 and ${table.bounced} >= 0 and ${table.hardBounced} >= 0 and ${table.softBounced} >= 0 and ${table.complained} >= 0 and ${table.unsubscribed} >= 0 and ${table.opened} >= 0 and ${table.clicked} >= 0`
+    ),
+    check(
+      "campaign_totals_sync_bounced_check",
+      sql`${table.syncBounced} >= 0 and ${table.syncBounced} <= ${table.bounced}`
     ),
   ]
 );
