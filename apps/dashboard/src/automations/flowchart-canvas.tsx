@@ -7,6 +7,7 @@ import type {
 } from "@repo/domain";
 import { MAX_AUTOMATION_STEPS } from "@repo/domain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { formatCount } from "../audience/format.ts";
 import {
@@ -196,6 +197,7 @@ const StepPickerList = ({
 const VIEWPORT_EDGE_MARGIN_PX = 16;
 const MIN_PICKER_HEIGHT_PX = 160;
 const POPOVER_OFFSET_PX = 4;
+const POPOVER_FALLBACK_WIDTH_PX = 320;
 
 const DesktopPickerPopover = ({
   children,
@@ -219,18 +221,14 @@ const DesktopPickerPopover = ({
         return;
       }
 
-      const anchor =
-        popover.offsetParent instanceof HTMLElement
-          ? popover.offsetParent
-          : trigger;
-
-      const anchorRect = anchor.getBoundingClientRect();
+      const triggerRect = trigger.getBoundingClientRect();
       const popoverHeight = popover.scrollHeight || 380;
+      const popoverWidth = popover.offsetWidth || POPOVER_FALLBACK_WIDTH_PX;
 
       const spaceBelow =
-        window.innerHeight - anchorRect.bottom - VIEWPORT_EDGE_MARGIN_PX;
+        window.innerHeight - triggerRect.bottom - VIEWPORT_EDGE_MARGIN_PX;
 
-      const spaceAbove = anchorRect.top - VIEWPORT_EDGE_MARGIN_PX;
+      const spaceAbove = triggerRect.top - VIEWPORT_EDGE_MARGIN_PX;
 
       const nextPlacement =
         spaceBelow < popoverHeight && spaceAbove > spaceBelow
@@ -247,7 +245,43 @@ const DesktopPickerPopover = ({
           ? Math.floor(available)
           : Math.max(80, Math.floor(available));
 
+      const rawLeft =
+        triggerRect.left + triggerRect.width / 2 - popoverWidth / 2;
+
+      const maxLeft = Math.max(
+        VIEWPORT_EDGE_MARGIN_PX,
+        window.innerWidth - popoverWidth - VIEWPORT_EDGE_MARGIN_PX
+      );
+
+      const clampedLeft = Math.max(
+        VIEWPORT_EDGE_MARGIN_PX,
+        Math.min(rawLeft, maxLeft)
+      );
+
+      popover.style.setProperty(
+        "--mq-picker-left",
+        `${Math.round(clampedLeft)}px`
+      );
       popover.style.setProperty("--mq-picker-max-height", `${maxHeight}px`);
+
+      if (nextPlacement === "top") {
+        const bottomOffset = Math.max(
+          VIEWPORT_EDGE_MARGIN_PX,
+          Math.round(window.innerHeight - triggerRect.top + POPOVER_OFFSET_PX)
+        );
+
+        popover.style.setProperty("--mq-picker-top", "auto");
+        popover.style.setProperty("--mq-picker-bottom", `${bottomOffset}px`);
+      } else {
+        const topOffset = Math.max(
+          VIEWPORT_EDGE_MARGIN_PX,
+          Math.round(triggerRect.bottom + POPOVER_OFFSET_PX)
+        );
+
+        popover.style.setProperty("--mq-picker-top", `${topOffset}px`);
+        popover.style.setProperty("--mq-picker-bottom", "auto");
+      }
+
       setPlacement((prev) => (prev === nextPlacement ? prev : nextPlacement));
     };
 
@@ -261,7 +295,7 @@ const DesktopPickerPopover = ({
     };
   }, [triggerRef]);
 
-  return (
+  return createPortal(
     <div
       aria-label="Add step"
       className={`mq-picker-popover hidden sm:block ${className}`.trim()}
@@ -273,7 +307,8 @@ const DesktopPickerPopover = ({
         Add a step
       </div>
       {children}
-    </div>
+    </div>,
+    document.body
   );
 };
 
