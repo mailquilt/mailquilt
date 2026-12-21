@@ -9,7 +9,8 @@ export interface MergeTagOption {
   readonly sample: string;
 }
 
-const insertTokenAtCursor = (
+/** Inserts `token` at the active selection of `element`, or appends when unfocused. */
+export const insertTokenAtCursor = (
   current: string,
   token: string,
   element: HTMLInputElement | HTMLTextAreaElement | null,

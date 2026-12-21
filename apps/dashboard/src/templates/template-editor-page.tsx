@@ -32,6 +32,7 @@ import type {
 import {
   CampaignSubject,
   MAX_TEMPLATE_CONTENT_BYTES,
+  renderMergeTagsHtml,
   TemplateDocument,
   TemplateIdSchema,
   TemplateName,
@@ -52,9 +53,16 @@ import {
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
+import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
+import { PreviewToolbar } from "../campaigns/campaign-preview.tsx";
+import type {
+  PreviewTheme,
+  PreviewViewport,
+} from "../campaigns/campaign-preview.tsx";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -64,7 +72,10 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { MergeTagInsertPopover } from "./merge-tag-insert.tsx";
+import {
+  insertTokenAtCursor,
+  MergeTagInsertPopover,
+} from "./merge-tag-insert.tsx";
 import type { MergeTagOption } from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
 import {
@@ -396,7 +407,11 @@ const saveErrorMessage = (failure: Error | null) => {
 };
 
 type BuildPayloadResult =
-  | { readonly ok: true; readonly payload: typeof TemplateDraft.Type }
+  | {
+      readonly ok: true;
+      readonly payload: typeof TemplateDraft.Type;
+      readonly warnings?: readonly string[];
+    }
   | {
       readonly ok: false;
       readonly error: string;
@@ -458,6 +473,7 @@ const buildTemplatePayload = async ({
   }
 
   let payload: typeof TemplateDraft.Type;
+  let warnings: readonly string[] | undefined;
 
   if (format === "visual") {
     if (editorElement === null) {
@@ -508,6 +524,7 @@ const buildTemplatePayload = async ({
       } satisfies BuildPayloadResult;
     }
 
+    ({ warnings } = compiled);
     payload = {
       format: "mjml",
       html: compiled.html,
@@ -541,7 +558,7 @@ const buildTemplatePayload = async ({
     } satisfies BuildPayloadResult;
   }
 
-  return { ok: true, payload } satisfies BuildPayloadResult;
+  return { ok: true, payload, warnings } satisfies BuildPayloadResult;
 };
 
 const FormatSwitcher = ({
@@ -581,6 +598,56 @@ const FormatSwitcher = ({
   );
 };
 
+const SAMPLE_PREVIEW_EMAIL = "preview@example.com";
+
+const escapeHtmlAttribute = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+
+const imageMarkupForFormat = (format: "html" | "mjml", url: string) => {
+  const safeUrl = escapeHtmlAttribute(url);
+
+  return format === "mjml"
+    ? `<mj-image src="${safeUrl}" alt="" />`
+    : `<img src="${safeUrl}" alt="" />`;
+};
+
+const MjmlWarningsBanner = ({
+  warnings,
+}: {
+  readonly warnings: readonly string[];
+}) => {
+  const title =
+    warnings.length === 1
+      ? "MJML compiled with 1 warning"
+      : `MJML compiled with ${warnings.length} warnings`;
+
+  return (
+    <output className="mb-4 block">
+      <Banner
+        description={
+          <div className="flex flex-col gap-1">
+            <p className="text-xs leading-snug">
+              Preview and save still work, though some email clients may render
+              unexpectedly.
+            </p>
+            <ul className="list-disc pl-4 font-mono text-xs leading-snug">
+              {warnings.map((warning, index) => (
+                <li key={`${index}:${warning}`}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        }
+        title={title}
+        variant="alert"
+      />
+    </output>
+  );
+};
+
 const CodeTemplatePane = ({
   compiledMjmlHtml,
   format,
@@ -588,9 +655,12 @@ const CodeTemplatePane = ({
   mergeTags,
   mjmlError,
   mjmlSource,
+  mjmlWarnings,
   onChangeHtml,
   onChangeMjml,
+  organizationId,
   plainTextPreview,
+  uploadImage,
 }: {
   readonly compiledMjmlHtml: string;
   readonly format: "html" | "mjml";
@@ -598,14 +668,69 @@ const CodeTemplatePane = ({
   readonly mergeTags: readonly MergeTagOption[];
   readonly mjmlError: string | null;
   readonly mjmlSource: string;
+  readonly mjmlWarnings: readonly string[];
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
+  readonly organizationId: Organization["id"];
   readonly plainTextPreview: string;
+  readonly uploadImage:
+    | ((
+        file: File,
+        options: { readonly signal: AbortSignal }
+      ) => Promise<{ readonly url: string }>)
+    | undefined;
 }) => {
   const [previewTab, setPreviewTab] = useState<"html" | "text">("html");
+  const [viewport, setViewport] = useState<PreviewViewport>("desktop");
+  const [previewTheme, setPreviewTheme] = useState<PreviewTheme>("light");
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const codeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const hasTextareaFocusedRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const selectionRafRef = useRef<number | null>(null);
+  const activeSourceRef = useRef(format === "mjml" ? mjmlSource : htmlSource);
+  const formatRef = useRef(format);
+  const picker = useContactPicker(organizationId);
   const activeSource = format === "mjml" ? mjmlSource : htmlSource;
   const sourceLabel = format === "mjml" ? "MJML source" : "HTML source";
+  const chosenContact = picker.selectedContact;
+
+  useEffect(() => {
+    if (formatRef.current !== format) {
+      hasTextareaFocusedRef.current = false;
+    }
+
+    activeSourceRef.current = activeSource;
+    formatRef.current = format;
+  }, [activeSource, format]);
+
+  useEffect(
+    () => () => {
+      uploadAbortRef.current?.abort();
+
+      if (selectionRafRef.current !== null) {
+        cancelAnimationFrame(selectionRafRef.current);
+      }
+    },
+    []
+  );
+
+  const clientContext = useMemo(
+    () =>
+      chosenContact === undefined
+        ? { email: SAMPLE_PREVIEW_EMAIL }
+        : { email: chosenContact.email, fields: chosenContact.fields },
+    [chosenContact]
+  );
+
+  const rawPreviewHtml = format === "mjml" ? compiledMjmlHtml : htmlSource;
+
+  const previewHtml = useMemo(
+    () => renderMergeTagsHtml(rawPreviewHtml, clientContext),
+    [clientContext, rawPreviewHtml]
+  );
 
   const handleSourceChange = (nextValue: string) => {
     if (format === "mjml") {
@@ -614,6 +739,85 @@ const CodeTemplatePane = ({
       onChangeHtml(nextValue);
     }
   };
+
+  const handleImageFileSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (file === undefined || uploadImage === undefined || uploadingImage) {
+      return;
+    }
+
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    setUploadError(null);
+    setUploadingImage(true);
+
+    const finishUpload = () => {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+        setUploadingImage(false);
+      }
+    };
+
+    try {
+      const { url } = await uploadImage(file, { signal: controller.signal });
+
+      if (controller.signal.aborted) {
+        finishUpload();
+
+        return;
+      }
+
+      const targetFormat = formatRef.current;
+      const snippet = imageMarkupForFormat(targetFormat, url);
+      const element = codeTextareaRef.current;
+
+      const { nextCursor, value } = insertTokenAtCursor(
+        activeSourceRef.current,
+        snippet,
+        element,
+        hasTextareaFocusedRef.current
+      );
+
+      if (targetFormat === "mjml") {
+        onChangeMjml(value);
+      } else {
+        onChangeHtml(value);
+      }
+
+      if (selectionRafRef.current !== null) {
+        cancelAnimationFrame(selectionRafRef.current);
+      }
+
+      selectionRafRef.current = requestAnimationFrame(() => {
+        selectionRafRef.current = null;
+        const target = codeTextareaRef.current;
+
+        if (target !== null && target.isConnected && target.value === value) {
+          target.focus({ preventScroll: true });
+          target.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+
+      finishUpload();
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setUploadError(
+          error instanceof Error
+            ? error.message
+            : "Couldn’t upload that image. Try again."
+        );
+      }
+
+      finishUpload();
+    }
+  };
+
+  const mobile = viewport === "mobile";
 
   return (
     <div className="flex flex-1 flex-col p-4 sm:p-6">
@@ -627,28 +831,75 @@ const CodeTemplatePane = ({
           />
         </div>
       ) : null}
+      {format === "mjml" && mjmlError === null && mjmlWarnings.length > 0 ? (
+        <MjmlWarningsBanner warnings={mjmlWarnings} />
+      ) : null}
+      {uploadError === null ? null : (
+        <div className="mb-4">
+          <Banner
+            description={uploadError}
+            role="alert"
+            title="Image upload failed"
+            variant="error"
+          />
+        </div>
+      )}
       <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex min-h-0 flex-col gap-2">
-          <div className="flex min-h-8 items-center justify-between gap-2">
+          <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
             <label
               className="text-xs font-medium text-kumo-subtle"
               htmlFor="template-code-source"
             >
               {sourceLabel}
             </label>
-            <MergeTagInsertPopover
-              currentValue={activeSource}
-              key={format}
-              onInsert={handleSourceChange}
-              tags={mergeTags}
-              targetLabel={sourceLabel}
-              targetRef={codeTextareaRef}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {uploadImage === undefined ? null : (
+                <>
+                  <input
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    aria-hidden="true"
+                    className="sr-only"
+                    onChange={(event) => {
+                      void handleImageFileSelected(event);
+                    }}
+                    ref={fileInputRef}
+                    tabIndex={-1}
+                    type="file"
+                  />
+                  <BusyButton
+                    aria-label={`Upload image into ${sourceLabel}`}
+                    busy={uploadingImage}
+                    busyLabel="Uploading…"
+                    className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
+                    onClick={() => {
+                      fileInputRef.current?.click();
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Upload image
+                  </BusyButton>
+                </>
+              )}
+              <MergeTagInsertPopover
+                currentValue={activeSource}
+                key={format}
+                onInsert={handleSourceChange}
+                tags={mergeTags}
+                targetLabel={sourceLabel}
+                targetRef={codeTextareaRef}
+              />
+            </div>
           </div>
           <textarea
             className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
             id="template-code-source"
             onChange={(event) => handleSourceChange(event.target.value)}
+            onFocus={() => {
+              hasTextareaFocusedRef.current = true;
+            }}
             ref={codeTextareaRef}
             spellCheck={false}
             value={activeSource}
@@ -689,12 +940,35 @@ const CodeTemplatePane = ({
             </div>
           </div>
           {previewTab === "html" ? (
-            <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-white lg:min-h-[480px]">
-              <EmailPreview
-                bare
-                className="min-h-[320px] flex-1 lg:min-h-[480px]"
-                html={format === "mjml" ? compiledMjmlHtml : htmlSource}
+            <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-kumo-base lg:min-h-[480px]">
+              <PreviewToolbar
+                onTheme={setPreviewTheme}
+                onViewport={setViewport}
+                picker={picker}
+                theme={previewTheme}
+                viewport={viewport}
               />
+              <div
+                className={
+                  mobile
+                    ? "flex flex-1 flex-col bg-kumo-recessed p-4 sm:p-6"
+                    : "flex flex-1 flex-col"
+                }
+              >
+                <div
+                  className="mq-preview-card flex w-full flex-1 flex-col"
+                  data-preview-flush={mobile ? undefined : "true"}
+                  data-preview-theme={previewTheme}
+                  data-preview-viewport={viewport}
+                >
+                  <EmailPreview
+                    bare
+                    className="min-h-[320px] flex-1 lg:min-h-[480px]"
+                    dark={previewTheme === "dark"}
+                    html={previewHtml}
+                  />
+                </div>
+              </div>
             </div>
           ) : (
             <pre className="min-h-[320px] flex-1 overflow-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 whitespace-pre-wrap text-kumo-default lg:min-h-[480px]">
@@ -944,6 +1218,7 @@ const useMjmlCompiler = (
 ) => {
   const [compiledHtml, setCompiledHtml] = useState(initialHtml);
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<readonly string[]>([]);
   const initialSourceRef = useRef(mjmlSource);
   const hasInitialHtmlRef = useRef(initialHtml !== "");
 
@@ -969,9 +1244,11 @@ const useMjmlCompiler = (
 
       if (result.ok) {
         setCompiledHtml(result.html);
+        setWarnings(result.warnings);
         setError(null);
       } else {
         setError(result.error);
+        setWarnings([]);
       }
     };
 
@@ -990,6 +1267,8 @@ const useMjmlCompiler = (
     error,
     setCompiledHtml,
     setError,
+    setWarnings,
+    warnings,
   };
 };
 
@@ -1349,6 +1628,7 @@ const applyBuiltPreview = ({
   payload,
   setPlainTextPreview,
   setVisualRendered,
+  warnings,
 }: {
   readonly format: TemplateFormat;
   readonly mjml: ReturnType<typeof useMjmlCompiler>;
@@ -1358,9 +1638,11 @@ const applyBuiltPreview = ({
     readonly html: string;
     readonly text: string;
   }) => void;
+  readonly warnings?: readonly string[];
 }) => {
   if (format === "mjml") {
     mjml.setCompiledHtml(payload.html);
+    mjml.setWarnings(warnings ?? []);
     mjml.setError(null);
 
     return;
@@ -1554,6 +1836,7 @@ const TemplateStudio = ({
       if (!built.ok) {
         if (built.kind === "mjml") {
           mjml.setError(built.error);
+          mjml.setWarnings([]);
         }
 
         setLocalError(built.error);
@@ -1568,6 +1851,7 @@ const TemplateStudio = ({
         payload: built.payload,
         setPlainTextPreview,
         setVisualRendered: budget.setVisualRendered,
+        warnings: built.warnings,
       });
 
       if (initial === null) {
@@ -1654,6 +1938,7 @@ const TemplateStudio = ({
           mergeTags={mergeTags}
           mjmlError={mjml.error}
           mjmlSource={mjmlSource}
+          mjmlWarnings={mjml.warnings}
           onChangeHtml={(value) => {
             setHtmlSource(value);
             clearErrors();
@@ -1662,7 +1947,9 @@ const TemplateStudio = ({
             setMjmlSource(value);
             clearErrors();
           }}
+          organizationId={organization.id}
           plainTextPreview={plainTextPreview}
+          uploadImage={imageUploadsEnabled ? uploadImage : undefined}
         />
       )}
       <UnsavedChangesDialog guard={guard} />

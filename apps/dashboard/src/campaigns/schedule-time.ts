@@ -112,21 +112,46 @@ export const typedTime = (typed: string) => {
 
 /**
  * The instant a day and a time name in `timeZone`, as the API works it out,
- * and whether the clocks skip that time, so it goes later by the skip.
+ * whether the clocks skip that time (moving it later by the skip), and whether
+ * the clocks show that time twice during fall-back DST (picking the first one).
  */
-export const momentOf = (day: string, time: string, timeZone: string) =>
-  scheduledInstant({ localDateTime: `${day}T${time}`, timeZone }).pipe(
+export const momentOf = (day: string, time: string, timeZone: string) => {
+  const localDateTime = `${day}T${time}`;
+
+  return scheduledInstant({ localDateTime, timeZone }).pipe(
     Option.map((at) => {
       const { day: shownDay, hour, minute } = wallParts(at, timeZone);
 
-      return {
-        at,
-        skipped:
-          `${shownDay}T${String(hour).padStart(2, "0")}:${minute}` !==
-          `${day}T${time}`,
-      };
+      const skipped =
+        `${shownDay}T${String(hour).padStart(2, "0")}:${minute}` !==
+        localDateTime;
+
+      let repeated = false;
+
+      if (!skipped) {
+        const earlier = DateTime.makeZoned(localDateTime, {
+          adjustForTimeZone: true,
+          disambiguation: "earlier",
+          timeZone,
+        });
+
+        const later = DateTime.makeZoned(localDateTime, {
+          adjustForTimeZone: true,
+          disambiguation: "later",
+          timeZone,
+        });
+
+        repeated =
+          Option.isSome(earlier) &&
+          Option.isSome(later) &&
+          DateTime.toEpochMillis(earlier.value) !==
+            DateTime.toEpochMillis(later.value);
+      }
+
+      return { at, repeated, skipped };
     })
   );
+};
 
 /** A time zone as the list shows it. */
 export interface Zone {

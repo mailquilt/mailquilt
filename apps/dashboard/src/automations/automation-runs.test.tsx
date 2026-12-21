@@ -372,4 +372,41 @@ describe("automation runs tab", () => {
       within(historyPanel).findByText("Completed")
     ).resolves.toBeTruthy();
   });
+
+  it("refetches automation runs when Refresh is clicked without dropping focus", async () => {
+    let fetchCount = 0;
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () => {
+          fetchCount += 1;
+
+          return HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_WAITING],
+            start: 0,
+            total: 1,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const refreshButton = await screen.findByRole("button", {
+      name: "Refresh runs",
+    });
+
+    const before = fetchCount;
+    refreshButton.focus();
+    fireEvent.click(refreshButton);
+
+    await waitFor(() => {
+      expect(fetchCount).toBeGreaterThan(before);
+    });
+    expect(document.activeElement).toBe(refreshButton);
+  });
 });

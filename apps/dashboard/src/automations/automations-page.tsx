@@ -18,7 +18,7 @@ import type {
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Option, Predicate, Schema } from "effect";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
@@ -493,6 +493,7 @@ const NewAutomationDialog = ({
   connections,
   fields,
   finalFocus,
+  initialEventName,
   lists,
   onCreated,
   onExited,
@@ -504,6 +505,7 @@ const NewAutomationDialog = ({
   readonly connections: readonly ProviderConnection[];
   readonly fields: readonly ContactField[];
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly initialEventName?: string;
   readonly lists: readonly List[];
   readonly onCreated: (automationId: AutomationSummary["id"]) => void;
   readonly onExited: () => void;
@@ -522,7 +524,9 @@ const NewAutomationDialog = ({
   const nameRef = useRef<HTMLInputElement>(null);
 
   const defaultTriggerKind: TriggerKind =
-    lists.length > 0 ? "list_joined" : "event_recorded";
+    initialEventName !== undefined || lists.length === 0
+      ? "event_recorded"
+      : "list_joined";
 
   const [name, setName] = useState("");
 
@@ -532,7 +536,7 @@ const NewAutomationDialog = ({
   const [listId, setListId] = useState<string>(lists.at(0)?.id ?? "");
   const [tagId, setTagId] = useState<string>(tags.at(0)?.id ?? "");
   const [fieldKey, setFieldKey] = useState<string>(fields.at(0)?.key ?? "");
-  const [eventName, setEventName] = useState("signed_up");
+  const [eventName, setEventName] = useState(initialEventName ?? "signed_up");
   const [linkUrl, setLinkUrl] = useState("");
   const [excludeMachineOpens, setExcludeMachineOpens] = useState(true);
   const [nameError, setNameError] = useState<string | undefined>();
@@ -610,7 +614,6 @@ const NewAutomationDialog = ({
             {
               onSuccess: (created) => {
                 toasts.add({ title: `Created ${created.name}` });
-                onOpenChange(false);
                 onCreated(created.id);
               },
             }
@@ -1050,8 +1053,10 @@ const AutomationRow = ({
  * status filters, search, creation dialog, and lifecycle row actions.
  */
 export const AutomationsPage = ({
+  initialEventName,
   organization,
 }: {
+  readonly initialEventName?: string;
   readonly organization: Organization;
 }) => {
   const navigate = useNavigate();
@@ -1070,9 +1075,11 @@ export const AutomationsPage = ({
   const [searchText, setSearchText] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [prefillEvent, setPrefillEvent] = useState(initialEventName);
 
   const createDialog = useDialog();
   const createTriggerRef = useRef<HTMLButtonElement>(null);
+  const openedForEventRef = useRef(false);
 
   const archiveDialog = useDialog();
 
@@ -1119,11 +1126,27 @@ export const AutomationsPage = ({
     loadingFirstTime
   );
 
+  const failed = failedWithoutRealData(automations);
+
+  useEffect(() => {
+    if (
+      loading ||
+      failed ||
+      initialEventName === undefined ||
+      openedForEventRef.current
+    ) {
+      return;
+    }
+
+    openedForEventRef.current = true;
+    setPrefillEvent(initialEventName);
+    createDialog.setOpen(true);
+  }, [createDialog, failed, initialEventName, loading]);
+
   if (loading) {
     return <PageAreaLoading label="Loading automations" />;
   }
 
-  const failed = failedWithoutRealData(automations);
   const total = failed ? 0 : (automationsData?.length ?? 0);
 
   const handlePause = (item: AutomationSummary) => {
@@ -1165,6 +1188,7 @@ export const AutomationsPage = ({
   };
 
   const handleOpenCreate = () => {
+    setPrefillEvent(undefined);
     createDialog.setOpen(true);
   };
 
@@ -1367,16 +1391,27 @@ export const AutomationsPage = ({
         connections={connections.data ?? []}
         fields={fields.data ?? []}
         finalFocus={createTriggerRef}
+        initialEventName={prefillEvent}
         key={createDialog.key}
         lists={lists.data ?? []}
         onCreated={(automationId) => {
+          createDialog.handleOpenChange(false);
           void navigate({
             params: { automationId },
             to: "/automations/$automationId",
           });
         }}
-        onExited={createDialog.handleExited}
-        onOpenChange={createDialog.handleOpenChange}
+        onExited={() => {
+          setPrefillEvent(undefined);
+          createDialog.handleExited();
+        }}
+        onOpenChange={(nextOpen) => {
+          createDialog.handleOpenChange(nextOpen);
+
+          if (!nextOpen && initialEventName !== undefined) {
+            void navigate({ replace: true, search: {}, to: "/automations" });
+          }
+        }}
         open={createDialog.open}
         organization={organization}
         tags={tags.data ?? []}

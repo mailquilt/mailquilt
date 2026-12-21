@@ -19,8 +19,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatDateTime, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
-import { ArrowSquareOutIcon, CaretRightIcon, XIcon } from "../icons/icons.tsx";
+import {
+  ArrowsClockwise,
+  ArrowSquareOutIcon,
+  CaretRightIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -431,7 +437,9 @@ const collectAllSteps = (automation: Automation) => {
 const RunsFiltersForm = ({
   emailInput,
   hasUnknownSelectedVersion,
+  isRefreshing,
   onEmailInputChange,
+  onRefresh,
   onSearchChange,
   onSubmitEmail,
   search,
@@ -440,7 +448,9 @@ const RunsFiltersForm = ({
 }: {
   readonly emailInput: string;
   readonly hasUnknownSelectedVersion: boolean;
+  readonly isRefreshing: boolean;
   readonly onEmailInputChange: (value: string) => void;
+  readonly onRefresh: () => void;
   readonly onSearchChange: (next: AutomationDetailSearch) => void;
   readonly onSubmitEmail: () => void;
   readonly search: AutomationDetailSearch;
@@ -561,6 +571,30 @@ const RunsFiltersForm = ({
     <Button size="sm" type="submit" variant="secondary">
       Search
     </Button>
+
+    <BusyButton
+      aria-label="Refresh runs"
+      busy={isRefreshing}
+      busyLabel={
+        <span className="inline-flex items-center gap-1.5">
+          <ArrowsClockwise
+            aria-hidden="true"
+            className="size-3.5 motion-safe:animate-spin"
+          />
+          Refreshing…
+        </span>
+      }
+      className="sm:ml-auto"
+      onClick={onRefresh}
+      size="sm"
+      type="button"
+      variant="secondary"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        <ArrowsClockwise aria-hidden="true" className="size-3.5" />
+        Refresh
+      </span>
+    </BusyButton>
   </form>
 );
 
@@ -571,18 +605,45 @@ const hasActiveRunFilters = (search: AutomationDetailSearch) =>
 
 const RunsEmptyView = ({
   isDraft,
+  isRefreshing,
   onBackToFlow,
+  onRefresh,
 }: {
   readonly isDraft: boolean;
+  readonly isRefreshing: boolean;
   readonly onBackToFlow: () => void;
+  readonly onRefresh: () => void;
 }) => (
   <div className="p-5 sm:p-6">
     <TableRegion bordered label="Automation runs">
       <EmptyState
         actions={
-          <Button onClick={onBackToFlow} type="button" variant="primary">
-            Back to flow
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button onClick={onBackToFlow} type="button" variant="primary">
+              Back to flow
+            </Button>
+            <BusyButton
+              aria-label="Refresh runs"
+              busy={isRefreshing}
+              busyLabel={
+                <span className="inline-flex items-center gap-1.5">
+                  <ArrowsClockwise
+                    aria-hidden="true"
+                    className="size-3.5 motion-safe:animate-spin"
+                  />
+                  Refreshing…
+                </span>
+              }
+              onClick={onRefresh}
+              type="button"
+              variant="secondary"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowsClockwise aria-hidden="true" className="size-3.5" />
+                Refresh
+              </span>
+            </BusyButton>
+          </div>
         }
         description={
           isDraft
@@ -719,7 +780,11 @@ export const AutomationRunsView = ({
     return (
       <RunsEmptyView
         isDraft={automation.status === "draft"}
+        isRefreshing={runsQuery.isFetching}
         onBackToFlow={onBackToFlow}
+        onRefresh={() => {
+          void runsQuery.refetch();
+        }}
       />
     );
   }
@@ -743,7 +808,11 @@ export const AutomationRunsView = ({
         <RunsFiltersForm
           emailInput={emailInput}
           hasUnknownSelectedVersion={hasUnknownSelectedVersion}
+          isRefreshing={runsQuery.isFetching}
           onEmailInputChange={setEmailInput}
+          onRefresh={() => {
+            void runsQuery.refetch();
+          }}
           onSearchChange={onSearchChange}
           onSubmitEmail={applyEmailSearch}
           search={search}

@@ -130,7 +130,14 @@ const WhenItGoes = ({
   scheduled,
   zone,
 }: {
-  moment: { at: DateTime.Utc; skipped: boolean; time: string } | undefined;
+  moment:
+    | {
+        at: DateTime.Utc;
+        repeated: boolean;
+        skipped: boolean;
+        time: string;
+      }
+    | undefined;
   scheduled: Campaign["schedule"];
   zone: string;
 }) => {
@@ -151,6 +158,10 @@ const WhenItGoes = ({
     scheduled !== null &&
     DateTime.toEpochMillis(scheduled.at) !== DateTime.toEpochMillis(moment.at);
 
+  const offset = moment.repeated
+    ? zoneOf(zone, DateTime.toDate(moment.at)).offset
+    : "";
+
   return (
     <div className="mq-when">
       <span className="mq-when-mark">
@@ -170,6 +181,16 @@ const WhenItGoes = ({
               size={16}
             />
             {`There’s no ${shownTime(moment.time)}${inZone(zone)} that night: the clocks go forward. It goes at ${clockIn(moment.at, zone)} instead.`}
+          </p>
+        ) : null}
+        {moment.repeated ? (
+          <p className="mq-when-note">
+            <InfoIcon
+              aria-hidden="true"
+              className="mt-0.5 shrink-0 text-kumo-subtle"
+              size={16}
+            />
+            {`The clocks go back${inZone(zone)} that night, so ${shownTime(moment.time)} happens twice. It goes on the first one (${offset}).`}
           </p>
         ) : null}
         {moved ? (

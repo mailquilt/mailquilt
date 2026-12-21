@@ -573,6 +573,14 @@ export const AudienceCard = ({
             message={sendToError.message}
             submissions={sendToError.submissions}
           />
+          {sendToListIds.length === 0 &&
+          sendToSegmentIds.length === 0 ? null : (
+            <p className="text-xs text-kumo-subtle">
+              Reach deduplicates contacts across lists and segments and leaves
+              out suppressed, opted-out, unsubscribed, and pending contacts, so
+              it can be lower than raw list sizes.
+            </p>
+          )}
         </div>
 
         <div className="h-px bg-kumo-hairline" />
@@ -612,12 +620,8 @@ export const AudienceCard = ({
             />
           </div>
 
-          {excludedListIds.length === 0 && excludedSegmentIds.length === 0 ? (
-            <p className="text-sm text-kumo-subtle">
-              Anyone on an excluded list or matching an excluded segment won’t
-              receive this campaign.
-            </p>
-          ) : (
+          {excludedListIds.length === 0 &&
+          excludedSegmentIds.length === 0 ? null : (
             <div className="flex flex-wrap gap-1.5">
               {excludedListIds.map((id) => {
                 const list = listById.get(id);
@@ -654,6 +658,12 @@ export const AudienceCard = ({
               })}
             </div>
           )}
+
+          <p className="text-xs text-kumo-subtle">
+            Anyone on an excluded list (including previously unsubscribed or
+            pending contacts) or matching an excluded segment won’t receive this
+            campaign.
+          </p>
 
           <GroupError
             id={excludeErrorId}

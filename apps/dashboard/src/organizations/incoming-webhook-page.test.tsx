@@ -63,6 +63,16 @@ const CAPTURED_SAMPLES = [
   },
 ];
 
+const clickHeaderSave = () => {
+  const [headerSave] = screen.getAllByRole("button", { name: "Save webhook" });
+
+  expect(headerSave).toBeDefined();
+
+  if (headerSave !== undefined) {
+    fireEvent.click(headerSave);
+  }
+};
+
 describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () => {
   it("renders Direction B sections, scrollable sample viewer, Browse path picker, live preview, and saves updated mapping", async () => {
     const savedPayloads: unknown[] = [];
@@ -150,7 +160,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       screen.getByRole("textbox", { name: "Path for first_name" })
     ).toHaveProperty("value", "form_response.answers[1].text");
 
-    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+    clickHeaderSave();
 
     await waitFor(() => {
       expect(savedPayloads).toHaveLength(1);
@@ -211,7 +221,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     const emailInput = screen.getByRole("textbox", { name: "Email JSON path" });
     fireEvent.change(emailInput, { target: { value: "a.__proto__.email" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+    clickHeaderSave();
 
     await expect(
       screen.findByText('Property "__proto__" is not allowed in a JSON path.')
@@ -326,13 +336,15 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     await expect(
       screen.findByText("Incoming webhook details didn’t load")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Save webhook" })).toBeNull();
+    expect(
+      screen.queryAllByRole("button", { name: "Save webhook" })
+    ).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await expect(
-      screen.findByRole("button", { name: "Save webhook" })
-    ).resolves.toBeDefined();
+      screen.findAllByRole("button", { name: "Save webhook" })
+    ).resolves.toHaveLength(2);
     expect(screen.getByText("Wholesale waitlist")).toBeDefined();
   });
 
@@ -390,6 +402,14 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
 
     expect(removeTagButton.className).toContain("size-6");
 
+    const createAutomationLink = screen.getByRole("link", {
+      name: "Create automation for this event",
+    });
+
+    expect(createAutomationLink.getAttribute("href")).toBe(
+      "/automations?event=waitlist_submitted"
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "Add property" }));
 
     const propKeyInput = screen.getByRole("textbox", {
@@ -405,7 +425,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       target: { value: "form_response.answers[1].text" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save webhook" }));
+    clickHeaderSave();
 
     const errorMessage = await screen.findByText(
       "Use a valid property name (at most 128 characters, not a reserved name)."

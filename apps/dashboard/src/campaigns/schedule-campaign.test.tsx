@@ -860,4 +860,36 @@ describe("scheduling a campaign", () => {
       .poll(() => notifications.queryByText("It’s still scheduled"))
       .toBeNull();
   });
+
+  it("explains that a fall-back DST repeated hour sends on the first occurrence", async () => {
+    vi.setSystemTime(new Date("2026-10-30T10:00:00.000Z"));
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    const dialog = await openSchedule();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Day /u }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Go to the Next Month" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /November 1st/u })
+    );
+    typeTime(dialog, "1:30");
+    fireEvent.click(
+      within(dialog).getByRole("combobox", { name: /Time zone/u })
+    );
+    fireEvent.change(await screen.findByLabelText("Search time zones"), {
+      target: { value: "new york" },
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /^New York/u }));
+
+    await expect(
+      within(dialog).findByText(
+        "The clocks go back in New York that night, so 1:30 happens twice. It goes on the first one (GMT−4)."
+      )
+    ).resolves.toBeDefined();
+  });
 });

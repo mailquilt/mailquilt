@@ -1495,15 +1495,19 @@ const SendStepInspectorBody = ({
 };
 
 const WaitStepInspectorBody = ({
+  automationId,
   onChange,
   onValidationErrorChange,
+  organizationId,
   readOnly,
   step,
 }: {
+  readonly automationId: AutomationId;
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "wait" }>
   ) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
+  readonly organizationId: Organization["id"];
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "wait" }>;
 }) => {
@@ -1515,6 +1519,29 @@ const WaitStepInspectorBody = ({
   const timeId = useId();
   const timeLabelId = useId();
   const defaultZone = viewerZone();
+  const stepZoneStorageKey = `mailquilt-wait-until-tz:${organizationId}:${automationId}:${step.id}`;
+
+  const readPreferredZone = () => {
+    try {
+      const saved = localStorage.getItem(stepZoneStorageKey);
+
+      if (saved !== null && Option.isSome(DateTime.zoneMakeNamed(saved))) {
+        return saved;
+      }
+    } catch {
+      return defaultZone;
+    }
+
+    return defaultZone;
+  };
+
+  const persistZone = (nextZone: string) => {
+    try {
+      localStorage.setItem(stepZoneStorageKey, nextZone);
+    } catch {
+      void 0;
+    }
+  };
 
   const [durationText, setDurationText] = useState(
     step.schedule.kind === "duration" ? String(step.schedule.amount) : "3"
@@ -1523,7 +1550,7 @@ const WaitStepInspectorBody = ({
   const [durationError, setDurationError] = useState<string | undefined>();
   const [untilError, setUntilError] = useState<string | undefined>();
 
-  const [untilZone, setUntilZone] = useState(defaultZone);
+  const [untilZone, setUntilZone] = useState(readPreferredZone);
 
   const [untilDay, setUntilDay] = useState(() => {
     const initial =
@@ -1531,7 +1558,7 @@ const WaitStepInspectorBody = ({
         ? step.schedule.until
         : DateTime.addDuration(DateTime.nowUnsafe(), "1 days");
 
-    return dayIn(initial, defaultZone);
+    return dayIn(initial, untilZone);
   });
 
   const [untilTime, setUntilTime] = useState(() => {
@@ -1540,7 +1567,7 @@ const WaitStepInspectorBody = ({
         ? step.schedule.until
         : DateTime.addDuration(DateTime.nowUnsafe(), "1 days");
 
-    return clockIn(initial, defaultZone);
+    return clockIn(initial, untilZone);
   });
 
   useEffect(() => {
@@ -1815,6 +1842,7 @@ const WaitStepInspectorBody = ({
             onValueChange={(value) => {
               if (Predicate.isString(value)) {
                 setUntilZone(value);
+                persistZone(value);
                 updateUntilSchedule(untilDay, untilTime, value);
               }
             }}
@@ -1826,6 +1854,12 @@ const WaitStepInspectorBody = ({
               </LabeledSelect.Option>
             ))}
           </LabeledSelect>
+
+          <p className="text-xs text-kumo-subtle">
+            If this date and time has already passed when a contact reaches this
+            step, Mailquilt skips the wait and continues immediately. Your time
+            zone choice is saved in this browser.
+          </p>
         </div>
       )}
     </div>
@@ -2816,6 +2850,7 @@ const inspectorHeadingFor = (
 };
 
 const InspectorContent = ({
+  automationId,
   copiedTemplateName,
   definition,
   lookup,
@@ -2826,11 +2861,13 @@ const InspectorContent = ({
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
+  organizationId,
   readOnly,
   selectedStep,
   sendRevision,
   target,
 }: {
+  readonly automationId: AutomationId;
   readonly copiedTemplateName: string | undefined;
   readonly definition: AutomationDefinition;
   readonly lookup: AutomationLookup;
@@ -2841,6 +2878,7 @@ const InspectorContent = ({
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
+  readonly organizationId: Organization["id"];
   readonly readOnly: boolean;
   readonly selectedStep: AutomationStep | undefined;
   readonly sendRevision: number;
@@ -2880,9 +2918,11 @@ const InspectorContent = ({
   if (selectedStep?.kind === "wait") {
     return (
       <WaitStepInspectorBody
-        key={selectedStep.id}
+        automationId={automationId}
+        key={`${organizationId}:${automationId}:${selectedStep.id}`}
         onChange={onUpdateStep}
         onValidationErrorChange={onValidationErrorChange}
+        organizationId={organizationId}
         readOnly={readOnly}
         step={selectedStep}
       />
@@ -3339,6 +3379,7 @@ export const StepInspector = ({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
           <InspectorContent
+            automationId={automationId}
             copiedTemplateName={copiedTemplateName}
             definition={definition}
             lookup={lookup}
@@ -3361,6 +3402,7 @@ export const StepInspector = ({
             onUpdateStep={onUpdateStep}
             onUpdateTrigger={onUpdateTrigger}
             onValidationErrorChange={reportValidationError}
+            organizationId={organization.id}
             readOnly={readOnly}
             selectedStep={selectedStep}
             sendRevision={sendRevision}

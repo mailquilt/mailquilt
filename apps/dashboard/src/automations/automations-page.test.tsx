@@ -2,7 +2,7 @@ import { AutomationDraftSchema, Organization } from "@repo/domain";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -332,5 +332,138 @@ describe("automations index page", () => {
     await expect(
       screen.findByText("New contact welcome")
     ).resolves.toBeTruthy();
+  });
+
+  it("opens New automation pre-filled with the event trigger when initialEventName is passed and clears ?event= on dismiss", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <AutomationsPage
+        initialEventName="waitlist_submitted"
+        organization={organization}
+      />,
+      { initialEntries: ["/automations?event=waitlist_submitted"] }
+    );
+
+    const navigateSpy = vi.spyOn(router, "navigate");
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "New automation",
+    });
+
+    const eventInput =
+      within(dialog).getByLabelText<HTMLInputElement>("Event name");
+
+    expect(eventInput.value).toBe("waitlist_submitted");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(navigateSpy).toHaveBeenCalledExactlyOnceWith({
+      replace: true,
+      search: {},
+      to: "/automations",
+    });
+  });
+
+  it("navigates directly to the new automation without clearing ?event= when creating from initialEventName", async () => {
+    const createdId = "aut_01h455vb4pex5vsknk084sn02z";
+
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([ACTIVE_SUMMARY])
+      ),
+      http.post("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json(
+          {
+            createdAt: "2026-11-15T09:00:00.000Z",
+            draftDefinition: {
+              entryStepId: null,
+              steps: [],
+              trigger: {
+                eventName: "waitlist_submitted",
+                kind: "event_recorded",
+                reEntry: "once",
+              },
+            },
+            id: createdId,
+            name: "Waitlist welcome",
+            providerConnectionId: null,
+            publishedVersion: null,
+            publishedVersionId: null,
+            status: "draft",
+            updatedAt: "2026-11-15T09:00:00.000Z",
+          },
+          { status: 201 }
+        )
+      )
+    );
+
+    const router = renderWithOrganizations(
+      <AutomationsPage
+        initialEventName="waitlist_submitted"
+        organization={organization}
+      />,
+      { initialEntries: ["/automations?event=waitlist_submitted"] }
+    );
+
+    const navigateSpy = vi.spyOn(router, "navigate");
+    const navigated = Promise.withResolvers<boolean>();
+
+    const unsubscribe = router.subscribe("onBeforeNavigate", () => {
+      navigated.resolve(true);
+    });
+
+    try {
+      const dialog = await screen.findByRole("dialog", {
+        name: "New automation",
+      });
+
+      fireEvent.change(within(dialog).getByLabelText("Automation name"), {
+        target: { value: "Waitlist welcome" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create automation" })
+      );
+
+      await navigated.promise;
+      await expect(
+        screen.findByText("Created Waitlist welcome")
+      ).resolves.toBeTruthy();
+
+      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith({
+        params: { automationId: createdId },
+        to: "/automations/$automationId",
+      });
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("does not auto-open New automation over LoadFailed when initialEventName is passed", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json({ message: "Boom" }, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationsPage
+        initialEventName="waitlist_submitted"
+        organization={organization}
+      />,
+      { initialEntries: ["/automations?event=waitlist_submitted"] }
+    );
+
+    await expect
+      .poll(() => screen.queryByText("Your automations didn’t load"))
+      .not.toBeNull();
+    expect(screen.queryByRole("dialog", { name: "New automation" })).toBeNull();
   });
 });
