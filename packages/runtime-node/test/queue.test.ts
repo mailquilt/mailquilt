@@ -899,13 +899,39 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           yield* sql.unsafe(
             "do $$ begin execute format('alter role %I in database %I set statement_timeout = %L', current_user, current_database(), '150ms'); end $$"
           );
+          yield* sql.unsafe("drop index if exists pgboss.job_common_i18");
           yield* sql.unsafe("update pgboss.version set bam_on = null");
           yield* sql.unsafe(
-            "insert into pgboss.bam (name, version, status, table_name, command) values ('test_slow_bam', 46, 'pending', 'job_common', 'select pg_sleep(0.35)')"
+            "delete from pgboss.bam where name = 'group_fetch_index_build'"
+          );
+          yield* sql.unsafe(
+            "select pgboss.job_table_run_async('group_fetch_index_build', 49, $$CREATE INDEX CONCURRENTLY IF NOT EXISTS job_i18 ON pgboss.job (name, group_id, priority DESC, created_on, start_after) WHERE state < 'active' AND NOT blocked AND group_id IS NOT NULL$$)"
           );
         }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
+        const lockAcquired = yield* Deferred.make<undefined>();
+
+        const lockHolder = yield* Effect.scoped(
+          Effect.gen(function* holdJobCommonLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* lockAndWait() {
+                yield* sql.unsafe("set local statement_timeout = 0");
+                yield* sql.unsafe(
+                  "lock table pgboss.job_common in share update exclusive mode"
+                );
+                yield* Deferred.succeed(lockAcquired, undefined);
+                yield* sql.unsafe("select pg_sleep(0.35)");
+              })
+            );
+          }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })))
+        ).pipe(Effect.forkChild);
+
+        yield* Deferred.await(lockAcquired);
+
         yield* migratePgBoss.pipe(Effect.provide(env));
+        yield* Fiber.join(lockHolder);
 
         const rows = yield* Effect.gen(function* readBamStatus() {
           const sql = yield* SqlClient.SqlClient;
@@ -913,11 +939,15 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           return yield* sql<{
             readonly error: string | null;
             readonly status: string;
-          }>`select status, error from pgboss.bam where name = 'test_slow_bam'`
+          }>`select status, error from pgboss.bam where name = 'group_fetch_index_build'`
             .withoutTransform;
         }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
-        assert.deepStrictEqual(rows, [{ error: null, status: "completed" }]);
+        assert.isAtLeast(rows.length, 1);
+
+        for (const row of rows) {
+          assert.deepStrictEqual(row, { error: null, status: "completed" });
+        }
       })
   );
 
@@ -1873,6 +1903,42 @@ describe("QueueWorkersLive and maintenance", () => {
           close: true,
           graceful: false,
         });
+
+        let rejectedListener: ((event: BamEvent) => void) | undefined;
+
+        const bamRejectedExit = yield* runPgBossMigration(() => ({
+          getBamStatus: () =>
+            Promise.resolve([
+              {
+                count: 1,
+                lastCreatedOn: new Date(),
+                status: "pending",
+              } satisfies BamStatusSummary,
+            ]),
+          getDb: () => ({
+            executeSql: () => Promise.resolve({ rows: [] }),
+            setSessionStatements: () => Promise.resolve(),
+          }),
+          isBamWorking: () => true,
+          onBam: (listener) => {
+            rejectedListener = listener;
+          },
+          onError: () => {},
+          start: () => {
+            rejectedListener?.({
+              error: "command rejected",
+              id: "bam-2",
+              name: "custom_sql",
+              status: "rejected",
+              table: "job_common",
+            });
+
+            return Promise.resolve();
+          },
+          stop: () => Promise.resolve(),
+        })).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(bamRejectedExit));
       })
   );
 });
