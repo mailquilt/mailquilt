@@ -1210,13 +1210,16 @@ describe("automation flowchart builder", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Edit email content" });
 
-    fireEvent.click(within(dialog).getByRole("tab", { name: "HTML" }));
+    const htmlTab = within(dialog).getByRole("tab", { name: "HTML" });
+    htmlTab.focus();
+    fireEvent.click(htmlTab);
 
     const htmlArea =
       await within(dialog).findByLabelText<HTMLTextAreaElement>("Email HTML");
 
     await waitFor(() => {
       expect(htmlArea.value).toContain("Exported visual headline");
+      expect(document.activeElement).toBe(htmlArea);
     });
 
     const textArea =
@@ -1228,33 +1231,449 @@ describe("automation flowchart builder", () => {
       target: { value: "<p>Hand edited after export</p>" },
     });
 
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+    const visualTab = within(dialog).getByRole("tab", {
+      name: "Visual editor",
+    });
+
+    visualTab.focus();
+    fireEvent.click(visualTab);
 
     const warning = await within(dialog).findByRole("alertdialog");
+
     expect(warning.textContent).toContain("HTML edits");
 
     fireEvent.click(
       within(warning).getByRole("button", { name: "Stay in HTML" })
     );
 
-    expect(
-      within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML").value
-    ).toBe("<p>Hand edited after export</p>");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(visualTab);
+    });
 
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Apply content" })
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    await expect(
-      screen.findByText("Saved automation draft")
-    ).resolves.toBeTruthy();
+    await screen.findByText("Saved automation draft");
 
     expect(savedStep).toMatchObject({
       document: null,
       html: "<p>Hand edited after export</p>",
       id: "send_1",
       kind: "send",
+    });
+  });
+
+  it("warns before discarding cleared HTML and shows the detach notice when editing raw HTML", async () => {
+    const initialDoc = createEmail();
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1" ? { ...step, document: initialDoc } : step
+              ),
+            },
+          })
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Edit email content" });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "HTML" }));
+
+    const htmlArea =
+      await within(dialog).findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    fireEvent.change(htmlArea, { target: { value: "" } });
+
+    expect(
+      within(dialog).getByText(
+        "Applying raw HTML edits detaches the visual design and saves this step as HTML-only."
+      )
+    ).toBeTruthy();
+
+    const visualTab = within(dialog).getByRole("tab", {
+      name: "Visual editor",
+    });
+
+    visualTab.focus();
+    fireEvent.click(visualTab);
+
+    const clearedWarning = await within(dialog).findByRole("alertdialog");
+
+    expect(clearedWarning.textContent).toContain("HTML edits");
+
+    fireEvent.click(
+      within(clearedWarning).getByRole("button", { name: "Discard HTML edits" })
+    );
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(visualTab);
+      expect(visualTab.getAttribute("aria-selected")).toBe("true");
+    });
+  });
+
+  it("preserves the visual document on plain-text-only HTML edits and rejects combined content over 60 KB", async () => {
+    const initialDoc = createEmail({
+      settings: { preheader: "z".repeat(25_000) },
+    });
+
+    let savedStep:
+      | (typeof AutomationDraftSchema.Type)["definition"]["steps"][number]
+      | undefined;
+
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1" ? { ...step, document: initialDoc } : step
+              ),
+            },
+          })
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          const parsed = decodeDraft(await request.json());
+
+          savedStep = parsed.definition.steps.find(
+            (step) => step.id === "send_1"
+          );
+
+          return HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: parsed.definition,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Edit email content" });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "HTML" }));
+
+    const textArea =
+      await within(dialog).findByLabelText<HTMLTextAreaElement>("Plain text");
+
+    expect(within(dialog).getByText(/KB of 60 KB combined/u)).toBeTruthy();
+
+    fireEvent.change(textArea, {
+      target: { value: "t".repeat(12_000) },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      expect.stringContaining(
+        "60 KB limit (document, HTML, and plain text combined)"
+      )
+    );
+
+    fireEvent.change(textArea, {
+      target: { value: "Custom plain text override" },
+    });
+
+    expect(
+      within(dialog).queryByText(
+        "Applying raw HTML edits detaches the visual design and saves this step as HTML-only."
+      )
+    ).toBeNull();
+
+    const visualTab = within(dialog).getByRole("tab", {
+      name: "Visual editor",
+    });
+
+    visualTab.focus();
+    fireEvent.click(visualTab);
+    fireEvent.click(
+      within(await within(dialog).findByRole("alertdialog")).getByRole(
+        "button",
+        { name: "Stay in HTML" }
+      )
+    );
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(visualTab);
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Apply content" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Edit email content" })
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await screen.findByText("Saved automation draft");
+
+    expect(savedStep).toMatchObject({
+      document: expect.objectContaining({
+        settings: expect.objectContaining({
+          plainText: "Custom plain text override",
+        }),
+      }),
+      kind: "send",
+      text: "Custom plain text override",
+    });
+  });
+
+  it("keeps mode tabs focusable during export and handles Visual-mode Tab and Escape focus flow", async () => {
+    const initialDoc = createEmail();
+
+    server.use(
+      ...commonHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () =>
+          HttpResponse.json({
+            ...ACTIVE_AUTOMATION,
+            draftDefinition: {
+              ...ACTIVE_AUTOMATION.draftDefinition,
+              steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+                step.id === "send_1" ? { ...step, document: initialDoc } : step
+              ),
+            },
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit email" }));
+
+    await vi.waitUntil(
+      () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "Edit email content" });
+    const htmlTab = within(dialog).getByRole("tab", { name: "HTML" });
+
+    const closeButton = within(dialog).getByRole("button", {
+      name: "Close email editor",
+    });
+
+    closeButton.focus();
+
+    const tabFromClose = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Tab",
+    });
+
+    window.dispatchEvent(tabFromClose);
+    expect(tabFromClose.defaultPrevented).toBeFalsy();
+
+    document.body.focus();
+
+    const tabFromOutside = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Tab",
+    });
+
+    window.dispatchEvent(tabFromOutside);
+    expect({
+      active: document.activeElement,
+      prevented: tabFromOutside.defaultPrevented,
+    }).toStrictEqual({
+      active: htmlTab,
+      prevented: true,
+    });
+
+    const canceledEscape = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Escape",
+    });
+
+    canceledEscape.preventDefault();
+    window.dispatchEvent(canceledEscape);
+    expect(
+      screen.queryByRole("dialog", { name: "Edit email content" })
+    ).not.toBeNull();
+
+    htmlTab.focus();
+    fireEvent.click(htmlTab);
+
+    expect({
+      active: document.activeElement,
+      busy: htmlTab.getAttribute("aria-busy"),
+      disabled: htmlTab.hasAttribute("disabled"),
+      tabAriaDisabled: htmlTab.getAttribute("aria-disabled"),
+    }).toStrictEqual({
+      active: htmlTab,
+      busy: "true",
+      disabled: false,
+      tabAriaDisabled: "true",
+    });
+
+    const htmlArea =
+      await within(dialog).findByLabelText<HTMLTextAreaElement>("Email HTML");
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(htmlArea);
+    });
+  });
+
+  it("opens Edit email in Visual editor after copying a visual template", async () => {
+    const visualDoc = createEmail({
+      settings: { preheader: "Template visual preheader" },
+    });
+
+    const visualTemplate = {
+      ...TEMPLATE_WELCOME,
+      document: visualDoc,
+      format: "visual",
+      id: "tpl_01h455vb4pex5vsknk084sn09r",
+      name: "Visual welcome template",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/templates", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [visualTemplate],
+          total: 1,
+        })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/templates/${visualTemplate.id}`,
+        () => HttpResponse.json(visualTemplate)
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Send email.*Welcome to Fernhill Coffee/u,
+      })
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Copy template" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Visual welcome template/u })
+    );
+
+    await waitFor(() => {
+      expect(
+        within(inspector).getByText("Copied from Visual welcome template")
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(
+      within(inspector).getByRole("button", { name: "Edit email" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Edit email content",
+    });
+
+    expect(
+      within(dialog)
+        .getByRole("tab", { name: "Visual editor" })
+        .getAttribute("aria-selected")
+    ).toBe("true");
+
+    await vi.waitUntil(() => {
+      const mounted =
+        document.querySelector<MailquiltEditor>("mailquilt-editor");
+
+      return JSON.stringify(mounted?.value ?? {}).includes(
+        "Template visual preheader"
+      );
     });
   });
 
@@ -1287,7 +1706,12 @@ describe("automation flowchart builder", () => {
       name: "Edit email content",
     });
 
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+    const visualTab = within(dialog).getByRole("tab", {
+      name: "Visual editor",
+    });
+
+    visualTab.focus();
+    fireEvent.click(visualTab);
 
     const warning = await within(dialog).findByRole("alertdialog");
     expect(warning.textContent).toContain("custom HTML");
@@ -1295,6 +1719,10 @@ describe("automation flowchart builder", () => {
     fireEvent.click(
       within(warning).getByRole("button", { name: "Stay in HTML" })
     );
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(visualTab);
+    });
 
     expect(
       within(dialog)
@@ -1305,7 +1733,8 @@ describe("automation flowchart builder", () => {
       within(dialog).getByLabelText<HTMLTextAreaElement>("Email HTML").value
     ).toBe("<p>Welcome!</p>");
 
-    fireEvent.click(within(dialog).getByRole("tab", { name: "Visual editor" }));
+    visualTab.focus();
+    fireEvent.click(visualTab);
     fireEvent.click(
       within(await within(dialog).findByRole("alertdialog")).getByRole(
         "button",
@@ -1313,11 +1742,11 @@ describe("automation flowchart builder", () => {
       )
     );
 
-    expect(
-      within(dialog)
-        .getByRole("tab", { name: "Visual editor" })
-        .getAttribute("aria-selected")
-    ).toBe("true");
+    await waitFor(() => {
+      expect(document.activeElement).toBe(visualTab);
+    });
+
+    expect(visualTab.getAttribute("aria-selected")).toBe("true");
 
     await vi.waitUntil(
       () => document.querySelector<MailquiltEditor>("mailquilt-editor") !== null
@@ -1375,11 +1804,13 @@ describe("automation flowchart builder", () => {
       target: { value: "<p>Unapplied draft change</p>" },
     });
 
+    htmlArea.focus();
     fireEvent.keyDown(window, { key: "Escape" });
     let confirm = await within(dialog).findByRole("alertdialog");
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(within(dialog).queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(htmlArea);
     });
     expect(htmlArea.value).toBe("<p>Unapplied draft change</p>");
 
@@ -1389,22 +1820,34 @@ describe("automation flowchart builder", () => {
       throw new Error("Expected editor backdrop element");
     }
 
+    const closeButton = within(dialog).getByRole("button", {
+      name: "Close email editor",
+    });
+
+    document.body.focus();
     fireEvent.click(backdrop);
     confirm = await within(dialog).findByRole("alertdialog");
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Keep editing" })
     );
-    expect(within(dialog).queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => {
+      expect(within(dialog).queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(closeButton);
+    });
 
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close email editor" })
-    );
+    closeButton.focus();
+    fireEvent.click(closeButton);
     confirm = await within(dialog).findByRole("alertdialog");
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Keep editing" })
     );
+    await waitFor(() => {
+      expect(document.activeElement).toBe(closeButton);
+    });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const cancelButton = within(dialog).getByRole("button", { name: "Cancel" });
+    cancelButton.focus();
+    fireEvent.click(cancelButton);
     confirm = await within(dialog).findByRole("alertdialog");
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Discard changes" })

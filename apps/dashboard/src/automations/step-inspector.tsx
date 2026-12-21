@@ -1420,8 +1420,8 @@ const SendStepInspectorBody = ({
           )}
         </div>
         <p className="text-xs leading-relaxed text-kumo-subtle">
-          This step owns its own copy of the HTML. Editing it will not change
-          any template.
+          This step owns its own copy of the email content. Editing it will not
+          change any template.
         </p>
 
         <div className="flex flex-col gap-2">

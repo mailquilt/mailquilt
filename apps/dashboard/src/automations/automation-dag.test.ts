@@ -1,13 +1,17 @@
+import { createEmail } from "@mailquilt/core";
 import {
   CampaignHtml,
   CampaignSubject,
   ListIdSchema,
   MailAddress,
+  MAX_TEMPLATE_CONTENT_BYTES,
   StepIdSchema,
   TagIdSchema,
+  TemplateDocument,
   validateAutomationDefinition,
 } from "@repo/domain";
 import type { AutomationDefinition } from "@repo/domain";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -161,5 +165,49 @@ describe("automation DAG helpers", () => {
         issue.message.includes("Add at least one step")
       )
     ).toBeTruthy();
+  });
+
+  it("reports combined 60 KB limit issues when a visual send step exceeds the budget", () => {
+    const stepId = StepIdSchema.make("send_big");
+
+    const document = Schema.decodeUnknownSync(TemplateDocument)(
+      createEmail({
+        settings: {
+          preheader: "x".repeat(MAX_TEMPLATE_CONTENT_BYTES - 1000),
+        },
+      })
+    );
+
+    const def: AutomationDefinition = {
+      entryStepId: stepId,
+      steps: [
+        {
+          document,
+          fromEmail: MailAddress.make("hello@example.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Short HTML</p>"),
+          id: stepId,
+          kind: "send",
+          nextStepId: null,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Welcome"),
+          text: "y".repeat(2000),
+          trackClicks: true,
+          trackOpens: false,
+        },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const issues = validateDraftDefinition(def, LOOKUP, {
+      forPublish: false,
+    });
+
+    expect(issues).toContainEqual({
+      message:
+        "Send email step: Email content exceeds the 60 KB limit (document, HTML, and plain text combined).",
+      stepId,
+    });
   });
 });
