@@ -65,7 +65,13 @@ const signUpErrorMessage = (error: Error) =>
     },
   });
 
-const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
+const SignUpSection = ({
+  current,
+  systemMailerConfigured,
+}: {
+  current: SignUpPolicy;
+  systemMailerConfigured: boolean;
+}) => {
   const update = useUpdateSignUp();
   const toasts = useConfirmationToast();
   const [edited, setEdited] = useState<SignUpPolicy | null>(null);
@@ -127,6 +133,16 @@ const SignUpSection = ({ current }: { current: SignUpPolicy }) => {
             value="open"
           />
         </Radio.Group>
+        <output className="block empty:hidden">
+          {chosen === "open" && !systemMailerConfigured ? (
+            <Banner
+              description="People who sign up can’t verify their email address until Account emails is configured below."
+              icon={<WarningIcon />}
+              title="Account emails aren’t configured yet."
+              variant="alert"
+            />
+          ) : null}
+        </output>
         {update.isError ? (
           <Banner
             role="alert"
@@ -794,7 +810,10 @@ const Settings = ({
         </div>
       ) : null}
       <div>
-        <SignUpSection current={settings.signUp} />
+        <SignUpSection
+          current={settings.signUp}
+          systemMailerConfigured={settings.systemMailer !== null}
+        />
         <SystemMailerSection mailer={settings.systemMailer} />
         <TelemetrySection telemetry={settings.telemetry} />
         <InstanceOrganizationsSection />

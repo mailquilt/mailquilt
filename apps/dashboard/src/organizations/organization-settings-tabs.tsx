@@ -4,6 +4,7 @@ import {
   Button,
   Checkbox,
   LayerCard,
+  Link,
   Radio,
 } from "@cloudflare/kumo";
 import {
@@ -34,7 +35,8 @@ import { sentenceEnd } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
+import { CopyIcon, WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
@@ -138,13 +140,61 @@ const DEFAULT_INVITE_VALUES: InviteFormValues = {
   role: "member",
 };
 
+const AccountEmailsUnconfiguredBanner = ({
+  isInstanceAdmin,
+  onNavigate,
+}: {
+  readonly isInstanceAdmin: boolean;
+  readonly onNavigate?: () => void;
+}) => (
+  <Banner
+    description={
+      isInstanceAdmin ? (
+        <>
+          <Link
+            className="font-medium underline"
+            href="/instance"
+            onClick={
+              onNavigate
+                ? (event) => {
+                    if (
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey &&
+                      event.button === 0
+                    ) {
+                      onNavigate();
+                    }
+                  }
+                : undefined
+            }
+          >
+            Configure account emails
+          </Link>{" "}
+          in Instance settings before sending or resending invitations.
+        </>
+      ) : (
+        "Ask an instance administrator to configure Account emails before sending or resending invitations."
+      )
+    }
+    icon={<WarningIcon />}
+    title="Account emails aren’t configured, so invitation emails can’t be delivered yet."
+    variant="alert"
+  />
+);
+
 const InviteMemberDialog = ({
+  accountEmailsUnconfigured,
   finalFocus,
+  isInstanceAdmin,
   onExited,
   onOpenChange,
   open,
   organization,
 }: {
+  readonly accountEmailsUnconfigured: boolean;
+  readonly isInstanceAdmin: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
@@ -155,11 +205,13 @@ const InviteMemberDialog = ({
   const toasts = useConfirmationToast();
   const formId = useId();
   const emailRef = useRef<HTMLInputElement>(null);
+  const noFocus = useRef<HTMLElement | null>(null);
+  const [leavingToInstance, setLeavingToInstance] = useState(false);
 
   const form = useForm({
     defaultValues: DEFAULT_INVITE_VALUES,
     onSubmit: ({ value }) => {
-      if (create.isPending) {
+      if (accountEmailsUnconfigured || create.isPending) {
         return;
       }
 
@@ -174,88 +226,111 @@ const InviteMemberDialog = ({
     validators: { onSubmit: Schema.toStandardSchemaV1(InviteFormSchema) },
   });
 
+  const description = accountEmailsUnconfigured
+    ? `Invitation emails for ${organization.name} can’t be sent until Account emails are configured.`
+    : `Invite someone by email to join ${sentenceEnd(organization.name)} Invitations expire in 7 days.`;
+
   return (
     <ActionDialog
-      actionLabel="Send invitation"
+      actionLabel={accountEmailsUnconfigured ? undefined : "Send invitation"}
       busy={create.isPending}
-      description={`Invite someone by email to join ${sentenceEnd(organization.name)} Invitations expire in 7 days.`}
-      finalFocus={finalFocus}
-      formId={formId}
+      description={description}
+      dismissLabel={accountEmailsUnconfigured ? "Close" : "Cancel"}
+      finalFocus={leavingToInstance ? noFocus : finalFocus}
+      formId={accountEmailsUnconfigured ? undefined : formId}
       initialFocus={emailRef}
-      onExited={onExited}
+      onExited={() => {
+        setLeavingToInstance(false);
+        onExited();
+      }}
       onOpenChange={onOpenChange}
       open={open}
       title="Invite member"
     >
-      <form
-        className="flex flex-col gap-4"
-        id={formId}
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field name="email">
-          {(field) => (
-            <FormField
-              autoComplete="email"
-              field={field}
-              label="Email address"
-              placeholder="teammate@example.com"
-              ref={emailRef}
-              required
-              type="email"
-            />
-          )}
-        </form.Field>
-        <form.Field name="role">
-          {(field) => (
-            <div className="flex flex-col gap-1.5">
-              <span
-                aria-hidden="true"
-                className="text-sm font-medium text-kumo-strong"
-              >
-                Role
-              </span>
-              <Radio.Group
-                appearance="card"
-                onValueChange={(value) =>
-                  field.handleChange(
-                    Schema.decodeUnknownSync(RoleSchema)(value)
-                  )
-                }
-                value={field.state.value}
-              >
-                <Radio.Legend className="sr-only">Role</Radio.Legend>
-                <Radio.Item
-                  description="Can view and work with contacts, lists, and campaigns."
-                  label="Member"
-                  value="member"
-                />
-                <Radio.Item
-                  description="Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
-                  label="Admin"
-                  value="admin"
-                />
-                <Radio.Item
-                  description="Full access including members, security log, and deleting the organization."
-                  label="Owner"
-                  value="owner"
-                />
-              </Radio.Group>
-            </div>
-          )}
-        </form.Field>
-        {create.isError ? (
-          <Banner
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={memberErrorMessage(
-              create.error,
-              "Mailquilt couldn’t send that invitation. Check your connection, then try again."
+      {accountEmailsUnconfigured ? (
+        <AccountEmailsUnconfiguredBanner
+          isInstanceAdmin={isInstanceAdmin}
+          onNavigate={() => {
+            setLeavingToInstance(true);
+            onOpenChange(false);
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>("#main")
+                ?.focus({ preventScroll: true })
+            );
+          }}
+        />
+      ) : (
+        <form
+          className="flex flex-col gap-4"
+          id={formId}
+          noValidate
+          onSubmit={(event) => submitForm(event, form)}
+        >
+          <form.Field name="email">
+            {(field) => (
+              <FormField
+                autoComplete="email"
+                field={field}
+                label="Email address"
+                placeholder="teammate@example.com"
+                ref={emailRef}
+                required
+                type="email"
+              />
             )}
-            variant="error"
-          />
-        ) : null}
-      </form>
+          </form.Field>
+          <form.Field name="role">
+            {(field) => (
+              <div className="flex flex-col gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="text-sm font-medium text-kumo-strong"
+                >
+                  Role
+                </span>
+                <Radio.Group
+                  appearance="card"
+                  onValueChange={(value) =>
+                    field.handleChange(
+                      Schema.decodeUnknownSync(RoleSchema)(value)
+                    )
+                  }
+                  value={field.state.value}
+                >
+                  <Radio.Legend className="sr-only">Role</Radio.Legend>
+                  <Radio.Item
+                    description="Can view and work with contacts, lists, and campaigns."
+                    label="Member"
+                    value="member"
+                  />
+                  <Radio.Item
+                    description="Can also manage provider connections, sending domains, API keys, postal address, and tracking domain."
+                    label="Admin"
+                    value="admin"
+                  />
+                  <Radio.Item
+                    description="Full access including members, security log, and deleting the organization."
+                    label="Owner"
+                    value="owner"
+                  />
+                </Radio.Group>
+              </div>
+            )}
+          </form.Field>
+          {create.isError ? (
+            <Banner
+              icon={<WarningCircleIcon />}
+              role="alert"
+              title={memberErrorMessage(
+                create.error,
+                "Mailquilt couldn’t send that invitation. Check your connection, then try again."
+              )}
+              variant="error"
+            />
+          ) : null}
+        </form>
+      )}
     </ActionDialog>
   );
 };
@@ -353,8 +428,10 @@ const RemoveMemberDialog = ({
 };
 
 const PendingInvitationsSection = ({
+  accountEmailsUnconfigured,
   organization,
 }: {
+  readonly accountEmailsUnconfigured: boolean;
   readonly organization: Organization;
 }) => {
   const toasts = useConfirmationToast();
@@ -428,7 +505,12 @@ const PendingInvitationsSection = ({
                 </div>
                 <div className="flex items-center gap-2">
                   <BusyButton
-                    aria-disabled={(mutatingAny && !resending) || undefined}
+                    aria-disabled={
+                      (!accountEmailsUnconfigured &&
+                        mutatingAny &&
+                        !resending) ||
+                      undefined
+                    }
                     aria-label={
                       resending
                         ? `Resending invitation to ${invitation.email}`
@@ -437,8 +519,9 @@ const PendingInvitationsSection = ({
                     busy={resending}
                     busyLabel="Resending…"
                     className="max-sm:h-9 max-sm:px-3"
+                    disabled={accountEmailsUnconfigured}
                     onClick={() => {
-                      if (!mutatingAny) {
+                      if (!accountEmailsUnconfigured && !mutatingAny) {
                         revokeInvitation.reset();
                         resendInvitation.mutate(invitation.id, {
                           onSuccess: () =>
@@ -524,8 +607,12 @@ export const MembersTab = ({
   readonly organization: Organization;
 }) => {
   const account = useAccount();
+  const instanceStatus = useInstanceStatus();
   const toasts = useConfirmationToast();
   const isOwner = organization.role === "owner";
+
+  const accountEmailsUnconfigured =
+    instanceStatus.data?.magicLinkEnabled === false;
 
   const membersQuery = useMembers(organization.id);
   const updateRole = useUpdateMemberRole(organization.id);
@@ -540,22 +627,38 @@ export const MembersTab = ({
 
   const members = membersQuery.data ?? [];
 
+  const membersFailed =
+    failedWithoutRealData(membersQuery) || membersQuery.data === undefined;
+
+  const statusFailed =
+    isOwner &&
+    (failedWithoutRealData(instanceStatus) ||
+      instanceStatus.data === undefined);
+
   let content: React.ReactNode;
 
-  if (loadingFirstTime(membersQuery)) {
-    content = <TabLoading label="Loading members" />;
-  } else if (
-    failedWithoutRealData(membersQuery) ||
-    membersQuery.data === undefined
+  if (
+    loadingFirstTime(membersQuery) ||
+    (isOwner && loadingFirstTime(instanceStatus))
   ) {
+    content = <TabLoading label="Loading members" />;
+  } else if (membersFailed || statusFailed) {
     content = (
       <div className="mt-8">
         <TableRegion label="Members">
           <LoadFailed
             onRetry={() => {
-              void membersQuery.refetch();
+              if (membersFailed) {
+                void membersQuery.refetch();
+              }
+
+              if (statusFailed) {
+                void instanceStatus.refetch();
+              }
             }}
-            retrying={membersQuery.isFetching}
+            retrying={
+              membersQuery.isFetching || (isOwner && instanceStatus.isFetching)
+            }
             title="Members didn’t load"
           />
         </TableRegion>
@@ -564,6 +667,11 @@ export const MembersTab = ({
   } else {
     content = (
       <div className="flex flex-col gap-8">
+        {isOwner && accountEmailsUnconfigured ? (
+          <AccountEmailsUnconfiguredBanner
+            isInstanceAdmin={account.instanceAdmin}
+          />
+        ) : null}
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
@@ -700,7 +808,10 @@ export const MembersTab = ({
         </div>
 
         {isOwner ? (
-          <PendingInvitationsSection organization={organization} />
+          <PendingInvitationsSection
+            accountEmailsUnconfigured={accountEmailsUnconfigured}
+            organization={organization}
+          />
         ) : null}
       </div>
     );
@@ -710,7 +821,9 @@ export const MembersTab = ({
     <>
       {content}
       <InviteMemberDialog
+        accountEmailsUnconfigured={accountEmailsUnconfigured}
         finalFocus={inviteButtonRef}
+        isInstanceAdmin={account.instanceAdmin}
         key={inviteDialog.key}
         onExited={inviteDialog.handleExited}
         onOpenChange={inviteDialog.handleOpenChange}
