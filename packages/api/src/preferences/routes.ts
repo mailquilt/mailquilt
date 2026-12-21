@@ -20,6 +20,7 @@ import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage,
+  publicPageFooter,
   seeOther,
   tokenParam,
 } from "../public-pages/responses.ts";
@@ -49,11 +50,16 @@ const actionsFor = (token: string) => ({
 const pageOf = (token: string) => withToken("/preferences", token);
 
 const NoticeParams = Schema.Struct({
+  stopped: Schema.optionalKey(Schema.String),
   subscribed: Schema.optionalKey(Schema.String),
   unsubscribed: Schema.optionalKey(Schema.String),
 });
 
 const noticeOf = (params: typeof NoticeParams.Type) => {
+  if (params.stopped === "1") {
+    return { change: "stopped" } satisfies PreferencesNotice;
+  }
+
   if (params.subscribed !== undefined) {
     return {
       change: "subscribed",
@@ -84,21 +90,29 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
 const showPage = Effect.gen(function* showPreferencesPage() {
   const token = yield* tokenParam;
   const notice = yield* noticeParam;
+  const footer = yield* publicPageFooter;
 
   return yield* preferencesPage(token).pipe(
-    Effect.map((preferences) =>
-      htmlPage(
+    Effect.map((preferences) => {
+      const actions = actionsFor(token);
+
+      return htmlPage(
         preferences.lists.length === 0
-          ? noListsPage(preferences)
-          : preferencesHtml(preferences, actionsFor(token), notice)
-      )
-    ),
+          ? noListsPage(preferences, actions, notice, footer)
+          : preferencesHtml(preferences, actions, notice, footer)
+      );
+    }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenPreferencesLinkPage(), 404))
+      Effect.succeed(htmlPage(brokenPreferencesLinkPage(footer), 404))
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
-        Effect.as(htmlPage(failedPreferencesPage("load", pageOf(token)), 500))
+        Effect.as(
+          htmlPage(
+            failedPreferencesPage("load", pageOf(token), "", footer),
+            500
+          )
+        )
       )
     )
   );
@@ -129,12 +143,13 @@ const act = (step: {
     const list = yield* listField;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authConfig = yield* AuthConfig;
+    const footer = yield* publicPageFooter;
     const proof = consentProofFromRequest(request, authConfig.clientIpHeader);
 
     return yield* step.run(token, list, proof).pipe(
       Effect.as(seeOther(step.done(token, list))),
       Effect.catchTag("InvalidToken", () =>
-        Effect.succeed(htmlPage(brokenPreferencesLinkPage(), 404))
+        Effect.succeed(htmlPage(brokenPreferencesLinkPage(footer), 404))
       ),
       Effect.catchDefect((defect) =>
         logFailure(Cause.die(defect)).pipe(
@@ -143,7 +158,8 @@ const act = (step: {
               failedPreferencesPage(
                 step.failed,
                 withToken(step.path, token),
-                list
+                list,
+                footer
               ),
               500
             )
@@ -154,7 +170,7 @@ const act = (step: {
   });
 
 const afterChange =
-  (change: PreferencesNotice["change"]) => (token: string, list: string) =>
+  (change: "subscribed" | "unsubscribed") => (token: string, list: string) =>
     `${pageOf(token)}&${change}=${encodeURIComponent(list)}`;
 
 /**
@@ -190,7 +206,7 @@ export const PreferencesRoutes = Layer.mergeAll(
     "POST",
     STOP_ALL,
     act({
-      done: (token) => pageOf(token),
+      done: (token) => `${pageOf(token)}&stopped=1`,
       failed: "stop marketing",
       path: STOP_ALL,
       run: (token, _list, proof) => stopAllFromPreferences(token, proof),

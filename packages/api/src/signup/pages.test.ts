@@ -135,5 +135,28 @@ describe("public signup pages", () => {
     assert.isTrue(html.includes("Keep"));
     assert.isTrue(html.includes('id="signup-typo-slot"'));
     assert.isTrue(html.includes('name="keep_email"'));
+
+    const formHtml = html.slice(html.indexOf("<form"));
+    const submitIndex = formHtml.indexOf("mq-public-action");
+    const typoSlotIndex = formHtml.indexOf('id="signup-typo-slot"');
+    const formCloseIndex = formHtml.indexOf("</form>");
+
+    assert.isAbove(submitIndex, -1);
+    assert.isAbove(typoSlotIndex, submitIndex);
+    assert.isBelow(typoSlotIndex, formCloseIndex);
+    assert.include(html, ".mq-signup-typo-slot:empty { display: none; }");
+
+    const emptySlotHtml = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { fieldName: "website", kind: "honeypot" },
+      form: sampleForm(),
+    });
+
+    const emptyFormHtml = emptySlotHtml.slice(emptySlotHtml.indexOf("<form"));
+    const emptySubmitIndex = emptyFormHtml.indexOf("mq-public-action");
+    const emptySlotIndex = emptyFormHtml.indexOf('id="signup-typo-slot"');
+
+    assert.isAbove(emptySubmitIndex, -1);
+    assert.isAbove(emptySlotIndex, emptySubmitIndex);
   });
 });

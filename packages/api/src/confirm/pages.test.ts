@@ -9,6 +9,7 @@ import {
 const HOSTILE = {
   email: `"><img src=x onerror=alert(1)>@example.com`,
   listName: "<script>alert(1)</script> & News",
+  optedOut: false,
   organizationName: `Acme </title><script>alert(2)</script>`,
   preferencesPath: "/preferences?token=t",
   status: "pending",
@@ -46,4 +47,31 @@ describe("confirmation pages", () => {
       );
     }
   );
+
+  it("discloses an active Opt-out before confirming and omits the notice otherwise", () => {
+    const withoutOptOut = textOf(
+      confirmSubscriptionPage(HOSTILE, "/confirm?token=t")
+    );
+
+    assert.notInclude(
+      withoutOptOut,
+      "You previously stopped all marketing email"
+    );
+
+    const withOptOut = textOf(
+      confirmSubscriptionPage(
+        { ...HOSTILE, optedOut: true },
+        "/confirm?token=t"
+      )
+    );
+
+    assert.include(
+      withOptOut,
+      "You previously stopped all marketing email from Acme &lt;/title&gt;&lt;script&gt;alert(2)&lt;/script&gt;. Confirming resumes &lt;script&gt;alert(1)&lt;/script&gt; &amp; News only; other lists stay off."
+    );
+    assert.isBelow(
+      withOptOut.indexOf("You previously stopped all marketing email"),
+      withOptOut.indexOf("Confirm subscription")
+    );
+  });
 });

@@ -131,6 +131,10 @@ layer(TestApp, { timeout: "2 minutes" })("Unsubscribe", (test) => {
         assert.strictEqual(opened.status, 200);
         assert.include(opened.html, "Unsubscribe from Weekly picks?");
         assert.include(opened.html, "ada@example.com");
+        assert.include(opened.html, "Manage preferences");
+        assert.include(opened.html, 'href="/preferences?token=');
+        assert.include(opened.html, "Stop all marketing email");
+        assert.include(opened.html, 'action="/unsubscribe/all?token=');
         assert.strictEqual(
           yield* statusOn(owner, list.id, "ada@example.com"),
           "subscribed"

@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ListIdSchema } from "@repo/domain";
 
-import { preferencesPage } from "./pages.ts";
+import { noListsPage, preferencesPage } from "./pages.ts";
 
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
+const SECOND_LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02r");
+const THIRD_LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02s");
 
 const ACTIONS = {
   stopAll: "/preferences/all?token=t",
@@ -19,7 +21,11 @@ describe("preferences page", () => {
       {
         email: `"><img src=x onerror=alert(1)>@example.com`,
         lists: [
-          { id: LIST_ID, name: "<script>alert(1)</script>", subscribed: true },
+          {
+            id: LIST_ID,
+            name: "<script>alert(1)</script>",
+            status: "subscribed",
+          },
         ],
         optedOut: false,
         organizationName: `Acme </title><script>alert(2)</script>`,
@@ -39,5 +45,88 @@ describe("preferences page", () => {
       html,
       "&quot;&gt;&lt;img src=x onerror=alert(1)&gt;@example.com"
     );
+  });
+
+  it("distinguishes pending subscriptions from unsubscribed ones unless opted out", () => {
+    const activeHtml = preferencesPage(
+      {
+        email: "ada@example.com",
+        lists: [
+          { id: LIST_ID, name: "Weekly", status: "subscribed" },
+          { id: SECOND_LIST_ID, name: "Digest", status: "pending" },
+          { id: THIRD_LIST_ID, name: "Offers", status: "unsubscribed" },
+        ],
+        optedOut: false,
+        organizationName: "Acme",
+      },
+      ACTIONS
+    );
+
+    assert.include(activeHtml, "You get these");
+    assert.include(activeHtml, "Waiting for confirmation");
+    assert.include(activeHtml, "You don’t get these");
+    assert.include(activeHtml, 'aria-label="Subscribe to Digest"');
+
+    const optedOutHtml = preferencesPage(
+      {
+        email: "ada@example.com",
+        lists: [{ id: SECOND_LIST_ID, name: "Digest", status: "pending" }],
+        optedOut: true,
+        organizationName: "Acme",
+      },
+      ACTIONS,
+      { change: "stopped" }
+    );
+
+    assert.notInclude(optedOutHtml, "Waiting for confirmation");
+    assert.include(optedOutHtml, "You don’t get these");
+    assert.include(optedOutHtml, 'role="status"');
+    assert.include(optedOutHtml, "You’ve stopped all marketing email.");
+    assert.notInclude(optedOutHtml, "Stop all marketing email</button>");
+
+    const falseStoppedNotice = preferencesPage(
+      {
+        email: "ada@example.com",
+        lists: [{ id: LIST_ID, name: "Weekly", status: "subscribed" }],
+        optedOut: false,
+        organizationName: "Acme",
+      },
+      ACTIONS,
+      { change: "stopped" }
+    );
+
+    assert.notInclude(falseStoppedNotice, 'role="status"');
+  });
+
+  it("offers Stop all marketing email on the no-lists page and announces opt-out afterwards", () => {
+    const activeHtml = noListsPage(
+      {
+        email: "ada@example.com",
+        lists: [],
+        optedOut: false,
+        organizationName: "Acme",
+      },
+      ACTIONS
+    );
+
+    assert.include(activeHtml, "You’re not on any lists");
+    assert.include(activeHtml, 'action="/preferences/all?token=t"');
+    assert.include(activeHtml, "Stop all marketing email");
+
+    const stoppedHtml = noListsPage(
+      {
+        email: "ada@example.com",
+        lists: [],
+        optedOut: true,
+        organizationName: "Acme",
+      },
+      ACTIONS,
+      { change: "stopped" }
+    );
+
+    assert.include(stoppedHtml, "You’ve stopped all marketing email");
+    assert.include(stoppedHtml, 'role="status"');
+    assert.include(stoppedHtml, "You’ve stopped all marketing email.");
+    assert.notInclude(stoppedHtml, 'action="/preferences/all?token=t"');
   });
 });

@@ -1,4 +1,5 @@
-import { ByteSize, Effect, Schema } from "effect";
+import { AbuseContact, DeploymentMode } from "@repo/core";
+import { ByteSize, Effect, Option, Schema } from "effect";
 import {
   HttpIncomingMessage,
   HttpServerRequest,
@@ -8,6 +9,7 @@ import {
 
 import { SIGNUP_TYPO_SCRIPT_HASH } from "../signup/typo-script.ts";
 import { THEME_SCRIPT_HASH } from "./shell.ts";
+import type { PublicPageFooter } from "./shell.ts";
 
 const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
 
@@ -88,6 +90,17 @@ export const tokenParam = HttpServerRequest.schemaSearchParams(
   Effect.map(({ token }) => token),
   Effect.orElseSucceed(() => "")
 );
+
+/** Reads deployment mode and abuse-contact presence for public page footers. */
+export const publicPageFooter = Effect.gen(function* readPublicPageFooter() {
+  const { hosted } = yield* DeploymentMode;
+  const { email } = yield* AbuseContact;
+
+  return {
+    hosted,
+    showAbuseLink: Option.isSome(email),
+  } satisfies PublicPageFooter;
+});
 
 /** A posted form's fields, read up to 4 KiB; none when it can't be read. */
 export const formFields = HttpServerRequest.HttpServerRequest.pipe(

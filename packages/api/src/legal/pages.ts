@@ -1,9 +1,15 @@
 import { createElement as h } from "react";
 
 import { page } from "../public-pages/shell.ts";
+import type { PublicPageFooter } from "../public-pages/shell.ts";
+
+const LEGAL_EFFECTIVE_DATE = "December 21, 2026";
 
 /** Server-rendered `/abuse` page with instructions for reporting email abuse. */
-export const renderAbusePage = (abuseEmail: string | null) =>
+export const renderAbusePage = (
+  abuseEmail: string | null,
+  footer?: PublicPageFooter
+) =>
   page({
     align: "left",
     body: h(
@@ -18,7 +24,7 @@ export const renderAbusePage = (abuseEmail: string | null) =>
         ? h(
             "p",
             null,
-            "Forward the full message including original email headers to the operator of this Mailquilt installation."
+            "No abuse-reporting email address is configured for this Mailquilt installation. To stop emails from this sender, use the unsubscribe link at the bottom of the message you received. You can also write to the sender at the postal address in the email footer, or report the message to the sending domain’s abuse address or hosting provider."
           )
         : h(
             "p",
@@ -49,17 +55,19 @@ export const renderAbusePage = (abuseEmail: string | null) =>
         "To stop receiving emails immediately, use the unsubscribe link at the bottom of the email you received."
       )
     ),
+    footer,
     sender: "Mailquilt",
     title: "Report abuse",
   });
 
 /** Server-rendered `/legal/terms` page (Terms of Service). */
-export const renderTermsPage = () =>
+export const renderTermsPage = (footer?: PublicPageFooter) =>
   page({
     align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
+      h("p", null, `Effective date: ${LEGAL_EFFECTIVE_DATE}`),
       h(
         "p",
         null,
@@ -84,17 +92,22 @@ export const renderTermsPage = () =>
         "This service is provided on an as-is basis. Email delivery is performed through the provider connections you configure."
       )
     ),
+    footer,
     sender: "Mailquilt",
     title: "Terms of service",
   });
 
 /** Server-rendered `/legal/privacy` page (Privacy Policy). */
-export const renderPrivacyPage = (options?: { readonly hosted?: boolean }) =>
+export const renderPrivacyPage = (options?: {
+  readonly footer?: PublicPageFooter;
+  readonly hosted?: boolean;
+}) =>
   page({
     align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
+      h("p", null, `Effective date: ${LEGAL_EFFECTIVE_DATE}`),
       h(
         "p",
         null,
@@ -125,27 +138,35 @@ export const renderPrivacyPage = (options?: { readonly hosted?: boolean }) =>
           )
         : null,
       h("h2", null, "Security"),
-      h(
-        "p",
-        null,
-        "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs. For GDPR processing terms and infrastructure disclosures, see our ",
-        h("a", { href: "/legal/dpa" }, "Data Processing Agreement"),
-        " and ",
-        h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
-        " page."
-      )
+      options?.hosted === true
+        ? h(
+            "p",
+            null,
+            "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs. For GDPR processing terms and infrastructure disclosures, see our ",
+            h("a", { href: "/legal/dpa" }, "Data Processing Agreement"),
+            " and ",
+            h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
+            " page."
+          )
+        : h(
+            "p",
+            null,
+            "Provider connection credentials and sensitive tokens are encrypted at rest and never written to application logs. Self-hosted installations store and process data solely on the operator’s own infrastructure."
+          )
     ),
+    footer: options?.footer,
     sender: "Mailquilt",
     title: "Privacy policy",
   });
 
 /** Server-rendered `/legal/acceptable-use` page (Acceptable Use Policy). */
-export const renderAcceptableUsePage = () =>
+export const renderAcceptableUsePage = (footer?: PublicPageFooter) =>
   page({
     align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
+      h("p", null, `Effective date: ${LEGAL_EFFECTIVE_DATE}`),
       h(
         "p",
         null,
@@ -177,31 +198,39 @@ export const renderAcceptableUsePage = () =>
         )
       ),
       h("h2", null, "Reporting violations"),
-      h(
-        "p",
-        null,
-        "Suspected violations can be reported on our ",
-        h("a", { href: "/abuse" }, "Report abuse"),
-        " page."
-      )
+      footer?.showAbuseLink === true
+        ? h(
+            "p",
+            null,
+            "Suspected violations can be reported on our ",
+            h("a", { href: "/abuse" }, "Report abuse"),
+            " page."
+          )
+        : h(
+            "p",
+            null,
+            "To report a suspected violation, use the sender’s postal address in the email footer or forward the full message with original headers to the sending domain’s abuse address or hosting provider."
+          )
     ),
+    footer,
     sender: "Mailquilt",
     title: "Acceptable use policy",
   });
 
 /** Server-rendered `/legal/dpa` page (GDPR Data Processing Agreement). */
-export const renderDpaPage = () =>
+export const renderDpaPage = (footer?: PublicPageFooter) =>
   page({
     align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
+      h("p", null, `Effective date: ${LEGAL_EFFECTIVE_DATE}`),
       h(
         "p",
         null,
         "This Data Processing Agreement (DPA) forms part of the ",
         h("a", { href: "/legal/terms" }, "Terms of service"),
-        " for Mailquilt Cloud and governs Mailquilt’s processing of personal data on behalf of each Customer Organization under the EU General Data Protection Regulation (GDPR), the UK GDPR, and applicable data protection laws. Self-hosted Mailquilt installations run exclusively on infrastructure operated by the self-hoster and are not processed by Mailquilt."
+        " for Mailquilt Cloud (operated by Mailquilt, mailquilt.com) and governs Mailquilt’s processing of personal data on behalf of each Customer Organization under the EU General Data Protection Regulation (GDPR), the UK GDPR, and applicable data protection laws. Self-hosted Mailquilt installations run exclusively on infrastructure operated by the self-hoster and are not processed by Mailquilt."
       ),
       h("h2", null, "Roles and scope of processing"),
       h(
@@ -330,7 +359,7 @@ export const renderDpaPage = () =>
         null,
         "Mailquilt Cloud engages a limited set of infrastructure and billing subprocessors listed on our public ",
         h("a", { href: "/legal/subprocessors" }, "Subprocessors"),
-        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (such as Amazon SES and SMTP relays) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
+        " page and provides at least 30 days’ advance notice before adding a new subprocessor that processes Customer personal data. Customer-connected sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, and SMTP relays) and optional third-party address verification accounts (ZeroBounce, MillionVerifier, or Bouncer) are contracted and controlled directly by the Customer as the Customer’s own subprocessors."
       ),
       h("h2", null, "Personal data breach notification"),
       h(
@@ -339,21 +368,23 @@ export const renderDpaPage = () =>
         "If Mailquilt confirms a personal data breach affecting Customer data on Mailquilt Cloud, Mailquilt will notify affected Organization owners without undue delay—and no later than 48 hours after confirmation—with the nature of the breach, the categories and approximate scope of affected records, mitigation steps taken or planned, and a contact point to assist the Customer with GDPR Articles 33 and 34 obligations."
       )
     ),
+    footer,
     sender: "Mailquilt",
     title: "Data processing agreement",
   });
 
 /** Server-rendered `/legal/subprocessors` page (Public Subprocessor List). */
-export const renderSubprocessorsPage = () =>
+export const renderSubprocessorsPage = (footer?: PublicPageFooter) =>
   page({
     align: "left",
     body: h(
       "div",
       { className: "mq-legal" },
+      h("p", null, `Last updated: ${LEGAL_EFFECTIVE_DATE}`),
       h(
         "p",
         null,
-        "This page lists the third-party subprocessors engaged by Mailquilt to operate Mailquilt Cloud, in connection with our ",
+        "This page lists the third-party subprocessors engaged by Mailquilt (mailquilt.com) to operate Mailquilt Cloud, in connection with our ",
         h("a", { href: "/legal/dpa" }, "Data processing agreement"),
         " and ",
         h("a", { href: "/legal/privacy" }, "Privacy policy"),
@@ -459,7 +490,11 @@ export const renderSubprocessorsPage = () =>
         h(
           "li",
           null,
-          h("strong", null, "Sending Providers (Amazon SES, SMTP): "),
+          h(
+            "strong",
+            null,
+            "Sending Providers (Amazon SES, Mailgun, Postmark, SendGrid, SMTP): "
+          ),
           "Each Organization connects its own Provider Connection credentials and contracts directly with its chosen Provider. Your sending Provider is your own subprocessor, not Mailquilt’s."
         ),
         h(
@@ -480,6 +515,7 @@ export const renderSubprocessorsPage = () =>
         "We keep this list current whenever Mailquilt Cloud adds or replaces an infrastructure or billing subprocessor, with at least 30 days’ advance notice to affected Customers for new subprocessors handling personal data."
       )
     ),
+    footer,
     sender: "Mailquilt",
     title: "Subprocessors",
   });

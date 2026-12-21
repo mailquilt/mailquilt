@@ -61,6 +61,7 @@ export interface SubscriptionConfirmation {
   readonly listName: string;
   readonly email: string;
   readonly status: SubscriptionStatus;
+  readonly optedOut: boolean;
 }
 
 /** What the confirmation page shows, with the path of the Contact's preferences page. */

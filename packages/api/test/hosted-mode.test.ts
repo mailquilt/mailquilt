@@ -230,30 +230,48 @@ layer(
 
           htmlByPath.set(page.path, html);
 
+          const footerStart = html.indexOf("<footer");
+
+          assert.isAbove(footerStart, -1);
+          const footerHtml = html.slice(footerStart);
+
           assert.include(html, page.text);
-          assert.include(html, 'href="/abuse"');
-          assert.include(html, "Report abuse");
-          assert.include(html, 'href="/legal/dpa"');
-          assert.include(html, 'href="/legal/subprocessors"');
+          assert.include(footerHtml, 'href="/abuse"');
+          assert.include(footerHtml, "Report abuse");
+          assert.notInclude(footerHtml, 'href="/legal/dpa"');
+          assert.notInclude(footerHtml, 'href="/legal/subprocessors"');
         }
+
+        const privacyHtml = htmlByPath.get("/legal/privacy") ?? "";
+
+        assert.notInclude(privacyHtml, 'href="/legal/dpa"');
+        assert.notInclude(privacyHtml, 'href="/legal/subprocessors"');
 
         const dpaHtml = htmlByPath.get("/legal/dpa") ?? "";
 
+        assert.include(dpaHtml, "December 21, 2026");
         assert.include(dpaHtml, "13 months");
         assert.include(dpaHtml, "90 days");
         assert.include(dpaHtml, "30-day read-only export window");
         assert.include(dpaHtml, "Personal data breach notification");
         assert.include(dpaHtml, "48 hours");
         assert.include(dpaHtml, "AES-256-GCM");
+        assert.include(dpaHtml, "Mailgun");
+        assert.include(dpaHtml, "Postmark");
+        assert.include(dpaHtml, "SendGrid");
 
         const subprocessorsHtml = htmlByPath.get("/legal/subprocessors") ?? "";
 
+        assert.include(subprocessorsHtml, "December 21, 2026");
         assert.include(subprocessorsHtml, "Hetzner Cloud");
         assert.include(subprocessorsHtml, "Cloudflare / R2");
         assert.include(subprocessorsHtml, "Creem");
         assert.include(subprocessorsHtml, "PostHog");
         assert.include(subprocessorsHtml, "Zero Contact data");
         assert.include(subprocessorsHtml, "Amazon SES");
+        assert.include(subprocessorsHtml, "Mailgun");
+        assert.include(subprocessorsHtml, "Postmark");
+        assert.include(subprocessorsHtml, "SendGrid");
         assert.include(subprocessorsHtml, "SMTP");
         assert.include(subprocessorsHtml, "ZeroBounce");
         assert.include(subprocessorsHtml, "not Mailquilt’s");
@@ -311,6 +329,8 @@ layer(
 
         assert.include(signupHtml, 'href="/abuse"');
         assert.include(signupHtml, "Report abuse");
+        assert.notInclude(signupHtml, 'href="/legal/dpa"');
+        assert.notInclude(signupHtml, 'href="/legal/subprocessors"');
 
         const draft = yield* createDraft("Public pages origin test");
 
@@ -1202,12 +1222,122 @@ const assertTokenSafeTrackingNotFound = (response: Response, label: string) => {
 
 layer(
   makeTestApp({
+    publicPagesUrl: PUBLIC_PAGES_ORIGIN,
+  }),
+  { timeout: "2 minutes" }
+)("self-hosted public footer without ABUSE_EMAIL", (test) => {
+  test.effect(
+    "hides Report abuse, DPA, and Subprocessors footer links and gives honest guidance on /abuse",
+    () =>
+      Effect.gen(function* checkSelfHostedNoAbuse() {
+        const fetchApp = yield* AppFetch;
+
+        for (const path of [
+          "/legal/terms",
+          "/legal/privacy",
+          "/legal/acceptable-use",
+        ]) {
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${PUBLIC_PAGES_ORIGIN}${path}`, {
+              headers: { "x-forwarded-proto": "https" },
+            })
+          );
+
+          assert.strictEqual(response.status, 200);
+          assert.deepStrictEqual(response.headers.getSetCookie(), []);
+          assert.strictEqual(
+            response.headers.get("cache-control"),
+            "public, max-age=300"
+          );
+          assert.strictEqual(
+            response.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(response.headers.get("x-robots-tag"), "noindex");
+
+          const html = yield* Effect.promise(() => response.text());
+
+          assert.notInclude(html, 'href="/abuse"');
+          assert.notInclude(html, 'href="/legal/dpa"');
+          assert.notInclude(html, 'href="/legal/subprocessors"');
+        }
+
+        const abuseResponse = yield* Effect.promise(() =>
+          fetchApp(`${PUBLIC_PAGES_ORIGIN}/abuse`, {
+            headers: { "x-forwarded-proto": "https" },
+          })
+        );
+
+        assert.strictEqual(abuseResponse.status, 200);
+        assert.deepStrictEqual(abuseResponse.headers.getSetCookie(), []);
+        assert.strictEqual(
+          abuseResponse.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+        assert.strictEqual(
+          abuseResponse.headers.get("x-frame-options"),
+          "DENY"
+        );
+
+        const abuseHtml = yield* Effect.promise(() => abuseResponse.text());
+
+        assert.notInclude(abuseHtml, 'href="mailto:');
+        assert.notInclude(abuseHtml, 'href="/abuse"');
+        assert.include(
+          abuseHtml,
+          "No abuse-reporting email address is configured for this Mailquilt installation."
+        );
+        assert.include(abuseHtml, "postal address in the email footer");
+        assert.include(abuseHtml, "abuse address or hosting provider");
+      })
+  );
+});
+
+layer(
+  makeTestApp({
     abuseEmail: ABUSE_EMAIL,
     hosted: true,
     publicPagesUrl: PUBLIC_PAGES_ORIGIN,
   }),
   { timeout: "2 minutes" }
 )("hosted tracking domain ownership and Host enforcement", (test) => {
+  test.effect(
+    "shows DPA, Subprocessors, and Report abuse links on hosted public legal pages",
+    () =>
+      Effect.gen(function* checkHostedLegalLinks() {
+        const fetchApp = yield* AppFetch;
+
+        for (const path of ["/legal/terms", "/legal/privacy"]) {
+          const response = yield* Effect.promise(() =>
+            fetchApp(`${PUBLIC_PAGES_ORIGIN}${path}`, {
+              headers: { "x-forwarded-proto": "https" },
+            })
+          );
+
+          assert.strictEqual(response.status, 200);
+          assert.deepStrictEqual(response.headers.getSetCookie(), []);
+          assert.strictEqual(
+            response.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+          assert.strictEqual(response.headers.get("x-frame-options"), "DENY");
+          assert.strictEqual(response.headers.get("x-robots-tag"), "noindex");
+
+          const html = yield* Effect.promise(() => response.text());
+
+          const footerStart = html.indexOf("<footer");
+
+          assert.isAbove(footerStart, -1);
+          const footerHtml = html.slice(footerStart);
+
+          assert.include(footerHtml, 'href="/abuse"');
+          assert.include(footerHtml, 'href="/legal/dpa"');
+          assert.include(footerHtml, 'href="/legal/subprocessors"');
+        }
+      })
+  );
+
   test.effect(
     "rejects reserved and duplicate tracking domains and restricts /t/o and /t/c to the token Organization's active trackingDomain",
     () =>

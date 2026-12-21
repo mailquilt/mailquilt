@@ -20,6 +20,7 @@ interface ConfirmationRow {
   readonly list_name: string;
   readonly email: string;
   readonly status: string;
+  readonly opted_out: boolean;
 }
 
 interface PendingConfirmationRow {
@@ -176,7 +177,8 @@ export const ConfirmationsLive = Layer.effect(
               o.name as organization_name,
               l.name as list_name,
               c.email,
-              s.status
+              s.status,
+              c.opted_out_at is not null as opted_out
             from subscriptions s
             join organizations o on o.id = s.organization_id
             join lists l on l.organization_id = s.organization_id and l.id = s.list_id
@@ -195,6 +197,7 @@ export const ConfirmationsLive = Layer.effect(
           return Option.some({
             email: row.email,
             listName: row.list_name,
+            optedOut: row.opted_out,
             organizationName: row.organization_name,
             status: yield* decodeStatus(row.status),
           });

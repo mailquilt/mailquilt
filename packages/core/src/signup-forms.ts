@@ -265,8 +265,10 @@ export const publicSignupPage = (slug: string) =>
 /**
  * Handles a public signup form submission: enforces the 10/minute/IP rate
  * limit, verifies the slug is published, validates the email address, checks
- * the active `Captcha` port (Turnstile or honeypot), and subscribes the
- * Contact while respecting double opt-in, Opt-outs and Suppressions.
+ * common domain typos before CAPTCHA so single-use Turnstile tokens aren't
+ * burned, checks the active `Captcha` port (Turnstile or honeypot), and
+ * subscribes the Contact while respecting double opt-in, Opt-outs and
+ * Suppressions.
  */
 export const submitSignupForm = (input: SubmitSignupFormInput) =>
   Effect.gen(function* handleSignupSubmission() {
@@ -301,6 +303,16 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
       Effect.mapError(() => new InvalidSignupEmail())
     );
 
+    const suggestion = suggestEmailTypo(email);
+
+    const confirmedKeep =
+      input.keepEmail !== undefined &&
+      input.keepEmail.trim().toLowerCase() === email.toLowerCase();
+
+    if (suggestion !== null && !confirmedKeep) {
+      return yield* new SignupEmailTypo({ suggestion });
+    }
+
     const captcha = yield* Captcha;
 
     const passed = yield* captcha.verify({
@@ -311,16 +323,6 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
 
     if (!passed) {
       return yield* new CaptchaFailed();
-    }
-
-    const suggestion = suggestEmailTypo(email);
-
-    const confirmedKeep =
-      input.keepEmail !== undefined &&
-      input.keepEmail.trim().toLowerCase() === email.toLowerCase();
-
-    if (suggestion !== null && !confirmedKeep) {
-      return yield* new SignupEmailTypo({ suggestion });
     }
 
     const addressFlags = yield* checkContactEmail(

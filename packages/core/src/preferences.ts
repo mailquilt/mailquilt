@@ -4,7 +4,12 @@ import {
   ListIdSchema,
   OrganizationIdSchema,
 } from "@repo/domain";
-import type { ConsentProof, ContactId, ListId } from "@repo/domain";
+import type {
+  ConsentProof,
+  ContactId,
+  ListId,
+  SubscriptionStatus,
+} from "@repo/domain";
 import { Context, Effect, Option, Schema } from "effect";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
@@ -15,11 +20,11 @@ import type { PreferencesTarget } from "./preferences-link.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { Unsubscribes } from "./unsubscribe.ts";
 
-/** One of the Lists a Contact has a Subscription to, and whether they get it. */
+/** One of the Lists a Contact has a Subscription to, and its status. */
 export interface PreferenceList {
   readonly id: ListId;
   readonly name: string;
-  readonly subscribed: boolean;
+  readonly status: SubscriptionStatus;
 }
 
 /** What the preferences page shows a Contact who opened their link. */
