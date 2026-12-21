@@ -19,6 +19,7 @@ const OTHER_OWNER_USER_ID = "usr_01jq8m4k9v2x7m3n5p8q1r2s3u";
 
 const instanceStatus = (hosted: boolean) => ({
   hosted,
+  imageUploadsEnabled: false,
   magicLinkEnabled: hosted,
   setUp: true,
   signUp: hosted ? "open" : "invite-only",
