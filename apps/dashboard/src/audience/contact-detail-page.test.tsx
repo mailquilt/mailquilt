@@ -311,7 +311,7 @@ describe("Contact detail page", () => {
       hasContactId: false,
       hasEngagementTab: false,
       heading: "maya.lin@fernhillcoffee.com",
-      tabs: ["Overview", "Custom fields2", "Consent6"],
+      tabs: ["Overview", "Custom fields2", "Events", "Consent6"],
     });
 
     expect({

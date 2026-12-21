@@ -360,6 +360,18 @@ const SEARCH_CASES = [
       versionId: AUTOMATION_VERSION,
     },
   ],
+  [
+    "an invalid transactional message ID",
+    "/transactional?messageId=not-a-trx-id",
+    "/transactional",
+    {},
+  ],
+  [
+    "a valid transactional message ID",
+    "/transactional?messageId=trx_01h455vb4pex5vsknk084sn02q",
+    "/transactional?messageId=trx_01h455vb4pex5vsknk084sn02q",
+    { messageId: "trx_01h455vb4pex5vsknk084sn02q" },
+  ],
 ] as const;
 
 describe("the address of a page that keeps its search in it", () => {

@@ -19,6 +19,7 @@ const WEBHOOK_ID = IncomingWebhookIdSchema.make(
 );
 
 const WEBHOOK_URL = `*/api/organizations/${ADMIN_ORG.id}/incoming-webhooks/${WEBHOOK_ID}`;
+const DELIVERIES_URL = `${WEBHOOK_URL}/deliveries`;
 const SAMPLES_URL = `${WEBHOOK_URL}/samples`;
 const LISTS_URL = `*/api/organizations/${ADMIN_ORG.id}/lists`;
 const TAGS_URL = `*/api/organizations/${ADMIN_ORG.id}/tags`;
@@ -70,6 +71,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
       http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => HttpResponse.json([])),
       http.get(TAGS_URL, () => HttpResponse.json([])),
       http.get(FIELDS_URL, () =>
@@ -184,6 +186,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
         })
       ),
       http.get(SAMPLES_URL, () => HttpResponse.json([])),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => HttpResponse.json([])),
       http.get(TAGS_URL, () => HttpResponse.json([])),
       http.get(FIELDS_URL, () => HttpResponse.json([])),
@@ -224,6 +227,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       http.get("*/api/organizations", () => HttpResponse.json([ACME])),
       http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
       http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => HttpResponse.json([])),
       http.get(TAGS_URL, () => HttpResponse.json([])),
       http.get(FIELDS_URL, () => HttpResponse.json([])),
@@ -277,6 +281,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
         })
       ),
       http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => {
         listRequests += 1;
 
@@ -350,6 +355,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
         })
       ),
       http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
       http.get(LISTS_URL, () => HttpResponse.json([])),
       http.get(TAGS_URL, () =>
         HttpResponse.json([
@@ -441,5 +447,105 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
       rel: "noopener noreferrer",
       target: "_blank",
     });
+  });
+
+  it("renders recent delivery log entries and indicates auto-refresh while capture mode is active", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () =>
+        HttpResponse.json({
+          ...SAMPLE_WEBHOOK,
+          captureMode: true,
+        })
+      ),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () =>
+        HttpResponse.json([
+          {
+            detail: "Signature or shared secret verification failed.",
+            httpStatus: 401,
+            id: "whd_01h455vb4pex5vsknk084sn02q",
+            outcome: "auth_failed",
+            receivedAt: "2026-12-19T10:00:00.000Z",
+            webhookId: WEBHOOK_ID,
+          },
+          {
+            detail:
+              "Mapped email path did not resolve to a valid email address.",
+            httpStatus: 200,
+            id: "whd_01h455vb4pex5vsknk084sn02r",
+            outcome: "skipped",
+            receivedAt: "2026-12-19T09:59:00.000Z",
+            webhookId: WEBHOOK_ID,
+          },
+        ])
+      ),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    const logList = await screen.findByRole("list", {
+      name: "Recent webhook deliveries",
+    });
+
+    expect(within(logList).getByText("Auth failed")).toBeDefined();
+    expect(within(logList).getByText("Skipped")).toBeDefined();
+    expect(within(logList).getByText("HTTP 401")).toBeDefined();
+    expect(screen.getByText("Auto-refreshing every 3s")).toBeDefined();
+  });
+
+  it("shows a loader without empty-state copy or (0) count while deliveries are still pending", async () => {
+    const { promise: deliveriesGate, resolve: releaseDeliveries } =
+      Promise.withResolvers<undefined>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, async () => {
+        await deliveriesGate;
+
+        return HttpResponse.json([]);
+      }),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Typeform waitlist signup" });
+
+    expect({
+      emptyCopy: screen.queryByText("No delivery attempts recorded yet."),
+      heading: screen.getByText("Delivery log") !== null,
+      loader: screen.getByText("Loading recent deliveries") !== null,
+      zeroHeading: screen.queryByText("Delivery log (0)"),
+    }).toStrictEqual({
+      emptyCopy: null,
+      heading: true,
+      loader: true,
+      zeroHeading: null,
+    });
+
+    releaseDeliveries(undefined);
+
+    await expect(
+      screen.findByText("No delivery attempts recorded yet.")
+    ).resolves.toBeDefined();
+    expect(screen.getByText("Delivery log (0)")).toBeDefined();
   });
 });

@@ -3257,6 +3257,9 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   left: 50%;
   transform: translateX(-50%);
   width: 20rem;
+  max-height: var(--mq-picker-max-height, calc(100dvh - 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 50;
   border-radius: 0.75rem;
   background: var(--color-kumo-base);
@@ -3264,6 +3267,11 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   box-shadow:
     0 0 0 1px var(--mq-pop-ring),
     var(--mq-pop-shadow);
+}
+
+.mq-picker-popover[data-placement="top"] {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .mq-first-step-slot {

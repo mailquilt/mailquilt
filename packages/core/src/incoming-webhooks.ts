@@ -14,6 +14,8 @@ import type {
   ContactId,
   EventPropertiesRecord,
   IncomingWebhookAuthMode,
+  IncomingWebhookDelivery,
+  IncomingWebhookDeliveryOutcome,
   IncomingWebhookId,
   IncomingWebhookMapping,
   IncomingWebhookNotFound,
@@ -167,6 +169,19 @@ export class IncomingWebhooks extends Context.Service<
       IncomingWebhookNotFound,
       CurrentOrganization
     >;
+    readonly listDeliveries: (
+      id: IncomingWebhookId
+    ) => Effect.Effect<
+      readonly IncomingWebhookDelivery[],
+      IncomingWebhookNotFound,
+      CurrentOrganization
+    >;
+    readonly recordDelivery: (input: {
+      readonly detail: string;
+      readonly httpStatus: number;
+      readonly outcome: IncomingWebhookDeliveryOutcome;
+      readonly webhookId: IncomingWebhookId;
+    }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly loadForIngestion: (
       id: IncomingWebhookId
     ) => Effect.Effect<
@@ -178,6 +193,7 @@ export class IncomingWebhooks extends Context.Service<
       readonly headersScrubbed: Readonly<Record<string, string>>;
       readonly payload: JsonValue;
       readonly sizeBytes: number;
+      readonly updateLastReceived: boolean;
       readonly webhookId: IncomingWebhookId;
     }) => Effect.Effect<void, never, CurrentOrganization>;
     readonly applyMapping: (input: {
@@ -195,9 +211,6 @@ export class IncomingWebhooks extends Context.Service<
       readonly tagIds: readonly string[];
       readonly webhookId: IncomingWebhookId;
     }) => Effect.Effect<void, never, CurrentOrganization>;
-    readonly touchLastReceived: (
-      id: IncomingWebhookId
-    ) => Effect.Effect<void, never, CurrentOrganization>;
     readonly pruneExpiredSamples: (now: DateTime.Utc) => Effect.Effect<number>;
   }
 >()("@repo/core/IncomingWebhooks") {}
@@ -406,6 +419,14 @@ export const listIncomingWebhookSamples = (id: IncomingWebhookId) =>
     return yield* webhooks.listSamples(id);
   });
 
+/** Lists up to 20 recent diagnostic delivery log entries for an Incoming Webhook. */
+export const listIncomingWebhookDeliveries = (id: IncomingWebhookId) =>
+  Effect.gen(function* listWebhookDeliveries() {
+    const webhooks = yield* IncomingWebhooks;
+
+    return yield* webhooks.listDeliveries(id);
+  });
+
 // WARNING: the URL's signed token is the sole tenant credential on the public ingestion route (ADR 0016, ADR 0019), verified before calling this helper.
 const inOrganizationOf =
   (target: WebhookTokenTarget) =>
@@ -571,13 +592,53 @@ export const receiveIncomingWebhook = (
     });
 
     if (!signatureValid) {
+      yield* webhooks
+        .recordDelivery({
+          detail: "Signature or shared secret verification failed.",
+          httpStatus: 401,
+          outcome: "auth_failed",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
       return yield* new InvalidIncomingWebhookSignature();
     }
 
-    const parsed = yield* parseWebhookJsonBody(rawBody);
+    const parsedResult = yield* Effect.suspend(() =>
+      parseWebhookJsonBody(rawBody)
+    ).pipe(Effect.result);
+
+    if (parsedResult._tag === "Failure") {
+      yield* webhooks
+        .recordDelivery({
+          detail: "Request body must be a valid JSON object or array.",
+          httpStatus: 400,
+          outcome: "invalid_json",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
+      return yield* parsedResult.failure;
+    }
+
+    const parsed = parsedResult.success;
 
     const shouldCapture =
       webhook.captureMode || webhook.mapping.emailPath === null;
+
+    const isMappingActive =
+      webhook.enabled && webhook.mapping.emailPath !== null;
+
+    const rawEmail =
+      webhook.mapping.emailPath === null
+        ? undefined
+        : evaluateJsonPath(parsed, webhook.mapping.emailPath);
+
+    const emailOption = Predicate.isString(rawEmail)
+      ? decodeEmail(rawEmail)
+      : Option.none();
+
+    const willSkip = isMappingActive && Option.isNone(emailOption);
 
     if (shouldCapture) {
       yield* webhooks
@@ -588,27 +649,37 @@ export const receiveIncomingWebhook = (
           ),
           payload: parsed,
           sizeBytes: encodeUtf8(rawBody).byteLength,
+          updateLastReceived: !willSkip,
           webhookId: webhook.id,
         })
         .pipe(inOrganizationOf(target));
     }
 
-    if (!webhook.enabled || webhook.mapping.emailPath === null) {
+    if (!isMappingActive) {
+      yield* webhooks
+        .recordDelivery({
+          detail:
+            webhook.mapping.emailPath === null
+              ? "Sample captured; email path is not configured yet."
+              : "Sample captured while webhook mapping is disabled.",
+          httpStatus: 200,
+          outcome: "captured",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
+
       return { status: "captured" as const };
     }
 
-    const rawEmail = evaluateJsonPath(parsed, webhook.mapping.emailPath);
-
-    const emailOption = Predicate.isString(rawEmail)
-      ? decodeEmail(rawEmail)
-      : Option.none();
-
     if (Option.isNone(emailOption)) {
-      if (!shouldCapture) {
-        yield* webhooks
-          .touchLastReceived(webhook.id)
-          .pipe(inOrganizationOf(target));
-      }
+      yield* webhooks
+        .recordDelivery({
+          detail: "Mapped email path did not resolve to a valid email address.",
+          httpStatus: 200,
+          outcome: "skipped",
+          webhookId: webhook.id,
+        })
+        .pipe(inOrganizationOf(target));
 
       return { status: "skipped" as const };
     }
@@ -625,6 +696,15 @@ export const receiveIncomingWebhook = (
         onPending: (pending) =>
           queue.enqueue([new SendConfirmationEmail(pending)]),
         tagIds: webhook.mapping.tagIds,
+        webhookId: webhook.id,
+      })
+      .pipe(inOrganizationOf(target));
+
+    yield* webhooks
+      .recordDelivery({
+        detail: "Mapped payload applied to contact.",
+        httpStatus: 200,
+        outcome: "processed",
         webhookId: webhook.id,
       })
       .pipe(inOrganizationOf(target));

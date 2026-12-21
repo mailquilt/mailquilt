@@ -11,14 +11,18 @@ import {
   pauseAutomation,
   publishAutomation,
   resumeAutomation,
+  sendAutomationStepTest,
   updateAutomation,
 } from "@repo/core";
+import { TEST_EMAIL_LIMIT } from "@repo/domain";
+import { Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 
 /** An Organization's Core Automations, for its members or scoped API keys (ADR 0007, ADR 0026). */
 export const AutomationsHandlers = HttpApiBuilder.group(
@@ -119,6 +123,22 @@ export const AutomationsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "automations:read",
+          })
+        )
+      )
+      .handle("testSend", ({ params, payload }) =>
+        sendAutomationStepTest(params.automationId, payload).pipe(
+          Effect.tapErrorTag("RateLimited", ({ retryAfterSeconds }) =>
+            attachRateLimitHeaders({
+              limit: TEST_EMAIL_LIMIT.max,
+              remaining: 0,
+              resetSeconds: retryAfterSeconds,
+              retryAfterSeconds,
+            })
+          ),
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "automations:write",
           })
         )
       )

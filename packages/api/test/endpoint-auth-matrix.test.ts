@@ -1488,6 +1488,19 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["automations:write"],
   },
+  "POST /api/organizations/:organizationId/automations/:automationId/test-send":
+    {
+      access: "api-key",
+      call: (client, { automationId, organizationId }) =>
+        client.automations.testSend({
+          params: { automationId, organizationId },
+          payload: {
+            stepId: "step_missing_for_auth_matrix",
+            to: "tester@example.com",
+          },
+        }),
+      scopes: ["automations:write"],
+    },
   "GET /api/organizations/:organizationId/integrations/address-verification": {
     access: "session-only",
     call: (client, { organizationId }) =>
@@ -1576,6 +1589,14 @@ const ENDPOINT_AUTH_MATRIX = {
       access: "session-only",
       call: (client, { incomingWebhookId, organizationId }) =>
         client.incomingWebhooks.listSamples({
+          params: { organizationId, webhookId: incomingWebhookId },
+        }),
+    },
+  "GET /api/organizations/:organizationId/incoming-webhooks/:webhookId/deliveries":
+    {
+      access: "session-only",
+      call: (client, { incomingWebhookId, organizationId }) =>
+        client.incomingWebhooks.listDeliveries({
           params: { organizationId, webhookId: incomingWebhookId },
         }),
     },

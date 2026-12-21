@@ -1,4 +1,8 @@
-import type { IncomingWebhookMapping, JsonValue } from "@repo/domain";
+import type {
+  IncomingWebhookDeliveryOutcome,
+  IncomingWebhookMapping,
+  JsonValue,
+} from "@repo/domain";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -2435,6 +2439,46 @@ export const incomingWebhookSamples = pgTable(
     check(
       "incoming_webhook_samples_size_bytes_check",
       sql`${table.sizeBytes} between 0 and 65536`
+    ),
+  ]
+);
+
+/**
+ * Ring-buffered diagnostic log entries (`whd_…`, max 20 per webhook) for
+ * Incoming Webhook delivery attempts. Never stores secrets, signatures, raw
+ * headers, or payload PII.
+ */
+export const incomingWebhookDeliveries = pgTable(
+  "incoming_webhook_deliveries",
+  {
+    id: text("id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    webhookId: text("webhook_id").notNull(),
+    outcome: text("outcome").$type<IncomingWebhookDeliveryOutcome>().notNull(),
+    httpStatus: integer("http_status").notNull(),
+    detail: text("detail").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.organizationId, table.webhookId],
+      foreignColumns: [incomingWebhooks.organizationId, incomingWebhooks.id],
+      name: "incoming_webhook_deliveries_webhook_fkey",
+    }).onDelete("cascade"),
+    index("incoming_webhook_deliveries_org_webhook_received_idx").on(
+      table.organizationId,
+      table.webhookId,
+      table.receivedAt
+    ),
+    check(
+      "incoming_webhook_deliveries_outcome_check",
+      sql`${table.outcome} in ('processed', 'captured', 'skipped', 'auth_failed', 'invalid_json')`
+    ),
+    check(
+      "incoming_webhook_deliveries_http_status_check",
+      sql`${table.httpStatus} between 100 and 599`
     ),
   ]
 );

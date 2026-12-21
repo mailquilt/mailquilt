@@ -339,6 +339,16 @@ export const newIncomingWebhookSampleId = newId("whs").pipe(
   Effect.map((id) => IncomingWebhookSampleIdSchema.make(id))
 );
 
+/** An Incoming Webhook delivery diagnostic log entry's ID, `whd_…`. */
+export const IncomingWebhookDeliveryIdSchema = Schema.String.check(
+  hasPrefix("whd")
+).pipe(Schema.brand("IncomingWebhookDeliveryId"));
+
+/** A new Incoming Webhook Delivery ID. IDs made later sort after earlier ones. */
+export const newIncomingWebhookDeliveryId = newId("whd").pipe(
+  Effect.map((id) => IncomingWebhookDeliveryIdSchema.make(id))
+);
+
 /** An Automation's ID, `aut_…`. */
 export const AutomationIdSchema = Schema.String.check(hasPrefix("aut")).pipe(
   Schema.brand("AutomationId")

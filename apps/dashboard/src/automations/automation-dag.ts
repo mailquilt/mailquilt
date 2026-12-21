@@ -587,6 +587,241 @@ export const deleteStepFromDefinition = (
   stepId: StepId
 ) => rewireForDeletion(definition, stepId)?.nextDefinition ?? definition;
 
+type IncomingPointer =
+  | { readonly kind: "entry" }
+  | { readonly kind: "after"; readonly stepId: StepId }
+  | { readonly kind: "yes"; readonly stepId: StepId }
+  | { readonly kind: "no"; readonly stepId: StepId };
+
+type LinearStep = Exclude<
+  AutomationStep,
+  { readonly kind: "branch" } | { readonly kind: "exit" }
+>;
+
+const isLinearStep = (step: AutomationStep): step is LinearStep =>
+  step.kind !== "branch" && step.kind !== "exit";
+
+const findUniqueIncomingPointer = (
+  definition: AutomationDefinition,
+  targetStepId: StepId
+) => {
+  const pointers: IncomingPointer[] = [];
+
+  if (definition.entryStepId === targetStepId) {
+    pointers.push({ kind: "entry" });
+  }
+
+  for (const step of definition.steps) {
+    if (step.kind === "exit") {
+      continue;
+    }
+
+    if (step.kind === "branch") {
+      if (step.yesStepId === targetStepId) {
+        pointers.push({ kind: "yes", stepId: step.id });
+      }
+
+      if (step.noStepId === targetStepId) {
+        pointers.push({ kind: "no", stepId: step.id });
+      }
+
+      continue;
+    }
+
+    if (step.nextStepId === targetStepId) {
+      pointers.push({ kind: "after", stepId: step.id });
+    }
+  }
+
+  return pointers.length === 1 ? (pointers[0] ?? null) : null;
+};
+
+const redirectPointer = (
+  definition: AutomationDefinition,
+  pointer: IncomingPointer,
+  nextTargetId: StepId
+) => {
+  if (pointer.kind === "entry") {
+    return {
+      ...definition,
+      entryStepId: nextTargetId,
+    } satisfies AutomationDefinition;
+  }
+
+  return {
+    ...definition,
+    steps: definition.steps.map((step) => {
+      if (step.id !== pointer.stepId) {
+        return step;
+      }
+
+      if (pointer.kind === "yes" && step.kind === "branch") {
+        return { ...step, yesStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "no" && step.kind === "branch") {
+        return { ...step, noStepId: nextTargetId };
+      }
+
+      if (pointer.kind === "after" && isLinearStep(step)) {
+        return { ...step, nextStepId: nextTargetId };
+      }
+
+      return step;
+    }),
+  } satisfies AutomationDefinition;
+};
+
+const swapAdjacentLinearSteps = (
+  definition: AutomationDefinition,
+  first: LinearStep,
+  second: LinearStep,
+  pointerToFirst: IncomingPointer
+) => {
+  const redirected = redirectPointer(definition, pointerToFirst, second.id);
+
+  return {
+    ...redirected,
+    steps: redirected.steps.map((step) => {
+      if (step.id === first.id && isLinearStep(step)) {
+        return { ...step, nextStepId: second.nextStepId };
+      }
+
+      if (step.id === second.id && isLinearStep(step)) {
+        return { ...step, nextStepId: first.id };
+      }
+
+      return step;
+    }),
+  } satisfies AutomationDefinition;
+};
+
+/**
+ * Returns `true` when `stepId` is a linear step directly preceded by another
+ * linear step in the same chain (never crossing branch or exit boundaries).
+ */
+export const canMoveStepUp = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  const step = definition.steps.find((item) => item.id === stepId);
+
+  if (step === undefined || !isLinearStep(step)) {
+    return false;
+  }
+
+  const pointerToStep = findUniqueIncomingPointer(definition, stepId);
+
+  if (pointerToStep?.kind !== "after") {
+    return false;
+  }
+
+  const parent = definition.steps.find(
+    (item) => item.id === pointerToStep.stepId
+  );
+
+  if (parent === undefined || !isLinearStep(parent)) {
+    return false;
+  }
+
+  return findUniqueIncomingPointer(definition, parent.id) !== null;
+};
+
+/**
+ * Returns `true` when `stepId` is a linear step directly followed by another
+ * linear step in the same chain (never crossing branch or exit boundaries).
+ */
+export const canMoveStepDown = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  const step = definition.steps.find((item) => item.id === stepId);
+
+  if (step === undefined || !isLinearStep(step) || step.nextStepId === null) {
+    return false;
+  }
+
+  const child = definition.steps.find((item) => item.id === step.nextStepId);
+
+  if (child === undefined || !isLinearStep(child)) {
+    return false;
+  }
+
+  const pointerToChild = findUniqueIncomingPointer(definition, child.id);
+
+  if (pointerToChild?.kind !== "after" || pointerToChild.stepId !== step.id) {
+    return false;
+  }
+
+  return findUniqueIncomingPointer(definition, step.id) !== null;
+};
+
+/**
+ * Safely swaps a linear step with its adjacent linear neighbor in the given
+ * direction (`"up"` or `"down"`). Returns `definition` unchanged if the move
+ * would cross a branch or exit boundary or touch a non-linear step.
+ */
+export const moveStepInDefinition = (
+  definition: AutomationDefinition,
+  stepId: StepId,
+  direction: "down" | "up"
+) => {
+  if (direction === "up") {
+    if (!canMoveStepUp(definition, stepId)) {
+      return definition;
+    }
+
+    const pointerToStep = findUniqueIncomingPointer(definition, stepId);
+    const step = definition.steps.find((item) => item.id === stepId);
+
+    if (
+      pointerToStep?.kind !== "after" ||
+      step === undefined ||
+      !isLinearStep(step)
+    ) {
+      return definition;
+    }
+
+    const parent = definition.steps.find(
+      (item) => item.id === pointerToStep.stepId
+    );
+
+    const pointerToParent =
+      parent === undefined
+        ? null
+        : findUniqueIncomingPointer(definition, parent.id);
+
+    if (
+      parent === undefined ||
+      !isLinearStep(parent) ||
+      pointerToParent === null
+    ) {
+      return definition;
+    }
+
+    return swapAdjacentLinearSteps(definition, parent, step, pointerToParent);
+  }
+
+  if (!canMoveStepDown(definition, stepId)) {
+    return definition;
+  }
+
+  const step = definition.steps.find((item) => item.id === stepId);
+
+  if (step === undefined || !isLinearStep(step) || step.nextStepId === null) {
+    return definition;
+  }
+
+  const child = definition.steps.find((item) => item.id === step.nextStepId);
+  const pointerToStep = findUniqueIncomingPointer(definition, step.id);
+
+  if (child === undefined || !isLinearStep(child) || pointerToStep === null) {
+    return definition;
+  }
+
+  return swapAdjacentLinearSteps(definition, step, child, pointerToStep);
+};
+
 /**
  * Checks whether a `send` step contains customized subject, HTML, visual
  * document, or plain-text content beyond the starter values created by

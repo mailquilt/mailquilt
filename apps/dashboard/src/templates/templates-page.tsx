@@ -1,4 +1,10 @@
-import { Badge, Banner, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import {
+  Badge,
+  Banner,
+  DropdownMenu,
+  InlineCopyText,
+  LinkButton,
+} from "@cloudflare/kumo";
 import type {
   Organization,
   TemplateFormat,
@@ -118,15 +124,38 @@ const TemplateActions = ({ onDelete, template }: TemplateRow) => {
 
 const COLUMNS = helper.columns([
   helper.accessor((row) => row.template.name, {
-    cell: ({ row }) => (
-      <Link
-        className="font-medium wrap-anywhere text-kumo-strong hover:underline"
-        params={{ templateId: row.original.template.id }}
-        to="/templates/$templateId"
-      >
-        {row.original.template.name}
-      </Link>
-    ),
+    cell: ({ row }) => {
+      const { template } = row.original;
+
+      return (
+        <div className="flex flex-col gap-0.5">
+          <Link
+            className="font-medium wrap-anywhere text-kumo-strong hover:underline"
+            params={{ templateId: template.id }}
+            to="/templates/$templateId"
+          >
+            {template.name}
+          </Link>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <code className="font-mono text-xs text-kumo-subtle">
+              {template.id}
+            </code>
+            <InlineCopyText
+              className="rounded bg-kumo-tint px-1.5 py-0.5 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
+              labels={{
+                copied: "Copied",
+                copyAction: `Copy template ID ${template.id}`,
+              }}
+              size="xs"
+              value={template.id}
+              variant="secondary"
+            >
+              Copy
+            </InlineCopyText>
+          </div>
+        </div>
+      );
+    },
     header: "Template",
     id: "name",
   }),

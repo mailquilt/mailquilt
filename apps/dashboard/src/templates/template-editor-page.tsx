@@ -1,4 +1,11 @@
-import { Badge, Banner, Button, Input, LinkButton } from "@cloudflare/kumo";
+import {
+  Badge,
+  Banner,
+  Button,
+  InlineCopyText,
+  Input,
+  LinkButton,
+} from "@cloudflare/kumo";
 import {
   createEmail,
   isBlocksDocument,
@@ -1067,6 +1074,25 @@ const StudioTopBar = ({
         >
           {saving ? "Saving…" : "Save template"}
         </Button>
+        {savedId === null ? null : (
+          <div className="flex w-full items-center gap-1.5 sm:w-auto">
+            <code className="truncate font-mono text-xs text-kumo-subtle">
+              {savedId}
+            </code>
+            <InlineCopyText
+              className="rounded bg-kumo-tint px-1.5 py-0.5 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
+              labels={{
+                copied: "Copied",
+                copyAction: `Copy template ID ${savedId}`,
+              }}
+              size="xs"
+              value={savedId}
+              variant="secondary"
+            >
+              Copy
+            </InlineCopyText>
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">

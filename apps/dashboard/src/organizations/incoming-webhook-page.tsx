@@ -18,6 +18,8 @@ import type {
   ExtractedJsonPathEntry,
   IncomingWebhook,
   IncomingWebhookAuthMode,
+  IncomingWebhookDelivery,
+  IncomingWebhookDeliveryOutcome,
   IncomingWebhookId,
   IncomingWebhookMapping,
   IncomingWebhookSample,
@@ -50,7 +52,7 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -58,6 +60,7 @@ import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   useIncomingWebhook,
+  useIncomingWebhookDeliveries,
   useIncomingWebhookSamples,
   useUpdateIncomingWebhook,
 } from "./incoming-webhooks-api.ts";
@@ -2287,6 +2290,138 @@ const WebhookEditorForm = ({
   );
 };
 
+const DELIVERY_OUTCOME_LABELS: Record<IncomingWebhookDeliveryOutcome, string> =
+  {
+    auth_failed: "Auth failed",
+    captured: "Captured",
+    invalid_json: "Invalid JSON",
+    processed: "Processed",
+    skipped: "Skipped",
+  };
+
+const DELIVERY_OUTCOME_VARIANTS: Record<
+  IncomingWebhookDeliveryOutcome,
+  "destructive" | "outline" | "secondary"
+> = {
+  auth_failed: "destructive",
+  captured: "secondary",
+  invalid_json: "destructive",
+  processed: "outline",
+  skipped: "secondary",
+};
+
+const RecentDeliveriesSection = ({
+  deliveries,
+  fetching,
+  isError,
+  isPending,
+  onRefresh,
+  polling,
+}: {
+  readonly deliveries: readonly IncomingWebhookDelivery[] | undefined;
+  readonly fetching: boolean;
+  readonly isError: boolean;
+  readonly isPending: boolean;
+  readonly onRefresh: () => void;
+  readonly polling: boolean;
+}) => {
+  let body: React.ReactNode;
+
+  if (isError) {
+    body = (
+      <div className="p-4">
+        <LoadFailed
+          onRetry={onRefresh}
+          retrying={fetching}
+          title="Recent deliveries didn’t load"
+        />
+      </div>
+    );
+  } else if (isPending || deliveries === undefined) {
+    body = (
+      <div className="flex flex-col items-center justify-center py-8">
+        <PatchLoader />
+        <span className="sr-only">Loading recent deliveries</span>
+      </div>
+    );
+  } else if (deliveries.length === 0) {
+    body = (
+      <p className="px-4 py-6 text-center text-sm text-kumo-subtle">
+        No delivery attempts recorded yet.
+      </p>
+    );
+  } else {
+    body = (
+      <ul
+        aria-label="Recent webhook deliveries"
+        className="max-h-80 divide-y divide-kumo-hairline overflow-y-auto"
+      >
+        {deliveries.map((entry) => (
+          <li
+            className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 py-2.5 text-sm"
+            key={entry.id}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={DELIVERY_OUTCOME_VARIANTS[entry.outcome]}>
+                  {DELIVERY_OUTCOME_LABELS[entry.outcome]}
+                </Badge>
+                <span className="font-mono text-xs text-kumo-subtle tabular-nums">
+                  HTTP {entry.httpStatus}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-kumo-subtle">
+                {entry.detail}
+              </p>
+            </div>
+            <time
+              className="shrink-0 text-xs text-kumo-subtle tabular-nums"
+              dateTime={entry.receivedAt.toString()}
+            >
+              {formatWebhookDateTime(entry.receivedAt)}
+            </time>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <SettingsSection
+      about="Shows the last 20 webhook requests with outcome and HTTP status. Secrets, signatures, and raw payload bodies are never stored."
+      title="Recent deliveries"
+    >
+      <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-elevated">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-kumo-strong">
+              {deliveries === undefined
+                ? "Delivery log"
+                : `Delivery log (${deliveries.length})`}
+            </span>
+            {polling ? (
+              <span className="text-xs text-kumo-subtle">
+                Auto-refreshing every 3s
+              </span>
+            ) : null}
+          </div>
+          <BusyButton
+            busy={fetching}
+            busyLabel="Refreshing…"
+            onClick={onRefresh}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Refresh
+          </BusyButton>
+        </div>
+        {body}
+      </div>
+    </SettingsSection>
+  );
+};
+
 /**
  * Dedicated `/settings/webhooks/$webhookId` page following Direction B
  * (`SettingsSection` flow inside `.mq-capped`).
@@ -2307,10 +2442,23 @@ export const IncomingWebhookDetailPage = ({
     canManage
   );
 
+  const webhookLoaded =
+    canManage && webhookQuery.data !== null && webhookQuery.data !== undefined;
+
+  const isCapturing = webhookQuery.data?.captureMode === true;
+
   const samplesQuery = useIncomingWebhookSamples(
     organization.id,
     webhookId,
-    canManage && webhookQuery.data !== null && webhookQuery.data !== undefined
+    webhookLoaded,
+    isCapturing
+  );
+
+  const deliveriesQuery = useIncomingWebhookDeliveries(
+    organization.id,
+    webhookId,
+    webhookLoaded,
+    isCapturing
   );
 
   const listsQuery = useLists(organization.id, { enabled: canManage });
@@ -2504,6 +2652,7 @@ export const IncomingWebhookDetailPage = ({
           lists={listsQuery.data}
           onRefreshSamples={() => {
             void samplesQuery.refetch();
+            void deliveriesQuery.refetch();
             void webhookQuery.refetch();
           }}
           organization={organization}
@@ -2512,6 +2661,24 @@ export const IncomingWebhookDetailPage = ({
           tags={tagsQuery.data}
           webhook={webhook}
         />
+
+        <div className="mt-8">
+          <RecentDeliveriesSection
+            deliveries={deliveriesQuery.data}
+            fetching={deliveriesQuery.isFetching}
+            isError={
+              deliveriesQuery.isError && deliveriesQuery.data === undefined
+            }
+            isPending={
+              deliveriesQuery.isPending && deliveriesQuery.data === undefined
+            }
+            onRefresh={() => {
+              void deliveriesQuery.refetch();
+              void webhookQuery.refetch();
+            }}
+            polling={webhook.captureMode && deliveriesQuery.status !== "error"}
+          />
+        </div>
       </div>
     </PageFrame>
   );

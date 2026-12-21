@@ -14769,6 +14769,97 @@
         "description": "Returns up to the 5 most recent non-expired captured sample payloads (24-hour TTL, auth headers scrubbed) for visual JSON-path mapping.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/incoming-webhooks/{webhookId}/deliveries": {
+      "get": {
+        "tags": ["incomingWebhooks"],
+        "operationId": "incomingWebhooks.listDeliveries",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "webhookId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^whk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IncomingWebhookDeliveryEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | IncomingWebhookNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IncomingWebhookNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Incoming Webhook recent deliveries",
+        "description": "Returns up to the 20 most recent delivery diagnostic entries (`processed`, `captured`, `skipped`, `auth_failed`, or `invalid_json`) without secrets, signatures, or raw payload bodies.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/security-events": {
       "get": {
         "tags": ["securityEvents"],
@@ -19385,6 +19476,230 @@
         "description": "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for the latest published version or a chosen `versionId`.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
       }
     },
+    "/api/organizations/{organizationId}/automations/{automationId}/test-send": {
+      "post": {
+        "tags": ["automations"],
+        "operationId": "automations.testSend",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "automationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TestEmailSent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestEmailSentEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "OrganizationSuspended | BillingAccountReadOnly | InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationSuspendedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | AutomationNotFound | ProviderConnectionNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SendingDomainRequired | SendingDomainNotReady",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SendingDomainRequiredEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendingDomainNotReadyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AutomationInvalidDefinition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationInvalidDefinitionEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "DnsLookupFailed | SendFailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DnsLookupFailedEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SendFailedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fromEmail": {
+                    "type": "string"
+                  },
+                  "fromName": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "html": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "providerConnectionId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replyTo": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "stepId": {
+                    "$ref": "#/components/schemas/StepId"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 61440
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "required": ["stepId"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Send a test email for an Automation step",
+        "description": "Sends a test copy of an Automation `send` step through its configured Provider Connection (or the Organization default). Defaults `to` to the signed-in user's email when called over a session, allows a custom recipient under the test-email rate limit (10 per 10 minutes), and honors optional overrides for unsaved builder edits.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+      }
+    },
     "/api/organizations/{organizationId}/transactional/send": {
       "post": {
         "tags": ["transactional"],
@@ -23806,15 +24121,18 @@
         "required": ["id", "status"],
         "additionalProperties": false
       },
-      "AutomationVersionNotFoundEncoded": {
+      "AutomationInvalidDefinitionEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["AutomationVersionNotFound"]
+            "enum": ["AutomationInvalidDefinition"]
+          },
+          "message": {
+            "type": "string"
           }
         },
-        "required": ["_tag"],
+        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "AutomationNotFoundEncoded": {
@@ -23823,6 +24141,23 @@
           "_tag": {
             "type": "string",
             "enum": ["AutomationNotFound"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "StepId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      },
+      "AutomationVersionNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AutomationVersionNotFound"]
           }
         },
         "required": ["_tag"],
@@ -23873,12 +24208,6 @@
           "waiting"
         ],
         "additionalProperties": false
-      },
-      "StepId": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 64,
-        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
       },
       "AutomationRunNotFoundEncoded": {
         "type": "object",
@@ -24938,20 +25267,6 @@
           }
         },
         "required": ["_tag"],
-        "additionalProperties": false
-      },
-      "AutomationInvalidDefinitionEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["AutomationInvalidDefinition"]
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "PostalAddressRequiredEncoded": {
@@ -26348,6 +26663,50 @@
           }
         },
         "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "IncomingWebhookDeliveryEncoded": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "httpStatus": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^whd_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "processed",
+              "captured",
+              "skipped",
+              "auth_failed",
+              "invalid_json"
+            ]
+          },
+          "receivedAt": {
+            "type": "string"
+          },
+          "webhookId": {
+            "type": "string",
+            "pattern": "^whk_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          }
+        },
+        "required": [
+          "detail",
+          "httpStatus",
+          "id",
+          "outcome",
+          "receivedAt",
+          "webhookId"
+        ],
         "additionalProperties": false
       },
       "IncomingWebhookSampleEncoded": {

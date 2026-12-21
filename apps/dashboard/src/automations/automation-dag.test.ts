@@ -15,12 +15,15 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  canMoveStepDown,
+  canMoveStepUp,
   createDefaultStep,
   deleteStepFromDefinition,
   earlierSendStepsFor,
   getExitInsertionImpact,
   getStepDeletionImpact,
   insertStepAtSlot,
+  moveStepInDefinition,
   sendStepHasCustomContent,
   validateDraftDefinition,
 } from "./automation-dag.ts";
@@ -541,5 +544,88 @@ describe("automation DAG helpers", () => {
     expect(entryFull.prunedCount).toBe(4);
     expect(entryEmpty.prunedCount).toBe(0);
     expect(tailYes.prunedCount).toBe(0);
+  });
+});
+
+describe("Reordering steps in an automation definition", () => {
+  it("swaps adjacent linear steps up and down cleanly without losing links", () => {
+    const a = StepIdSchema.make("a");
+    const b = StepIdSchema.make("b");
+    const c = StepIdSchema.make("c");
+
+    const def: AutomationDefinition = {
+      entryStepId: a,
+      steps: [
+        { id: a, kind: "add_tag", nextStepId: b, tagId: TAG_ID },
+        { id: b, kind: "remove_tag", nextStepId: c, tagId: TAG_ID },
+        { id: c, kind: "exit" },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    const movedDown = moveStepInDefinition(def, a, "down");
+
+    expect([
+      canMoveStepUp(def, a),
+      canMoveStepDown(def, a),
+      canMoveStepUp(def, b),
+      canMoveStepDown(def, b),
+      canMoveStepUp(def, c),
+    ]).toStrictEqual([false, true, true, false, false]);
+
+    expect(movedDown.entryStepId).toBe(b);
+    expect(
+      movedDown.steps.map((step) => ({
+        id: step.id,
+        next:
+          step.kind === "exit" || step.kind === "branch"
+            ? null
+            : step.nextStepId,
+      }))
+    ).toStrictEqual([
+      { id: a, next: c },
+      { id: b, next: a },
+      { id: c, next: null },
+    ]);
+
+    const movedBackUp = moveStepInDefinition(movedDown, a, "up");
+    expect(movedBackUp.entryStepId).toBe(a);
+    expect(movedBackUp.steps.find((step) => step.id === a)).toMatchObject({
+      nextStepId: b,
+    });
+  });
+
+  it("refuses to move branch steps or cross branch boundaries", () => {
+    const br = StepIdSchema.make("br");
+    const y1 = StepIdSchema.make("y1");
+    const y2 = StepIdSchema.make("y2");
+
+    const def: AutomationDefinition = {
+      entryStepId: br,
+      steps: [
+        {
+          condition: { kind: "has_tag", tagId: TAG_ID },
+          id: br,
+          kind: "branch",
+          noStepId: null,
+          yesStepId: y1,
+        },
+        { id: y1, kind: "add_tag", nextStepId: y2, tagId: TAG_ID },
+        { id: y2, kind: "remove_tag", nextStepId: null, tagId: TAG_ID },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    expect(canMoveStepDown(def, br)).toBeFalsy();
+    expect(canMoveStepUp(def, y1)).toBeFalsy();
+    expect(canMoveStepDown(def, y1)).toBeTruthy();
+    expect(canMoveStepUp(def, y2)).toBeTruthy();
+
+    const swapped = moveStepInDefinition(def, y2, "up");
+    const branchNode = swapped.steps.find((step) => step.id === br);
+
+    expect(branchNode?.kind === "branch" ? branchNode.yesStepId : null).toBe(
+      y2
+    );
   });
 });

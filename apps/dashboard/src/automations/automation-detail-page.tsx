@@ -54,6 +54,7 @@ import {
   getStepDeletionImpact,
   hasUnpublishedVersionChanges,
   insertStepAtSlot,
+  moveStepInDefinition,
   STEP_KIND_LABELS,
   updateStepInDefinition,
   validateDraftDefinition,
@@ -397,6 +398,40 @@ const RenameDialog = ({
   );
 };
 
+const DraftChangesBar = ({
+  discarding,
+  nextVersionNumber,
+  onDiscardDraft,
+  publishedVersionNumber,
+}: {
+  readonly discarding: boolean;
+  readonly nextVersionNumber: number;
+  readonly onDiscardDraft: () => void;
+  readonly publishedVersionNumber: number;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm sm:px-6">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <span className="inline-flex h-6 items-center rounded border border-dashed border-(--mq-logo-slot) bg-kumo-base px-2 text-xs font-medium text-kumo-strong">
+        Draft changes
+      </span>
+      <p className="text-kumo-subtle">
+        Active contacts finish on v{publishedVersionNumber}. Publishing starts
+        new contacts on v{nextVersionNumber}.
+      </p>
+    </div>
+    <BusyButton
+      busy={discarding}
+      busyLabel="Discarding…"
+      onClick={onDiscardDraft}
+      size="sm"
+      type="button"
+      variant="secondary"
+    >
+      Discard draft
+    </BusyButton>
+  </div>
+);
+
 const DetailSubbar = ({
   activeTab,
   discarding,
@@ -424,59 +459,82 @@ const DetailSubbar = ({
   readonly stepsCount: number;
   readonly validationIssues: readonly DraftValidationIssue[];
 }) => {
+  const showDraftBar =
+    activeTab === "flow" &&
+    status !== "archived" &&
+    hasPublishedVersion &&
+    hasUnpublishedChanges &&
+    publishedVersionNumber !== undefined;
+
+  const draftBar =
+    showDraftBar && publishedVersionNumber !== undefined ? (
+      <DraftChangesBar
+        discarding={discarding}
+        nextVersionNumber={nextVersionNumber}
+        onDiscardDraft={onDiscardDraft}
+        publishedVersionNumber={publishedVersionNumber}
+      />
+    ) : null;
+
   if (validationIssues.length > 0 || serverError !== null) {
     const issueCount = validationIssues.length + (serverError === null ? 0 : 1);
 
     return (
-      <div
-        className="border-b border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-sm text-(--mq-danger-text) sm:px-6"
-        role="alert"
-      >
-        <div className="flex items-start gap-2.5">
-          <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">
-              {issueCount === 1
-                ? "Fix 1 issue before continuing"
-                : `Fix ${issueCount} issues before publishing v${nextVersionNumber}`}
-            </p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-relaxed">
-              {serverError === null ? null : (
-                <li>
-                  {serverError.message}{" "}
-                  {serverError.linkHref === undefined ? null : (
-                    <Link
-                      className="font-medium underline underline-offset-2"
-                      to={serverError.linkHref}
-                    >
-                      {serverError.linkLabel}
-                    </Link>
-                  )}
-                </li>
-              )}
-              {validationIssues.map((issue) => (
-                <li key={`${issue.stepId ?? "global"}:${issue.message}`}>
-                  {issue.stepId === undefined ? (
-                    issue.message
-                  ) : (
-                    <button
-                      className="cursor-pointer text-left underline underline-offset-2"
-                      onClick={() => {
-                        if (issue.stepId !== undefined) {
-                          onSelectStep(issue.stepId);
-                        }
-                      }}
-                      type="button"
-                    >
-                      {issue.message}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+      <>
+        <div
+          className="border-b border-(--mq-danger-border) bg-(--mq-danger-bg) px-4 py-3 text-sm text-(--mq-danger-text) sm:px-6"
+          role="alert"
+        >
+          <div className="flex items-start gap-2.5">
+            <WarningIcon
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">
+                {issueCount === 1
+                  ? "Fix 1 issue before continuing"
+                  : `Fix ${issueCount} issues before publishing v${nextVersionNumber}`}
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-relaxed">
+                {serverError === null ? null : (
+                  <li>
+                    {serverError.message}{" "}
+                    {serverError.linkHref === undefined ? null : (
+                      <Link
+                        className="font-medium underline underline-offset-2"
+                        to={serverError.linkHref}
+                      >
+                        {serverError.linkLabel}
+                      </Link>
+                    )}
+                  </li>
+                )}
+                {validationIssues.map((issue) => (
+                  <li key={`${issue.stepId ?? "global"}:${issue.message}`}>
+                    {issue.stepId === undefined ? (
+                      issue.message
+                    ) : (
+                      <button
+                        className="cursor-pointer text-left underline underline-offset-2"
+                        onClick={() => {
+                          if (issue.stepId !== undefined) {
+                            onSelectStep(issue.stepId);
+                          }
+                        }}
+                        type="button"
+                      >
+                        {issue.message}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
-      </div>
+        {draftBar}
+      </>
     );
   }
 
@@ -498,13 +556,16 @@ const DetailSubbar = ({
 
   if (status === "paused") {
     return (
-      <output className="flex items-start gap-2 border-b border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-2.5 text-sm text-(--mq-warning-text) sm:px-6">
-        <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <p>
-          New contacts won’t enter, and waiting contacts stay paused until you
-          resume. Any elapsed waits run once resumed.
-        </p>
-      </output>
+      <>
+        <output className="flex items-start gap-2 border-b border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-2.5 text-sm text-(--mq-warning-text) sm:px-6">
+          <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <p>
+            New contacts won’t enter, and waiting contacts stay paused until you
+            resume. Any elapsed waits run once resumed.
+          </p>
+        </output>
+        {draftBar}
+      </>
     );
   }
 
@@ -516,37 +577,7 @@ const DetailSubbar = ({
     );
   }
 
-  if (
-    hasPublishedVersion &&
-    hasUnpublishedChanges &&
-    publishedVersionNumber !== undefined
-  ) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm sm:px-6">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex h-6 items-center rounded border border-dashed border-(--mq-logo-slot) bg-kumo-base px-2 text-xs font-medium text-kumo-strong">
-            Draft changes
-          </span>
-          <p className="text-kumo-subtle">
-            Active contacts finish on v{publishedVersionNumber}. Publishing
-            starts new contacts on v{nextVersionNumber}.
-          </p>
-        </div>
-        <BusyButton
-          busy={discarding}
-          busyLabel="Discarding…"
-          onClick={onDiscardDraft}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          Discard draft
-        </BusyButton>
-      </div>
-    );
-  }
-
-  return null;
+  return draftBar;
 };
 
 const DetailHeaderActions = ({
@@ -837,6 +868,8 @@ const StepDestructiveDialogs = ({
     </>
   );
 };
+
+const isAnyDialogOpen = (...states: readonly boolean[]) => states.some(Boolean);
 
 const AutomationDetailWorkspace = ({
   automation,
@@ -1491,6 +1524,26 @@ const AutomationDetailWorkspace = ({
     );
   };
 
+  const handleMoveStep = (stepId: StepId, direction: "down" | "up") => {
+    const nextDefinition = moveStepInDefinition(
+      draftDefinition,
+      stepId,
+      direction
+    );
+
+    if (nextDefinition !== draftDefinition) {
+      applyDraftChange(nextDefinition);
+    }
+  };
+
+  const anyModalOpen = isAnyDialogOpen(
+    renameDialog.open,
+    archiveDialog.open,
+    deleteDialog.open,
+    deleteStepDialog.open,
+    insertExitDialog.open
+  );
+
   const runsTotal = runsSummaryQuery.data?.total;
 
   return (
@@ -1602,15 +1655,17 @@ const AutomationDetailWorkspace = ({
               nodeTriggerRef.current = triggerEl;
               setSelectedTarget(target);
             }}
+            publishedEntryStepId={publishedVersion?.entryStepId ?? null}
+            publishedVersionNumber={publishedVersion?.versionNumber}
             readOnly={readOnly}
             selectedTarget={selectedTarget}
             status={automation.status}
             stepCounts={stepCountsQuery.data ?? []}
-            totalRuns={runsTotal}
           />
 
           {selectedTarget === null ? null : (
             <StepInspector
+              automationId={automation.id}
               definition={draftDefinition}
               lookup={lookup}
               onClose={() => {
@@ -1618,19 +1673,14 @@ const AutomationDetailWorkspace = ({
                 setSelectedTarget(null);
               }}
               onDeleteStep={handleDeleteStep}
+              onMoveStep={handleMoveStep}
               onUpdateStep={handleUpdateStep}
               onUpdateTrigger={handleUpdateTrigger}
               onValidationErrorChange={setInspectorError}
               organization={organization}
               readOnly={readOnly}
               returnFocusRef={nodeTriggerRef}
-              suppressEscape={
-                renameDialog.open ||
-                archiveDialog.open ||
-                deleteDialog.open ||
-                deleteStepDialog.open ||
-                insertExitDialog.open
-              }
+              suppressEscape={anyModalOpen}
               target={selectedTarget}
             />
           )}

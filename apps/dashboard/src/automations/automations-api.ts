@@ -5,6 +5,7 @@ import type {
   AutomationRunId,
   AutomationRunStatus,
   AutomationSummary,
+  AutomationTestSendRequest,
   AutomationVersionId,
   OrganizationId,
 } from "@repo/domain";
@@ -454,4 +455,19 @@ export const useAutomationRunSteps = (
       runId === undefined
         ? [...automationsKey(organizationId), "run-steps", automationId, "none"]
         : runStepsKey(organizationId, automationId, runId),
+  });
+
+/** Sends a test copy of one Automation `send` step (with optional unsaved overrides). */
+export const useTestSendAutomationStep = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) =>
+  useMutation({
+    mutationFn: (payload: typeof AutomationTestSendRequest.Type) =>
+      callApi((client) =>
+        client.automations.testSend({
+          params: { automationId, organizationId },
+          payload,
+        })
+      ),
   });

@@ -708,5 +708,109 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.isNotNull(limited.response.headers.get("retry-after"));
         })
     );
+
+    test.effect(
+      "records ring-buffered delivery outcomes (max 20) and skips updating lastReceivedAt on skipped deliveries",
+      () =>
+        Effect.gen(function* verifyDeliveryDiagnostics() {
+          const owner = yield* signedInClient;
+
+          const org = yield* owner.organizations.create({
+            payload: { name: "Diagnostics Org" },
+          });
+
+          const params = { organizationId: org.id };
+          const secret = "test_secret_00";
+
+          const hook = yield* owner.incomingWebhooks.create({
+            params,
+            payload: {
+              authMode: "shared-secret",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+              },
+              name: "Diagnostics Hook",
+              secret: Redacted.make(secret),
+            },
+          });
+
+          const skippedRes = yield* postWebhook(
+            hook.endpointUrl,
+            JSON.stringify({ email: "not-an-email" }),
+            { "X-Mailquilt-Secret": secret }
+          );
+
+          assert.strictEqual(skippedRes.response.status, 200);
+          assert.strictEqual(skippedRes.json.status, "skipped");
+
+          const afterSkip = yield* owner.incomingWebhooks.get({
+            params: { ...params, webhookId: hook.id },
+          });
+
+          assert.isNull(afterSkip.lastReceivedAt);
+
+          const authFailRes = yield* postWebhook(
+            hook.endpointUrl,
+            JSON.stringify({ email: "ok@example.com" }),
+            { "X-Mailquilt-Secret": "wrong-secret" }
+          );
+
+          assert.strictEqual(authFailRes.response.status, 401);
+
+          const badJsonRes = yield* postWebhook(
+            hook.endpointUrl,
+            "{not-valid-json",
+            { "X-Mailquilt-Secret": secret }
+          );
+
+          assert.strictEqual(badJsonRes.response.status, 400);
+
+          const validRes = yield* postWebhook(
+            hook.endpointUrl,
+            JSON.stringify({ email: uniqueEmail() }),
+            { "X-Mailquilt-Secret": secret }
+          );
+
+          assert.strictEqual(validRes.response.status, 200);
+          assert.strictEqual(validRes.json.status, "processed");
+
+          const afterProcessed = yield* owner.incomingWebhooks.get({
+            params: { ...params, webhookId: hook.id },
+          });
+
+          assert.isNotNull(afterProcessed.lastReceivedAt);
+
+          const deliveries = yield* owner.incomingWebhooks.listDeliveries({
+            params: { ...params, webhookId: hook.id },
+          });
+
+          assert.deepStrictEqual(
+            deliveries.map((entry) => entry.outcome),
+            ["processed", "invalid_json", "auth_failed", "skipped"]
+          );
+          assert.deepStrictEqual(
+            deliveries.map((entry) => entry.httpStatus),
+            [200, 400, 401, 200]
+          );
+
+          for (let index = 0; index < 20; index += 1) {
+            yield* postWebhook(
+              hook.endpointUrl,
+              JSON.stringify({ email: "still-not-valid" }),
+              { "X-Mailquilt-Secret": secret }
+            );
+          }
+
+          const capped = yield* owner.incomingWebhooks.listDeliveries({
+            params: { ...params, webhookId: hook.id },
+          });
+
+          assert.strictEqual(capped.length, 20);
+          assert.isTrue(capped.every((entry) => entry.outcome === "skipped"));
+        })
+    );
   }
 );

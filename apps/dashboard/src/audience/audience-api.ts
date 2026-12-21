@@ -12,6 +12,7 @@ import type {
   ContactImportSkippedRow,
   ContactImportSourcePlatform,
   ContactPage,
+  EventId,
   List,
   ListId,
   OrganizationId,
@@ -49,6 +50,11 @@ const contactConsentEventsKey = (
   organizationId: OrganizationId,
   contactId: ContactId
 ) => [...contactKey(organizationId, contactId), "consent-events"] as const;
+
+const contactEventsKey = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) => [...contactKey(organizationId, contactId), "events"] as const;
 
 const contactFieldsKey = (organizationId: OrganizationId) =>
   [...audienceKey(organizationId), "contact-fields"] as const;
@@ -230,6 +236,46 @@ export const useContactConsentEvents = (
         signal
       ),
     queryKey: contactConsentEventsKey(organizationId, contactId),
+  });
+
+/**
+ * Cursor-paged custom Events (`evt_…`) recorded for one Contact via the Events
+ * API or Incoming Webhooks, newest first.
+ */
+export const useContactEvents = (
+  organizationId: OrganizationId,
+  contactId: ContactId,
+  query: {
+    readonly after?: EventId;
+    readonly before?: EventId;
+  },
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.events
+            .listForContact({
+              params: { contactId, organizationId },
+              query,
+            })
+            .pipe(
+              Effect.catchTag("ContactNotFound", () =>
+                Effect.succeed({
+                  events: [],
+                  next: null,
+                  previous: null,
+                  start: 0,
+                  total: 0,
+                })
+              )
+            ),
+        signal
+      ),
+    queryKey: [...contactEventsKey(organizationId, contactId), query],
   });
 
 /** Every List in the Organization, oldest first, with its counts. */
