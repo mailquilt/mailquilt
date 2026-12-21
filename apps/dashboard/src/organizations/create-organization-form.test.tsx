@@ -125,4 +125,55 @@ describe("create organization form", () => {
       screen.findByText("Too many requests. Wait 15 seconds and try again.")
     ).resolves.toBeDefined();
   });
+
+  it("shows an actionable billing error and link when OrganizationLimitReached is returned", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("Second Org");
+
+    await expect(
+      screen.findByText(
+        "Your Pro plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(/Check your connection, then try again/u)
+    ).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
+
+  it("shows an actionable billing error and link when BillingAccountReadOnly is returned", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json({ _tag: "BillingAccountReadOnly" }, { status: 403 })
+      )
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("Second Org");
+
+    await expect(
+      screen.findByText(
+        "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText(/Check your connection, then try again/u)
+    ).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
+    ).toBe("/settings?tab=billing");
+  });
 });

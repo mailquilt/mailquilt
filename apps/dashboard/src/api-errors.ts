@@ -1,12 +1,21 @@
 import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
+import type { Plan } from "@repo/domain";
 import { Predicate } from "effect";
 
 const SECONDS_PER_MINUTE = 60;
+
+const PLAN_LABELS: Record<Plan, string> = {
+  agency: "Agency",
+  pro: "Pro",
+  scale: "Scale",
+};
 
 const COMMON_API_ERROR_TAGS = [
   "RecentSignInRequired",
   "OrganizationSuspended",
   "TrackingDomainRequired",
+  "BillingAccountReadOnly",
+  "OrganizationLimitReached",
   "InsufficientRole",
   "RateLimited",
   "SignInRequired",
@@ -55,12 +64,39 @@ export const rateLimitedMessage = (error: Error) => {
   return "Too many requests. Wait a moment and try again.";
 };
 
+const organizationLimitReachedMessage = (error: Error) => {
+  if (
+    Predicate.hasProperty(error, "plan") &&
+    (error.plan === "pro" ||
+      error.plan === "scale" ||
+      error.plan === "agency") &&
+    Predicate.hasProperty(error, "limit") &&
+    Predicate.isNumber(error.limit) &&
+    Number.isInteger(error.limit) &&
+    error.limit > 0
+  ) {
+    const orgNoun = error.limit === 1 ? "organization" : "organizations";
+    const limitLabel = error.limit.toLocaleString("en");
+
+    if (error.plan === "agency") {
+      return `Your Agency plan limit of ${limitLabel} ${orgNoun} has been reached. Go to Settings → Billing to add extra organizations.`;
+    }
+
+    return `Your ${PLAN_LABELS[error.plan]} plan limit of ${limitLabel} ${orgNoun} has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.`;
+  }
+
+  return "You’ve reached your plan’s organization limit. Go to Settings → Billing to upgrade or add extra organizations.";
+};
+
 const DEFAULT_API_ERROR_MESSAGES: Record<
   CommonApiErrorTag,
   ApiErrorHandler<string>
 > = {
+  BillingAccountReadOnly:
+    "This organization is read-only. Go to Settings → Billing to pick or reactivate a plan.",
   InsufficientRole:
     "Only an organization owner or admin can perform this action.",
+  OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),
   OrganizationSuspended:
     "Sending for this organization is suspended. Contact your instance administrator before sending.",
   RateLimited: (error) => rateLimitedMessage(error),
@@ -101,7 +137,8 @@ export const commonApiErrorMessage = (
  * Maps an API or network error to a user-facing message. Checks caller
  * `overrides` by `_tag` first, then falls back to shared copy for common
  * tagged errors (`RecentSignInRequired`, `OrganizationSuspended`,
- * `TrackingDomainRequired`, `InsufficientRole`, `RateLimited`,
+ * `TrackingDomainRequired`, `BillingAccountReadOnly`,
+ * `OrganizationLimitReached`, `InsufficientRole`, `RateLimited`,
  * `SignInRequired`), and finally `fallback` for unexpected or network errors.
  */
 export const matchApiError = (

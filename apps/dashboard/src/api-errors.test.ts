@@ -1,8 +1,10 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  BillingAccountReadOnly,
   DatabaseUnreachable,
   InsufficientRole,
   ListNotFound,
+  OrganizationLimitReached,
   OrganizationSuspended,
   RateLimited,
   RecentSignInRequired,
@@ -116,6 +118,49 @@ describe("api error mapping", () => {
       matchApiError(new SignInRequired({}), { fallback: FALLBACK })
     ).toContain("signed out");
   });
+
+  it("maps BillingAccountReadOnly to actionable Settings → Billing copy without falling back", () => {
+    const readOnly = matchApiError(new BillingAccountReadOnly({}), {
+      fallback: FALLBACK,
+    });
+
+    expect(readOnly).not.toBe(FALLBACK);
+    expect(readOnly).toContain("read-only");
+    expect(readOnly).toContain("Settings → Billing");
+  });
+
+  it.each([
+    {
+      error: new OrganizationLimitReached({ limit: 1, plan: "pro" }),
+      expected:
+        "Your Pro plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.",
+    },
+    {
+      error: new OrganizationLimitReached({ limit: 1, plan: "scale" }),
+      expected:
+        "Your Scale plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.",
+    },
+    {
+      error: new OrganizationLimitReached({ limit: 5, plan: "agency" }),
+      expected:
+        "Your Agency plan limit of 5 organizations has been reached. Go to Settings → Billing to add extra organizations.",
+    },
+    {
+      error: Object.assign(new Error("limit"), {
+        _tag: "OrganizationLimitReached",
+      }),
+      expected:
+        "You’ve reached your plan’s organization limit. Go to Settings → Billing to upgrade or add extra organizations.",
+    },
+  ])(
+    "maps OrganizationLimitReached as $expected without falling back",
+    ({ error, expected }) => {
+      const message = matchApiError(error, { fallback: FALLBACK });
+
+      expect(message).not.toBe(FALLBACK);
+      expect(message).toBe(expected);
+    }
+  );
 
   it.each([
     {
