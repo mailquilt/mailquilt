@@ -1083,4 +1083,202 @@ describe("writing and editing a campaign", () => {
       newSwitchesWhileLoading: null,
     });
   });
+
+  it("lets a member start from a template inside NewCampaignPage, fills empty subject and HTML, switches to Preview, and preserves an existing subject on replacement", async () => {
+    const TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02q";
+    const SECOND_TEMPLATE_ID = "tpl_01h455vb4pex5vsknk084sn02r";
+
+    const firstTemplate = {
+      createdAt: "2026-12-01T09:00:00.000Z",
+      document: null,
+      format: "html",
+      html: "<h1>Spring Roast</h1><p>Fresh harvest.</p>",
+      id: TEMPLATE_ID,
+      mjml: null,
+      name: "Spring Roast Template",
+      subject: "Spring roast is here",
+      text: "Spring Roast\nFresh harvest.",
+      updatedAt: "2026-12-02T09:00:00.000Z",
+    };
+
+    const secondTemplate = {
+      ...firstTemplate,
+      html: "<h1>Summer Roast</h1><p>Cold brew.</p>",
+      id: SECOND_TEMPLATE_ID,
+      name: "Summer Cold Brew",
+      subject: "Summer subject",
+      text: "Summer Roast\nCold brew.",
+    };
+
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates`, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [firstTemplate, secondTemplate].map(
+            ({ document: _d, html: _h, mjml: _m, text: _t, ...summary }) =>
+              summary
+          ),
+          total: 2,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates/:templateId`, ({ params }) =>
+        HttpResponse.json(
+          params.templateId === SECOND_TEMPLATE_ID
+            ? secondTemplate
+            : firstTemplate
+        )
+      )
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    expect(
+      screen.queryByText(/HTML from the editor you design in/u)
+    ).toBeNull();
+
+    const trigger = screen.getByRole("button", { name: "Start from template" });
+
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    expect(
+      within(dialog).queryByText(/replaces your current HTML/u)
+    ).toBeNull();
+
+    fireEvent.change(
+      within(dialog).getByRole("searchbox", { name: "Filter templates" }),
+      { target: { value: "Spring" } }
+    );
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: /Spring Roast Template/u,
+      })
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Start from template" })
+      ).toBeNull()
+    );
+    await expect(
+      notifications().findByText("Template applied")
+    ).resolves.toBeDefined();
+
+    const afterFirstPick = {
+      emailCopyWarningGone:
+        screen.queryByText(/HTML from the editor you design in/u) === null,
+      previewHtml: screen
+        .getByTitle("Preview of the email")
+        .getAttribute("srcdoc"),
+      previewSelected: screen
+        .getByRole("tab", { name: "Preview" })
+        .getAttribute("aria-selected"),
+      subject: screen.getByLabelText<HTMLInputElement>("Subject").value,
+    };
+
+    expect(afterFirstPick).toMatchObject({
+      emailCopyWarningGone: true,
+      previewHtml: expect.stringContaining("Fresh harvest."),
+      previewSelected: "true",
+      subject: "Spring roast is here",
+    });
+
+    type("Subject", "Custom subject line");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start from template" })
+    );
+
+    const secondDialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    const replaceWarningVisible =
+      within(secondDialog).queryByText(/replaces your current HTML/u) !== null;
+
+    fireEvent.click(
+      await within(secondDialog).findByRole("button", {
+        name: /Summer Cold Brew/u,
+      })
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Start from template" })
+      ).toBeNull()
+    );
+    expect({
+      previewHtml: screen
+        .getByTitle("Preview of the email")
+        .getAttribute("srcdoc"),
+      replaceWarningVisible,
+      subject: screen.getByLabelText<HTMLInputElement>("Subject").value,
+    }).toMatchObject({
+      previewHtml: expect.stringContaining("Cold brew."),
+      replaceWarningVisible: true,
+      subject: "Custom subject line",
+    });
+  });
+
+  it("links to /templates/new when no templates exist in the campaign template picker and supports template picker in EditCampaignPage", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get(`${ORGANIZATION}/templates`, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          templates: [],
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start from template" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Start from template",
+    });
+
+    const createLink = await within(dialog).findByRole("link", {
+      name: "Create a template",
+    });
+
+    expect(createLink.getAttribute("href")).toBe("/templates/new");
+  });
 });

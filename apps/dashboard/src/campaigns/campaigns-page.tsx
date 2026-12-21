@@ -13,19 +13,27 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
-import { CopyIcon, DotsThreeIcon, PlusIcon } from "../icons/icons.tsx";
+import {
+  CopyIcon,
+  DotsThreeIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
+import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatSince, formatTime } from "./campaign-dates.ts";
 import { audienceNamesOf, listSummary } from "./campaign-lists.tsx";
@@ -33,6 +41,7 @@ import type { CampaignSearch } from "./campaign-search.ts";
 import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import { CampaignStatusLabel } from "./campaign-status.tsx";
 import { useCampaignPage } from "./campaigns-api.ts";
+import { DeleteDraftDialog } from "./delete-draft-dialog.tsx";
 import { useDuplicateCampaignAction } from "./use-duplicate-campaign.ts";
 
 const DESCRIPTION =
@@ -46,8 +55,13 @@ const NewCampaignButton = () => (
 
 interface CampaignRow {
   readonly campaign: CampaignSummary;
+  readonly canDelete: boolean;
   readonly duplicating: boolean;
   readonly listNames: readonly string[];
+  readonly onDelete: (
+    campaign: CampaignSummary,
+    trigger: HTMLButtonElement | null
+  ) => void;
   readonly onDuplicate: (
     campaignId: CampaignId,
     trigger: HTMLButtonElement | null
@@ -56,7 +70,9 @@ interface CampaignRow {
 
 const CampaignRowActions = ({
   campaign,
+  canDelete,
   duplicating,
+  onDelete,
   onDuplicate,
 }: CampaignRow) => {
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -81,6 +97,18 @@ const CampaignRowActions = ({
           >
             {duplicating ? "Duplicating…" : "Duplicate"}
           </DropdownMenu.Item>
+          {canDelete ? (
+            <>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                icon={TrashIcon}
+                onClick={() => onDelete(campaign, menuButton.current)}
+                variant="danger"
+              >
+                Delete draft
+              </DropdownMenu.Item>
+            </>
+          ) : null}
         </DropdownMenu.Content>
       </DropdownMenu>
     </span>
@@ -330,7 +358,7 @@ const NoCampaigns = ({
   return (
     <EmptyState
       actions={<NewCampaignButton />}
-      description={`Paste the HTML from your email editor, choose a list, and send it through ${connections.length === 1 && only !== undefined ? only.name : "your provider"}.`}
+      description={`Pick a template or paste HTML, choose a list, and send it through ${connections.length === 1 && only !== undefined ? only.name : "your provider"}.`}
       title="No campaigns yet"
     />
   );
@@ -356,6 +384,14 @@ export const CampaignsPage = ({
   const segments = useSegments(organization.id);
   const connections = useProviderConnections(organization.id);
   const duplicating = useDuplicateCampaignAction(organization.id);
+  const deleting = useDialog();
+
+  const [deletingCampaign, setDeletingCampaign] =
+    useState<CampaignSummary | null>(null);
+
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const toasts = useConfirmationToast();
+  const canWrite = hasOrgRole(organization.role, "member");
 
   const loading = [page, lists, segments, connections].some(loadingFirstTime);
 
@@ -434,6 +470,7 @@ export const CampaignsPage = ({
         <CampaignsTable
           rows={shown.campaigns.map((campaign) => ({
             campaign,
+            canDelete: campaign.status === "draft" && canWrite,
             duplicating: duplicating.duplicatingId === campaign.id,
             listNames: audienceNamesOf(
               campaign.listIds,
@@ -441,6 +478,11 @@ export const CampaignsPage = ({
               lists.data,
               segments.data
             ),
+            onDelete: (target, trigger) => {
+              deleteTrigger.current = trigger;
+              setDeletingCampaign(target);
+              deleting.setOpen(true);
+            },
             onDuplicate: duplicating.duplicate,
           }))}
         />
@@ -456,6 +498,22 @@ export const CampaignsPage = ({
       titleDetail={total === 0 ? undefined : formatCount(total)}
     >
       {body()}
+      <DeleteDraftDialog
+        campaign={deletingCampaign}
+        finalFocus={deleteTrigger}
+        key={deleting.key}
+        onDeleted={(deleted) => {
+          deleting.setOpen(false);
+          toasts.add({ title: `Deleted draft “${deleted.subject}”` });
+        }}
+        onExited={() => {
+          deleting.handleExited();
+          setDeletingCampaign(null);
+        }}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
+        organizationId={organization.id}
+      />
     </TablePage>
   );
 };

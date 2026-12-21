@@ -20,7 +20,7 @@ import type {
 } from "@repo/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { DateTime } from "effect";
 import {
   useCallback,
@@ -52,6 +52,7 @@ import {
   PauseIcon,
   PencilSimpleIcon,
   PlayIcon,
+  TrashIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -93,6 +94,7 @@ import {
   useResumeCampaign,
 } from "./campaigns-api.ts";
 import { CancelCampaignDialog, movedOn } from "./cancel-campaign-dialog.tsx";
+import { DeleteDraftDialog } from "./delete-draft-dialog.tsx";
 import { EmailPreview } from "./email-preview.tsx";
 import { failedToCount, TryAgain } from "./list-choice.tsx";
 import { ResumeAutoPausedDialog } from "./resume-auto-paused-dialog.tsx";
@@ -1230,11 +1232,13 @@ const scheduleResetKeyOf = (campaign: Campaign) =>
 const MoreCampaignActions = ({
   busy,
   children,
+  onDelete,
   onDuplicate,
   triggerRef,
 }: {
   readonly busy: boolean;
   readonly children?: React.ReactNode;
+  readonly onDelete?: () => void;
   readonly onDuplicate: () => void;
   readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
@@ -1252,6 +1256,18 @@ const MoreCampaignActions = ({
       <DropdownMenu.Item icon={CopyIcon} onClick={onDuplicate}>
         {busy ? "Duplicating…" : "Duplicate"}
       </DropdownMenu.Item>
+      {onDelete === undefined ? null : (
+        <>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item
+            icon={TrashIcon}
+            onClick={onDelete}
+            variant="danger"
+          >
+            Delete draft
+          </DropdownMenu.Item>
+        </>
+      )}
     </DropdownMenu.Content>
   </DropdownMenu>
 );
@@ -1379,12 +1395,14 @@ const CampaignHeaderActions = ({
   cancelCampaign,
   cancellingSchedule,
   canManage,
+  canWrite,
   duplicating,
   duplicateButton,
   editHref,
   moreActionsButton,
   onCancelSchedule,
   onDuplicate,
+  onOpenDelete,
   onOpenResume,
   onOpenSchedule,
   onOpenSend,
@@ -1405,12 +1423,14 @@ const CampaignHeaderActions = ({
   readonly cancelCampaign: React.ReactNode;
   readonly cancellingSchedule: boolean;
   readonly canManage: boolean;
+  readonly canWrite: boolean;
   readonly duplicating: boolean;
   readonly duplicateButton: React.RefObject<HTMLButtonElement | null>;
   readonly editHref: string;
   readonly moreActionsButton: React.RefObject<HTMLButtonElement | null>;
   readonly onCancelSchedule: () => void;
   readonly onDuplicate: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenDelete: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenResume: () => void;
   readonly onOpenSchedule: () => void;
   readonly onOpenSend: () => void;
@@ -1513,6 +1533,9 @@ const CampaignHeaderActions = ({
         />
         <MoreCampaignActions
           busy={duplicating}
+          onDelete={
+            canWrite ? () => onOpenDelete(moreActionsButton.current) : undefined
+          }
           onDuplicate={() => onDuplicate(moreActionsButton.current)}
           triggerRef={moreActionsButton}
         />
@@ -1534,6 +1557,9 @@ const CampaignHeaderActions = ({
         </Button>
         <MoreCampaignActions
           busy={duplicating}
+          onDelete={
+            canWrite ? () => onOpenDelete(scheduleButton.current) : undefined
+          }
           onDuplicate={() => onDuplicate(scheduleButton.current)}
           triggerRef={scheduleButton}
         >
@@ -1604,8 +1630,10 @@ const CampaignView = ({
   const sending = useDialog();
   const scheduling = useDialog();
   const stopping = useDialog();
+  const deleting = useDialog();
   const resumingGuardrail = useDialog();
   const testing = useDialog();
+  const navigate = useNavigate();
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
@@ -1653,6 +1681,7 @@ const CampaignView = ({
 
   const unsent = isUnsent(campaign);
   const canManage = hasOrgRole(organization.role, "admin");
+  const canWrite = hasOrgRole(organization.role, "member");
   const editHref = `/campaigns/${campaign.id}/edit`;
   const toasts = useConfirmationToast();
 
@@ -1873,12 +1902,17 @@ const CampaignView = ({
       cancelCampaign={cancelCampaign}
       cancellingSchedule={cancelling.isPending}
       canManage={canManage}
+      canWrite={canWrite}
       duplicateButton={duplicateButton}
       duplicating={duplicating.isPending}
       editHref={editHref}
       moreActionsButton={moreActionsButton}
       onCancelSchedule={cancelSchedule}
       onDuplicate={(trigger) => duplicating.duplicate(campaign.id, trigger)}
+      onOpenDelete={(trigger) => {
+        returnFocus.current = trigger;
+        deleting.setOpen(true);
+      }}
       onOpenResume={() => {
         returnFocus.current = resumeButton.current;
         resumingGuardrail.setOpen(true);
@@ -2123,6 +2157,20 @@ const CampaignView = ({
         onOpenChange={testing.handleOpenChange}
         open={testing.open}
         organization={organization}
+      />
+      <DeleteDraftDialog
+        campaign={campaign}
+        finalFocus={returnFocus}
+        key={deleting.key}
+        onDeleted={(deleted) => {
+          deleting.setOpen(false);
+          toasts.add({ title: `Deleted draft “${deleted.subject}”` });
+          void navigate({ to: "/campaigns" });
+        }}
+        onExited={deleting.handleExited}
+        onOpenChange={deleting.handleOpenChange}
+        open={deleting.open}
+        organizationId={organization.id}
       />
     </PageFrame>
   );

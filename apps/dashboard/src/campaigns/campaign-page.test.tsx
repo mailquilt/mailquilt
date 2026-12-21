@@ -1171,4 +1171,114 @@ describe("one campaign's page", () => {
     ).toBeDefined();
     expect(router.state.location.pathname).toBe("/");
   });
+
+  it("shows Delete draft in the More menu for ready and blocked drafts, confirms via AlertDialog, navigates to /campaigns, and toasts", async () => {
+    const releaseDelete = Effect.runSync(Deferred.make<undefined>());
+    let deleteCalls = 0;
+
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT)),
+      http.delete(CAMPAIGN, async () => {
+        deleteCalls += 1;
+        await Effect.runPromise(Deferred.await(releaseDelete));
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    const router = renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "Delete draft",
+    });
+
+    fireEvent.click(confirmButton);
+    await expect.poll(() => deleteCalls).toBe(1);
+    fireEvent.click(confirmButton);
+    expect(deleteCalls).toBe(1);
+
+    Effect.runSync(Deferred.succeed(releaseDelete, undefined));
+
+    await expect.poll(() => router.state.location.pathname).toBe("/campaigns");
+
+    const notifications = within(
+      screen.getByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText(`Deleted draft “${DRAFT.subject}”`)
+    ).resolves.toBeDefined();
+
+    cleanup();
+    server.use(
+      ...ready({ recipients: 0 }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    await expect(
+      screen.findByRole("menuitem", { name: "Delete draft" })
+    ).resolves.toBeDefined();
+  });
+
+  it.each([
+    {
+      fixture: {
+        ...DRAFT,
+        schedule: {
+          at: "2099-12-01T14:00:00.000Z",
+          missed: null,
+          timeZone: "America/New_York",
+        },
+        status: "scheduled",
+      },
+      label: "scheduled",
+    },
+    { fixture: SENDING, label: "sending" },
+    { fixture: { ...SENDING, status: "paused" }, label: "paused" },
+  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+    );
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More campaign actions" })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
+  });
+
+  it.each([
+    { fixture: { ...SENDING, status: "cancelled" }, label: "cancelled" },
+    { fixture: SENT, label: "sent" },
+  ])("hides Delete draft for a $label campaign", async ({ fixture }) => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () => HttpResponse.json(fixture))
+    );
+    renderPage();
+
+    await screen.findByRole("button", { name: "Duplicate" });
+    expect(screen.queryByRole("button", { name: "Delete draft" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More campaign actions" })
+    ).toBeNull();
+  });
 });

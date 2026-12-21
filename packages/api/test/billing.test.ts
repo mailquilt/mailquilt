@@ -17,6 +17,7 @@ import {
 import {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
   billingReadOnlyReminderEmailSubject,
+  CampaignIdSchema,
   ContactEmail,
   DomainName,
   imageStorageKey,
@@ -681,6 +682,22 @@ layer(
 
         assert.strictEqual(
           blockedCampaignCreate._tag,
+          "BillingAccountReadOnly"
+        );
+
+        const blockedCampaignDelete = yield* owner.campaigns
+          .delete({
+            params: {
+              ...params,
+              campaignId: CampaignIdSchema.make(
+                "cmp_01h455vb4pex5vsknk084sn02q"
+              ),
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          blockedCampaignDelete._tag,
           "BillingAccountReadOnly"
         );
 

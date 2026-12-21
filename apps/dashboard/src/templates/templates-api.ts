@@ -42,11 +42,13 @@ export const useTemplatePage = (
   organizationId: OrganizationId,
   search: TemplateSearch,
   options?: {
+    readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
 ) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(

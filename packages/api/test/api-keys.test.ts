@@ -97,6 +97,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["automations:write"],
   },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    scopes: ["campaigns:write"],
+  },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
     access: "api-key",
     scopes: ["campaigns:write"],

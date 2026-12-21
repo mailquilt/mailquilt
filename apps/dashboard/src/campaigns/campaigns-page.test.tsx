@@ -9,7 +9,13 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -106,7 +112,7 @@ describe("campaigns page", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "Paste the HTML from your email editor, choose a list, and send it through Postmark."
+        "Pick a template or paste HTML, choose a list, and send it through Postmark."
       )
     ).toBeDefined();
     expect(
@@ -500,5 +506,95 @@ describe("campaigns page", () => {
       notifications.findByText("Couldn’t duplicate campaign")
     ).resolves.toBeDefined();
     expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("shows Delete draft only on draft row menus, confirms via AlertDialog, and deletes in-place with a toast", async () => {
+    let deletedIds: string[] = [];
+    let campaignsList = [DRAFT, NOVEMBER];
+
+    server.use(
+      ...ready({ lists: [ROAST, OFFERS] }),
+      http.get(CAMPAIGNS, () => HttpResponse.json(page(campaignsList))),
+      http.delete(`${CAMPAIGNS}/:campaignId`, ({ params }) => {
+        const id = String(params.campaignId);
+        deletedIds = [...deletedIds, id];
+        campaignsList = campaignsList.filter((item) => item.id !== id);
+
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `More for ${NOVEMBER.subject}`,
+      })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Delete draft" })).toBeNull();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+
+    const draftMenuTrigger = screen.getByRole("button", {
+      name: `More for ${DRAFT.subject}`,
+    });
+
+    fireEvent.click(draftMenuTrigger);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" })
+    );
+
+    await waitFor(() => expect(deletedIds).toStrictEqual([DRAFT.id]));
+    await expect(
+      screen.findByText(`Deleted draft “${DRAFT.subject}”`)
+    ).resolves.toBeDefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /December roast/u })).toBeNull()
+    );
+    expect(screen.getByRole("row", { name: /November roast/u })).toBeDefined();
+  });
+
+  it("keeps the Delete draft dialog open with an error banner when deletion fails", async () => {
+    server.use(
+      ...ready(),
+      withCampaigns(page([DRAFT])),
+      http.delete(`${CAMPAIGNS}/:campaignId`, () =>
+        HttpResponse.json({ _tag: "CampaignNotDraft" }, { status: 409 })
+      )
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: `More for ${DRAFT.subject}` })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete draft" })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: `Delete “${DRAFT.subject}”?`,
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" })
+    );
+
+    await expect(within(dialog).findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This campaign was scheduled or has started sending, so it can’t be deleted now."
+    );
+    expect(screen.getByRole("alertdialog")).toBeDefined();
   });
 });

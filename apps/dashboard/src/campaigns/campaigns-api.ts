@@ -317,6 +317,31 @@ export const useDuplicateCampaign = (organizationId: OrganizationId) => {
   });
 };
 
+/** Deletes a draft Campaign and clears it from cached lists and overview. */
+export const useDeleteCampaign = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (campaignId: CampaignId) =>
+      callApi((client) =>
+        client.campaigns.delete({
+          params: { campaignId, organizationId },
+        })
+      ),
+    onSuccess: (_data, campaignId) => {
+      queryClient.removeQueries({
+        queryKey: campaignKey(organizationId, campaignId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: pagesKey(organizationId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: overviewKey(organizationId),
+      });
+    },
+  });
+};
+
 /** Sends a draft now. The API answers with it sending. */
 export const useSendCampaign = (
   organizationId: OrganizationId,

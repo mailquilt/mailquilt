@@ -961,6 +961,26 @@ export const CampaignsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
+      delete: (id) =>
+        Effect.gen(function* deleteDraft() {
+          const organization = yield* currentOrganizationId;
+
+          const [deleted] = yield* db
+            .delete(campaigns)
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(campaigns.status, "draft")
+              )
+            )
+            .returning({ id: campaigns.id })
+            .pipe(Effect.orDie);
+
+          if (deleted === undefined) {
+            return yield* notDraftOrMissing(organization, id);
+          }
+        }),
+
       duplicate: (id) =>
         Effect.gen(function* duplicateCampaign() {
           const organization = yield* currentOrganizationId;

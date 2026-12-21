@@ -158,6 +158,15 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["automations:write"],
   },
+  "DELETE /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.delete({
+        params: { campaignId, organizationId },
+      }),
+    destructive: true,
+    scopes: ["campaigns:write"],
+  },
   "DELETE /api/organizations/:organizationId/campaigns/:campaignId/schedule": {
     access: "api-key",
     call: (client, { campaignId, organizationId }) =>
