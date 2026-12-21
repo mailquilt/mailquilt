@@ -50,7 +50,7 @@ Then start it:
 docker compose up -d
 ```
 
-Open `APP_URL` and follow the first-run setup. The header of [compose.yaml](compose.yaml) explains every setting, including the optional ones.
+Open `APP_URL` and follow the first-run setup. The header of [compose.yaml](compose.yaml) explains the self-hosting settings, [compose.hosted.yaml](compose.hosted.yaml) layers hosted and operator settings, and the [Configuration Reference](https://mailquilt.com/docs/self-hosting/configuration) documents every variable including advanced overrides.
 
 ### Deploy with Coolify
 

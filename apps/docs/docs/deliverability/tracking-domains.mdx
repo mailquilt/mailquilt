@@ -71,7 +71,7 @@ Every response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`
 
 ### Environment variables
 
-Set these in `.env` on your Mailquilt server:
+`PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, and `TLS_ALLOW_SECRET` are pre-wired in `compose.hosted.yaml` (`docker compose -f compose.yaml -f compose.hosted.yaml up -d`). On self-hosted installs using `compose.yaml` or `compose.coolify.yaml`, add them under `environment:` in a `compose.override.yaml` (or Coolify's compose editor) as well as `.env`:
 
 ```bash
 # Public origin for the dashboard & API

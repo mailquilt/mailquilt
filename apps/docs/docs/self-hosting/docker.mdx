@@ -149,7 +149,7 @@ Every release publishes two interchangeable multi-arch (`linux/amd64`, `linux/ar
 
 Account emails—verification links, magic links, password resets, security alerts, and Organization invitations—are sent through the **System Mailer**, which is separate from every Organization's Provider Connections.
 
-After signing in as the Instance admin, open **Instance settings → Account emails** to configure an SMTP server or Amazon SES account, or pass `SYSTEM_MAILER_*` variables in `.env` (see [Configuration Reference](/self-hosting/configuration#system-mailer)).
+After signing in as the Instance admin, open **Instance settings → Account emails** to configure an SMTP server or Amazon SES account. To lock the System Mailer from the environment instead, pass `SYSTEM_MAILER_*` in `.env` and add those keys under `services.app.environment:` in a `compose.override.yaml` (they are omitted from the default `compose.yaml`; see [Configuration Reference](/self-hosting/configuration#system-mailer)).
 
 ## Optional: S3-compatible image uploads
 

@@ -24,70 +24,26 @@
 #   BLOCK_PRIVATE_NETWORKS  true blocks SMTP connections to private networks and loopback
 #   DNS_SERVERS             comma-separated DNS resolvers for Sending Domain checks
 #   EVENT_RETENTION_MONTHS  months of raw delivery events to keep (1-1200 or forever; 13 by default)
-#   OTEL_EXPORTER_OTLP_ENDPOINT
-#                           optional OTLP/HTTP collector base URL for traces and logs
-#   OTEL_EXPORTER_OTLP_HEADERS
-#                           optional comma-separated key=value headers for the OTLP collector
-#   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default)
-#   OTEL_SDK_DISABLED       true disables OTLP trace and log export even when
-#                           OTEL_EXPORTER_OTLP_ENDPOINT is set
 #   DISABLE_UPDATE_CHECK    true turns off the GitHub release update check
 #   DISABLE_TELEMETRY       true turns off anonymous server-side usage telemetry
 #                           (also honors DO_NOT_TRACK=1; see docs/telemetry.md)
-#   POSTHOG_API_KEY         optional PostHog write-only project API key
-#                           (required on MAILQUILT_HOSTED=true to isolate hosted
-#                           analytics; overrides the default self-hosted key)
-#   POSTHOG_HOST            optional https:// PostHog ingestion base URL
-#                           (https://us.i.posthog.com by default)
 #   S3_ENDPOINT, S3_BUCKET, S3_REGION (us-east-1 by default),
 #   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY:
 #                           S3-compatible object storage for uploaded images
 #                           (AWS S3, Cloudflare R2, MinIO). Set all required
 #                           ones or none.
-#   SYSTEM_MAILER_*         optional SMTP or Amazon SES
-#                           settings for account emails (otherwise configure
-#                           on the instance settings page after setup)
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET:
 #                           optional Google OAuth credentials (set both or neither)
 #   GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET:
 #                           optional GitHub OAuth credentials (set both or neither)
 #   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY:
 #                           optional Cloudflare Turnstile CAPTCHA keys (set both
-#                           or neither; required when MAILQUILT_HOSTED=true)
-#   PUBLIC_PAGES_URL        separate http(s) origin for public pages and
-#                           uploaded images. Required and must use a distinct
-#                           hostname from APP_URL when MAILQUILT_HOSTED=true
-#                           (the server fails on startup otherwise); optional
-#                           when self-hosted (falls back to APP_URL).
-#   TRACKING_CNAME_TARGET   optional hostname customers point their custom
-#                           Tracking Domain CNAME records to (defaults to the
-#                           PUBLIC_PAGES_URL hostname, or APP_URL when unset)
-#   TLS_ALLOW_SECRET        optional shared Bearer secret enabling
-#                           GET /api/internal/tls-allow for reverse-proxy
-#                           on-demand TLS checks (disabled when unset)
-#   ABUSE_EMAIL             optional contact email shown on the public /abuse page
-#   MAILQUILT_HOSTED        true enables multi-tenant hosted mode (requires
-#                           Turnstile and PUBLIC_PAGES_URL set to a distinct
-#                           hostname from APP_URL, defaults new Lists to double
-#                           opt-in, and always blocks private networks; off by
-#                           default)
-#   SES_CFN_ROLE_TEMPLATE_URL, SES_CFN_USER_TEMPLATE_URL:
-#                           optional HTTPS URLs overriding Mailquilt's default
-#                           versioned AWS CloudFormation templates for 1-click
-#                           Amazon SES setup
-#   HOSTED_AWS_ACCOUNT_ID, HOSTED_AWS_ACCESS_KEY_ID, HOSTED_AWS_SECRET_ACCESS_KEY:
-#                           optional AWS credentials for hosted cross-account
-#                           IAM Role (sts:AssumeRole) SES setup (set all three
-#                           or none)
-#   CREEM_API_KEY, CREEM_WEBHOOK_SECRET, CREEM_PRODUCT_PRO_MONTHLY,
-#   CREEM_PRODUCT_PRO_ANNUAL, CREEM_PRODUCT_SCALE_MONTHLY,
-#   CREEM_PRODUCT_SCALE_ANNUAL, CREEM_PRODUCT_AGENCY_MONTHLY,
-#   CREEM_PRODUCT_AGENCY_ANNUAL (and optional paired add-ons
-#   CREEM_PRODUCT_EXTRA_ORG_MONTHLY/ANNUAL,
-#   CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY/ANNUAL):
-#                           optional Creem Merchant of Record credentials and
-#                           product IDs for MAILQUILT_HOSTED=true billing (set
-#                           all required CREEM_* variables or none)
+#                           or neither; required with compose.hosted.yaml)
+#
+# For multi-tenant hosted deploys, see compose.hosted.yaml.
+# For advanced overrides (SYSTEM_MAILER_*, OTEL_*, PUBLIC_PAGES_URL,
+# SES_CFN_USER_TEMPLATE_URL), add them to `environment:` in Coolify's compose
+# editor. See https://mailquilt.com/docs/self-hosting/configuration
 
 services:
   mailquilt:
@@ -103,58 +59,19 @@ services:
       - BLOCK_PRIVATE_NETWORKS=${BLOCK_PRIVATE_NETWORKS:-}
       - DNS_SERVERS=${DNS_SERVERS:-}
       - EVENT_RETENTION_MONTHS=${EVENT_RETENTION_MONTHS:-}
-      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      - OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS:-}
-      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-}
-      - OTEL_SDK_DISABLED=${OTEL_SDK_DISABLED:-}
       - DISABLE_UPDATE_CHECK=${DISABLE_UPDATE_CHECK:-}
       - DISABLE_TELEMETRY=${DISABLE_TELEMETRY:-}
-      - POSTHOG_API_KEY=${POSTHOG_API_KEY:-}
-      - POSTHOG_HOST=${POSTHOG_HOST:-}
       - S3_ENDPOINT=${S3_ENDPOINT:-}
       - S3_BUCKET=${S3_BUCKET:-}
       - S3_REGION=${S3_REGION:-}
       - S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID:-}
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-}
-      - SYSTEM_MAILER_PROVIDER=${SYSTEM_MAILER_PROVIDER:-}
-      - SYSTEM_MAILER_SMTP_HOST=${SYSTEM_MAILER_SMTP_HOST:-}
-      - SYSTEM_MAILER_SMTP_PORT=${SYSTEM_MAILER_SMTP_PORT:-}
-      - SYSTEM_MAILER_SMTP_SECURITY=${SYSTEM_MAILER_SMTP_SECURITY:-}
-      - SYSTEM_MAILER_FROM_EMAIL=${SYSTEM_MAILER_FROM_EMAIL:-}
-      - SYSTEM_MAILER_FROM_NAME=${SYSTEM_MAILER_FROM_NAME:-}
-      - SYSTEM_MAILER_SMTP_USERNAME=${SYSTEM_MAILER_SMTP_USERNAME:-}
-      - SYSTEM_MAILER_SMTP_PASSWORD=${SYSTEM_MAILER_SMTP_PASSWORD:-}
-      - SYSTEM_MAILER_SES_REGION=${SYSTEM_MAILER_SES_REGION:-}
-      - SYSTEM_MAILER_SES_ACCESS_KEY_ID=${SYSTEM_MAILER_SES_ACCESS_KEY_ID:-}
-      - SYSTEM_MAILER_SES_SECRET_ACCESS_KEY=${SYSTEM_MAILER_SES_SECRET_ACCESS_KEY:-}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}
       - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-}
       - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
       - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
-      - PUBLIC_PAGES_URL=${PUBLIC_PAGES_URL:-}
-      - TRACKING_CNAME_TARGET=${TRACKING_CNAME_TARGET:-}
-      - TLS_ALLOW_SECRET=${TLS_ALLOW_SECRET:-}
-      - ABUSE_EMAIL=${ABUSE_EMAIL:-}
-      - MAILQUILT_HOSTED=${MAILQUILT_HOSTED:-}
-      - SES_CFN_ROLE_TEMPLATE_URL=${SES_CFN_ROLE_TEMPLATE_URL:-}
-      - SES_CFN_USER_TEMPLATE_URL=${SES_CFN_USER_TEMPLATE_URL:-}
-      - HOSTED_AWS_ACCOUNT_ID=${HOSTED_AWS_ACCOUNT_ID:-}
-      - HOSTED_AWS_ACCESS_KEY_ID=${HOSTED_AWS_ACCESS_KEY_ID:-}
-      - HOSTED_AWS_SECRET_ACCESS_KEY=${HOSTED_AWS_SECRET_ACCESS_KEY:-}
-      - CREEM_API_KEY=${CREEM_API_KEY:-}
-      - CREEM_WEBHOOK_SECRET=${CREEM_WEBHOOK_SECRET:-}
-      - CREEM_PRODUCT_PRO_MONTHLY=${CREEM_PRODUCT_PRO_MONTHLY:-}
-      - CREEM_PRODUCT_PRO_ANNUAL=${CREEM_PRODUCT_PRO_ANNUAL:-}
-      - CREEM_PRODUCT_SCALE_MONTHLY=${CREEM_PRODUCT_SCALE_MONTHLY:-}
-      - CREEM_PRODUCT_SCALE_ANNUAL=${CREEM_PRODUCT_SCALE_ANNUAL:-}
-      - CREEM_PRODUCT_AGENCY_MONTHLY=${CREEM_PRODUCT_AGENCY_MONTHLY:-}
-      - CREEM_PRODUCT_AGENCY_ANNUAL=${CREEM_PRODUCT_AGENCY_ANNUAL:-}
-      - CREEM_PRODUCT_EXTRA_ORG_MONTHLY=${CREEM_PRODUCT_EXTRA_ORG_MONTHLY:-}
-      - CREEM_PRODUCT_EXTRA_ORG_ANNUAL=${CREEM_PRODUCT_EXTRA_ORG_ANNUAL:-}
-      - CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY=${CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY:-}
-      - CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL=${CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL:-}
     # On stop, the app gives a batch it's sending up to 30 seconds, then hands
     # it back to the queue to retry. Docker's default 10 seconds would kill it
     # first, and the batch would wait for its heartbeat to lapse instead.

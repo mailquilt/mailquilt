@@ -12,6 +12,21 @@ Mailquilt validates every environment variable on startup before running databas
   startup.
 </Callout>
 
+<Callout type="info" title="Which Compose file forwards which variables">
+  `compose.yaml` and `compose.coolify.yaml` forward the 21 core self-host
+  essentials out of the box (`APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`,
+  `DATABASE_URL`, `CLIENT_IP_HEADER`, `BLOCK_PRIVATE_NETWORKS`, `DNS_SERVERS`,
+  `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`,
+  `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*`). Hosted and operator
+  variables (`MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`,
+  `TLS_ALLOW_SECRET`, `ABUSE_EMAIL`, `POSTHOG_*`, `HOSTED_AWS_*`,
+  `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, and `OTEL_*`) live
+  in `compose.hosted.yaml` (`docker compose -f compose.yaml -f
+  compose.hosted.yaml up -d`). Self-hosters enabling any of those—or
+  `SES_CFN_USER_TEMPLATE_URL`—can add them to `environment:` in a
+  `compose.override.yaml` or Coolify's compose editor.
+</Callout>
+
 ## Core settings
 
 | Variable | Required | Default | Description |
@@ -39,13 +54,12 @@ Mailquilt validates every environment variable on startup before running databas
 
 Account emails (email verification, magic links, password resets, security alerts, and Organization invitations) are sent through the **System Mailer**. You can configure it in the dashboard under **Instance settings → Account emails**, or lock it via environment variables.
 
-Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
+Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Mailquilt infers `smtp` or `ses` automatically from the variables set. Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
 
 | Variable | Applies to | Description |
 | --- | --- | --- |
 | `SYSTEM_MAILER_FROM_EMAIL` | All providers | Required sender email address for account emails. |
 | `SYSTEM_MAILER_FROM_NAME` | All providers | Optional display name for account emails. |
-| `SYSTEM_MAILER_PROVIDER` | Optional | Explicitly picks `smtp` or `ses` (inferred automatically from the provider variables when omitted). |
 | `SYSTEM_MAILER_SMTP_HOST` | SMTP | SMTP server hostname. |
 | `SYSTEM_MAILER_SMTP_PORT` | SMTP | SMTP server port (`1`–`65535`). |
 | `SYSTEM_MAILER_SMTP_SECURITY` | SMTP | `starttls`, `tls`, or `none`. |

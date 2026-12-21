@@ -73,6 +73,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/compose.yaml",
         "$TURBO_ROOT$/compose.coolify.yaml",
+        "$TURBO_ROOT$/compose.hosted.yaml",
         "$TURBO_ROOT$/apps/server/src/**",
         "$TURBO_ROOT$/packages/api/src/**"
       ],

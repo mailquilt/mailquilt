@@ -38,16 +38,8 @@ LABEL org.opencontainers.image.title="Mailquilt" \
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 MAILQUILT_VERSION=${MAILQUILT_VERSION}
 # libstdc++ and libgcc are required by the Bun AOT binary on Alpine musl.
-# Keep a one-release /usr/local/bin/node shim so existing v0.4.0 compose files
-# whose healthcheck still calls `node -e "fetch('http://127.0.0.1:3000/health')..."`
-# remain healthy across image upgrades.
 RUN apk add --no-cache libstdc++ libgcc \
-  && adduser -D -u 1000 mailquilt \
-  && printf '%s\n' \
-    '#!/bin/sh' \
-    'exec wget -qO /dev/null "http://127.0.0.1:${PORT:-3000}/health"' \
-    > /usr/local/bin/node \
-  && chmod +x /usr/local/bin/node
+  && adduser -D -u 1000 mailquilt
 COPY --from=compile /app/mailquilt-server ./mailquilt-server
 USER mailquilt
 EXPOSE 3000

@@ -15,6 +15,81 @@ const COMPOSE_EXCLUDED_VARS = new Set([
   "PORT",
 ]);
 
+const SELF_HOST_COMPOSE_VARS = new Set([
+  "APP_URL",
+  "AUTH_SECRET",
+  "BLOCK_PRIVATE_NETWORKS",
+  "CLIENT_IP_HEADER",
+  "DATABASE_URL",
+  "DISABLE_TELEMETRY",
+  "DISABLE_UPDATE_CHECK",
+  "DNS_SERVERS",
+  "ENCRYPTION_KEYS",
+  "EVENT_RETENTION_MONTHS",
+  "GITHUB_CLIENT_ID",
+  "GITHUB_CLIENT_SECRET",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+  "S3_ACCESS_KEY_ID",
+  "S3_BUCKET",
+  "S3_ENDPOINT",
+  "S3_REGION",
+  "S3_SECRET_ACCESS_KEY",
+  "TURNSTILE_SECRET_KEY",
+  "TURNSTILE_SITE_KEY",
+]);
+
+const HOSTED_ONLY_COMPOSE_VARS = new Set([
+  "ABUSE_EMAIL",
+  "CREEM_API_KEY",
+  "CREEM_PRODUCT_AGENCY_ANNUAL",
+  "CREEM_PRODUCT_AGENCY_MONTHLY",
+  "CREEM_PRODUCT_EXTRA_ORG_ANNUAL",
+  "CREEM_PRODUCT_EXTRA_ORG_MONTHLY",
+  "CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL",
+  "CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY",
+  "CREEM_PRODUCT_PRO_ANNUAL",
+  "CREEM_PRODUCT_PRO_MONTHLY",
+  "CREEM_PRODUCT_SCALE_ANNUAL",
+  "CREEM_PRODUCT_SCALE_MONTHLY",
+  "CREEM_WEBHOOK_SECRET",
+  "HOSTED_AWS_ACCESS_KEY_ID",
+  "HOSTED_AWS_ACCOUNT_ID",
+  "HOSTED_AWS_SECRET_ACCESS_KEY",
+  "MAILQUILT_HOSTED",
+  "OTEL_EXPORTER_OTLP_ENDPOINT",
+  "OTEL_EXPORTER_OTLP_HEADERS",
+  "OTEL_SDK_DISABLED",
+  "OTEL_SERVICE_NAME",
+  "POSTHOG_API_KEY",
+  "POSTHOG_HOST",
+  "PUBLIC_PAGES_URL",
+  "SES_CFN_ROLE_TEMPLATE_URL",
+  "SYSTEM_MAILER_FROM_EMAIL",
+  "SYSTEM_MAILER_FROM_NAME",
+  "SYSTEM_MAILER_SES_ACCESS_KEY_ID",
+  "SYSTEM_MAILER_SES_REGION",
+  "SYSTEM_MAILER_SES_SECRET_ACCESS_KEY",
+  "SYSTEM_MAILER_SMTP_HOST",
+  "SYSTEM_MAILER_SMTP_PASSWORD",
+  "SYSTEM_MAILER_SMTP_PORT",
+  "SYSTEM_MAILER_SMTP_SECURITY",
+  "SYSTEM_MAILER_SMTP_USERNAME",
+  "TLS_ALLOW_SECRET",
+  "TRACKING_CNAME_TARGET",
+]);
+
+const HOSTED_REQUIRED_OVERRIDE_VARS = new Set([
+  "TURNSTILE_SECRET_KEY",
+  "TURNSTILE_SITE_KEY",
+]);
+
+const ADVANCED_OVERRIDE_VARS = new Set(["SES_CFN_USER_TEMPLATE_URL"]);
+
+const COOLIFY_MAGIC_VARS = new Set(["SERVICE_URL_MAILQUILT_3000"]);
+
+const toSortedArray = (values: Iterable<string>) => [...values].toSorted();
+
 const TurboJson = Schema.Struct({
   tasks: Schema.Struct({
     "server#dev": Schema.Struct({
@@ -26,6 +101,7 @@ const TurboJson = Schema.Struct({
 const CONFIG_LITERAL_RES = [
   /Config\.(?:String|NonEmptyString|Boolean|Port|Redacted|Number|Integer|Url|Literal|Array)\(\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
   /Config\.schema\(\s*[^,]+,\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
+  /\boptional(?:Trimmed|Redacted)\(\s*"(?<name>[A-Z][A-Z0-9_]+)"/gu,
 ];
 
 const CONFIG_IDENT_RES = [
@@ -411,24 +487,48 @@ describe("server environment variable manifests", () => {
     ]) {
       assert.include(serverEnvVars, expected);
     }
+
+    assert.notInclude(serverEnvVars, "SYSTEM_MAILER_PROVIDER");
   });
 
-  it("forwards every runtime env var in compose.yaml and documents OTEL_SDK_DISABLED and hosted PUBLIC_PAGES_URL", () => {
+  it("partitions every discovered env var into disjoint manifest buckets", () => {
+    const buckets = [
+      ["COMPOSE_EXCLUDED_VARS", COMPOSE_EXCLUDED_VARS],
+      ["SELF_HOST_COMPOSE_VARS", SELF_HOST_COMPOSE_VARS],
+      ["HOSTED_ONLY_COMPOSE_VARS", HOSTED_ONLY_COMPOSE_VARS],
+      ["ADVANCED_OVERRIDE_VARS", ADVANCED_OVERRIDE_VARS],
+    ] as const;
+
+    const seen = new Map<string, string>();
+
+    for (const [bucketName, bucket] of buckets) {
+      for (const name of bucket) {
+        const previous = seen.get(name);
+
+        if (previous !== undefined) {
+          assert.fail(
+            `Env var ${name} appears in both ${previous} and ${bucketName}`
+          );
+        }
+
+        seen.set(name, bucketName);
+      }
+    }
+
+    assert.deepStrictEqual(toSortedArray(seen.keys()), serverEnvVars);
+  });
+
+  it("forwards the exact self-host essentials in compose.yaml", () => {
     const yaml = readFileSync(path.join(REPO_ROOT, "compose.yaml"), "utf-8");
     const forwarded = parseComposeServiceEnvironment(yaml, "app");
 
-    const missing = serverEnvVars.filter(
-      (name) => !(COMPOSE_EXCLUDED_VARS.has(name) || forwarded.has(name))
+    assert.deepStrictEqual(
+      toSortedArray(forwarded),
+      toSortedArray(SELF_HOST_COMPOSE_VARS)
     );
-
-    assert.deepStrictEqual(missing, []);
-
-    const header = extractHeaderComments(yaml);
-    assert.include(header, "OTEL_SDK_DISABLED");
-    assertHostedPublicPagesDocs(header);
   });
 
-  it("forwards every runtime env var in compose.coolify.yaml and documents OTEL_SDK_DISABLED and hosted PUBLIC_PAGES_URL", () => {
+  it("forwards the exact self-host essentials in compose.coolify.yaml", () => {
     const yaml = readFileSync(
       path.join(REPO_ROOT, "compose.coolify.yaml"),
       "utf-8"
@@ -436,11 +536,30 @@ describe("server environment variable manifests", () => {
 
     const forwarded = parseComposeServiceEnvironment(yaml, "mailquilt");
 
-    const missing = serverEnvVars.filter(
-      (name) => !(COMPOSE_EXCLUDED_VARS.has(name) || forwarded.has(name))
+    const nonMagic = [...forwarded].filter(
+      (name) => !COOLIFY_MAGIC_VARS.has(name)
     );
 
-    assert.deepStrictEqual(missing, []);
+    assert.deepStrictEqual(
+      toSortedArray(nonMagic),
+      toSortedArray(SELF_HOST_COMPOSE_VARS)
+    );
+  });
+
+  it("forwards the exact hosted and operator vars in compose.hosted.yaml and documents OTEL_SDK_DISABLED and hosted PUBLIC_PAGES_URL", () => {
+    const yaml = readFileSync(
+      path.join(REPO_ROOT, "compose.hosted.yaml"),
+      "utf-8"
+    );
+
+    const forwarded = parseComposeServiceEnvironment(yaml, "app");
+
+    const expected = new Set([
+      ...HOSTED_ONLY_COMPOSE_VARS,
+      ...HOSTED_REQUIRED_OVERRIDE_VARS,
+    ]);
+
+    assert.deepStrictEqual(toSortedArray(forwarded), toSortedArray(expected));
 
     const header = extractHeaderComments(yaml);
     assert.include(header, "OTEL_SDK_DISABLED");
