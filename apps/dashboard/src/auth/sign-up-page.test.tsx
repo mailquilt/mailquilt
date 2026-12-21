@@ -40,6 +40,7 @@ const renderSignUp = ({
         setUp: true,
         signUp,
         socialProviders: { github: false, google: false },
+        telemetryEnvDisabled: false,
         trackingCnameTarget: null,
         turnstileSiteKey: null,
       })

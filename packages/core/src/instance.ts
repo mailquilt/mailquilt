@@ -177,13 +177,18 @@ export const instanceStatus = Effect.gen(function* instanceStatus() {
   const instance = yield* Instance;
   const envMailer = yield* SystemMailerConfig;
   const storage = yield* Storage;
+  const telemetry = yield* Effect.serviceOption(Telemetry);
   const status = yield* instance.status;
+
+  const telemetryEnvDisabled =
+    Option.isSome(telemetry) && telemetry.value.disabledByEnvironment;
 
   return new InstanceStatus({
     imageUploadsEnabled: storage.configured,
     magicLinkEnabled: Option.isSome(envMailer) || status.hasSystemMailer,
     setUp: status.setUp,
     signUp: status.signUp,
+    telemetryEnvDisabled,
   });
 });
 

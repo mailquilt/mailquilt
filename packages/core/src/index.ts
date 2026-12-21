@@ -317,6 +317,7 @@ export {
   listOrganizations,
   Organizations,
   updateAddressCheckSettings,
+  updateOrganizationName,
   updatePostalAddress,
   updateTrackingDomain,
 } from "./organizations.ts";
@@ -538,6 +539,7 @@ export {
   sendEmailVerification,
   sendMagicLinkEmail,
   sendPasswordResetEmail,
+  sendSystemMailerTestEmail,
   SystemMailer,
   SystemMailerAfterResponding,
   SystemMailerLive,

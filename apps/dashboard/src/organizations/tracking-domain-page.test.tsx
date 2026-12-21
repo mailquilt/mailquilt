@@ -25,6 +25,7 @@ const INSTANCE_STATUS = {
   setUp: true,
   signUp: "open",
   socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
   trackingCnameTarget: "track.mailquilt.test",
   turnstileSiteKey: null,
 } as const;

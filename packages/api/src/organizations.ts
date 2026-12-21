@@ -8,6 +8,7 @@ import {
   listOrganizations,
   publishTrackingDomainToCloudflare,
   updateAddressCheckSettings,
+  updateOrganizationName,
   updatePostalAddress,
   updateTrackingDomain,
   verifyTrackingDomain,
@@ -34,6 +35,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       .handle("get", ({ params }) =>
         getOrganization.pipe(
           asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("updateName", ({ params, payload }) =>
+        updateOrganizationName(payload.name).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )
       )

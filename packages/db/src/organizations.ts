@@ -182,6 +182,42 @@ export const OrganizationsLive = Layer.effect(
             Effect.orDie
           ),
 
+      updateName: (name) =>
+        Effect.gen(function* updateOrganizationName() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateNameInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ name, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                return yield* decodeOrganizationRow({ ...row, role }).pipe(
+                  Effect.orDie
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
       updatePostalAddress: (postalAddress) =>
         Effect.gen(function* updatePostalAddress() {
           const organizationId = yield* currentOrganizationId;

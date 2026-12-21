@@ -231,6 +231,14 @@ const TENANT_ENDPOINT_ROLES = {
       client.organizations.get({ params: { organizationId } }),
     role: "member",
   },
+  "PUT /api/organizations/:organizationId/name": {
+    call: (client, { organizationId }) =>
+      client.organizations.updateName({
+        params: { organizationId },
+        payload: { name: "Renamed Org" },
+      }),
+    role: "admin",
+  },
   "PUT /api/organizations/:organizationId/postal-address": {
     call: (client, { organizationId }) =>
       client.organizations.updatePostalAddress({

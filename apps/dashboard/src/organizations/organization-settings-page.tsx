@@ -1,5 +1,6 @@
 import { Banner, Button, LinkButton, Tabs } from "@cloudflare/kumo";
 import {
+  OrganizationName,
   PostalAddress,
   postalAddressLine,
   RECENT_SIGN_IN_WINDOW_MINUTES,
@@ -31,6 +32,7 @@ import {
 } from "./organization-settings-tabs.tsx";
 import {
   useDeleteOrganization,
+  useUpdateOrganizationName,
   useUpdatePostalAddress,
 } from "./organizations.tsx";
 import { hasOrgRole } from "./roles.ts";
@@ -67,6 +69,113 @@ const isOrganizationSettingsTab = (
   value: string,
   tabs: readonly { readonly id: OrganizationSettingsTab }[]
 ): value is OrganizationSettingsTab => tabs.some((tab) => tab.id === value);
+
+const NameForm = Schema.Struct({ name: OrganizationName });
+
+const organizationNameErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t save the organization name. Check your connection, then try again.",
+    overrides: {
+      InsufficientRole:
+        "Only an organization owner or admin can rename this organization.",
+    },
+  });
+
+const OrganizationNameSection = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+  const update = useUpdateOrganizationName(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  const form = useForm({
+    defaultValues: { name: organization.name },
+    onSubmit: ({ value }) => {
+      if (update.isPending) {
+        return;
+      }
+
+      const { name } = Schema.decodeSync(NameForm)(value);
+
+      update.mutate(name, {
+        onSuccess: (saved) => {
+          form.reset({ name: saved.name });
+          toasts.add({ title: "Saved organization name" });
+        },
+      });
+    },
+    validators: { onSubmit: Schema.toStandardSchemaV1(NameForm) },
+  });
+
+  if (!canManage) {
+    return (
+      <SettingsSection
+        about="Shown in the sidebar switcher, email footers, and team invitations."
+        title="Organization name"
+      >
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium break-words text-kumo-strong">
+            {organization.name}
+          </p>
+          <p className="text-sm text-kumo-subtle">
+            Only an organization owner or admin can rename this organization.
+          </p>
+        </div>
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection
+      about="Shown in the sidebar switcher, email footers, and team invitations."
+      footer={
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          Save changes
+        </BusyButton>
+      }
+      title="Organization name"
+    >
+      <form
+        className="flex flex-col gap-5"
+        id={formId}
+        noValidate
+        onSubmit={(event) => submitForm(event, form)}
+      >
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (update.isError) {
+                update.reset();
+              }
+            },
+          }}
+          name="name"
+        >
+          {(field) => (
+            <FormField field={field} label="Organization name" required />
+          )}
+        </form.Field>
+        {update.isError ? (
+          <Banner
+            role="alert"
+            title={organizationNameErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </SettingsSection>
+  );
+};
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 
@@ -673,6 +782,10 @@ export const OrganizationSettingsPage = ({
         >
           {currentTab === "general" ? (
             <div>
+              <OrganizationNameSection
+                key={organization.id}
+                organization={organization}
+              />
               <PostalAddressSection organization={organization} />
               <TrackingDomainSection
                 organization={organization}

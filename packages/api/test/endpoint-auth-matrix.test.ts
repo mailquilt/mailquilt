@@ -667,6 +667,13 @@ const ENDPOINT_AUTH_MATRIX = {
     call: (client, { organizationId }) =>
       client.instance.unsuspendOrganization({ params: { organizationId } }),
   },
+  "POST /api/instance/settings/system-mailer/test": {
+    access: "session-only",
+    call: (client) =>
+      client.instance.sendSystemMailerTestEmail({
+        payload: { to: uniqueEmail() },
+      }),
+  },
   "POST /api/instance/setup": {
     access: "public",
     call: (client) =>
@@ -1253,6 +1260,14 @@ const ENDPOINT_AUTH_MATRIX = {
       client.members.updateRole({
         params: { memberId, organizationId },
         payload: { role: "admin" },
+      }),
+  },
+  "PUT /api/organizations/:organizationId/name": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.updateName({
+        params: { organizationId },
+        payload: { name: "Renamed Matrix Org" },
       }),
   },
   "PUT /api/organizations/:organizationId/postal-address": {

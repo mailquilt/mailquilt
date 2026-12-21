@@ -219,6 +219,7 @@ const organizationsLayer = Layer.succeed(Organizations, {
   ),
   unsuspend: unused,
   updateAddressCheckSettings: unused,
+  updateName: unused,
   updatePostalAddress: unused,
   updateTrackingDomain: unused,
 });

@@ -6,7 +6,7 @@ import { InstanceStatus } from "./instance-status.ts";
 const decodeStatus = Schema.decodeUnknownSync(InstanceStatus);
 
 describe("InstanceStatus schema", () => {
-  it("requires hosted, imageUploadsEnabled, turnstileSiteKey, socialProviders, and magicLinkEnabled on decode", () => {
+  it("requires hosted, imageUploadsEnabled, turnstileSiteKey, socialProviders, magicLinkEnabled, and telemetryEnvDisabled on decode", () => {
     expect(() =>
       decodeStatus({
         setUp: true,
@@ -21,6 +21,7 @@ describe("InstanceStatus schema", () => {
       setUp: true,
       signUp: "open",
       socialProviders: { github: false, google: true },
+      telemetryEnvDisabled: true,
       trackingCnameTarget: "pages.mailquilt.test",
       turnstileSiteKey: null,
     });
@@ -32,6 +33,7 @@ describe("InstanceStatus schema", () => {
       setUp: true,
       signUp: "open",
       socialProviders: { github: false, google: true },
+      telemetryEnvDisabled: true,
       trackingCnameTarget: "pages.mailquilt.test",
       turnstileSiteKey: null,
     });

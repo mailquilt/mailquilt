@@ -322,6 +322,9 @@ layer(makeTestApp({ telemetryDisabledByEnvironment: true }), {
     () =>
       Effect.gen(function* checkEnvOverride() {
         const admin = yield* adminClient;
+        const status = yield* admin.instance.status();
+
+        assert.isTrue(status.telemetryEnvDisabled);
 
         const settings = yield* admin.instance.settings();
 

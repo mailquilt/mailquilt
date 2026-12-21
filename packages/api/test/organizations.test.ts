@@ -86,6 +86,49 @@ layer(TestApp, { timeout: "2 minutes" })("Organizations", (test) => {
   );
 
   test.effect(
+    "renames an Organization, trims spaces, and refuses blank names",
+    () =>
+      Effect.gen(function* renameOrganization() {
+        const cookie = yield* signedInPerson;
+        const client = yield* clientWithCookie(cookie);
+
+        const created = yield* client.organizations.create({
+          payload: { name: "Acem" },
+        });
+
+        const response = yield* send(
+          "PUT",
+          `/api/organizations/${created.id}/name`,
+          { body: { name: "  Acme Newsletter  " }, headers: { cookie } }
+        );
+
+        const renamed = yield* Effect.promise(() => response.json()).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Organization))
+        );
+
+        assert.strictEqual(response.status, 200);
+        assert.strictEqual(renamed.name, "Acme Newsletter");
+        assert.deepStrictEqual(yield* client.organizations.list(), [renamed]);
+
+        const blank = yield* send(
+          "PUT",
+          `/api/organizations/${created.id}/name`,
+          { body: { name: "   " }, headers: { cookie } }
+        );
+
+        assert.strictEqual(blank.status, 400);
+
+        const nul = yield* send(
+          "PUT",
+          `/api/organizations/${created.id}/name`,
+          { body: { name: "Acme\0Corp" }, headers: { cookie } }
+        );
+
+        assert.strictEqual(nul.status, 400);
+      })
+  );
+
+  test.effect(
     "refuses NUL bytes in Organization name and postal address with 400 instead of reaching Postgres",
     () =>
       Effect.gen(function* rejectNulBytes() {

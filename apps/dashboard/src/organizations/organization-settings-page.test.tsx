@@ -407,4 +407,59 @@ describe("Organization settings", () => {
       billingTabVisible: true,
     });
   });
+
+  it("renames the organization, trims spaces, and updates the page header without reload", async () => {
+    const saved: unknown[] = [];
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.put(`*/api/organizations/${BOLT.id}/name`, async ({ request }) => {
+        saved.push(await request.json());
+
+        return HttpResponse.json({ ...BOLT, name: "Bolt Daily" });
+      })
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const region = await screen.findByRole("region", {
+      name: "Organization name",
+    });
+
+    fireEvent.change(
+      within(region).getByRole("textbox", { name: "Organization name" }),
+      { target: { value: "  Bolt Daily  " } }
+    );
+    fireEvent.click(
+      within(region).getByRole("button", { name: "Save changes" })
+    );
+
+    await expect(
+      screen.findByText("Saved organization name")
+    ).resolves.toBeDefined();
+    expect(saved).toStrictEqual([{ name: "Bolt Daily" }]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "Bolt Daily"
+    );
+  });
+
+  it("shows a read-only organization name section for regular members", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...BOLT, role: "member" as const }])
+      )
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const region = await screen.findByRole("region", {
+      name: "Organization name",
+    });
+
+    expect(
+      within(region).getByText(
+        "Only an organization owner or admin can rename this organization."
+      )
+    ).toBeDefined();
+    expect(within(region).queryByRole("textbox")).toBeNull();
+  });
 });

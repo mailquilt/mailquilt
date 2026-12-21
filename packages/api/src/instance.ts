@@ -9,6 +9,7 @@ import {
   listAllBillingAccounts,
   listAllOrganizations,
   PasswordBreachChecker,
+  sendSystemMailerTestEmail,
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
   setUpInstance,
@@ -120,6 +121,9 @@ export const InstanceHandlers = HttpApiBuilder.group(
           smtp: payload.smtp,
         }).pipe(asInstanceAdmin, signedIn);
       })
+      .handle("sendSystemMailerTestEmail", ({ payload }) =>
+        sendSystemMailerTestEmail(payload.to).pipe(asInstanceAdmin, signedIn)
+      )
       .handle("updateTelemetry", ({ payload }) =>
         updateTelemetry(payload.enabled).pipe(asInstanceAdmin, signedIn)
       )

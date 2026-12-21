@@ -57,6 +57,20 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
     })
   )
   .add(
+    HttpApiEndpoint.put("updateName", "/organizations/:organizationId/name", {
+      error: [
+        SignInRequiredError,
+        OrganizationNotFoundError,
+        InsufficientRoleError,
+        BillingAccountReadOnlyError,
+        RateLimitedError,
+      ],
+      params: organizationParams,
+      payload: Schema.Struct({ name: OrganizationName }),
+      success: Organization,
+    })
+  )
+  .add(
     HttpApiEndpoint.put(
       "updatePostalAddress",
       "/organizations/:organizationId/postal-address",

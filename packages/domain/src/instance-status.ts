@@ -40,4 +40,8 @@ export class InstanceStatus extends Schema.Class<InstanceStatus>(
   trackingCnameTarget: Schema.NullOr(Schema.String).pipe(
     Schema.withConstructorDefault(Effect.succeed(null))
   ),
+  /** Whether anonymous usage telemetry is disabled by server environment variables (`DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`). */
+  telemetryEnvDisabled: Schema.Boolean.pipe(
+    Schema.withConstructorDefault(Effect.succeed(false))
+  ),
 }) {}

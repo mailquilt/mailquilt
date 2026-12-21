@@ -62,6 +62,7 @@ const SELF_HOSTED_INSTANCE = {
   setUp: true,
   signUp: "invite-only",
   socialProviders: { github: false, google: false },
+  telemetryEnvDisabled: false,
   trackingCnameTarget: null,
   turnstileSiteKey: null,
 } as const;
