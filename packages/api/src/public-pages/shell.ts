@@ -64,7 +64,7 @@ body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-dir
 .mq-signup-input-error { border-color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
 .mq-public .mq-signup-error { margin: 0; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-danger, var(--mq-danger-button)); }
 .mq-signup-typo-slot { width: 100%; max-width: 20rem; text-align: left; }
-.mq-signup-typo-slot:empty { display: none; }
+.mq-signup-typo-slot:empty { margin-top: -12px; }
 .mq-signup-typo { padding: 10px 12px; border-radius: 8px; background: var(--color-kumo-tint); border: 1px solid var(--color-kumo-hairline); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: var(--text-sm); line-height: var(--text-sm--line-height); color: var(--text-color-kumo-default); }
 .mq-signup-typo-text { overflow-wrap: anywhere; }
 .mq-signup-typo-text strong { font-weight: 600; color: var(--text-color-kumo-strong); }

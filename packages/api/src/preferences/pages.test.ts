@@ -82,6 +82,10 @@ describe("preferences page", () => {
     assert.include(optedOutHtml, "You don’t get these");
     assert.include(optedOutHtml, 'role="status"');
     assert.include(optedOutHtml, "You’ve stopped all marketing email.");
+    assert.include(
+      optedOutHtml,
+      "<title>You’ve stopped all marketing email</title>"
+    );
     assert.notInclude(optedOutHtml, "Stop all marketing email</button>");
 
     const falseStoppedNotice = preferencesPage(
@@ -110,6 +114,7 @@ describe("preferences page", () => {
     );
 
     assert.include(activeHtml, "You’re not on any lists");
+    assert.notInclude(activeHtml, "nothing to change here");
     assert.include(activeHtml, 'action="/preferences/all?token=t"');
     assert.include(activeHtml, "Stop all marketing email");
 
@@ -125,6 +130,10 @@ describe("preferences page", () => {
     );
 
     assert.include(stoppedHtml, "You’ve stopped all marketing email");
+    assert.include(
+      stoppedHtml,
+      "<title>You’ve stopped all marketing email</title>"
+    );
     assert.include(stoppedHtml, 'role="status"');
     assert.include(stoppedHtml, "You’ve stopped all marketing email.");
     assert.notInclude(stoppedHtml, 'action="/preferences/all?token=t"');

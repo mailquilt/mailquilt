@@ -207,7 +207,7 @@ export const preferencesPage = (
       )
     ),
     sender: organizationName,
-    tabTitle: said,
+    tabTitle: notice?.change === "stopped" ? undefined : said,
     title: preferences.optedOut
       ? "You’ve stopped all marketing email"
       : "Choose what you get",
@@ -246,7 +246,7 @@ export const noListsPage = (
             null,
             `${organizationName} doesn’t send any lists to `,
             h(Email, { address: preferences.email }),
-            ", so there’s nothing to change here."
+            "."
           ),
       said === undefined ? null : h(Notice, { text: said }),
       preferences.optedOut
@@ -255,7 +255,7 @@ export const noListsPage = (
     ),
     footer,
     sender: organizationName,
-    tabTitle: said,
+    tabTitle: notice?.change === "stopped" ? undefined : said,
     title: preferences.optedOut
       ? "You’ve stopped all marketing email"
       : "You’re not on any lists",

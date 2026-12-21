@@ -144,7 +144,8 @@ describe("public signup pages", () => {
     assert.isAbove(submitIndex, -1);
     assert.isAbove(typoSlotIndex, submitIndex);
     assert.isBelow(typoSlotIndex, formCloseIndex);
-    assert.include(html, ".mq-signup-typo-slot:empty { display: none; }");
+    assert.include(html, ".mq-signup-typo-slot:empty { margin-top: -12px; }");
+    assert.notInclude(html, ".mq-signup-typo-slot:empty { display: none; }");
 
     const emptySlotHtml = signupFormPage({
       action: "/subscribe/acme-dispatch",
