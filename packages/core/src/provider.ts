@@ -1,13 +1,11 @@
 import type {
   MailgunConnection,
-  MailtrapConnection,
   PostmarkConnection,
   SendGridConnection,
   SesConnection,
   SmtpConnection,
   SmtpCredentials,
   StoredMailgunCredentials,
-  StoredMailtrapCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
   StoredSesCredentials,
@@ -15,7 +13,6 @@ import type {
 import { Effect, Option } from "effect";
 
 import { MailgunProvider } from "./mailgun-provider.ts";
-import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
@@ -42,11 +39,6 @@ export type ProviderConnectionWithCredentials =
       readonly provider: "mailgun";
       readonly connection: MailgunConnection;
       readonly credentials: typeof StoredMailgunCredentials.Type;
-    }
-  | {
-      readonly provider: "mailtrap";
-      readonly connection: MailtrapConnection;
-      readonly credentials: typeof StoredMailtrapCredentials.Type;
     }
   | {
       readonly provider: "postmark";
@@ -84,18 +76,6 @@ export const sendThrough = (
 
       return yield* mailgun.send(
         { account: opened.connection.mailgun, credentials: opened.credentials },
-        email
-      );
-    }
-
-    if (opened.provider === "mailtrap") {
-      const mailtrap = yield* MailtrapProvider;
-
-      return yield* mailtrap.send(
-        {
-          account: opened.connection.mailtrap,
-          credentials: opened.credentials,
-        },
         email
       );
     }

@@ -41,7 +41,6 @@ import { CurrentOrganization } from "./current-organization.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { Integrations } from "./integrations.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
-import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { Organizations } from "./organizations.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
 import { ProviderConnections } from "./provider-connections.ts";
@@ -468,7 +467,6 @@ describe("campaign sending and resume reliability", () => {
                   },
                   update: unused,
                   updateMailgunWebhookConfig: unused,
-                  updateMailtrapWebhookConfig: unused,
                   updatePostmarkWebhookConfig: unused,
                   updateSendGridWebhookConfig: unused,
                   withCredentials: () => {
@@ -485,12 +483,6 @@ describe("campaign sending and resume reliability", () => {
                   send: unused,
                 }),
                 Layer.succeed(MailgunProvider, {
-                  configureWebhooks: unused,
-                  inspect: unused,
-                  send: unused,
-                  verifyWebhook: unused,
-                }),
-                Layer.succeed(MailtrapProvider, {
                   configureWebhooks: unused,
                   inspect: unused,
                   send: unused,
@@ -583,7 +575,6 @@ describe("campaign sending and resume reliability", () => {
                 },
                 update: unused,
                 updateMailgunWebhookConfig: unused,
-                updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
                 updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
@@ -612,12 +603,6 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
@@ -713,7 +698,6 @@ describe("campaign sending and resume reliability", () => {
                 },
                 update: unused,
                 updateMailgunWebhookConfig: unused,
-                updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
                 updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
@@ -740,12 +724,6 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,
@@ -937,7 +915,6 @@ describe("campaign sending and resume reliability", () => {
                 takeSendSlot: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
-                updateMailtrapWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
                 updateSendGridWebhookConfig: unused,
                 withCredentials: unused,
@@ -950,12 +927,6 @@ describe("campaign sending and resume reliability", () => {
                 send: unused,
               }),
               Layer.succeed(MailgunProvider, {
-                configureWebhooks: unused,
-                inspect: unused,
-                send: unused,
-                verifyWebhook: unused,
-              }),
-              Layer.succeed(MailtrapProvider, {
                 configureWebhooks: unused,
                 inspect: unused,
                 send: unused,

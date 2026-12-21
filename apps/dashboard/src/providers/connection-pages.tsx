@@ -38,8 +38,6 @@ interface AutoAddDomainPayload {
 const SENDER_DESCRIPTION = {
   mailgun:
     "Who email sent through this connection is from. It must use your Mailgun sending domain.",
-  mailtrap:
-    "Who email sent through this connection is from. It must use a verified sending domain in your Mailtrap account.",
   postmark:
     "Who email sent through this connection is from. It must use a sender signature or domain verified in Postmark.",
   sendgrid:
@@ -225,10 +223,6 @@ const editDescription = (connection: ProviderConnection | undefined) => {
 
   if (connection?.provider === "mailgun") {
     return "Changing the region or sending domain asks for the Mailgun API key again.";
-  }
-
-  if (connection?.provider === "mailtrap") {
-    return "Changing the sending stream asks for the Mailtrap API token again.";
   }
 
   if (connection?.provider === "postmark") {

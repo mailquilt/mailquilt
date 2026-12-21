@@ -657,21 +657,6 @@ export { MailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
 export type { MailgunRegion } from "./mailgun-connection.ts";
 
 export {
-  MAILTRAP_WEBHOOK_SETUP_LIMIT,
-  MailtrapAccount,
-  MailtrapConnection,
-  MailtrapCredentials,
-  MailtrapStreamSchema,
-  MailtrapWebhookSetupResult,
-  MailtrapWebhookSigningSecretInput,
-  StoredMailtrapCredentials,
-} from "./mailtrap-connection.ts";
-
-export { MailtrapNotificationsUrl } from "./mailtrap-notifications-url.ts";
-
-export type { MailtrapStream } from "./mailtrap-connection.ts";
-
-export {
   POSTMARK_STREAM_CREATE_LIMIT,
   POSTMARK_WEBHOOK_SETUP_LIMIT,
   PostmarkAccount,
@@ -709,8 +694,6 @@ export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
 export {
   MailgunAccountInspection,
   MailgunDiscoveredDomain,
-  MailtrapAccountInspection,
-  MailtrapDiscoveredDomain,
   PostmarkAccountInspection,
   PostmarkDiscoveredStream,
   PROVIDER_INSPECT_LIMIT,

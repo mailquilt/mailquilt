@@ -8559,9 +8559,6 @@
                         "$ref": "#/components/schemas/MailgunConnectionEncoded"
                       },
                       {
-                        "$ref": "#/components/schemas/MailtrapConnectionEncoded"
-                      },
-                      {
                         "$ref": "#/components/schemas/PostmarkConnectionEncoded"
                       },
                       {
@@ -8637,9 +8634,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailgunConnectionEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MailtrapConnectionEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/PostmarkConnectionEncoded"
@@ -9087,94 +9081,6 @@
                       "credentials": {
                         "type": "object",
                         "properties": {
-                          "apiToken": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["apiToken"],
-                        "additionalProperties": false
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "from": {
-                        "type": "object",
-                        "properties": {
-                          "email": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": ["email"],
-                        "additionalProperties": false
-                      },
-                      "emailsPerMinute": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 10,
-                            "maximum": 60000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "mailtrap": {
-                        "type": "object",
-                        "properties": {
-                          "domainId": {
-                            "anyOf": [
-                              {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "stream": {
-                            "type": "string",
-                            "enum": ["bulk", "transactional"]
-                          }
-                        },
-                        "required": ["stream"],
-                        "additionalProperties": false
-                      },
-                      "provider": {
-                        "type": "string",
-                        "enum": ["mailtrap"]
-                      }
-                    },
-                    "required": [
-                      "credentials",
-                      "name",
-                      "from",
-                      "mailtrap",
-                      "provider"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "autoConfigureWebhook": {
-                        "type": "boolean"
-                      },
-                      "credentials": {
-                        "type": "object",
-                        "properties": {
                           "serverToken": {
                             "type": "string"
                           }
@@ -9311,7 +9217,7 @@
           "required": true
         },
         "summary": "Create a Provider Connection",
-        "description": "Creates an Amazon SES, Mailgun, Mailtrap, Postmark, SendGrid, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Creates an Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider Connection with encrypted write-only credentials. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}": {
@@ -9354,9 +9260,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailgunConnectionEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MailtrapConnectionEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/PostmarkConnectionEncoded"
@@ -9769,85 +9672,6 @@
                       "credentials": {
                         "type": "object",
                         "properties": {
-                          "apiToken": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["apiToken"],
-                        "additionalProperties": false
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "from": {
-                        "type": "object",
-                        "properties": {
-                          "email": {
-                            "type": "string"
-                          },
-                          "name": {
-                            "anyOf": [
-                              {
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          }
-                        },
-                        "required": ["email"],
-                        "additionalProperties": false
-                      },
-                      "emailsPerMinute": {
-                        "anyOf": [
-                          {
-                            "type": "integer",
-                            "minimum": 10,
-                            "maximum": 60000
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "mailtrap": {
-                        "type": "object",
-                        "properties": {
-                          "domainId": {
-                            "anyOf": [
-                              {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "stream": {
-                            "type": "string",
-                            "enum": ["bulk", "transactional"]
-                          }
-                        },
-                        "required": ["stream"],
-                        "additionalProperties": false
-                      },
-                      "provider": {
-                        "type": "string",
-                        "enum": ["mailtrap"]
-                      }
-                    },
-                    "required": ["name", "from", "mailtrap", "provider"],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "credentials": {
-                        "type": "object",
-                        "properties": {
                           "serverToken": {
                             "type": "string"
                           }
@@ -9975,7 +9799,7 @@
           "required": true
         },
         "summary": "Update a Provider Connection",
-        "description": "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, Mailgun region/domain, Mailtrap stream, Postmark Message Stream, or switching providers requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Updates a Provider Connection's sender, rate limit, or credentials. Changing an SMTP server, access-key SES Region, Mailgun region/domain, Postmark Message Stream, or switching providers requires re-entering credentials; IAM-role SES Region and Role ARN cannot be changed in place. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       },
       "delete": {
         "tags": ["providerConnections"],
@@ -10109,9 +9933,6 @@
                       "$ref": "#/components/schemas/MailgunConnectionEncoded"
                     },
                     {
-                      "$ref": "#/components/schemas/MailtrapConnectionEncoded"
-                    },
-                    {
                       "$ref": "#/components/schemas/PostmarkConnectionEncoded"
                     },
                     {
@@ -10224,9 +10045,6 @@
                     },
                     {
                       "$ref": "#/components/schemas/MailgunConnectionEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MailtrapConnectionEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/PostmarkConnectionEncoded"
@@ -10735,354 +10553,6 @@
         },
         "summary": "Save Mailgun webhook signing key",
         "description": "Saves a Mailgun HTTP webhook signing key manually for a Mailgun Provider Connection (used with narrow send-only Domain Sending Keys). Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
-      }
-    },
-    "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/mailtrap-notifications-url": {
-      "get": {
-        "tags": ["providerConnections"],
-        "operationId": "providerConnections.mailtrapNotificationsUrl",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          },
-          {
-            "name": "providerConnectionId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "MailtrapNotificationsUrl",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MailtrapNotificationsUrlEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "SignInRequired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignInRequiredEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "InsufficientRole",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "OrganizationNotFound | ProviderConnectionNotFound",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "RateLimited",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedEncoded"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Get Mailtrap notifications URL",
-        "description": "Returns the signed Mailtrap webhook URL for a Mailtrap Provider Connection's bounce and complaint notifications. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
-      }
-    },
-    "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/mailtrap-webhooks/setup": {
-      "post": {
-        "tags": ["providerConnections"],
-        "operationId": "providerConnections.configureMailtrapWebhooks",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          },
-          {
-            "name": "providerConnectionId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "eventsConfigured": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "reason": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "webhookConfigured": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "eventsConfigured",
-                    "reason",
-                    "webhookConfigured"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "SignInRequired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignInRequiredEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "OrganizationNotFound | ProviderConnectionNotFound",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "RateLimited",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedEncoded"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "SendFailed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SendFailedEncoded"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Configure Mailtrap webhooks",
-        "description": "Automatically registers Mailtrap bounce and complaint webhooks for a Mailtrap Provider Connection and seals its webhook signing secret. Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
-      }
-    },
-    "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/mailtrap-webhooks/signing-secret": {
-      "put": {
-        "tags": ["providerConnections"],
-        "operationId": "providerConnections.saveMailtrapSigningSecret",
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          },
-          {
-            "name": "providerConnectionId",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "MailtrapConnection",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MailtrapConnectionEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "SignInRequired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignInRequiredEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "OrganizationNotFound | ProviderConnectionNotFound",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ProviderConnectionNotFoundEncoded"
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "RateLimited",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitedEncoded"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "SendFailed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SendFailedEncoded"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "webhookSigningSecret": {
-                    "type": "string"
-                  }
-                },
-                "required": ["webhookSigningSecret"],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": true
-        },
-        "summary": "Save Mailtrap webhook signing secret",
-        "description": "Saves a Mailtrap webhook signing secret manually for a Mailtrap Provider Connection (used with narrow send-only API tokens). Requires admin or owner role and a sign-in within the last 10 minutes.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/provider-connections/postmark/broadcast-stream": {
@@ -12313,78 +11783,6 @@
                     {
                       "type": "object",
                       "properties": {
-                        "accountId": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "canConfigureWebhooks": {
-                          "type": "boolean"
-                        },
-                        "canListDomains": {
-                          "type": "boolean"
-                        },
-                        "domains": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "dkimSelectors": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "domain": {
-                                "type": "string"
-                              },
-                              "id": {
-                                "type": "integer",
-                                "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
-                              },
-                              "verified": {
-                                "type": "boolean"
-                              }
-                            },
-                            "required": [
-                              "dkimSelectors",
-                              "domain",
-                              "id",
-                              "verified"
-                            ],
-                            "additionalProperties": false
-                          }
-                        },
-                        "provider": {
-                          "type": "string",
-                          "enum": ["mailtrap"]
-                        },
-                        "stream": {
-                          "type": "string",
-                          "enum": ["bulk", "transactional"]
-                        }
-                      },
-                      "required": [
-                        "accountId",
-                        "canConfigureWebhooks",
-                        "canListDomains",
-                        "domains",
-                        "provider",
-                        "stream"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
                         "canConfigureWebhooks": {
                           "type": "boolean"
                         },
@@ -12716,38 +12114,6 @@
                       "credentials": {
                         "type": "object",
                         "properties": {
-                          "apiToken": {
-                            "type": "string"
-                          }
-                        },
-                        "required": ["apiToken"],
-                        "additionalProperties": false
-                      },
-                      "mailtrap": {
-                        "type": "object",
-                        "properties": {
-                          "stream": {
-                            "type": "string",
-                            "enum": ["bulk", "transactional"]
-                          }
-                        },
-                        "required": ["stream"],
-                        "additionalProperties": false
-                      },
-                      "provider": {
-                        "type": "string",
-                        "enum": ["mailtrap"]
-                      }
-                    },
-                    "required": ["credentials", "mailtrap", "provider"],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "credentials": {
-                        "type": "object",
-                        "properties": {
                           "serverToken": {
                             "type": "string"
                           }
@@ -12838,7 +12204,7 @@
           "required": true
         },
         "summary": "Inspect Provider credentials",
-        "description": "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun/Mailtrap domains and DKIM selectors, listing Postmark server Message Streams, or inspecting SendGrid API key scopes and authenticated domains. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Verifies Provider credentials before saving—running an SMTP handshake, checking Amazon SES quotas and identities, discovering Mailgun domains and DKIM selectors, listing Postmark server Message Streams, or inspecting SendGrid API key scopes and authenticated domains. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/provider-connections/{providerConnectionId}/ses-identities": {
@@ -26245,111 +25611,6 @@
         "required": ["url"],
         "additionalProperties": false
       },
-      "MailtrapConnectionEncoded": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
-          },
-          "name": {
-            "type": "string"
-          },
-          "from": {
-            "type": "object",
-            "properties": {
-              "email": {
-                "type": "string"
-              },
-              "name": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": ["email", "name"],
-            "additionalProperties": false
-          },
-          "emailsPerMinute": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 10,
-                "maximum": 60000
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "defaultForCampaigns": {
-            "type": "boolean"
-          },
-          "defaultForTransactional": {
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "mailtrap": {
-            "type": "object",
-            "properties": {
-              "domainId": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "stream": {
-                "type": "string",
-                "enum": ["bulk", "transactional"]
-              },
-              "webhookConfigured": {
-                "type": "boolean"
-              }
-            },
-            "required": ["domainId", "stream", "webhookConfigured"],
-            "additionalProperties": false
-          },
-          "provider": {
-            "type": "string",
-            "enum": ["mailtrap"]
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "from",
-          "emailsPerMinute",
-          "defaultForCampaigns",
-          "defaultForTransactional",
-          "createdAt",
-          "mailtrap",
-          "provider"
-        ],
-        "additionalProperties": false
-      },
-      "MailtrapNotificationsUrlEncoded": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": ["url"],
-        "additionalProperties": false
-      },
       "MailgunConnectionEncoded": {
         "type": "object",
         "properties": {
@@ -30323,7 +29584,7 @@
     },
     {
       "name": "providerConnections",
-      "description": "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Mailtrap, Postmark, SendGrid, and SMTP."
+      "description": "Encrypted credentials, rate limits, domain and stream discovery, and webhook/guided setup for Amazon SES, Mailgun, Postmark, SendGrid, and SMTP."
     },
     {
       "name": "integrations",
@@ -30351,7 +29612,7 @@
     },
     {
       "name": "transactional",
-      "description": "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Mailtrap / Postmark / SendGrid bounce and complaint feedback."
+      "description": "Application-triggered single-recipient Transactional Messages validated synchronously and delivered on a dedicated high-priority queue with 24-hour idempotency keys and Amazon SES / Mailgun / Postmark / SendGrid bounce and complaint feedback."
     },
     {
       "name": "templates",

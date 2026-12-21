@@ -10,12 +10,6 @@ import {
   StoredMailgunCredentials,
 } from "./mailgun-connection.ts";
 import {
-  MailtrapAccount,
-  MailtrapCredentials,
-  MailtrapStreamSchema,
-  StoredMailtrapCredentials,
-} from "./mailtrap-connection.ts";
-import {
   PostmarkAccount,
   PostmarkCredentials,
   PostmarkMessageStreamId,
@@ -189,77 +183,6 @@ describe("Mailgun schemas", () => {
     if (Option.isSome(stored)) {
       assert.strictEqual(
         Redacted.value(stored.value.httpSigningKey ?? Redacted.make("")),
-        "test-sign-aaaa"
-      );
-    }
-  });
-});
-
-describe("Mailtrap schemas", () => {
-  const decodeMailtrapAccount = Schema.decodeUnknownOption(MailtrapAccount);
-  const decodeMailtrapCreds = Schema.decodeUnknownOption(MailtrapCredentials);
-
-  const decodeStoredMailtrapCreds = Schema.decodeUnknownOption(
-    StoredMailtrapCredentials
-  );
-
-  const decodeStream = Schema.decodeUnknownOption(MailtrapStreamSchema);
-
-  it("accepts bulk and transactional streams, optional domainId, and trims API tokens", () => {
-    assert.deepStrictEqual(decodeStream("bulk"), Option.some("bulk"));
-    assert.deepStrictEqual(
-      decodeStream("transactional"),
-      Option.some("transactional")
-    );
-    assert.isTrue(Option.isNone(decodeStream("sandbox")));
-
-    const account = decodeMailtrapAccount({
-      domainId: 42,
-      stream: "bulk",
-      webhookConfigured: true,
-    });
-
-    assert.deepStrictEqual(
-      account,
-      Option.some({
-        domainId: 42,
-        stream: "bulk",
-        webhookConfigured: true,
-      })
-    );
-
-    const noDomain = decodeMailtrapAccount({
-      domainId: null,
-      stream: "transactional",
-      webhookConfigured: false,
-    });
-
-    assert.deepStrictEqual(
-      noDomain,
-      Option.some({
-        domainId: null,
-        stream: "transactional",
-        webhookConfigured: false,
-      })
-    );
-
-    const creds = decodeMailtrapCreds({ apiToken: "  test-tok-aaaa  " });
-    assert.isTrue(Option.isSome(creds));
-
-    if (Option.isSome(creds)) {
-      assert.strictEqual(Redacted.value(creds.value.apiToken), "test-tok-aaaa");
-    }
-
-    const stored = decodeStoredMailtrapCreds({
-      apiToken: "test-tok-aaaa",
-      webhookSigningSecret: "test-sign-aaaa",
-    });
-
-    assert.isTrue(Option.isSome(stored));
-
-    if (Option.isSome(stored)) {
-      assert.strictEqual(
-        Redacted.value(stored.value.webhookSigningSecret ?? Redacted.make("")),
         "test-sign-aaaa"
       );
     }

@@ -1023,7 +1023,7 @@ export const providerConnections = pgTable(
     ),
     check(
       "provider_connections_provider_check",
-      sql`${table.provider} in ('smtp', 'ses', 'mailgun', 'mailtrap', 'postmark', 'sendgrid')`
+      sql`${table.provider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid')`
     ),
     check(
       "provider_connections_credentials_check",

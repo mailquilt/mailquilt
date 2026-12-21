@@ -904,52 +904,6 @@ describe("providers page", () => {
     );
   });
 
-  it("shows Mailtrap connection details and offers Bounces and complaints in its actions menu", async () => {
-    const mailtrap = {
-      createdAt: "2026-12-20T09:00:00.000Z",
-      defaultForCampaigns: true,
-      defaultForTransactional: true,
-      emailsPerMinute: null,
-      from: { email: "news@mt.acme.example", name: "Acme News" },
-      id: "pcn_01h455vb4pex5vsknk084sn02z",
-      mailtrap: {
-        domainId: 42,
-        stream: "bulk",
-        webhookConfigured: true,
-      },
-      name: "Mailtrap Bulk",
-      provider: "mailtrap",
-    };
-
-    withConnections([mailtrap]);
-    renderPage();
-
-    const mailtrapLabel = await screen.findByText("Mailtrap Bulk");
-    const row = mailtrapLabel.closest("tr");
-
-    expect(row).not.toBeNull();
-    expect(
-      missingFrom(row ?? document.body, [
-        "Mailtrap Bulk",
-        "Mailtrap, connected",
-        "Mailtrap, Bulk stream",
-        "HTTPS, with an API token",
-      ])
-    ).toStrictEqual([]);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "More for Mailtrap Bulk" })
-    );
-
-    const bouncesItem = await screen.findByRole("menuitem", {
-      name: "Bounces and complaints",
-    });
-
-    expect(bouncesItem.getAttribute("href")).toBe(
-      `/providers/${mailtrap.id}/bounces`
-    );
-  });
-
   it("shows Postmark connection details and offers Bounces and complaints in its actions menu", async () => {
     const postmark = {
       createdAt: "2026-12-20T09:00:00.000Z",

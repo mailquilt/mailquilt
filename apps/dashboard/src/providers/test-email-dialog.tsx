@@ -68,16 +68,6 @@ const whereItSends = (connection: ProviderConnection) => {
     };
   }
 
-  if (connection.provider === "mailtrap") {
-    return {
-      host:
-        connection.mailtrap.stream === "bulk"
-          ? "bulk.api.mailtrap.io"
-          : "send.api.mailtrap.io",
-      server: `Mailtrap (${connection.mailtrap.stream === "bulk" ? "Bulk" : "Transactional"} stream)`,
-    };
-  }
-
   if (connection.provider === "postmark") {
     return {
       host: "api.postmarkapp.com",
@@ -197,40 +187,6 @@ const sendFailure = (
     };
 
     return { ...mailgunByReason[reason], detail } satisfies Failure;
-  }
-
-  if (connection.provider === "mailtrap") {
-    const mailtrapByReason: typeof byReason = {
-      ...byReason,
-      auth: {
-        ...byReason.auth,
-        fix: "Check the Mailtrap API token and that it has permission to send on the chosen stream (Bulk or Transactional).",
-        title: "Mailtrap refused the API token or stream",
-      },
-      failed: {
-        ...byReason.failed,
-        detailLabel: "What went wrong",
-        fix: "It may still arrive. Check the inbox before you send again.",
-        title: "Mailtrap didn’t confirm it sent the email",
-      },
-      rejected: {
-        ...byReason.rejected,
-        fix: "Check that your sender domain is verified in Mailtrap and allowed on the chosen stream.",
-        title: "Mailtrap refused the email",
-      },
-      unavailable: {
-        canEdit: false,
-        detailLabel: "What went wrong",
-        fix: "Mailtrap is temporarily unavailable or rate limiting requests. Try again shortly.",
-        title: "Mailtrap couldn’t accept the email right now",
-      },
-      unreachable: {
-        ...byReason.unreachable,
-        fix: "Check that this Mailquilt server can reach Mailtrap’s API.",
-      },
-    };
-
-    return { ...mailtrapByReason[reason], detail } satisfies Failure;
   }
 
   if (connection.provider === "postmark") {

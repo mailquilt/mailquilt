@@ -25,7 +25,6 @@ export type TokenPurpose =
   | "invitation"
   | "ses-notifications"
   | "mailgun-notifications"
-  | "mailtrap-notifications"
   | "postmark-notifications"
   | "sendgrid-notifications"
   | "incoming-webhook"

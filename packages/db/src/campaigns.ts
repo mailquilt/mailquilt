@@ -268,7 +268,6 @@ const isFeedbackCapable = (provider: string) =>
   (provider === "smtp" ||
     provider === "ses" ||
     provider === "mailgun" ||
-    provider === "mailtrap" ||
     provider === "postmark") &&
   isFeedbackCapableProvider(provider);
 
@@ -1875,19 +1874,13 @@ export const CampaignsLive = Layer.effect(
             );
           }
 
-          let finishedProvider:
-            | "smtp"
-            | "ses"
-            | "mailgun"
-            | "mailtrap"
-            | "postmark"
-            | null = null;
+          let finishedProvider: "smtp" | "ses" | "mailgun" | "postmark" | null =
+            null;
 
           if (
             finished?.provider === "smtp" ||
             finished?.provider === "ses" ||
             finished?.provider === "mailgun" ||
-            finished?.provider === "mailtrap" ||
             finished?.provider === "postmark"
           ) {
             finishedProvider = finished.provider;

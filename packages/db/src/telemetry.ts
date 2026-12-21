@@ -11,7 +11,6 @@ const TelemetryProviderSchema = Schema.Literals([
   "smtp",
   "ses",
   "mailgun",
-  "mailtrap",
   "postmark",
   "sendgrid",
 ]);

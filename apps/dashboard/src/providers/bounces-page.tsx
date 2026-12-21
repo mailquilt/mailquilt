@@ -17,8 +17,6 @@ import {
 import type {
   MailgunConnection,
   MailgunWebhookSetupResult,
-  MailtrapConnection,
-  MailtrapWebhookSetupResult,
   Organization,
   PostmarkConnection,
   PostmarkWebhookSetupResult,
@@ -52,15 +50,12 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { DoneLine } from "./provider-assistants.tsx";
 import {
   useConfigureMailgunWebhooks,
-  useConfigureMailtrapWebhooks,
   useConfigurePostmarkWebhooks,
   useConfigureSendGridWebhooks,
   useMailgunNotificationsUrl,
-  useMailtrapNotificationsUrl,
   usePostmarkNotificationsUrl,
   useProviderConnections,
   useSaveMailgunSigningKey,
-  useSaveMailtrapSigningSecret,
   useSavePostmarkWebhookSecret,
   useSaveSendGridPublicKey,
   useSendGridNotificationsUrl,
@@ -204,8 +199,6 @@ const SIGNING_KEY_FIELD =
 const mailgunWebhooksConsoleUrl = (domain: string) =>
   `https://app.mailgun.com/mg/sending/${encodeURIComponent(domain)}/webhooks`;
 
-const MAILTRAP_WEBHOOKS_CONSOLE_URL = "https://mailtrap.io/sending/webhooks";
-
 const POSTMARK_SERVERS_URL = "https://account.postmarkapp.com/servers";
 
 const SENDGRID_EVENT_WEBHOOKS_URL =
@@ -274,7 +267,6 @@ const NotificationsAddress = ({
   address:
     | ReturnType<typeof useSesNotificationsUrl>
     | ReturnType<typeof useMailgunNotificationsUrl>
-    | ReturnType<typeof useMailtrapNotificationsUrl>
     | ReturnType<typeof usePostmarkNotificationsUrl>
     | ReturnType<typeof useSendGridNotificationsUrl>;
 }) => {
@@ -651,233 +643,6 @@ const MailgunBounces = ({
               : "Try automatic setup"}
           </Button>
           <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
-        </div>
-      </form>
-    </section>
-  );
-};
-
-const MailtrapBounces = ({
-  address,
-  connection,
-  organization,
-}: {
-  address: ReturnType<typeof useMailtrapNotificationsUrl>;
-  connection: MailtrapConnection;
-  organization: Organization;
-}) => {
-  const configure = useConfigureMailtrapWebhooks(
-    organization.id,
-    connection.id
-  );
-
-  const saveSecret = useSaveMailtrapSigningSecret(
-    organization.id,
-    connection.id
-  );
-
-  const confirmations = useConfirmationToast();
-
-  const [setupOutcome, setSetupOutcome] =
-    useState<typeof MailtrapWebhookSetupResult.Type>();
-
-  const form = useForm({
-    defaultValues: { webhookSigningSecret: "" },
-    onSubmit: ({ formApi, value }) => {
-      if (saveSecret.isPending) {
-        return;
-      }
-
-      setSetupOutcome(undefined);
-      saveSecret.mutate(Redacted.make(value.webhookSigningSecret.trim()), {
-        onSuccess: () => {
-          formApi.reset();
-          confirmations.add({
-            title: "Saved Mailtrap webhook signing secret",
-          });
-        },
-      });
-    },
-  });
-
-  const streamLabel =
-    connection.mailtrap.stream === "bulk" ? "Bulk" : "Transactional";
-
-  const handleAutoSetup = () => {
-    if (configure.isPending) {
-      return;
-    }
-
-    setSetupOutcome(undefined);
-    configure.mutate(undefined, {
-      onSuccess: (result) => {
-        setSetupOutcome(result);
-
-        if (result.webhookConfigured) {
-          confirmations.add({
-            title: `Mailtrap webhooks configured (${streamLabel} stream)`,
-          });
-        }
-      },
-    });
-  };
-
-  if (connection.mailtrap.webhookConfigured) {
-    return (
-      <section
-        aria-labelledby="mailtrap-webhook-status"
-        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="sr-only" id="mailtrap-webhook-status">
-            Mailtrap webhook status
-          </h2>
-          <DoneLine>Webhook configured ({streamLabel} stream)</DoneLine>
-          <Badge variant="outline">HMAC-SHA256 verified</Badge>
-        </div>
-        <p className={`max-w-[42rem] ${BODY}`}>
-          Mailtrap sends bounce, soft bounce, and spam complaint events to this
-          connection’s signed webhook URL. Mailquilt checks every payload’s{" "}
-          <span className="font-mono text-kumo-strong">Mailtrap-Signature</span>{" "}
-          HMAC-SHA256 header before recording it.
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending ? "Setting up webhooks…" : "Re-create webhook"}
-          </Button>
-          <ConsoleLink href={MAILTRAP_WEBHOOKS_CONSOLE_URL}>
-            Open Mailtrap webhooks
-          </ConsoleLink>
-        </div>
-        {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Mailtrap webhooks",
-              "Mailtrap"
-            )}
-            variant="error"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic setup couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-      </section>
-    );
-  }
-
-  return (
-    <section
-      aria-labelledby="mailtrap-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          className="font-display text-display-xs font-semibold text-kumo-strong"
-          id="mailtrap-manual-setup"
-        >
-          Manual webhook setup
-        </h2>
-        <Badge variant="outline">Send-only token</Badge>
-      </div>
-      <p className={`max-w-[42rem] ${BODY}`}>
-        In Mailtrap, create a webhook on the{" "}
-        <span className="font-medium text-kumo-strong">
-          {streamLabel} stream
-        </span>{" "}
-        pointing to this URL for Bounce, Soft Bounce, and Spam Complaint events,
-        then paste the webhook’s signing secret below.
-      </p>
-      <NotificationsAddress address={address} />
-      <form
-        className="flex flex-col gap-3 pt-1"
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field
-          name="webhookSigningSecret"
-          validators={{
-            onSubmit: ({ value }) =>
-              signingSecretIssue(value, "Mailtrap webhook signing secret"),
-          }}
-        >
-          {(field) => (
-            <PasswordField
-              autoComplete="new-password"
-              className={SIGNING_KEY_FIELD}
-              field={field}
-              label="Mailtrap webhook signing secret"
-              size="base"
-            />
-          )}
-        </form.Field>
-        {saveSecret.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              saveSecret.error,
-              "Saving the Mailtrap webhook signing secret",
-              "Mailtrap"
-            )}
-            variant="error"
-          />
-        ) : null}
-        {configure.isError ? (
-          <Banner
-            role="alert"
-            title={webhookActionError(
-              configure.error,
-              "Configuring Mailtrap webhooks",
-              "Mailtrap"
-            )}
-            variant="error"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic setup couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            aria-busy={saveSecret.isPending}
-            type="submit"
-            variant="primary"
-          >
-            {saveSecret.isPending ? "Saving…" : "Save signing secret"}
-          </Button>
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Setting up webhooks…"
-              : "Try automatic setup"}
-          </Button>
-          <ConsoleLink href={MAILTRAP_WEBHOOKS_CONSOLE_URL}>
-            Open Mailtrap webhooks
-          </ConsoleLink>
         </div>
       </form>
     </section>
@@ -1343,8 +1108,6 @@ const BOUNCES_HEADER_DESCRIPTION: Record<
 > = {
   mailgun:
     "Mailquilt verifies Mailgun bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
-  mailtrap:
-    "Mailquilt verifies Mailtrap bounce and complaint webhooks with HMAC-SHA256 so addresses that bounce or complain stop getting Campaigns.",
   postmark:
     "Mailquilt verifies Postmark bounce and spam complaint webhooks with a secret header so addresses that bounce or complain stop getting Campaigns.",
   sendgrid:
@@ -1406,7 +1169,6 @@ const BouncesBody = ({
   connection,
   connections,
   mailgunAddress,
-  mailtrapAddress,
   organization,
   postmarkAddress,
   sendGridAddress,
@@ -1416,7 +1178,6 @@ const BouncesBody = ({
   connection: ProviderConnection | undefined;
   connections: ReturnType<typeof useProviderConnections>;
   mailgunAddress: ReturnType<typeof useMailgunNotificationsUrl>;
-  mailtrapAddress: ReturnType<typeof useMailtrapNotificationsUrl>;
   organization: Organization;
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
   sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
@@ -1446,8 +1207,8 @@ const BouncesBody = ({
   if (connection.provider === "smtp") {
     return (
       <NotHere
-        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid.`}
-        title="This page is for Amazon SES, Mailgun, Mailtrap, Postmark, and SendGrid connections"
+        description={`${connection.name} is an SMTP server. SMTP servers don’t report bounces to Mailquilt yet; this page sets up bounce and complaint notifications for Amazon SES, Mailgun, Postmark, and SendGrid.`}
+        title="This page is for Amazon SES, Mailgun, Postmark, and SendGrid connections"
       />
     );
   }
@@ -1486,19 +1247,9 @@ const BouncesBody = ({
       );
     }
 
-    if (connection.provider === "sendgrid") {
-      return (
-        <SendGridBounces
-          address={sendGridAddress}
-          connection={connection}
-          organization={organization}
-        />
-      );
-    }
-
     return (
-      <MailtrapBounces
-        address={mailtrapAddress}
+      <SendGridBounces
+        address={sendGridAddress}
         connection={connection}
         organization={organization}
       />
@@ -1538,7 +1289,6 @@ const neededNotificationsUrls = (
   if (connection === undefined || !canManage) {
     return {
       mailgun: false,
-      mailtrap: false,
       postmark: false,
       sendgrid: false,
       ses: false,
@@ -1549,9 +1299,6 @@ const neededNotificationsUrls = (
     mailgun:
       connection.provider === "mailgun" &&
       !connection.mailgun.webhookConfigured,
-    mailtrap:
-      connection.provider === "mailtrap" &&
-      !connection.mailtrap.webhookConfigured,
     postmark:
       connection.provider === "postmark" &&
       !connection.postmark.webhookConfigured,
@@ -1570,7 +1317,7 @@ const isAnyNotificationsUrlLoading = (
 ) => queries.some(([needed, query]) => needed && loadingFirstTime(query));
 
 /**
- * How to have an SES, Mailgun, Mailtrap, Postmark, or SendGrid connection's
+ * How to have an SES, Mailgun, Postmark, or SendGrid connection's
  * bounces and complaints reach Mailquilt. Waits for the connection and any
  * needed notifications address, and draws once.
  */
@@ -1602,12 +1349,6 @@ export const BouncesPage = ({
     { enabled: needed.mailgun }
   );
 
-  const mailtrapAddress = useMailtrapNotificationsUrl(
-    organization.id,
-    providerConnectionId,
-    { enabled: needed.mailtrap }
-  );
-
   const postmarkAddress = usePostmarkNotificationsUrl(
     organization.id,
     providerConnectionId,
@@ -1623,7 +1364,6 @@ export const BouncesPage = ({
   const addressLoading = isAnyNotificationsUrlLoading([
     [needed.ses, sesAddress],
     [needed.mailgun, mailgunAddress],
-    [needed.mailtrap, mailtrapAddress],
     [needed.postmark, postmarkAddress],
     [needed.sendgrid, sendGridAddress],
   ]);
@@ -1652,7 +1392,6 @@ export const BouncesPage = ({
           connection={connection}
           connections={connections}
           mailgunAddress={mailgunAddress}
-          mailtrapAddress={mailtrapAddress}
           organization={organization}
           postmarkAddress={postmarkAddress}
           sendGridAddress={sendGridAddress}

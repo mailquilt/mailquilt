@@ -50,7 +50,6 @@ export type TelemetryProvider =
   | "smtp"
   | "ses"
   | "mailgun"
-  | "mailtrap"
   | "postmark"
   | "sendgrid";
 

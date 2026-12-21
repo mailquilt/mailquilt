@@ -9,12 +9,6 @@ import {
   MailgunRegionSchema,
   MailgunWebhookSetupResult,
   MailgunWebhookSigningKeyInput,
-  MailtrapConnection,
-  MailtrapCredentials,
-  MailtrapNotificationsUrl,
-  MailtrapStreamSchema,
-  MailtrapWebhookSetupResult,
-  MailtrapWebhookSigningSecretInput,
   PostmarkConnection,
   PostmarkCreatedStream,
   PostmarkCredentials,
@@ -190,34 +184,6 @@ const InspectMailgunConnection = Schema.Struct({
   provider: Schema.Literal("mailgun"),
 });
 
-const MailtrapAccountInput = Schema.Struct({
-  domainId: Schema.optionalKey(Schema.NullOr(Schema.Int)),
-  stream: MailtrapStreamSchema,
-});
-
-const NewMailtrapConnection = Schema.Struct({
-  autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
-  credentials: MailtrapCredentials,
-  ...connectionBasics,
-  mailtrap: MailtrapAccountInput,
-  provider: Schema.Literal("mailtrap"),
-});
-
-const MailtrapConnectionChanges = Schema.Struct({
-  credentials: Schema.optionalKey(MailtrapCredentials),
-  ...connectionBasics,
-  mailtrap: MailtrapAccountInput,
-  provider: Schema.Literal("mailtrap"),
-});
-
-const InspectMailtrapConnection = Schema.Struct({
-  credentials: MailtrapCredentials,
-  mailtrap: Schema.Struct({
-    stream: MailtrapStreamSchema,
-  }),
-  provider: Schema.Literal("mailtrap"),
-});
-
 const PostmarkAccountInput = Schema.Struct({
   messageStream: PostmarkMessageStreamId,
   streamType: PostmarkStreamTypeSchema,
@@ -350,7 +316,6 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           NewSmtpConnection,
           NewSesConnection,
           NewMailgunConnection,
-          NewMailtrapConnection,
           NewPostmarkConnection,
           NewSendGridConnection,
         ]),
@@ -378,7 +343,6 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
           SmtpConnectionChanges,
           SesConnectionChanges,
           MailgunConnectionChanges,
-          MailtrapConnectionChanges,
           PostmarkConnectionChanges,
           SendGridConnectionChanges,
         ]),
@@ -515,64 +479,6 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         params: connectionParams,
         payload: MailgunWebhookSigningKeyInput,
         success: MailgunConnection,
-      }
-    )
-  )
-  .add(
-    HttpApiEndpoint.get(
-      "mailtrapNotificationsUrl",
-      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-notifications-url",
-      {
-        error: [
-          SignInRequiredError,
-          OrganizationNotFoundError,
-          InsufficientRoleError,
-          ProviderConnectionNotFoundError,
-          RateLimitedError,
-        ],
-        params: connectionParams,
-        success: MailtrapNotificationsUrl,
-      }
-    )
-  )
-  .add(
-    HttpApiEndpoint.post(
-      "configureMailtrapWebhooks",
-      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/setup",
-      {
-        error: [
-          SignInRequiredError,
-          OrganizationNotFoundError,
-          InsufficientRoleError,
-          BillingAccountReadOnlyError,
-          RecentSignInRequiredError,
-          ProviderConnectionNotFoundError,
-          SendFailedError,
-          RateLimitedError,
-        ],
-        params: connectionParams,
-        success: MailtrapWebhookSetupResult,
-      }
-    )
-  )
-  .add(
-    HttpApiEndpoint.put(
-      "saveMailtrapSigningSecret",
-      "/organizations/:organizationId/provider-connections/:providerConnectionId/mailtrap-webhooks/signing-secret",
-      {
-        error: [
-          SignInRequiredError,
-          OrganizationNotFoundError,
-          InsufficientRoleError,
-          BillingAccountReadOnlyError,
-          RecentSignInRequiredError,
-          ProviderConnectionNotFoundError,
-          SendFailedError,
-          RateLimitedError,
-        ],
-        params: connectionParams,
-        payload: MailtrapWebhookSigningSecretInput,
-        success: MailtrapConnection,
       }
     )
   )
@@ -773,7 +679,6 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         payload: Schema.Union([
           InspectSesConnection,
           InspectMailgunConnection,
-          InspectMailtrapConnection,
           InspectPostmarkConnection,
           InspectSendGridConnection,
           InspectSmtpConnection,

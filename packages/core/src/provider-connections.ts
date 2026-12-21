@@ -7,11 +7,6 @@ import type {
   MailgunCredentials,
   MailgunRegion,
   MailgunWebhookSetupResult,
-  MailtrapAccount,
-  MailtrapConnection,
-  MailtrapCredentials,
-  MailtrapStream,
-  MailtrapWebhookSetupResult,
   OrganizationNotFound,
   PostmarkAccount,
   PostmarkConnection,
@@ -33,7 +28,6 @@ import type {
   SmtpCredentials,
   SmtpServer,
   StoredMailgunCredentials,
-  StoredMailtrapCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
   StoredSesCredentials,
@@ -42,7 +36,6 @@ import {
   awsRoleArnAccountId,
   CredentialsRequired as CredentialsRequiredError,
   MAILGUN_WEBHOOK_SETUP_LIMIT,
-  MAILTRAP_WEBHOOK_SETUP_LIMIT,
   newProviderConnectionId,
   POSTMARK_STREAM_CREATE_LIMIT,
   POSTMARK_WEBHOOK_SETUP_LIMIT,
@@ -66,8 +59,6 @@ import type { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { buildMailgunNotificationsUrl } from "./mailgun-notifications-url.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
-import { buildMailtrapNotificationsUrl } from "./mailtrap-notifications-url.ts";
-import { MailtrapProvider } from "./mailtrap-provider.ts";
 import { requireOrganizationNotSuspended } from "./organizations.ts";
 import { buildPostmarkNotificationsUrl } from "./postmark-notifications-url.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
@@ -140,17 +131,6 @@ interface NewMailgunTarget {
   readonly autoConfigureWebhook?: boolean | undefined;
 }
 
-/** Which Mailtrap stream and optional domain a new Mailtrap Provider Connection sends through, and its credentials. */
-interface NewMailtrapTarget {
-  readonly provider: "mailtrap";
-  readonly mailtrap: {
-    readonly domainId?: number | null | undefined;
-    readonly stream: MailtrapStream;
-  };
-  readonly credentials: typeof MailtrapCredentials.Type;
-  readonly autoConfigureWebhook?: boolean | undefined;
-}
-
 /** Which Postmark Message Stream a new Postmark Provider Connection sends through, and its credentials. */
 interface NewPostmarkTarget {
   readonly provider: "postmark";
@@ -185,12 +165,6 @@ export type StoredNewProviderConnection = (
       readonly reservedId?: ProviderConnectionId;
     }
   | {
-      readonly provider: "mailtrap";
-      readonly mailtrap: typeof MailtrapAccount.Type;
-      readonly credentials: typeof StoredMailtrapCredentials.Type;
-      readonly reservedId?: ProviderConnectionId;
-    }
-  | {
       readonly provider: "postmark";
       readonly postmark: typeof PostmarkAccount.Type;
       readonly credentials: typeof StoredPostmarkCredentials.Type;
@@ -214,7 +188,6 @@ export type NewProviderConnection = (
   | NewSmtpTarget
   | NewSesTarget
   | NewMailgunTarget
-  | NewMailtrapTarget
   | NewPostmarkTarget
   | NewSendGridTarget
 ) & {
@@ -248,15 +221,6 @@ export type ProviderConnectionChanges = (
         readonly webhookConfigured?: boolean | undefined;
       };
       readonly credentials: "keep" | typeof StoredMailgunCredentials.Type;
-    }
-  | {
-      readonly provider: "mailtrap";
-      readonly mailtrap: {
-        readonly domainId?: number | null | undefined;
-        readonly stream: MailtrapStream;
-        readonly webhookConfigured?: boolean | undefined;
-      };
-      readonly credentials: "keep" | typeof StoredMailtrapCredentials.Type;
     }
   | {
       readonly provider: "postmark";
@@ -347,24 +311,6 @@ export class ProviderConnections extends Context.Service<
       }
     ) => Effect.Effect<
       MailgunConnection,
-      | ProviderConnectionNotFound
-      | CredentialsUnreadable
-      | OrganizationNotFound
-      | InsufficientRole,
-      CurrentOrganization | CurrentUser
-    >;
-    /**
-     * Updates a Mailtrap connection's sealed `webhookSigningSecret` and
-     * `webhookConfigured` flag under lock while preserving its sealed `apiToken`.
-     */
-    readonly updateMailtrapWebhookConfig: (
-      id: ProviderConnectionId,
-      config: {
-        readonly webhookConfigured: boolean;
-        readonly webhookSigningSecret: Redacted.Redacted<string>;
-      }
-    ) => Effect.Effect<
-      MailtrapConnection,
       | ProviderConnectionNotFound
       | CredentialsUnreadable
       | OrganizationNotFound
@@ -487,11 +433,6 @@ const MAILGUN_WEBHOOK_SETUP_RULE = {
   window: Duration.minutes(MAILGUN_WEBHOOK_SETUP_LIMIT.minutes),
 };
 
-const MAILTRAP_WEBHOOK_SETUP_RULE = {
-  max: MAILTRAP_WEBHOOK_SETUP_LIMIT.max,
-  window: Duration.minutes(MAILTRAP_WEBHOOK_SETUP_LIMIT.minutes),
-};
-
 const POSTMARK_WEBHOOK_SETUP_RULE = {
   max: POSTMARK_WEBHOOK_SETUP_LIMIT.max,
   window: Duration.minutes(POSTMARK_WEBHOOK_SETUP_LIMIT.minutes),
@@ -531,13 +472,6 @@ export type ProviderInspectionInput =
         readonly region: MailgunRegion;
       };
       readonly credentials: typeof MailgunCredentials.Type;
-    }
-  | {
-      readonly provider: "mailtrap";
-      readonly mailtrap: {
-        readonly stream: MailtrapStream;
-      };
-      readonly credentials: typeof MailtrapCredentials.Type;
     }
   | {
       readonly provider: "postmark";
@@ -711,73 +645,6 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
         },
         name: connection.name,
         provider: "mailgun",
-        reservedId,
-      };
-    } else if (connection.provider === "mailtrap") {
-      const reservedId = yield* newProviderConnectionId.pipe(
-        Effect.provide(SecureRandom.layerWebCrypto)
-      );
-
-      const domainId = connection.mailtrap.domainId ?? null;
-      let webhookConfigured = false;
-      let webhookSigningSecret: Redacted.Redacted<string> | undefined;
-
-      if (connection.autoConfigureWebhook !== false) {
-        const mailtrap = yield* MailtrapProvider;
-
-        const webhookUrl = yield* buildMailtrapNotificationsUrl(
-          organizationId,
-          reservedId
-        );
-
-        const configured = yield* mailtrap
-          .configureWebhooks({
-            apiToken: connection.credentials.apiToken,
-            domainId,
-            stream: connection.mailtrap.stream,
-            webhookUrl,
-          })
-          .pipe(
-            Effect.catchTag("SendFailed", () => {
-              const eventsConfigured: readonly string[] = [];
-
-              return Effect.succeed({
-                eventsConfigured,
-                reason: null,
-                webhookConfigured: false,
-                webhookSigningSecret: null,
-              });
-            })
-          );
-
-        const {
-          webhookConfigured: configuredOk,
-          webhookSigningSecret: configuredSecret,
-        } = configured;
-
-        if (configuredOk && configuredSecret !== null) {
-          webhookConfigured = true;
-          webhookSigningSecret = configuredSecret;
-        }
-      }
-
-      preparedWebhookProvider = {
-        credentials:
-          webhookSigningSecret === undefined
-            ? { apiToken: connection.credentials.apiToken }
-            : {
-                apiToken: connection.credentials.apiToken,
-                webhookSigningSecret,
-              },
-        emailsPerMinute: connection.emailsPerMinute,
-        from: connection.from,
-        mailtrap: {
-          domainId,
-          stream: connection.mailtrap.stream,
-          webhookConfigured,
-        },
-        name: connection.name,
-        provider: "mailtrap",
         reservedId,
       };
     }
@@ -1188,10 +1055,6 @@ const sendsThrough = (opened: ProviderConnectionWithCredentials) => {
     return `Mailgun ${opened.connection.mailgun.region.toUpperCase()}, ${opened.connection.mailgun.domain}`;
   }
 
-  if (opened.provider === "mailtrap") {
-    return `Mailtrap (${opened.connection.mailtrap.stream === "bulk" ? "Bulk" : "Transactional"} stream)`;
-  }
-
   if (opened.provider === "postmark") {
     return `Postmark, ${opened.connection.postmark.messageStream} (${opened.connection.postmark.streamType})`;
   }
@@ -1386,15 +1249,6 @@ export const inspectProviderConnection = (input: ProviderInspectionInput) =>
           apiKey: input.credentials.apiKey,
           domain: input.mailgun.domain,
           region: input.mailgun.region,
-        });
-      }
-
-      if (input.provider === "mailtrap") {
-        const mailtrap = yield* MailtrapProvider;
-
-        return yield* mailtrap.inspect({
-          apiToken: input.credentials.apiToken,
-          stream: input.mailtrap.stream,
         });
       }
 
@@ -1618,142 +1472,6 @@ export const saveMailgunWebhookSigningKey = (
           );
 
         const summary = `Saved Mailgun webhook signing key for "${saved.name}".`;
-        yield* recordSecurityEvent("provider_connection_updated", summary);
-
-        return { detail: summary, updated: saved };
-      })
-    );
-
-    yield* notifyOrganizationOwners({
-      action: "Provider connection updated",
-      detail,
-    });
-
-    return updated;
-  });
-
-/**
- * Configures (or repairs) Mailtrap bounce and complaint webhooks for an
- * existing Mailtrap Provider Connection using its stored API token, sealing the
- * returned webhook signing secret in Postgres when successful.
- */
-export const configureMailtrapWebhooks = (id: ProviderConnectionId) =>
-  Effect.gen(function* setupMailtrapWebhooks() {
-    yield* checkRecentSignIn;
-    const user = yield* CurrentUser;
-    const organizationId = yield* currentOrganizationId;
-
-    yield* consumeRateLimit(
-      `mailtrap-webhook-setup:user:${user.id}`,
-      MAILTRAP_WEBHOOK_SETUP_RULE
-    );
-
-    const connections = yield* ProviderConnections;
-
-    const opened = yield* connections.withCredentials(id).pipe(
-      Effect.catchTag("CredentialsUnreadable", () =>
-        Effect.fail(
-          new SendFailed({
-            detail:
-              "The provider connection's credentials couldn't be read. Re-enter them and try again.",
-            reason: "failed",
-          })
-        )
-      )
-    );
-
-    if (opened.provider !== "mailtrap") {
-      return yield* new ProviderConnectionNotFoundError();
-    }
-
-    const webhookUrl = yield* buildMailtrapNotificationsUrl(organizationId, id);
-    const mailtrap = yield* MailtrapProvider;
-
-    const configured = yield* mailtrap.configureWebhooks({
-      apiToken: opened.credentials.apiToken,
-      domainId: opened.connection.mailtrap.domainId,
-      stream: opened.connection.mailtrap.stream,
-      webhookUrl,
-    });
-
-    if (
-      configured.webhookConfigured &&
-      configured.webhookSigningSecret !== null
-    ) {
-      const signingSecret = configured.webhookSigningSecret;
-
-      const { detail } = yield* withSecurityEventTransaction(
-        Effect.gen(function* saveConfiguredWebhook() {
-          const saved = yield* connections
-            .updateMailtrapWebhookConfig(id, {
-              webhookConfigured: true,
-              webhookSigningSecret: signingSecret,
-            })
-            .pipe(
-              Effect.catchTag("CredentialsUnreadable", () =>
-                Effect.fail(
-                  new SendFailed({
-                    detail:
-                      "The provider connection's credentials couldn't be read. Re-enter them and try again.",
-                    reason: "failed",
-                  })
-                )
-              )
-            );
-
-          const summary = `Configured bounce and complaint webhooks for "${saved.name}" (mailtrap).`;
-          yield* recordSecurityEvent("provider_connection_updated", summary);
-
-          return { detail: summary };
-        })
-      );
-
-      yield* notifyOrganizationOwners({
-        action: "Provider connection updated",
-        detail,
-      });
-    }
-
-    return {
-      eventsConfigured: [...configured.eventsConfigured],
-      reason: configured.reason,
-      webhookConfigured: configured.webhookConfigured,
-    } satisfies typeof MailtrapWebhookSetupResult.Type;
-  });
-
-/**
- * Manually saves a Mailtrap webhook signing secret for an existing Mailtrap
- * Provider Connection (used with narrow send-only API tokens) and marks its
- * bounce and complaint webhook as configured.
- */
-export const saveMailtrapWebhookSigningSecret = (
-  id: ProviderConnectionId,
-  webhookSigningSecret: Redacted.Redacted<string>
-) =>
-  Effect.gen(function* saveSigningSecret() {
-    yield* checkRecentSignIn;
-    const connections = yield* ProviderConnections;
-
-    const { detail, updated } = yield* withSecurityEventTransaction(
-      Effect.gen(function* saveSecretAndRecord() {
-        const saved = yield* connections
-          .updateMailtrapWebhookConfig(id, {
-            webhookConfigured: true,
-            webhookSigningSecret,
-          })
-          .pipe(
-            Effect.catchTag("CredentialsUnreadable", () =>
-              Effect.fail(
-                new SendFailed({
-                  detail:
-                    "The provider connection's credentials couldn't be read. Re-enter them and try again.",
-                  reason: "failed",
-                })
-              )
-            )
-          );
-
-        const summary = `Saved Mailtrap webhook signing secret for "${saved.name}".`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 
         return { detail: summary, updated: saved };

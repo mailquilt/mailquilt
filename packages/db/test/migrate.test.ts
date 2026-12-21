@@ -38,6 +38,8 @@ const NEXT_DISPATCH_BATCH_MIGRATION =
 const REMOVE_CLOUDFLARE_EMAIL_MIGRATION =
   "20261220161910_remove_cloudflare_email_provider";
 
+const REMOVE_MAILTRAP_MIGRATION = "20261221042233_remove_mailtrap_provider";
+
 const MIGRATION_NAMES = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name)
@@ -1330,6 +1332,166 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
                 system_mailer_settings = '{}'::jsonb,
                 system_mailer_credentials = 'sealed',
                 system_mailer_credentials_key_version = 1
+            `);
+          }).pipe(Effect.provide(client));
+        } finally {
+          rmSync(beforeDir, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "cleans up legacy Mailtrap connections and dependent references before tightening provider check constraint",
+    () =>
+      Effect.gen(function* removeMailtrapUpgrade() {
+        const url = yield* emptyDatabase;
+
+        const migrationIndex = MIGRATION_NAMES.indexOf(
+          REMOVE_MAILTRAP_MIGRATION
+        );
+
+        assert.isAbove(migrationIndex, 0);
+
+        const beforeDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-before-remove-mailtrap-")
+        );
+
+        try {
+          for (const name of MIGRATION_NAMES.slice(0, migrationIndex)) {
+            cpSync(
+              path.join(MIGRATIONS_DIR, name),
+              path.join(beforeDir, name),
+              { recursive: true }
+            );
+          }
+
+          yield* migrateFromOneReplica(url, beforeDir);
+
+          const client = PgClient.layer({ url: Redacted.make(url) });
+
+          yield* Effect.gen(function* seedLegacyMailtrap() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into organizations (id, name)
+              values ('org_mt', 'Mailtrap Legacy Org')
+            `;
+            yield* sql`
+              insert into provider_connections (id, organization_id, name, provider, from_email, settings, credentials, credentials_key_version)
+              values
+                ('pcn_mt', 'org_mt', 'Legacy Mailtrap', 'mailtrap', 'news@acme.example', '{"domainId":42,"stream":"bulk","webhookConfigured":true}'::jsonb, 'sealed', 1),
+                ('pcn_smtp_mt', 'org_mt', 'Keep SMTP', 'smtp', 'news@acme.example', '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb, 'sealed', 1)
+            `;
+            yield* sql`
+              insert into campaigns (id, organization_id, subject, from_email, provider_connection_id, html)
+              values ('cmp_mt', 'org_mt', 'Legacy campaign', 'news@acme.example', 'pcn_mt', '<p>hi</p>')
+            `;
+            yield* sql`
+              insert into lists (id, organization_id, name, confirmation_provider_connection_id)
+              values ('lst_mt', 'org_mt', 'Legacy list', 'pcn_mt')
+            `;
+            yield* sql`
+              insert into transactional_messages (id, organization_id, to_email, from_email, subject, html, text, provider_connection_id)
+              values ('trx_mt', 'org_mt', 'alice@example.com', 'news@acme.example', 'Hi', '<p>hi</p>', 'hi', 'pcn_mt')
+            `;
+            yield* sql`
+              insert into automations (id, organization_id, name, draft_definition, provider_connection_id)
+              values ('aut_mt', 'org_mt', 'Legacy automation', '{"steps":[],"trigger":{"kind":"list_joined","listId":"lst_mt"}}'::jsonb, 'pcn_mt')
+            `;
+            yield* sql`
+              insert into send_slots (organization_id, provider_connection_id, next_at)
+              values ('org_mt', 'pcn_mt', now())
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          yield* Effect.gen(function* verifyCleanupAndConstraints() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const connections = yield* sql<{
+              readonly id: string;
+              readonly provider: string;
+            }>`
+              select id, provider
+              from provider_connections
+              where organization_id = 'org_mt'
+              order by id asc
+            `;
+
+            assert.deepStrictEqual(connections, [
+              { id: "pcn_smtp_mt", provider: "smtp" },
+            ]);
+
+            const [campaign] = yield* sql<{
+              readonly organization_id: string;
+              readonly provider_connection_id: string | null;
+            }>`
+              select organization_id, provider_connection_id
+              from campaigns
+              where id = 'cmp_mt'
+            `;
+
+            assert.deepStrictEqual(campaign, {
+              organization_id: "org_mt",
+              provider_connection_id: null,
+            });
+
+            const [list] = yield* sql<{
+              readonly confirmation_provider_connection_id: string | null;
+              readonly organization_id: string;
+            }>`
+              select organization_id, confirmation_provider_connection_id
+              from lists
+              where id = 'lst_mt'
+            `;
+
+            assert.deepStrictEqual(list, {
+              confirmation_provider_connection_id: null,
+              organization_id: "org_mt",
+            });
+
+            const [trx] = yield* sql<{
+              readonly organization_id: string;
+              readonly provider_connection_id: string | null;
+            }>`
+              select organization_id, provider_connection_id
+              from transactional_messages
+              where id = 'trx_mt'
+            `;
+
+            assert.deepStrictEqual(trx, {
+              organization_id: "org_mt",
+              provider_connection_id: null,
+            });
+
+            const [automation] = yield* sql<{
+              readonly organization_id: string;
+              readonly provider_connection_id: string | null;
+            }>`
+              select organization_id, provider_connection_id
+              from automations
+              where id = 'aut_mt'
+            `;
+
+            assert.deepStrictEqual(automation, {
+              organization_id: "org_mt",
+              provider_connection_id: null,
+            });
+
+            const slots = yield* sql<{
+              readonly provider_connection_id: string;
+            }>`
+              select provider_connection_id
+              from send_slots
+              where organization_id = 'org_mt'
+            `;
+
+            assert.deepStrictEqual(slots, []);
+
+            yield* assertConstraintFails(sql`
+              insert into provider_connections (id, organization_id, name, provider, from_email, settings, credentials, credentials_key_version)
+              values ('pcn_bad_mt', 'org_mt', 'Bad', 'mailtrap', 'news@acme.example', '{}'::jsonb, 'sealed', 1)
             `);
           }).pipe(Effect.provide(client));
         } finally {
