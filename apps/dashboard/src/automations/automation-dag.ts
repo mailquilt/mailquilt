@@ -46,6 +46,37 @@ export type InsertionSlot =
   | { readonly kind: "yes"; readonly stepId: StepId }
   | { readonly kind: "no"; readonly stepId: StepId };
 
+export const DEFAULT_SEND_SUBJECT = "New email";
+
+const DEFAULT_SEND_HTML =
+  "<h1>Hello {{ email }}</h1><p>Write your email content here.</p>";
+
+interface BranchDeletionImpact {
+  readonly keptBranch: "no" | "yes" | null;
+  readonly keptCount: number;
+  readonly removedBranch: "no" | "yes" | null;
+  readonly removedCount: number;
+}
+
+export interface StepDeletionImpact {
+  readonly branch: BranchDeletionImpact | null;
+  readonly hasCustomSendContent: boolean;
+  readonly nextDefinition: AutomationDefinition;
+  readonly removedBranchCount: number;
+  readonly removedCount: number;
+  readonly removedSendCount: number;
+  readonly replacementStepId: StepId | null;
+  readonly requiresConfirmation: boolean;
+  readonly step: AutomationStep;
+}
+
+export interface ExitInsertionImpact {
+  readonly prunedBranchCount: number;
+  readonly prunedCount: number;
+  readonly prunedSendCount: number;
+  readonly prunedSteps: readonly AutomationStep[];
+}
+
 export interface DraftValidationIssue {
   readonly message: string;
   readonly stepId?: StepId;
@@ -335,15 +366,13 @@ export const createDefaultStep = (
       fromEmail:
         connection?.from.email ?? MailAddress.make("hello@example.com"),
       fromName: connection?.from.name ?? null,
-      html: CampaignHtml.make(
-        "<h1>Hello {{ email }}</h1><p>Write your email content here.</p>"
-      ),
+      html: CampaignHtml.make(DEFAULT_SEND_HTML),
       id,
       kind: "send",
       nextStepId: null,
       providerConnectionId: null,
       replyTo: null,
-      subject: CampaignSubject.make("New email"),
+      subject: CampaignSubject.make(DEFAULT_SEND_SUBJECT),
       text: null,
       trackClicks: false,
       trackOpens: false,
@@ -493,19 +522,14 @@ export const updateStepInDefinition = (
     ),
   }) satisfies AutomationDefinition;
 
-/**
- * Removes `stepId` from `definition`, cleanly rewiring any incoming pointer
- * (`entryStepId`, `nextStepId`, `yesStepId`, or `noStepId`) to its continuation
- * and pruning any orphaned sub-branches so the DAG remains valid and acyclic.
- */
-export const deleteStepFromDefinition = (
+const rewireForDeletion = (
   definition: AutomationDefinition,
   stepId: StepId
 ) => {
   const target = definition.steps.find((step) => step.id === stepId);
 
   if (target === undefined) {
-    return definition;
+    return null;
   }
 
   let replacement: StepId | null = null;
@@ -539,11 +563,166 @@ export const deleteStepFromDefinition = (
         : step;
     });
 
+  const nextSteps = pruneUnreachableSteps(nextEntry, rewired);
+
   return {
-    ...definition,
-    entryStepId: nextEntry,
-    steps: pruneUnreachableSteps(nextEntry, rewired),
-  } satisfies AutomationDefinition;
+    nextDefinition: {
+      ...definition,
+      entryStepId: nextEntry,
+      steps: nextSteps,
+    } satisfies AutomationDefinition,
+    replacement,
+    rewired,
+    target,
+  };
+};
+
+/**
+ * Removes `stepId` from `definition`, cleanly rewiring any incoming pointer
+ * (`entryStepId`, `nextStepId`, `yesStepId`, or `noStepId`) to its continuation
+ * and pruning any orphaned sub-branches so the DAG remains valid and acyclic.
+ */
+export const deleteStepFromDefinition = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => rewireForDeletion(definition, stepId)?.nextDefinition ?? definition;
+
+/**
+ * Checks whether a `send` step contains customized subject, HTML, visual
+ * document, or plain-text content beyond the starter values created by
+ * `createDefaultStep`.
+ */
+export const sendStepHasCustomContent = (step: AutomationSendStep) => {
+  const trimmedSubject = step.subject.trim();
+
+  const hasCustomSubject =
+    trimmedSubject !== "" && trimmedSubject !== DEFAULT_SEND_SUBJECT;
+
+  const trimmedHtml = step.html.trim();
+
+  const hasCustomHtml = trimmedHtml !== "" && trimmedHtml !== DEFAULT_SEND_HTML;
+
+  const hasDocument = step.document !== null;
+  const hasPlainText = step.text !== null && step.text.trim() !== "";
+
+  return hasCustomSubject || hasCustomHtml || hasDocument || hasPlainText;
+};
+
+const branchImpactOf = (
+  target: Extract<AutomationStep, { readonly kind: "branch" }>,
+  rewired: readonly AutomationStep[],
+  nextIds: ReadonlySet<StepId>,
+  removedCount: number
+) => {
+  const countKeptFrom = (startId: StepId) =>
+    pruneUnreachableSteps(startId, rewired).filter((step) =>
+      nextIds.has(step.id)
+    ).length;
+
+  if (target.yesStepId !== null) {
+    return {
+      keptBranch: "yes",
+      keptCount: countKeptFrom(target.yesStepId),
+      removedBranch: target.noStepId === null ? null : "no",
+      removedCount,
+    } satisfies BranchDeletionImpact;
+  }
+
+  if (target.noStepId !== null) {
+    return {
+      keptBranch: "no",
+      keptCount: countKeptFrom(target.noStepId),
+      removedBranch: null,
+      removedCount,
+    } satisfies BranchDeletionImpact;
+  }
+
+  return {
+    keptBranch: null,
+    keptCount: 0,
+    removedBranch: null,
+    removedCount,
+  } satisfies BranchDeletionImpact;
+};
+
+/**
+ * Computes the exact impact of deleting `stepId`, reusing the same rewiring
+ * and reachability computation as `deleteStepFromDefinition` so confirmation
+ * copy never diverges from what gets removed.
+ */
+export const getStepDeletionImpact = (
+  definition: AutomationDefinition,
+  stepId: StepId
+) => {
+  const result = rewireForDeletion(definition, stepId);
+
+  if (result === null) {
+    return null;
+  }
+
+  const { nextDefinition, replacement, rewired, target } = result;
+  const nextIds = new Set(nextDefinition.steps.map((step) => step.id));
+
+  const removedSteps = definition.steps.filter(
+    (step) => step.id !== stepId && !nextIds.has(step.id)
+  );
+
+  const removedCount = removedSteps.length;
+
+  const branch =
+    target.kind === "branch"
+      ? branchImpactOf(target, rewired, nextIds, removedCount)
+      : null;
+
+  const hasCustomSendContent =
+    target.kind === "send" && sendStepHasCustomContent(target);
+
+  const requiresConfirmation =
+    removedCount > 0 ||
+    hasCustomSendContent ||
+    (branch !== null && branch.keptCount > 0);
+
+  return {
+    branch,
+    hasCustomSendContent,
+    nextDefinition,
+    removedBranchCount: removedSteps.filter((step) => step.kind === "branch")
+      .length,
+    removedCount,
+    removedSendCount: removedSteps.filter((step) => step.kind === "send")
+      .length,
+    replacementStepId:
+      replacement !== null && nextIds.has(replacement) ? replacement : null,
+    requiresConfirmation,
+    step: target,
+  } satisfies StepDeletionImpact;
+};
+
+/**
+ * Computes the exact downstream steps that would be pruned by inserting an
+ * `exit` step at `slot`, reusing `insertStepAtSlot` so counts match the
+ * resulting DAG.
+ */
+export const getExitInsertionImpact = (
+  definition: AutomationDefinition,
+  slot: InsertionSlot
+) => {
+  const placeholderExit: AutomationStep = {
+    id: generateStepId("exit", definition.steps),
+    kind: "exit",
+  };
+
+  const nextDefinition = insertStepAtSlot(definition, slot, placeholderExit);
+  const nextIds = new Set(nextDefinition.steps.map((step) => step.id));
+  const prunedSteps = definition.steps.filter((step) => !nextIds.has(step.id));
+
+  return {
+    prunedBranchCount: prunedSteps.filter((step) => step.kind === "branch")
+      .length,
+    prunedCount: prunedSteps.length,
+    prunedSendCount: prunedSteps.filter((step) => step.kind === "send").length,
+    prunedSteps,
+  } satisfies ExitInsertionImpact;
 };
 
 /** Describes a Trigger in plain language for cards and summaries. */

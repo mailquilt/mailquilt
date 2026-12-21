@@ -9,7 +9,49 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { useProblemToast } from "./toast.tsx";
+import { useConfirmationToast, useProblemToast } from "./toast.tsx";
+
+const ConfirmationTrigger = ({
+  onAction,
+}: {
+  readonly onAction: () => void;
+}) => {
+  const confirmation = useConfirmationToast();
+  const [lastId, setLastId] = useState("");
+
+  return (
+    <>
+      <button
+        onClick={() =>
+          confirmation.add({
+            title: "Saved draft",
+          })
+        }
+        type="button"
+      >
+        Show plain confirmation
+      </button>
+      <button
+        onClick={() => {
+          const id = confirmation.add({
+            action: { label: "Undo", onClick: onAction },
+            description: "Removed 2 steps.",
+            timeout: 8000,
+            title: "Deleted Branch step",
+          });
+
+          setLastId(id);
+        }}
+        type="button"
+      >
+        Show undo confirmation
+      </button>
+      <button onClick={() => confirmation.close(lastId)} type="button">
+        Close confirmation
+      </button>
+    </>
+  );
+};
 
 const ProblemTrigger = ({
   id,
@@ -144,6 +186,75 @@ describe(useProblemToast, () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Briefly offline")).toBeNull();
+    });
+  });
+});
+
+describe(useConfirmationToast, () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("omits the action button for plain confirmations", async () => {
+    render(
+      <Toasty>
+        <ConfirmationTrigger onAction={() => {}} />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show plain confirmation" })
+    );
+
+    await expect(screen.findByText("Saved draft")).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("renders an optional action button, runs its callback on click, and closes the toast", async () => {
+    let undone = 0;
+
+    render(
+      <Toasty>
+        <ConfirmationTrigger
+          onAction={() => {
+            undone += 1;
+          }}
+        />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show undo confirmation" })
+    );
+
+    const undoButton = await screen.findByRole("button", { name: "Undo" });
+    fireEvent.click(undoButton);
+
+    expect(undone).toBe(1);
+    await waitFor(() => {
+      expect(screen.queryByText("Deleted Branch step")).toBeNull();
+    });
+  });
+
+  it("closes a confirmation toast programmatically with close()", async () => {
+    render(
+      <Toasty>
+        <ConfirmationTrigger onAction={() => {}} />
+      </Toasty>
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show undo confirmation" })
+    );
+
+    await expect(
+      screen.findByText("Deleted Branch step")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close confirmation" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Deleted Branch step")).toBeNull();
     });
   });
 });
