@@ -284,6 +284,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
               port: 587,
               security: "starttls",
             },
+            webhookConfigured: false,
           });
 
         const layer = Layer.mergeAll(
@@ -315,12 +316,15 @@ describe("no-op state changes skip duplicate security events and alert emails", 
               }),
             remove: () =>
               Effect.succeed({ name: "Primary SMTP", provider: "smtp" }),
+            removeSmtpWebhookSecret: () => Effect.die("unused"),
+            saveSmtpWebhookSecret: () => Effect.die("unused"),
             takeSendSlot: () => Effect.succeed(Option.none()),
             update: () => Effect.die("unused"),
             updateMailgunWebhookConfig: () => Effect.die("unused"),
             updatePostmarkWebhookConfig: () => Effect.die("unused"),
             updateSendGridWebhookConfig: () => Effect.die("unused"),
             withCredentials: () => Effect.die("unused"),
+            withSmtpWebhookSecret: () => Effect.die("unused"),
           }),
           Layer.succeed(Organizations, {
             addressCheckSettings: Effect.die("unused"),

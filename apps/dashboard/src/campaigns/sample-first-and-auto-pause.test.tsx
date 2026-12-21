@@ -80,6 +80,8 @@ const makeReport = (
   clicked: 0,
   complained: 0,
   delivered: 0,
+  failed: 0,
+  feedbackTracked: true,
   hardBounced: 0,
   links: [],
   opened: 0,

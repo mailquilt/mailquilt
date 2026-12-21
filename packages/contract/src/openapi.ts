@@ -220,13 +220,16 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "providerConnections.pollSmtpBounceMailbox",
   "providerConnections.postmarkNotificationsUrl",
   "providerConnections.removeSmtpBounceMailbox",
+  "providerConnections.removeSmtpWebhookSecret",
   "providerConnections.saveMailgunSigningKey",
   "providerConnections.savePostmarkWebhookSecret",
   "providerConnections.saveSendGridPublicKey",
   "providerConnections.saveSmtpBounceMailbox",
+  "providerConnections.saveSmtpWebhookSecret",
   "providerConnections.sendGridNotificationsUrl",
   "providerConnections.sendTestEmail",
   "providerConnections.sesNotificationsUrl",
+  "providerConnections.smtpNotificationsUrl",
   "providerConnections.update",
   "providerConnections.verifySmtpBounceMailbox",
   "securityEvents.list",
@@ -1287,6 +1290,30 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "providerConnections.smtpNotificationsUrl",
+    {
+      description:
+        "Returns the signed webhook URL for receiving bounce and complaint notifications on an SMTP Provider Connection. Requires admin or owner role.",
+      summary: "Get SMTP notifications URL",
+    },
+  ],
+  [
+    "providerConnections.saveSmtpWebhookSecret",
+    {
+      description:
+        "Saves or rotates an SMTP Provider Connection's HMAC-SHA256 webhook signing secret under ADR 0009. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Save SMTP webhook signing secret",
+    },
+  ],
+  [
+    "providerConnections.removeSmtpWebhookSecret",
+    {
+      description:
+        "Removes an SMTP Provider Connection's sealed webhook signing secret. Requires admin or owner role and a sign-in within the last 10 minutes.",
+      summary: "Remove SMTP webhook signing secret",
+    },
+  ],
+  [
     "securityEvents.list",
     {
       description:
@@ -1393,7 +1420,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "campaigns.report",
     {
       description:
-        "Returns delivery and engagement totals for a Campaign (`sent`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).",
+        "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).",
       summary: "Get Campaign report",
     },
   ],

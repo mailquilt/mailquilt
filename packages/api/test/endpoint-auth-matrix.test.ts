@@ -232,6 +232,14 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId, providerConnectionId },
         }),
     },
+  "DELETE /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.removeSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
   "DELETE /api/organizations/:organizationId/sending-domains/:sendingDomainId":
     {
       access: "session-only",
@@ -554,6 +562,14 @@ const ENDPOINT_AUTH_MATRIX = {
       access: "session-only",
       call: (client, { organizationId, providerConnectionId }) =>
         client.providerConnections.sesNotificationsUrl({
+          params: { organizationId, providerConnectionId },
+        }),
+    },
+  "GET /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.smtpNotificationsUrl({
           params: { organizationId, providerConnectionId },
         }),
     },
@@ -1302,6 +1318,17 @@ const ENDPOINT_AUTH_MATRIX = {
             host: "imap.example.com",
             port: 993,
             security: "tls",
+          },
+        }),
+    },
+  "PUT /api/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret":
+    {
+      access: "session-only",
+      call: (client, { organizationId, providerConnectionId }) =>
+        client.providerConnections.saveSmtpWebhookSecret({
+          params: { organizationId, providerConnectionId },
+          payload: {
+            signingSecret: Redacted.make("smtp-webhook-test-secret-1234"),
           },
         }),
     },

@@ -185,6 +185,7 @@ const smtpOpened = (password: string) =>
       provider: "smtp",
       signsIn: true,
       smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+      webhookConfigured: false,
     }),
     credentials: Option.some({
       password: Redacted.make(password),
@@ -485,6 +486,8 @@ describe("campaign sending and resume reliability", () => {
                   makeCampaignDefault: unused,
                   makeTransactionalDefault: unused,
                   remove: unused,
+                  removeSmtpWebhookSecret: unused,
+                  saveSmtpWebhookSecret: unused,
                   takeSendSlot: () => {
                     slotTakes += 1;
 
@@ -499,6 +502,7 @@ describe("campaign sending and resume reliability", () => {
 
                     return Effect.fail(new ProviderConnectionNotFound());
                   },
+                  withSmtpWebhookSecret: unused,
                 }),
                 Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
                 Layer.succeed(SesProvider, {
@@ -587,6 +591,8 @@ describe("campaign sending and resume reliability", () => {
                 makeCampaignDefault: unused,
                 makeTransactionalDefault: unused,
                 remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
 
@@ -608,6 +614,7 @@ describe("campaign sending and resume reliability", () => {
                   deleted
                     ? Effect.fail(new ProviderConnectionNotFound())
                     : Effect.succeed(smtpOpened("initial-secret")),
+                withSmtpWebhookSecret: unused,
               }),
               Layer.succeed(SmtpProvider, {
                 send: (settings) =>
@@ -710,6 +717,8 @@ describe("campaign sending and resume reliability", () => {
                 makeCampaignDefault: unused,
                 makeTransactionalDefault: unused,
                 remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
                 takeSendSlot: (_id, _interval, now) => {
                   slotCalls += 1;
 
@@ -729,6 +738,7 @@ describe("campaign sending and resume reliability", () => {
                 updateSendGridWebhookConfig: unused,
                 withCredentials: () =>
                   Effect.succeed(smtpOpened(currentPassword)),
+                withSmtpWebhookSecret: unused,
               }),
               Layer.succeed(SmtpProvider, {
                 send: (settings) =>
@@ -939,12 +949,15 @@ describe("campaign sending and resume reliability", () => {
                 makeCampaignDefault: unused,
                 makeTransactionalDefault: unused,
                 remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
                 takeSendSlot: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
                 updateSendGridWebhookConfig: unused,
                 withCredentials: unused,
+                withSmtpWebhookSecret: unused,
               }),
               Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
               Layer.succeed(SesProvider, {

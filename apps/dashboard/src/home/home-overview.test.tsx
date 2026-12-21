@@ -44,6 +44,7 @@ const POSTMARK = {
   name: "Postmark",
   provider: "smtp",
   signsIn: true,
+  webhookConfigured: false,
   smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
 };
 

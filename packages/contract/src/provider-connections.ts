@@ -41,7 +41,9 @@ import {
   SmtpBouncePollResult,
   SmtpConnection,
   SmtpCredentials,
+  SmtpNotificationsUrl,
   SmtpServer,
+  SmtpWebhookSigningSecretInput,
   TestEmailSent,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -812,6 +814,62 @@ export class ProviderConnectionsApi extends HttpApiGroup.make(
         ],
         params: connectionParams,
         success: SmtpBouncePollResult,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "smtpNotificationsUrl",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-notifications-url",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SmtpNotificationsUrl,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "saveSmtpWebhookSecret",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        payload: SmtpWebhookSigningSecretInput,
+        success: SmtpConnection,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.delete(
+      "removeSmtpWebhookSecret",
+      "/organizations/:organizationId/provider-connections/:providerConnectionId/smtp-webhooks/signing-secret",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RecentSignInRequiredError,
+          ProviderConnectionNotFoundError,
+          RateLimitedError,
+        ],
+        params: connectionParams,
+        success: SmtpConnection,
       }
     )
   ) {}

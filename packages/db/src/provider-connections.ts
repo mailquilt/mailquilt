@@ -287,6 +287,9 @@ const inOrganization = (organization: OrganizationId, id: string) =>
 const sealedFor = (organization: OrganizationId, id: string) =>
   `provider_connections:${organization}:${id}`;
 
+const smtpWebhookSealedFor = (organization: OrganizationId, id: string) =>
+  `provider_connections_smtp_webhook:${organization}:${id}`;
+
 interface SealedColumns {
   readonly credentials: string | null;
   readonly credentialsKeyVersion: number | null;
@@ -315,6 +318,7 @@ export interface ConnectionRow {
   readonly fromEmail: string;
   readonly settings: unknown;
   readonly signsIn: boolean;
+  readonly webhookConfigured: boolean;
   readonly emailsPerMinute: number | null;
   readonly defaultForCampaigns: boolean;
   readonly defaultForTransactional: boolean;
@@ -348,6 +352,7 @@ const connectionColumns = {
   provider: providerConnections.provider,
   settings: providerConnections.settings,
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
+  webhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
 };
 
 const smtpBounceMailboxColumns = {
@@ -477,6 +482,7 @@ export const toConnection = (
       bounceMailbox: toBounceMailbox(mailboxRow),
       signsIn: row.signsIn,
       smtp: row.settings,
+      webhookConfigured: row.webhookConfigured,
     });
   }).pipe(Effect.orDie);
 
@@ -1264,9 +1270,18 @@ export const ProviderConnectionsLive = Layer.effect(
                       )
                     : undefined;
 
+                const clearedSmtpWebhook =
+                  changes.provider === "smtp"
+                    ? {}
+                    : {
+                        smtpWebhookSecret: null,
+                        smtpWebhookSecretKeyVersion: null,
+                      };
+
                 const [updated] = yield* db
                   .update(providerConnections)
                   .set({
+                    ...clearedSmtpWebhook,
                     ...credentials,
                     ...emailsPerMinute,
                     fromEmail: changes.from.email,
@@ -1645,6 +1660,220 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      saveSmtpWebhookSecret: (id, signingSecret) =>
+        Effect.gen(function* saveSmtpWebhookSecret() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* saveSecretInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [existing] = yield* db
+                  .select({
+                    id: providerConnections.id,
+                    provider: providerConnections.provider,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined || existing.provider !== "smtp") {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const sealed = yield* cipher.seal(
+                  signingSecret,
+                  smtpWebhookSealedFor(organization, id)
+                );
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    smtpWebhookSecret: sealed.value,
+                    smtpWebhookSecretKeyVersion: sealed.keyVersion,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const [mailbox] = yield* db
+                  .select({
+                    consecutiveFailures:
+                      smtpBounceMailboxes.consecutiveFailures,
+                    createdAt: smtpBounceMailboxes.createdAt,
+                    folder: smtpBounceMailboxes.folder,
+                    host: smtpBounceMailboxes.host,
+                    lastError: smtpBounceMailboxes.lastError,
+                    lastPolledAt: smtpBounceMailboxes.lastPolledAt,
+                    nextPollAt: smtpBounceMailboxes.nextPollAt,
+                    port: smtpBounceMailboxes.port,
+                    returnPath: smtpBounceMailboxes.returnPath,
+                    security: smtpBounceMailboxes.security,
+                    updatedAt: smtpBounceMailboxes.updatedAt,
+                    useVerp: smtpBounceMailboxes.useVerp,
+                  })
+                  .from(smtpBounceMailboxes)
+                  .where(
+                    and(
+                      eq(smtpBounceMailboxes.organizationId, organization),
+                      eq(smtpBounceMailboxes.providerConnectionId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const decoded = yield* toConnection(updated, mailbox ?? null);
+
+                if (decoded.provider !== "smtp") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated SMTP connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      removeSmtpWebhookSecret: (id) =>
+        Effect.gen(function* removeSmtpWebhookSecret() {
+          const organization = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* removeSecretInsideTransaction() {
+                yield* requireActingRole(
+                  db,
+                  organization,
+                  actorId,
+                  "admin",
+                  "share"
+                );
+
+                const [existing] = yield* db
+                  .select({
+                    id: providerConnections.id,
+                    provider: providerConnections.provider,
+                  })
+                  .from(providerConnections)
+                  .where(inOrganization(organization, id))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined || existing.provider !== "smtp") {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const [updated] = yield* db
+                  .update(providerConnections)
+                  .set({
+                    smtpWebhookSecret: null,
+                    smtpWebhookSecretKeyVersion: null,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(inOrganization(organization, id))
+                  .returning(connectionColumns)
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return yield* new ProviderConnectionNotFound();
+                }
+
+                const [mailbox] = yield* db
+                  .select({
+                    consecutiveFailures:
+                      smtpBounceMailboxes.consecutiveFailures,
+                    createdAt: smtpBounceMailboxes.createdAt,
+                    folder: smtpBounceMailboxes.folder,
+                    host: smtpBounceMailboxes.host,
+                    lastError: smtpBounceMailboxes.lastError,
+                    lastPolledAt: smtpBounceMailboxes.lastPolledAt,
+                    nextPollAt: smtpBounceMailboxes.nextPollAt,
+                    port: smtpBounceMailboxes.port,
+                    returnPath: smtpBounceMailboxes.returnPath,
+                    security: smtpBounceMailboxes.security,
+                    updatedAt: smtpBounceMailboxes.updatedAt,
+                    useVerp: smtpBounceMailboxes.useVerp,
+                  })
+                  .from(smtpBounceMailboxes)
+                  .where(
+                    and(
+                      eq(smtpBounceMailboxes.organizationId, organization),
+                      eq(smtpBounceMailboxes.providerConnectionId, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                const decoded = yield* toConnection(updated, mailbox ?? null);
+
+                if (decoded.provider !== "smtp") {
+                  return yield* Effect.die(
+                    new Error(
+                      "Updated SMTP connection decoded as another provider"
+                    )
+                  );
+                }
+
+                return decoded;
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      withSmtpWebhookSecret: (id) =>
+        Effect.gen(function* smtpWebhookSecret() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              provider: providerConnections.provider,
+              smtpWebhookSecret: providerConnections.smtpWebhookSecret,
+              smtpWebhookSecretKeyVersion:
+                providerConnections.smtpWebhookSecretKeyVersion,
+            })
+            .from(providerConnections)
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          if (row === undefined || row.provider !== "smtp") {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          if (
+            row.smtpWebhookSecret === null ||
+            row.smtpWebhookSecretKeyVersion === null
+          ) {
+            return Option.none<Redacted.Redacted<string>>();
+          }
+
+          const opened = yield* cipher.open(
+            {
+              keyVersion: row.smtpWebhookSecretKeyVersion,
+              value: row.smtpWebhookSecret,
+            },
+            smtpWebhookSealedFor(organization, id)
+          );
+
+          return Option.some(opened);
         }),
 
       withCredentials: (id) =>

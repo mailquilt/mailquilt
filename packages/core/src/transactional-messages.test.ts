@@ -118,6 +118,7 @@ describe("Transactional Messages review regressions", () => {
                   port: 587,
                   security: "starttls" as const,
                 },
+                webhookConfigured: false,
               },
               credentials: Option.none(),
               provider: "smtp" as const,

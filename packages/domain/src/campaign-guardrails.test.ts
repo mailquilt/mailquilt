@@ -9,6 +9,7 @@ import {
   formatComplaintRate,
   formatHardBounceRate,
   isAutoPauseReason,
+  isFeedbackCapableConnection,
   isFeedbackCapableProvider,
 } from "./campaign-guardrails.ts";
 
@@ -30,6 +31,35 @@ describe("campaign deliverability guardrails", () => {
     assert.isTrue(isFeedbackCapableProvider("postmark"));
     assert.isTrue(isFeedbackCapableProvider("sendgrid"));
     assert.isFalse(isFeedbackCapableProvider("smtp"));
+  });
+
+  it("gates feedback capability per connection including SMTP bounce mailbox and webhook", () => {
+    assert.isTrue(isFeedbackCapableConnection({ provider: "ses" }));
+    assert.isTrue(isFeedbackCapableConnection({ provider: "mailgun" }));
+    assert.isTrue(isFeedbackCapableConnection({ provider: "postmark" }));
+    assert.isTrue(isFeedbackCapableConnection({ provider: "sendgrid" }));
+
+    assert.isFalse(
+      isFeedbackCapableConnection({
+        bounceMailbox: null,
+        provider: "smtp",
+        webhookConfigured: false,
+      })
+    );
+    assert.isTrue(
+      isFeedbackCapableConnection({
+        bounceMailbox: {},
+        provider: "smtp",
+        webhookConfigured: false,
+      })
+    );
+    assert.isTrue(
+      isFeedbackCapableConnection({
+        bounceMailbox: null,
+        provider: "smtp",
+        webhookConfigured: true,
+      })
+    );
   });
 
   it("identifies auto-pause reasons separately from manual pauses", () => {
