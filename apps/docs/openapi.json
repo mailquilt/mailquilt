@@ -19703,6 +19703,126 @@
         "description": "Sends a test copy of an Automation `send` step through its configured Provider Connection (or the Organization default). Defaults `to` to the signed-in user's email when called over a session, allows a custom recipient under the test-email rate limit (10 per 10 minutes), and honors optional overrides for unsaved builder edits.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
       }
     },
+    "/api/organizations/{organizationId}/transactional": {
+      "get": {
+        "tags": ["transactional"],
+        "operationId": "transactional.list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["queued", "sending", "sent", "failed"]
+            },
+            "required": false
+          },
+          {
+            "name": "templateId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^tpl_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TransactionalMessagePage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionalMessagePageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Transactional Messages",
+        "description": "Returns a cursor-paged list of Transactional Messages in the Organization, newest first, optionally filtered by `search`, `status`, or `templateId`.\n\nRequires a signed-in session or an Organization API key with the `transactional:read` scope."
+      }
+    },
     "/api/organizations/{organizationId}/transactional/send": {
       "post": {
         "tags": ["transactional"],
@@ -24122,6 +24242,51 @@
           }
         },
         "required": ["id", "status"],
+        "additionalProperties": false
+      },
+      "TransactionalMessagePageEncoded": {
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransactionalMessageEncoded"
+            }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^trx_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["messages", "next", "previous", "start", "total"],
         "additionalProperties": false
       },
       "AutomationInvalidDefinitionEncoded": {

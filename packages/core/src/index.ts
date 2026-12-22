@@ -625,6 +625,7 @@ export { sendTransactionalMessageRequest } from "./send-transactional-request.ts
 
 export {
   getTransactionalMessage,
+  listTransactionalMessages,
   pruneExpiredTransactionalIdempotencyKeys,
   TransactionalMessages,
 } from "./transactional-messages.ts";

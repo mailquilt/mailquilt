@@ -1,0 +1,142 @@
+import type {
+  OrganizationId,
+  TransactionalMessage,
+  TransactionalMessageId,
+  TransactionalMessagePage,
+} from "@repo/domain";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Effect } from "effect";
+
+import {
+  callApi,
+  isTerminalClientError,
+  retryUnlessSignedOut,
+} from "../api.ts";
+import type { TransactionalSearch } from "./transactional-search.ts";
+
+const TRANSACTIONAL_POLL_MS = 3000;
+
+const transactionalKey = (organizationId: OrganizationId) =>
+  ["organizations", organizationId, "transactional"] as const;
+
+const listQueryFromSearch = (search: TransactionalSearch) => {
+  const { messageId: _selected, ...filters } = search;
+
+  return filters;
+};
+
+const isInFlightMessage = (message: TransactionalMessage | null | undefined) =>
+  message?.status === "queued" || message?.status === "sending";
+
+const replaceMessageInPage = (
+  page: TransactionalMessagePage | undefined,
+  fresh: TransactionalMessage
+) => {
+  if (page === undefined) {
+    return page;
+  }
+
+  let changed = false;
+
+  const messages = page.messages.map((item) => {
+    if (item.id !== fresh.id) {
+      return item;
+    }
+
+    if (
+      item.status === fresh.status &&
+      item.updatedAt.toString() === fresh.updatedAt.toString()
+    ) {
+      return item;
+    }
+
+    changed = true;
+
+    return fresh;
+  });
+
+  return changed ? { ...page, messages } : page;
+};
+
+/** One cursor-paged slice of an Organization's Transactional Messages, newest first. */
+export const useTransactionalPage = (
+  organizationId: OrganizationId,
+  search: TransactionalSearch
+) => {
+  const query = listQueryFromSearch(search);
+
+  return useQuery({
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.transactional.list({
+            params: { organizationId },
+            query,
+          }),
+        signal
+      ),
+    queryKey: [...transactionalKey(organizationId), "pages", query],
+    retry: retryUnlessSignedOut,
+  });
+};
+
+/**
+ * Fetches one Transactional Message by ID, returning `null` on 404. Polls every
+ * 3 seconds while the message is still `queued` or `sending` and syncs settled
+ * status updates back into cached activity-feed pages.
+ */
+export const useTransactionalMessage = (
+  organizationId: OrganizationId,
+  messageId: TransactionalMessageId | undefined
+) => {
+  const queryClient = useQueryClient();
+
+  return useQuery({
+    enabled: messageId !== undefined,
+    queryFn: async ({ signal }) => {
+      if (messageId === undefined) {
+        throw new Error("Missing transactional message ID");
+      }
+
+      const fresh = await callApi(
+        (client) =>
+          client.transactional
+            .get({ params: { messageId, organizationId } })
+            .pipe(
+              Effect.catchTag("TransactionalMessageNotFound", () =>
+                Effect.succeed(null)
+              )
+            ),
+        signal
+      );
+
+      if (fresh !== null) {
+        queryClient.setQueriesData<TransactionalMessagePage>(
+          { queryKey: [...transactionalKey(organizationId), "pages"] },
+          (existing) => replaceMessageInPage(existing, fresh)
+        );
+      }
+
+      return fresh;
+    },
+    queryKey: [...transactionalKey(organizationId), "one", messageId ?? ""],
+    refetchInterval: (query) => {
+      if (
+        query.state.error !== null &&
+        isTerminalClientError(query.state.error)
+      ) {
+        return false;
+      }
+
+      return isInFlightMessage(query.state.data)
+        ? TRANSACTIONAL_POLL_MS
+        : false;
+    },
+    retry: (count, error) => !isTerminalClientError(error) && count < 2,
+  });
+};

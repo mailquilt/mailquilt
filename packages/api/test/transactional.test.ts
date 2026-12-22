@@ -8,7 +8,7 @@ import {
 } from "@repo/core";
 import type { SendTransactionalMessage } from "@repo/core";
 import { DnsZone, QueueInbox, SesOutbox, SmtpOutbox } from "@repo/core/testing";
-import { SendFailed } from "@repo/domain";
+import { PAGE_SIZE, SendFailed } from "@repo/domain";
 import { sesBounce, sesComplaint } from "@repo/providers/testing";
 import { Effect, Fiber } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -24,6 +24,9 @@ import {
   readyDomainRecords,
 } from "./ready-sending-domain.ts";
 import { notification, postSignedSns, sesSetup } from "./sns-helpers.ts";
+
+const makeOrderedTrxId = (index: number) =>
+  `trx_01h455vb4pex5vsknk084s${String(index).padStart(4, "0")}`;
 
 const SMTP_CONNECTION = {
   from: { email: "noreply@acme.example", name: "Acme Support" },
@@ -1161,7 +1164,209 @@ layer(TestApp, { timeout: "2 minutes" })(
             assert.strictEqual(readCannotSend.required, "transactional:send");
           }
 
+          const sendCannotList = yield* sendClient.transactional
+            .list({ params, query: {} })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(sendCannotList._tag, "InsufficientScope");
+
+          if (sendCannotList._tag === "InsufficientScope") {
+            assert.strictEqual(sendCannotList.required, "transactional:read");
+          }
+
+          const listed = yield* readClient.transactional.list({
+            params,
+            query: {},
+          });
+
+          assert.strictEqual(listed.total, 1);
+          assert.strictEqual(listed.messages[0]?.id, accepted.id);
+
           yield* (yield* QueueInbox).takeAll;
+        })
+    );
+
+    test.effect(
+      "lists Transactional Messages newest first with cursor paging and filters by status, templateId, and escaped search",
+      () =>
+        Effect.gen(function* listAndFilterTransactional() {
+          const { client, connection, params } =
+            yield* setUpTransactionalOrg("list-trx.example");
+
+          const sql = yield* SqlClient.SqlClient;
+          const totalRows = PAGE_SIZE + 5;
+
+          for (let index = 0; index < totalRows; index += 1) {
+            const id = makeOrderedTrxId(index);
+
+            yield* sql`
+              insert into transactional_messages (
+                id,
+                organization_id,
+                to_email,
+                from_name,
+                from_email,
+                subject,
+                html,
+                text,
+                provider_connection_id,
+                status
+              )
+              values (
+                ${id},
+                ${params.organizationId},
+                ${`user${index}@list-trx.example`},
+                ${"Acme Support"},
+                ${"noreply@list-trx.example"},
+                ${`Paged message ${index}`},
+                ${"<p>Paged</p>"},
+                ${"Paged"},
+                ${connection.id},
+                ${"queued"}
+              )
+            `;
+          }
+
+          const firstPage = yield* client.transactional.list({
+            params,
+            query: {},
+          });
+
+          assert.strictEqual(firstPage.total, totalRows);
+          assert.strictEqual(firstPage.start, 0);
+          assert.isNull(firstPage.previous);
+          assert.isNotNull(firstPage.next);
+          assert.lengthOf(firstPage.messages, PAGE_SIZE);
+          assert.strictEqual(
+            firstPage.messages[0]?.id,
+            makeOrderedTrxId(totalRows - 1)
+          );
+          assert.strictEqual(
+            firstPage.messages.at(-1)?.id,
+            makeOrderedTrxId(5)
+          );
+
+          const secondPage = yield* client.transactional.list({
+            params,
+            query: { after: firstPage.next ?? undefined },
+          });
+
+          assert.strictEqual(secondPage.total, totalRows);
+          assert.strictEqual(secondPage.start, PAGE_SIZE);
+          assert.isNull(secondPage.next);
+          assert.isNotNull(secondPage.previous);
+          assert.lengthOf(secondPage.messages, 5);
+          assert.strictEqual(secondPage.messages[0]?.id, makeOrderedTrxId(4));
+          assert.strictEqual(
+            secondPage.messages.at(-1)?.id,
+            makeOrderedTrxId(0)
+          );
+
+          const backToFirst = yield* client.transactional.list({
+            params,
+            query: { before: secondPage.previous ?? undefined },
+          });
+
+          assert.strictEqual(backToFirst.total, totalRows);
+          assert.strictEqual(backToFirst.start, 0);
+          assert.isNull(backToFirst.previous);
+          assert.lengthOf(backToFirst.messages, PAGE_SIZE);
+          assert.strictEqual(
+            backToFirst.messages[0]?.id,
+            makeOrderedTrxId(totalRows - 1)
+          );
+
+          const templateA = yield* client.templates.create({
+            params,
+            payload: {
+              format: "html",
+              html: "<p>Template A</p>",
+              name: "Template A",
+              subject: "Receipt A",
+            },
+          });
+
+          const templateB = yield* client.templates.create({
+            params,
+            payload: {
+              format: "html",
+              html: "<p>Template B</p>",
+              name: "Template B",
+              subject: "Alert B",
+            },
+          });
+
+          const msgA = yield* client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              subject: "Special 100%_deal receipt",
+              templateId: templateA.id,
+              to: "vip_buyer@list-trx.example",
+            },
+          });
+
+          const msgB = yield* client.transactional.send({
+            headers: {},
+            params,
+            payload: {
+              subject: "Security alert 1000Xdeal",
+              templateId: templateB.id,
+              to: "ops@list-trx.example",
+            },
+          });
+
+          yield* (yield* QueueWorker).deliverAll;
+
+          const sentOnly = yield* client.transactional.list({
+            params,
+            query: { status: "sent" },
+          });
+
+          assert.strictEqual(sentOnly.total, 2);
+          assert.deepStrictEqual(
+            sentOnly.messages.map((message) => message.id),
+            [msgB.id, msgA.id]
+          );
+
+          const queuedOnly = yield* client.transactional.list({
+            params,
+            query: { status: "queued" },
+          });
+
+          assert.strictEqual(queuedOnly.total, totalRows);
+
+          const byTemplateA = yield* client.transactional.list({
+            params,
+            query: { templateId: templateA.id },
+          });
+
+          assert.strictEqual(byTemplateA.total, 1);
+          assert.strictEqual(byTemplateA.messages[0]?.id, msgA.id);
+
+          const byEmail = yield* client.transactional.list({
+            params,
+            query: { search: "VIP_BUYER@LIST-TRX.EXAMPLE" },
+          });
+
+          assert.strictEqual(byEmail.total, 1);
+          assert.strictEqual(byEmail.messages[0]?.id, msgA.id);
+
+          const byEscapedSubject = yield* client.transactional.list({
+            params,
+            query: { search: "100%_deal" },
+          });
+
+          assert.strictEqual(byEscapedSubject.total, 1);
+          assert.strictEqual(byEscapedSubject.messages[0]?.id, msgA.id);
+
+          const byId = yield* client.transactional.list({
+            params,
+            query: { search: msgB.id },
+          });
+
+          assert.strictEqual(byId.total, 1);
+          assert.strictEqual(byId.messages[0]?.id, msgB.id);
         })
     );
   }

@@ -790,6 +790,8 @@ export {
   TransactionalMessageStatusSchema,
 } from "./transactional-message.ts";
 
+export { TransactionalMessagePage } from "./transactional-message-page.ts";
+
 export { TransactionalMessageAccepted } from "./transactional-message-accepted.ts";
 
 export type {

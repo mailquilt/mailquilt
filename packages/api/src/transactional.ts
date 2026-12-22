@@ -1,6 +1,7 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   getTransactionalMessage,
+  listTransactionalMessages,
   sendTransactionalMessageRequest,
 } from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
@@ -24,6 +25,14 @@ export const TransactionalHandlers = HttpApiBuilder.group(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "transactional:send",
+          })
+        )
+      )
+      .handle("list", ({ params, query }) =>
+        listTransactionalMessages(query).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "transactional:read",
           })
         )
       )

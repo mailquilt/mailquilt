@@ -829,6 +829,10 @@ const TENANT_ENDPOINTS = {
       client.providerConnections.makeTransactionalDefault({
         params: { organizationId, providerConnectionId },
       }),
+  "GET /api/organizations/:organizationId/transactional": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.transactional.list({ params: { organizationId }, query: {} }),
   "POST /api/organizations/:organizationId/transactional/send": (
     client: Client,
     { organizationId }: Target
@@ -1944,12 +1948,19 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const foreignTemplateList = yield* outsider.transactional.list({
+            params: ownParams,
+            query: { templateId: target.templateId },
+          });
+
           assert.strictEqual(foreignRead._tag, "TransactionalMessageNotFound");
           assert.strictEqual(
             foreignConnectionSend._tag,
             "ProviderConnectionNotFound"
           );
           assert.strictEqual(foreignTemplateSend._tag, "TemplateNotFound");
+          assert.strictEqual(foreignTemplateList.total, 0);
+          assert.lengthOf(foreignTemplateList.messages, 0);
         })
     );
 

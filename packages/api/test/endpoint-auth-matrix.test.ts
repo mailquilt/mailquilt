@@ -1378,6 +1378,15 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["transactional:send"],
   },
+  "GET /api/organizations/:organizationId/transactional": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.transactional.list({
+        params: { organizationId },
+        query: {},
+      }),
+    scopes: ["transactional:read"],
+  },
   "GET /api/organizations/:organizationId/transactional/:messageId": {
     access: "api-key",
     call: (client, { organizationId, transactionalMessageId }) =>

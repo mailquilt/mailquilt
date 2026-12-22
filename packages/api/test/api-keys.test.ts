@@ -333,6 +333,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:read"],
   },
+  "GET /api/organizations/:organizationId/transactional": {
+    access: "api-key",
+    scopes: ["transactional:read"],
+  },
   "GET /api/organizations/:organizationId/transactional/:messageId": {
     access: "api-key",
     scopes: ["transactional:read"],
