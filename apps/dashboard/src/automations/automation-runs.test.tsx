@@ -94,7 +94,7 @@ const ACTIVE_AUTOMATION = {
 
 const RUN_FAILED = {
   automationId: AUT_ID,
-  completedAt: null,
+  completedAt: "2026-11-14T14:23:00.000Z",
   contactEmail: "tomasz.nowak@espresso.pl",
   contactId: "cnt_01h455vb4pex5vsknk084sn02q",
   currentStepId: "send_1",
@@ -408,5 +408,106 @@ describe("automation runs tab", () => {
       expect(fetchCount).toBeGreaterThan(before);
     });
     expect(document.activeElement).toBe(refreshButton);
+  });
+
+  it("displays wakeAt, status-accurate completedAt, and hopDepth on waiting, completed, failed, and exited runs", async () => {
+    const waitingNested = {
+      ...RUN_WAITING,
+      hopDepth: 2,
+    };
+
+    const completedRun = {
+      ...RUN_FAILED,
+      completedAt: "2026-11-16T12:30:00.000Z",
+      contactEmail: "lin.chen@roast.io",
+      currentStepId: null,
+      hopDepth: 0,
+      id: "aur_01h455vb4pex5vsknk084sn02s",
+      status: "completed",
+      wakeAt: null,
+    };
+
+    const exitedRun = {
+      ...RUN_FAILED,
+      completedAt: "2026-11-16T15:00:00.000Z",
+      contactEmail: "marta.silva@beans.io",
+      currentStepId: null,
+      hopDepth: 0,
+      id: "aur_01h455vb4pex5vsknk084sn02t",
+      status: "exited",
+      wakeAt: null,
+    };
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [waitingNested, completedRun, RUN_FAILED, exitedRun],
+            start: 0,
+            total: 4,
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/:runId/steps`,
+        () => HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const failedRow = await screen.findByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl/u,
+    });
+
+    expect({
+      hasCompleted: screen.getAllByText(/Completed /u).length > 0,
+      hasExited: screen.getAllByText(/Exited /u).length > 0,
+      hasFailed: screen.getAllByText(/Failed /u).length > 0,
+      hasHopBadge: screen.getAllByText(/Hop 2\/5/u).length > 0,
+      hasResumes: screen.getAllByText(/Resumes /u).length > 0,
+    }).toStrictEqual({
+      hasCompleted: true,
+      hasExited: true,
+      hasFailed: true,
+      hasHopBadge: true,
+      hasResumes: true,
+    });
+
+    fireEvent.click(failedRow);
+
+    const failedInspector = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    expect({
+      inspectorCompletedLabel:
+        within(failedInspector).queryByText(/Completed /u) !== null,
+      inspectorFailedLabel:
+        within(failedInspector).queryByText(/Failed /u) !== null,
+    }).toStrictEqual({
+      inspectorCompletedLabel: false,
+      inspectorFailedLabel: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /diego\.morales@sunbelt\.io/u })
+    );
+
+    const waitingInspector = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    expect({
+      inspectorHop: within(waitingInspector).queryByText("Hop 2/5") !== null,
+      inspectorResumes:
+        within(waitingInspector).queryByText(/Resumes /u) !== null,
+    }).toStrictEqual({
+      inspectorHop: true,
+      inspectorResumes: true,
+    });
   });
 });

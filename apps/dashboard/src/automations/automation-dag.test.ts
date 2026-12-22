@@ -217,6 +217,58 @@ describe("automation DAG helpers", () => {
     });
   });
 
+  it("blocks publishing when a click or open branch checks a Send email step with tracking turned off", () => {
+    const sendId = StepIdSchema.make("send_untracked");
+    const branchId = StepIdSchema.make("branch_click");
+
+    const def: AutomationDefinition = {
+      entryStepId: sendId,
+      steps: [
+        {
+          document: null,
+          fromEmail: MailAddress.make("hello@example.com"),
+          fromName: null,
+          html: CampaignHtml.make("<p>Hello</p>"),
+          id: sendId,
+          kind: "send",
+          nextStepId: branchId,
+          providerConnectionId: null,
+          replyTo: null,
+          subject: CampaignSubject.make("Welcome note"),
+          text: null,
+          trackClicks: false,
+          trackOpens: false,
+        },
+        {
+          condition: {
+            kind: "clicked_step",
+            stepId: sendId,
+            url: null,
+          },
+          id: branchId,
+          kind: "branch",
+          noStepId: null,
+          yesStepId: null,
+        },
+      ],
+      trigger: BASE_DEF.trigger,
+    };
+
+    expect(
+      validateDraftDefinition(def, LOOKUP, { forPublish: false }).some(
+        (issue) => issue.stepId === branchId
+      )
+    ).toBeFalsy();
+
+    expect(
+      validateDraftDefinition(def, LOOKUP, { forPublish: true })
+    ).toContainEqual({
+      message:
+        "Branch step: Turn on click tracking on “Welcome note” so this branch can detect clicks.",
+      stepId: branchId,
+    });
+  });
+
   it("detects customized send step content against starter defaults", () => {
     const starter = createDefaultStep(
       "send",

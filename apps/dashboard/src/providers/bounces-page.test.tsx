@@ -1476,4 +1476,171 @@ describe("the steps for an SES connection's bounces and complaints", () => {
       secretInput.getAttribute("value") ?? ""
     );
   });
+
+  it("shows Waiting for SNS confirmation with Check status when SES has a configuration set but no SNS confirmation", async () => {
+    const sesWithConfigSetUnconfirmed = {
+      ...SES,
+      ses: {
+        ...SES.ses,
+        configurationSetName: "mailquilt-events",
+        snsConfirmedAt: null,
+      },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () =>
+        HttpResponse.json([sesWithConfigSetUnconfirmed])
+      ),
+      http.get(ADDRESS_URL, () => HttpResponse.json({ url: ADDRESS }))
+    );
+
+    renderBounces(SES.id);
+
+    await screen.findByRole("heading", {
+      name: "Waiting for SNS confirmation",
+    });
+    expect(screen.getByRole("button", { name: "Check status" })).toBeDefined();
+    expect(document.body.textContent).not.toContain(
+      "already route to Mailquilt automatically"
+    );
+  });
+
+  it("lazily loads the notifications address and rotates the signing key from the collapsed drawer on a configured Mailgun webhook", async () => {
+    let urlCalls = 0;
+    let savedPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([MAILGUN_CONFIGURED])),
+      http.get(MAILGUN_ADDRESS_URL, () => {
+        urlCalls += 1;
+
+        return HttpResponse.json({ url: MAILGUN_ADDRESS });
+      }),
+      http.put(MAILGUN_SIGNING_KEY_URL, async ({ request }) => {
+        savedPayload = await request.json();
+
+        return HttpResponse.json(MAILGUN_CONFIGURED);
+      })
+    );
+
+    renderBounces(MAILGUN_CONFIGURED.id);
+
+    await screen.findByText("Webhook configured on mg.acme.example (EU)");
+    expect(urlCalls).toBe(0);
+
+    const summary = screen.getByText("Update signing key manually");
+    const details = summary.closest("details");
+
+    if (details) {
+      details.open = true;
+      fireEvent(details, new Event("toggle"));
+    }
+
+    await waitFor(() => {
+      expect(urlCalls).toBe(1);
+    });
+
+    fireEvent.change(
+      screen.getByLabelText("Mailgun HTTP webhook signing key", {
+        selector: "input",
+      }),
+      { target: { value: "rotated-mailgun-key" } }
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Update signing key" }));
+
+    await screen.findByText("Saved Mailgun HTTP webhook signing key");
+    expect(savedPayload).toStrictEqual({
+      httpSigningKey: "rotated-mailgun-key",
+    });
+  });
+
+  it("rotates the webhook secret from the collapsed drawer on a configured Postmark webhook", async () => {
+    let postmarkPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK_CONFIGURED])),
+      http.get(POSTMARK_ADDRESS_URL, () =>
+        HttpResponse.json({ url: POSTMARK_ADDRESS })
+      ),
+      http.put(POSTMARK_SECRET_URL, async ({ request }) => {
+        postmarkPayload = await request.json();
+
+        return HttpResponse.json(POSTMARK_CONFIGURED);
+      })
+    );
+
+    renderBounces(POSTMARK_CONFIGURED.id);
+
+    await screen.findByText("Webhook configured on broadcast (broadcast)");
+
+    const postmarkSummary = screen.getByText("Update webhook secret manually");
+    const postmarkDetails = postmarkSummary.closest("details");
+
+    if (postmarkDetails) {
+      postmarkDetails.open = true;
+      fireEvent(postmarkDetails, new Event("toggle"));
+    }
+
+    fireEvent.change(
+      screen.getByLabelText("Postmark webhook secret", { selector: "input" }),
+      { target: { value: "rotated-postmark-secret" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update webhook secret" })
+    );
+
+    await screen.findByText("Saved Postmark webhook secret");
+    expect(postmarkPayload).toStrictEqual({
+      webhookSecret: "rotated-postmark-secret",
+    });
+  });
+
+  it("rotates the ECDSA verification key from the collapsed drawer on a configured SendGrid webhook", async () => {
+    const { publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const pem = publicKey.export({ format: "pem", type: "spki" }).toString();
+    let sendGridPayload: unknown;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SENDGRID_CONFIGURED])),
+      http.get(SENDGRID_ADDRESS_URL, () =>
+        HttpResponse.json({ url: SENDGRID_ADDRESS })
+      ),
+      http.put(SENDGRID_PUBLIC_KEY_URL, async ({ request }) => {
+        sendGridPayload = await request.json();
+
+        return HttpResponse.json(SENDGRID_CONFIGURED);
+      })
+    );
+
+    renderBounces(SENDGRID_CONFIGURED.id);
+
+    await screen.findByText("Signed Event Webhook configured");
+
+    const summary = screen.getByText("Update verification key manually");
+    const details = summary.closest("details");
+
+    if (details) {
+      details.open = true;
+      fireEvent(details, new Event("toggle"));
+    }
+
+    fireEvent.change(
+      screen.getByLabelText("SendGrid ECDSA verification key", {
+        selector: "input",
+      }),
+      { target: { value: pem } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update verification key" })
+    );
+
+    await screen.findByText("Saved SendGrid ECDSA verification key");
+    expect(sendGridPayload).toStrictEqual({
+      webhookPublicKey: expect.any(String),
+    });
+  });
 });

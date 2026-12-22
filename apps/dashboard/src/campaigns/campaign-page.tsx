@@ -1,6 +1,7 @@
 import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import {
   exceedsComplaintRateLimit,
+  exceedsHardBounceRateLimit,
   formatComplaintRate,
   formatHardBounceRate,
   isAutoPauseReason,
@@ -82,6 +83,7 @@ import {
   bounceDenominatorOf,
   CampaignHealthStrip,
   CampaignReportSection,
+  shouldShowCampaignReport,
 } from "./campaign-report.tsx";
 import { CampaignBlock } from "./campaign-status.tsx";
 import {
@@ -1286,6 +1288,7 @@ const sampleFailedBannerCopy = ({
   bounceDenominator,
   complained,
   hardBounced,
+  hasReport,
   pauseDetail,
   remaining,
   sent,
@@ -1293,13 +1296,14 @@ const sampleFailedBannerCopy = ({
   readonly bounceDenominator: number;
   readonly complained: number;
   readonly hardBounced: number;
+  readonly hasReport: boolean;
   readonly pauseDetail: string | null;
   readonly remaining: number;
   readonly sent: number;
 }) => {
   const remainingWords = remaining === 1 ? "contact was" : "contacts were";
 
-  if (exceedsComplaintRateLimit(complained, sent)) {
+  if (hasReport && exceedsComplaintRateLimit(complained, sent)) {
     const rate = formatComplaintRate(complained, sent);
 
     return {
@@ -1308,7 +1312,7 @@ const sampleFailedBannerCopy = ({
     };
   }
 
-  if (bounceDenominator > 0) {
+  if (hasReport && exceedsHardBounceRateLimit(hardBounced, bounceDenominator)) {
     const rate = formatHardBounceRate(hardBounced, bounceDenominator);
 
     const sampleScope =
@@ -1334,12 +1338,20 @@ const autoPauseBannerCopy = (
   report: CampaignReport | undefined
 ) => {
   const remaining = stillToSend(campaign);
+  const hasReport = report !== undefined;
   const sent = report?.sent ?? campaign.recipients.sent;
   const bounceDenominator = bounceDenominatorOf(report, sent);
   const complained = report?.complained ?? 0;
   const hardBounced = report?.hardBounced ?? 0;
 
   if (reason === "complaint-rate") {
+    if (!hasReport) {
+      return {
+        description: `${campaign.pauseDetail ?? "Spam complaints crossed the 0.2% auto-pause limit."} Organization owners were notified by email. Review the audience before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        title: "Paused automatically: complaint rate exceeded 0.2% limit",
+      };
+    }
+
     const rate = formatComplaintRate(complained, sent);
 
     return {
@@ -1349,6 +1361,13 @@ const autoPauseBannerCopy = (
   }
 
   if (reason === "hard-bounce-rate") {
+    if (!hasReport) {
+      return {
+        description: `${campaign.pauseDetail ?? "Hard bounces crossed the 5% auto-pause limit."} Organization owners were notified by email. Clean invalid addresses before resuming, or cancel the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        title: "Paused automatically: hard-bounce rate exceeded 5% limit",
+      };
+    }
+
     const rate = formatHardBounceRate(hardBounced, bounceDenominator);
 
     const across =
@@ -1366,6 +1385,7 @@ const autoPauseBannerCopy = (
     bounceDenominator,
     complained,
     hardBounced,
+    hasReport,
     pauseDetail: campaign.pauseDetail,
     remaining,
     sent,
@@ -1720,8 +1740,8 @@ const CampaignView = ({
   const liveReport = useCampaignReport(
     organization.id,
     campaign.id,
-    inSampleCheck || isAutoPaused,
-    { poll: inSampleCheck || isAutoPaused }
+    inSampleCheck || isAutoPaused || shouldShowCampaignReport(campaign),
+    { poll: campaign.status === "sending" }
   );
 
   const sendingDomain = sendingDomainOf(campaign, domains);
@@ -2038,6 +2058,7 @@ const CampaignView = ({
           canManage={canManage}
           connection={connection}
           organizationId={organization.id}
+          reportQuery={liveReport}
         />
         <div
           className="outline-none empty:hidden [&:not(:empty)]:mb-7 [&>*]:w-full"

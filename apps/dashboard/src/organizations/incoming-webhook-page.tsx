@@ -442,6 +442,7 @@ const countErrors = (errors: Readonly<WebhookFormErrors>) => {
 const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
   const customFieldMap: Record<string, string> = {};
   const customFieldErrors: Record<string, string> = {};
+  const seenKeys = new Set<string>();
 
   for (const row of rows) {
     const trimmedPath = row.path.trim();
@@ -454,6 +455,13 @@ const validateCustomFieldRows = (rows: readonly CustomFieldRow[]) => {
       customFieldErrors[row.id] = "Choose a custom field.";
       continue;
     }
+
+    if (seenKeys.has(row.fieldKey)) {
+      customFieldErrors[row.id] = "This custom field is already mapped above.";
+      continue;
+    }
+
+    seenKeys.add(row.fieldKey);
 
     const parsedPath = parseJsonPath(trimmedPath);
 
@@ -490,6 +498,7 @@ const validateEventMapping = (
 
   const eventPropMap: Record<string, string> = {};
   const eventPropErrors: Record<string, EventPropertyRowError> = {};
+  const seenPropKeys = new Set<string>();
 
   for (const row of rows) {
     const trimmedKey = row.key.trim();
@@ -515,6 +524,16 @@ const validateEventMapping = (
       };
       continue;
     }
+
+    if (seenPropKeys.has(trimmedKey)) {
+      eventPropErrors[row.id] = {
+        field: "key",
+        message: "This event property is already mapped above.",
+      };
+      continue;
+    }
+
+    seenPropKeys.add(trimmedKey);
 
     const parsedPath = parseJsonPath(trimmedPath);
 
@@ -1266,7 +1285,10 @@ const ContactFieldsSection = ({
         <Button
           disabled={
             contactFields.length === 0 ||
-            customFieldRows.length >= MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS
+            customFieldRows.length >= MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS ||
+            contactFields.every((field) =>
+              customFieldRows.some((row) => row.fieldKey === field.key)
+            )
           }
           onClick={onAddCustomField}
           size="sm"
@@ -2232,9 +2254,9 @@ const WebhookEditorForm = ({
           onAddCustomField={() => {
             const used = new Set(customFieldRows.map((row) => row.fieldKey));
 
-            const nextField =
-              contactFields.find((field) => !used.has(field.key)) ??
-              contactFields[0];
+            const nextField = contactFields.find(
+              (field) => !used.has(field.key)
+            );
 
             if (nextField === undefined) {
               return;

@@ -216,6 +216,7 @@ jobs:
       # - archiver (@testcontainers/postgresql, test-only): glob / minimatch
       # - @mapbox/node-pre-gyp -> blume (apps/docs build-only): tar@7
       # - cheerio-select / css-select / svgo (mjml-browser / docs build): css-what@6/7
+      # - cheerio (mjml-browser client-only): parse5@7 (GHSA-wp8c-jm64-5g84)
       - name: Run bun audit
         run: |
           bun audit \
@@ -247,7 +248,8 @@ jobs:
             --ignore=GHSA-xm6h-2993-3ch9 \
             --ignore=GHSA-2xp8-p559-r942 \
             --ignore=GHSA-4x64-245j-54h4 \
-            --ignore=GHSA-9j36-46c5-8qff
+            --ignore=GHSA-9j36-46c5-8qff \
+            --ignore=GHSA-wp8c-jm64-5g84
 
   secrets:
     name: Secret scan

@@ -568,4 +568,74 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
     ).resolves.toBeDefined();
     expect(screen.getByText("Delivery log (0)")).toBeDefined();
   });
+
+  it("rejects duplicate event property keys inline instead of silently overwriting on save", async () => {
+    let saved = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(WEBHOOK_URL, () => HttpResponse.json(SAMPLE_WEBHOOK)),
+      http.get(SAMPLES_URL, () => HttpResponse.json(CAPTURED_SAMPLES)),
+      http.get(DELIVERIES_URL, () => HttpResponse.json([])),
+      http.get(LISTS_URL, () => HttpResponse.json([])),
+      http.get(TAGS_URL, () => HttpResponse.json([])),
+      http.get(FIELDS_URL, () => HttpResponse.json([])),
+      http.put(WEBHOOK_URL, () => {
+        saved += 1;
+
+        return HttpResponse.json(SAMPLE_WEBHOOK);
+      })
+    );
+
+    renderWithOrganizations(
+      <IncomingWebhookDetailPage
+        organization={ADMIN_ORG}
+        webhookId={WEBHOOK_ID}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Typeform waitlist signup" });
+
+    fireEvent.change(screen.getByLabelText("Event name"), {
+      target: { value: "form_submitted" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add property" }));
+
+    const [firstKey, secondKey] = screen.getAllByPlaceholderText("monthly_kg");
+
+    const [firstPath, secondPath] = screen.getAllByPlaceholderText(
+      "form_response.answers[4].number"
+    );
+
+    if (
+      firstKey === undefined ||
+      secondKey === undefined ||
+      firstPath === undefined ||
+      secondPath === undefined
+    ) {
+      throw new Error("Expected two event property rows");
+    }
+
+    fireEvent.change(firstKey, { target: { value: "plan" } });
+    fireEvent.change(firstPath, { target: { value: "data.plan" } });
+    fireEvent.change(secondKey, { target: { value: "plan" } });
+    fireEvent.change(secondPath, { target: { value: "data.tier" } });
+
+    const [saveButton] = screen.getAllByRole("button", {
+      name: "Save webhook",
+    });
+
+    if (saveButton === undefined) {
+      throw new Error("Expected Save webhook button");
+    }
+
+    fireEvent.click(saveButton);
+
+    await expect(
+      screen.findByText("This event property is already mapped above.")
+    ).resolves.toBeDefined();
+    expect(saved).toBe(0);
+  });
 });

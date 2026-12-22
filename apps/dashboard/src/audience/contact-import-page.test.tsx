@@ -2302,4 +2302,77 @@ describe("Contact import page", () => {
       });
     });
   });
+
+  it("labels double opt-in lists in the import picker and summarizes confirmation emails above Start import", async () => {
+    const doubleOptInList = {
+      ...NEWS,
+      doubleOptIn: true,
+      id: "lst_01h455vb4pex5vsknk084sn02z",
+      name: "VIP Double Opt-in",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS, doubleOptInList])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/tags", () =>
+        HttpResponse.json([])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(UPLOADED_CSV_JOB)
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId/verification-estimate",
+        () =>
+          HttpResponse.json({
+            alreadyMailedCount: 0,
+            billableCount: 0,
+            cachedCount: 0,
+            onlyUnmailed: true,
+            totalUniqueCount: 2,
+            vendor: null,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    const doubleOption = await screen.findByRole("option", {
+      name: /VIP Double Opt-in/u,
+    });
+
+    const singleOption = screen.getByRole("option", {
+      name: /Weekly Roast/u,
+    });
+
+    expect({
+      doubleHasTag: doubleOption.textContent?.includes("Double opt-in"),
+      noBannerYet:
+        screen.queryByText(/Double opt-in is on for VIP Double Opt-in/u) ===
+        null,
+      singleHasTag: singleOption.textContent?.includes("Single opt-in"),
+    }).toStrictEqual({
+      doubleHasTag: true,
+      noBannerYet: true,
+      singleHasTag: true,
+    });
+
+    fireEvent.click(doubleOption);
+
+    await expect(
+      screen.findByText(
+        /Double opt-in is on for VIP Double Opt-in: eligible new contacts will stay Pending and receive confirmation emails\./u
+      )
+    ).resolves.toBeDefined();
+  });
 });

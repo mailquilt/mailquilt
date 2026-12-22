@@ -14,6 +14,8 @@ export interface Account {
   readonly email: string;
   /** Can see and change Instance settings. */
   readonly instanceAdmin: boolean;
+  /** When the current session was created, used for 10-minute freshness hints. */
+  readonly signedInAt?: Date | string | undefined;
   /** Whether TOTP two-factor authentication is enabled on this account. */
   readonly twoFactorEnabled?: boolean | null | undefined;
 }
@@ -31,6 +33,9 @@ export const useAccount = () => {
 
   return account;
 };
+
+/** Optional signed-in person, returning `null` outside `SignedInApp`. */
+export const useOptionalAccount = () => useContext(AccountContext);
 
 /**
  * Renders sign-in and sign-up pages for a signed-out person; sends anyone

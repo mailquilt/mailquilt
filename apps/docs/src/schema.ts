@@ -96,7 +96,7 @@ export const buildMarketingJsonLd = (
         "@type": "Offer",
         availability: "https://schema.org/LimitedAvailability",
         description:
-          "Mailquilt Cloud offers a cardless 14-day trial (plus invite-only $0 beta accounts). Pro ($39/mo up to 1M emails), Scale ($149/mo up to 10M emails, +$150/mo per extra 10M block), and Agency ($99/mo for 5 Organizations + $15/extra Org). The AGPL-3.0 core is free to self-host on Docker and PostgreSQL.",
+          "Mailquilt Cloud is $0 during invite-only hosted beta, with a 14-day free trial at public launch. Pro ($39/mo up to 1M emails), Scale ($149/mo up to 10M emails, +$150/mo per extra 10M block), and Agency ($99/mo for 5 Organizations + $15/extra Org). The AGPL-3.0 core is free to self-host on Docker and PostgreSQL.",
         name: "Mailquilt Cloud",
         price: String(PRICING.betaMonthlyPrice),
         priceCurrency: "USD",

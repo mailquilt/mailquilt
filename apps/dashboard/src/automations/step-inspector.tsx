@@ -1,4 +1,4 @@
-import { Button, Input, Switch } from "@cloudflare/kumo";
+import { Banner, Button, Input, Switch } from "@cloudflare/kumo";
 import { loadBlocksDocument } from "@mailquilt/core";
 import type { BlocksDocument } from "@mailquilt/editor";
 import {
@@ -22,6 +22,7 @@ import type {
   BranchComparisonOperator,
   ContactField,
   Organization,
+  ProviderConnectionId,
   StepId,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
@@ -899,15 +900,44 @@ const TriggerTargetControls = ({
   );
 };
 
+const resolveAutomationDefaultConnection = (
+  lookup: AutomationLookup,
+  automationProviderConnectionId: ProviderConnectionId | null | undefined
+) => {
+  if (
+    automationProviderConnectionId !== undefined &&
+    automationProviderConnectionId !== null
+  ) {
+    const pinned = lookup.connections.find(
+      (c) => c.id === automationProviderConnectionId
+    );
+
+    if (pinned !== undefined) {
+      return pinned;
+    }
+  }
+
+  return (
+    lookup.connections.find((c) => c.defaultForCampaigns) ??
+    lookup.connections.at(0)
+  );
+};
+
 const TriggerInspectorBody = ({
+  automationProviderConnectionId,
   lookup,
   onChange,
+  onUpdateProviderConnection,
   onValidationErrorChange,
   readOnly,
   trigger,
 }: {
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationTrigger) => void;
+  readonly onUpdateProviderConnection?: (
+    connectionId: ProviderConnectionId
+  ) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly trigger: AutomationTrigger;
@@ -1037,6 +1067,45 @@ const TriggerInspectorBody = ({
           ))}
         </div>
       </fieldset>
+
+      {onUpdateProviderConnection !== undefined &&
+      lookup.connections.length > 0 ? (
+        <div className="flex flex-col gap-1.5 border-t border-kumo-hairline pt-4">
+          <LabeledSelect
+            className="w-full"
+            disabled={readOnly}
+            items={toSelectRecord(
+              lookup.connections.map((conn) => [conn.id, conn.name] as const)
+            )}
+            label="Default provider connection"
+            onValueChange={(value) => {
+              const found = lookup.connections.find(
+                (conn) => conn.id === value
+              );
+
+              if (found !== undefined) {
+                onUpdateProviderConnection(found.id);
+              }
+            }}
+            value={
+              resolveAutomationDefaultConnection(
+                lookup,
+                automationProviderConnectionId
+              )?.id ?? ""
+            }
+          >
+            {lookup.connections.map((conn) => (
+              <LabeledSelect.Option key={conn.id} value={conn.id}>
+                {conn.name}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
+          <p className="text-xs text-kumo-subtle">
+            Used by every Send email step in this automation unless overridden
+            on that step.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -1084,12 +1153,17 @@ const SendingDomainHint = ({
 };
 
 const SendStepProviderAndTracking = ({
+  dependentBranches,
   lookup,
   onChange,
   providerItems,
   readOnly,
   step,
 }: {
+  readonly dependentBranches: {
+    readonly clicks: boolean;
+    readonly opens: boolean;
+  };
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationSendStep) => void;
   readonly providerItems: Record<string, string>;
@@ -1135,51 +1209,69 @@ const SendStepProviderAndTracking = ({
         ))}
       </LabeledSelect>
       <p className="text-xs text-kumo-subtle">
-        Override the organization default for this email only.
+        Override this automation’s provider connection for this email only.
       </p>
     </div>
 
     <div className="flex flex-col divide-y divide-kumo-hairline">
-      <div className="flex items-center justify-between gap-3 py-2.5">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-kumo-strong">
-            Track link clicks
-          </p>
-          <p className="text-xs text-kumo-subtle">
-            Required for downstream click branch steps.
-          </p>
+      <div className="flex flex-col gap-1.5 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-kumo-strong">
+              Track link clicks
+            </p>
+            <p className="text-xs text-kumo-subtle">
+              Required for downstream click branch steps.
+            </p>
+          </div>
+          <Switch
+            aria-label="Track link clicks"
+            checked={step.trackClicks}
+            disabled={readOnly}
+            onCheckedChange={(checked) =>
+              onChange({ ...step, trackClicks: checked })
+            }
+          />
         </div>
-        <Switch
-          aria-label="Track link clicks"
-          checked={step.trackClicks}
-          disabled={readOnly}
-          onCheckedChange={(checked) =>
-            onChange({ ...step, trackClicks: checked })
-          }
-        />
+        {!step.trackClicks && dependentBranches.clicks ? (
+          <p className="text-xs text-kumo-danger" role="alert">
+            A downstream branch checks clicks on this email and will always take
+            the No path while click tracking is off.
+          </p>
+        ) : null}
       </div>
-      <div className="flex items-center justify-between gap-3 py-2.5">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-kumo-strong">Track opens</p>
-          <p className="text-xs text-kumo-subtle">
-            Uses a tracking pixel. Apple Mail may preload it.
-          </p>
+      <div className="flex flex-col gap-1.5 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-kumo-strong">Track opens</p>
+            <p className="text-xs text-kumo-subtle">
+              Uses a tracking pixel. Apple Mail may preload it.
+            </p>
+          </div>
+          <Switch
+            aria-label="Track opens"
+            checked={step.trackOpens}
+            disabled={readOnly}
+            onCheckedChange={(checked) =>
+              onChange({ ...step, trackOpens: checked })
+            }
+          />
         </div>
-        <Switch
-          aria-label="Track opens"
-          checked={step.trackOpens}
-          disabled={readOnly}
-          onCheckedChange={(checked) =>
-            onChange({ ...step, trackOpens: checked })
-          }
-        />
+        {!step.trackOpens && dependentBranches.opens ? (
+          <p className="text-xs text-kumo-danger" role="alert">
+            A downstream branch checks opens on this email and will always take
+            the No path while open tracking is off.
+          </p>
+        ) : null}
       </div>
     </div>
   </>
 );
 
 const SendStepInspectorBody = ({
+  automationProviderConnectionId,
   copiedTemplateName,
+  dependentBranches,
   lookup,
   onChange,
   onOpenEditor,
@@ -1190,7 +1282,12 @@ const SendStepInspectorBody = ({
   readOnly,
   step,
 }: {
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly copiedTemplateName: string | undefined;
+  readonly dependentBranches: {
+    readonly clicks: boolean;
+    readonly opens: boolean;
+  };
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationSendStep) => void;
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
@@ -1246,9 +1343,10 @@ const SendStepInspectorBody = ({
     [fromEmailText, lookup.domains]
   );
 
-  const defaultConn =
-    lookup.connections.find((c) => c.defaultForCampaigns) ??
-    lookup.connections.at(0);
+  const defaultConn = resolveAutomationDefaultConnection(
+    lookup,
+    automationProviderConnectionId
+  );
 
   const providerItems = useMemo(
     () =>
@@ -1256,8 +1354,8 @@ const SendStepInspectorBody = ({
         [
           DEFAULT_PROVIDER_SENTINEL,
           defaultConn === undefined
-            ? "Organization default"
-            : `Default: ${defaultConn.name}`,
+            ? "Automation default"
+            : `Automation default: ${defaultConn.name}`,
         ],
         ...lookup.connections.map((conn) => [conn.id, conn.name] as const),
       ]),
@@ -1484,6 +1582,7 @@ const SendStepInspectorBody = ({
       </div>
 
       <SendStepProviderAndTracking
+        dependentBranches={dependentBranches}
         lookup={lookup}
         onChange={onChange}
         providerItems={providerItems}
@@ -2203,10 +2302,65 @@ const BranchEventPropertyConditionControl = ({
   );
 };
 
+const MissingSendTrackingBanner = ({
+  onEnableSendTracking,
+  readOnly,
+  targetSend,
+  trackingKind,
+}: {
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
+  ) => void;
+  readonly readOnly: boolean;
+  readonly targetSend: AutomationSendStep | undefined;
+  readonly trackingKind: "clicks" | "opens";
+}) => {
+  if (targetSend === undefined) {
+    return null;
+  }
+
+  const disabled =
+    trackingKind === "clicks"
+      ? !targetSend.trackClicks
+      : !targetSend.trackOpens;
+
+  if (!disabled) {
+    return null;
+  }
+
+  const targetLabel =
+    targetSend.subject.trim() === "" ? "this email" : `“${targetSend.subject}”`;
+
+  const kindWord = trackingKind === "clicks" ? "Click" : "Open";
+
+  return (
+    <Banner role="alert" variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <p className="text-xs leading-relaxed">
+          {kindWord} tracking is off on {targetLabel}, so every contact will
+          take the No path.
+        </p>
+        {!readOnly && onEnableSendTracking !== undefined ? (
+          <Button
+            onClick={() => onEnableSendTracking(targetSend, trackingKind)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Turn on {kindWord.toLowerCase()} tracking
+          </Button>
+        ) : null}
+      </div>
+    </Banner>
+  );
+};
+
 const BranchConditionFields = ({
   earlierSends,
   lookup,
   onChange,
+  onEnableSendTracking,
   onValidationErrorChange,
   readOnly,
   step,
@@ -2215,6 +2369,10 @@ const BranchConditionFields = ({
   readonly lookup: AutomationLookup;
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
   ) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
@@ -2280,6 +2438,9 @@ const BranchConditionFields = ({
       );
     }
 
+    const targetSend = earlierSends.find((s) => s.id === condition.stepId);
+    const trackingKind = condition.kind === "clicked_step" ? "clicks" : "opens";
+
     return (
       <>
         <LabeledSelect
@@ -2305,6 +2466,13 @@ const BranchConditionFields = ({
             </LabeledSelect.Option>
           ))}
         </LabeledSelect>
+
+        <MissingSendTrackingBanner
+          onEnableSendTracking={onEnableSendTracking}
+          readOnly={readOnly}
+          targetSend={targetSend}
+          trackingKind={trackingKind}
+        />
 
         {condition.kind === "clicked_step" ? (
           <div className="flex flex-col gap-1.5">
@@ -2433,6 +2601,7 @@ const BranchStepInspectorBody = ({
   definition,
   lookup,
   onChange,
+  onEnableSendTracking,
   onValidationErrorChange,
   readOnly,
   step,
@@ -2441,6 +2610,10 @@ const BranchStepInspectorBody = ({
   readonly lookup: AutomationLookup;
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
   ) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
@@ -2542,6 +2715,7 @@ const BranchStepInspectorBody = ({
         earlierSends={earlierSends}
         lookup={lookup}
         onChange={onChange}
+        onEnableSendTracking={onEnableSendTracking}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={step}
@@ -2851,6 +3025,7 @@ const inspectorHeadingFor = (
 
 const InspectorContent = ({
   automationId,
+  automationProviderConnectionId,
   copiedTemplateName,
   definition,
   lookup,
@@ -2858,6 +3033,7 @@ const InspectorContent = ({
   onOpenPreview,
   onOpenTemplatePicker,
   onOpenTestSend,
+  onUpdateProviderConnection,
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
@@ -2868,6 +3044,7 @@ const InspectorContent = ({
   target,
 }: {
   readonly automationId: AutomationId;
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly copiedTemplateName: string | undefined;
   readonly definition: AutomationDefinition;
   readonly lookup: AutomationLookup;
@@ -2875,6 +3052,9 @@ const InspectorContent = ({
   readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
+  readonly onUpdateProviderConnection?: (
+    connectionId: ProviderConnectionId
+  ) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange: (message: string | null) => void;
@@ -2887,9 +3067,11 @@ const InspectorContent = ({
   if (target.kind === "trigger") {
     return (
       <TriggerInspectorBody
+        automationProviderConnectionId={automationProviderConnectionId}
         key="trigger"
         lookup={lookup}
         onChange={onUpdateTrigger}
+        onUpdateProviderConnection={onUpdateProviderConnection}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         trigger={definition.trigger}
@@ -2898,9 +3080,34 @@ const InspectorContent = ({
   }
 
   if (selectedStep?.kind === "send") {
+    let clicks = false;
+    let opens = false;
+
+    for (const candidate of definition.steps) {
+      if (candidate.kind !== "branch") {
+        continue;
+      }
+
+      if (
+        candidate.condition.kind === "clicked_step" &&
+        candidate.condition.stepId === selectedStep.id
+      ) {
+        clicks = true;
+      }
+
+      if (
+        candidate.condition.kind === "opened_step" &&
+        candidate.condition.stepId === selectedStep.id
+      ) {
+        opens = true;
+      }
+    }
+
     return (
       <SendStepInspectorBody
+        automationProviderConnectionId={automationProviderConnectionId}
         copiedTemplateName={copiedTemplateName}
+        dependentBranches={{ clicks, opens }}
         key={`${selectedStep.id}:${sendRevision}`}
         lookup={lookup}
         onChange={onUpdateStep}
@@ -2936,6 +3143,13 @@ const InspectorContent = ({
         key={selectedStep.id}
         lookup={lookup}
         onChange={onUpdateStep}
+        onEnableSendTracking={(targetSend, kind) => {
+          onUpdateStep(
+            kind === "clicks"
+              ? { ...targetSend, trackClicks: true }
+              : { ...targetSend, trackOpens: true }
+          );
+        }}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={selectedStep}
@@ -3204,6 +3418,179 @@ const InspectorFooter = ({
   );
 };
 
+const useInspectorKeydown = ({
+  anyModalOpen,
+  asideRef,
+  requestClose,
+}: {
+  readonly anyModalOpen: boolean;
+  readonly asideRef: React.RefObject<HTMLElement | null>;
+  readonly requestClose: () => void;
+}) => {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (anyModalOpen) {
+        return;
+      }
+
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        document.querySelector("[data-popup-open]") === null
+      ) {
+        event.preventDefault();
+        requestClose();
+
+        return;
+      }
+
+      trapMobileInspectorTab(event, asideRef.current);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [anyModalOpen, asideRef, requestClose]);
+};
+
+const useInvalidEditCloseGuard = ({
+  invalidCloseRequestCount,
+  keepEditingBtnRef,
+  onClose,
+  onValidationErrorChange,
+  returnFocusRef,
+  targetKey,
+}: {
+  readonly invalidCloseRequestCount: number;
+  readonly keepEditingBtnRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onClose: () => void;
+  readonly onValidationErrorChange:
+    | ((message: string | null) => void)
+    | undefined;
+  readonly returnFocusRef: React.RefObject<HTMLElement | null>;
+  readonly targetKey: string;
+}) => {
+  const [activeValidationError, setActiveValidationError] = useState<
+    string | null
+  >(null);
+
+  const [confirmDiscardInvalid, setConfirmDiscardInvalid] = useState(false);
+
+  const [trackedCloseRequestCount, setTrackedCloseRequestCount] = useState(
+    invalidCloseRequestCount
+  );
+
+  const [trackedTargetKey, setTrackedTargetKey] = useState(targetKey);
+
+  if (trackedTargetKey !== targetKey) {
+    setTrackedTargetKey(targetKey);
+    setActiveValidationError(null);
+    setConfirmDiscardInvalid(false);
+  }
+
+  if (trackedCloseRequestCount !== invalidCloseRequestCount) {
+    setTrackedCloseRequestCount(invalidCloseRequestCount);
+
+    if (activeValidationError !== null) {
+      setConfirmDiscardInvalid(true);
+    }
+  }
+
+  useEffect(() => {
+    if (confirmDiscardInvalid) {
+      keepEditingBtnRef.current?.focus();
+    }
+  }, [confirmDiscardInvalid, keepEditingBtnRef]);
+
+  const reportValidationError = useMemo(
+    () => (message: string | null) => {
+      setActiveValidationError(message);
+
+      if (message === null) {
+        setConfirmDiscardInvalid(false);
+      }
+
+      onValidationErrorChange?.(message);
+    },
+    [onValidationErrorChange]
+  );
+
+  const forceClose = useMemo(
+    () => () => {
+      setConfirmDiscardInvalid(false);
+      onClose();
+      returnFocusRef.current?.focus();
+    },
+    [onClose, returnFocusRef]
+  );
+
+  const requestClose = useMemo(
+    () => () => {
+      if (activeValidationError !== null) {
+        setConfirmDiscardInvalid(true);
+
+        return;
+      }
+
+      forceClose();
+    },
+    [activeValidationError, forceClose]
+  );
+
+  return {
+    activeValidationError,
+    confirmDiscardInvalid,
+    dismissConfirm: () => setConfirmDiscardInvalid(false),
+    forceClose,
+    reportValidationError,
+    requestClose,
+  };
+};
+
+const InvalidEditBanner = ({
+  error,
+  keepEditingBtnRef,
+  onDiscard,
+  onKeepEditing,
+  visible,
+}: {
+  readonly error: string | null;
+  readonly keepEditingBtnRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onDiscard: () => void;
+  readonly onKeepEditing: () => void;
+  readonly visible: boolean;
+}) => {
+  if (!visible || error === null) {
+    return null;
+  }
+
+  return (
+    <div className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:px-4">
+      <Banner role="alert" variant="alert">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <p className="text-xs font-medium">
+            This field isn’t valid and hasn’t been applied yet: {error}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={onKeepEditing}
+              ref={keepEditingBtnRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Keep editing
+            </Button>
+            <Button onClick={onDiscard} size="sm" type="button" variant="ghost">
+              Discard invalid edit
+            </Button>
+          </div>
+        </div>
+      </Banner>
+    </div>
+  );
+};
+
 /**
  * Slide-over right inspector (desktop >= 1024px) and fixed bottom sheet over
  * `--mq-scrim` (mobile/tablet < 1024px) for configuring the Trigger and all 7
@@ -3211,11 +3598,14 @@ const InspectorFooter = ({
  */
 export const StepInspector = ({
   automationId,
+  automationProviderConnectionId,
   definition,
+  invalidCloseRequestCount = 0,
   lookup,
   onClose,
   onDeleteStep,
   onMoveStep,
+  onUpdateProviderConnection,
   onUpdateStep,
   onUpdateTrigger,
   onValidationErrorChange,
@@ -3226,7 +3616,9 @@ export const StepInspector = ({
   target,
 }: {
   readonly automationId: AutomationId;
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly definition: AutomationDefinition;
+  readonly invalidCloseRequestCount?: number;
   readonly lookup: AutomationLookup;
   readonly onClose: () => void;
   readonly onDeleteStep: (
@@ -3234,6 +3626,9 @@ export const StepInspector = ({
     triggerEl?: HTMLElement | null
   ) => void;
   readonly onMoveStep: (stepId: StepId, direction: "down" | "up") => void;
+  readonly onUpdateProviderConnection?: (
+    connectionId: ProviderConnectionId
+  ) => void;
   readonly onUpdateStep: (step: AutomationStep) => void;
   readonly onUpdateTrigger: (trigger: AutomationTrigger) => void;
   readonly onValidationErrorChange?: (message: string | null) => void;
@@ -3245,6 +3640,7 @@ export const StepInspector = ({
 }) => {
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const keepEditingBtnRef = useRef<HTMLButtonElement>(null);
 
   const [templateNamesByStep, setTemplateNamesByStep] = useState<
     Readonly<Record<string, string>>
@@ -3260,13 +3656,6 @@ export const StepInspector = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const subDialogTriggerRef = useRef<HTMLElement | null>(null);
 
-  const reportValidationError = useMemo(
-    () => (message: string | null) => {
-      onValidationErrorChange?.(message);
-    },
-    [onValidationErrorChange]
-  );
-
   const selectedStep =
     target.kind === "step"
       ? definition.steps.find((item) => item.id === target.stepId)
@@ -3275,13 +3664,29 @@ export const StepInspector = ({
   const targetKey =
     target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
 
+  const {
+    activeValidationError,
+    confirmDiscardInvalid,
+    dismissConfirm,
+    forceClose,
+    reportValidationError,
+    requestClose,
+  } = useInvalidEditCloseGuard({
+    invalidCloseRequestCount,
+    keepEditingBtnRef,
+    onClose,
+    onValidationErrorChange,
+    returnFocusRef,
+    targetKey,
+  });
+
   useEffect(() => {
-    reportValidationError(null);
+    onValidationErrorChange?.(null);
 
     if (targetKey !== "") {
       closeBtnRef.current?.focus();
     }
-  }, [reportValidationError, targetKey]);
+  }, [onValidationErrorChange, targetKey]);
 
   const anyModalOpen =
     suppressEscape ||
@@ -3290,36 +3695,9 @@ export const StepInspector = ({
     testDialog.open ||
     editorOpen;
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (anyModalOpen) {
-        return;
-      }
+  useInspectorKeydown({ anyModalOpen, asideRef, requestClose });
 
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        document.querySelector("[data-popup-open]") === null
-      ) {
-        event.preventDefault();
-        onClose();
-        returnFocusRef.current?.focus();
-
-        return;
-      }
-
-      trapMobileInspectorTab(event, asideRef.current);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [anyModalOpen, onClose, returnFocusRef]);
-
-  const handleClose = () => {
-    onClose();
-    returnFocusRef.current?.focus();
-  };
+  const handleClose = requestClose;
 
   if (target.kind === "step" && selectedStep === undefined) {
     return null;
@@ -3380,6 +3758,7 @@ export const StepInspector = ({
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
           <InspectorContent
             automationId={automationId}
+            automationProviderConnectionId={automationProviderConnectionId}
             copiedTemplateName={copiedTemplateName}
             definition={definition}
             lookup={lookup}
@@ -3399,6 +3778,7 @@ export const StepInspector = ({
               subDialogTriggerRef.current = triggerBtn;
               testDialog.setOpen(true);
             }}
+            onUpdateProviderConnection={onUpdateProviderConnection}
             onUpdateStep={onUpdateStep}
             onUpdateTrigger={onUpdateTrigger}
             onValidationErrorChange={reportValidationError}
@@ -3409,6 +3789,14 @@ export const StepInspector = ({
             target={target}
           />
         </div>
+
+        <InvalidEditBanner
+          error={activeValidationError}
+          keepEditingBtnRef={keepEditingBtnRef}
+          onDiscard={forceClose}
+          onKeepEditing={dismissConfirm}
+          visible={confirmDiscardInvalid}
+        />
 
         <InspectorFooter
           canDeleteStep={canDeleteStep}

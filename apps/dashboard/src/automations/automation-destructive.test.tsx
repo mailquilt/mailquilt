@@ -868,7 +868,26 @@ describe("automation destructive step confirmations and Undo", () => {
   });
 
   it("invalidates Undo when renaming after a deletion so the rename cannot be lost", async () => {
-    server.use(...commonHandlers());
+    let renamedTo: string | null = null;
+
+    server.use(
+      ...commonHandlers(),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          const parsed = Schema.decodeUnknownSync(AutomationDraftSchema)(
+            await request.json()
+          );
+
+          renamedTo = parsed.name;
+
+          return HttpResponse.json({
+            ...BRANCHING_AUTOMATION,
+            name: parsed.name,
+          });
+        }
+      )
+    );
 
     renderWithOrganizations(
       <AutomationDetailPage
@@ -907,10 +926,193 @@ describe("automation destructive step confirmations and Undo", () => {
     await waitFor(() => {
       expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     });
-    expect(
-      screen.getByRole("heading", { name: "Welcome flow renamed" })
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save draft" })).toBeTruthy();
+    expect({
+      headingPresent:
+        screen.queryByRole("heading", { name: "Welcome flow renamed" }) !==
+        null,
+      renamedTo,
+      saveDraftPresent:
+        screen.queryByRole("button", { name: "Save draft" }) !== null,
+    }).toStrictEqual({
+      headingPresent: true,
+      renamedTo: "Welcome flow renamed",
+      saveDraftPresent: true,
+    });
+  });
+
+  it("persists Rename immediately on a clean active automation without triggering Publish or Save draft", async () => {
+    let current = {
+      ...BRANCHING_AUTOMATION,
+      publishedVersion: {
+        automationId: AUT_ID,
+        createdAt: "2026-11-10T10:00:00.000Z",
+        entryStepId: BRANCHING_AUTOMATION.draftDefinition.entryStepId,
+        id: "auv_01h455vb4pex5vsknk084sn02q",
+        steps: BRANCHING_AUTOMATION.draftDefinition.steps,
+        trigger: BRANCHING_AUTOMATION.draftDefinition.trigger,
+        versionNumber: 1,
+      },
+      publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
+      status: "active" as const,
+    };
+
+    let putCount = 0;
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(current)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          putCount += 1;
+
+          const parsed = Schema.decodeUnknownSync(AutomationDraftSchema)(
+            await request.json()
+          );
+
+          current = { ...current, name: parsed.name };
+
+          return HttpResponse.json(current);
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Welcome flow" });
+    await pickMenuItem("More automation actions", /Rename/u);
+
+    const renameDialog = await screen.findByRole("dialog", {
+      name: "Rename automation",
+    });
+
+    fireEvent.change(within(renameDialog).getByLabelText("Automation name"), {
+      target: { value: "Welcome flow v2 name" },
+    });
+    fireEvent.click(
+      within(renameDialog).getByRole("button", { name: "Rename" })
+    );
+
+    await screen.findByRole("heading", { name: "Welcome flow v2 name" });
+
+    expect({
+      hasDraftBanner: screen.queryByText(/Draft changes/u) !== null,
+      hasPublish: screen.queryByRole("button", { name: /Publish/u }) !== null,
+      hasSaveDraft:
+        screen.queryByRole("button", { name: "Save draft" }) !== null,
+      putCount,
+    }).toStrictEqual({
+      hasDraftBanner: false,
+      hasPublish: false,
+      hasSaveDraft: false,
+      putCount: 1,
+    });
+  });
+
+  it("asks for destructive confirmation before discarding unpublished draft changes", async () => {
+    let putCalls = 0;
+
+    const current = {
+      ...BRANCHING_AUTOMATION,
+      publishedVersion: {
+        automationId: AUT_ID,
+        createdAt: "2026-11-10T10:00:00.000Z",
+        entryStepId: BRANCHING_AUTOMATION.draftDefinition.entryStepId,
+        id: "auv_01h455vb4pex5vsknk084sn02q",
+        steps: BRANCHING_AUTOMATION.draftDefinition.steps,
+        trigger: BRANCHING_AUTOMATION.draftDefinition.trigger,
+        versionNumber: 1,
+      },
+      publishedVersionId: "auv_01h455vb4pex5vsknk084sn02q",
+      status: "active" as const,
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(current)
+      ),
+      http.put(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        async ({ request }) => {
+          putCalls += 1;
+
+          const parsed = Schema.decodeUnknownSync(AutomationDraftSchema)(
+            await request.json()
+          );
+
+          return HttpResponse.json({
+            ...current,
+            draftDefinition: parsed.definition,
+            name: parsed.name,
+          });
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Wait.*Wait 2 days/u })
+    );
+
+    const waitInspector = await screen.findByRole("complementary", {
+      name: "Wait step inspector",
+    });
+
+    fireEvent.click(
+      within(waitInspector).getByRole("button", { name: "Delete step" })
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard draft" })
+    );
+
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "Discard draft changes?",
+    });
+
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", { name: "Cancel" })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", { name: "Discard draft changes?" })
+      ).toBeNull();
+    });
+    expect(putCalls).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+
+    const confirmAgain = await screen.findByRole("alertdialog", {
+      name: "Discard draft changes?",
+    });
+
+    fireEvent.click(
+      within(confirmAgain).getByRole("button", { name: "Discard draft" })
+    );
+
+    await screen.findByRole("button", { name: /^Wait.*Wait 2 days/u });
+    expect(putCalls).toBe(1);
   });
 
   it("restores a clean draft state when undoing a deletion made from a clean draft", async () => {

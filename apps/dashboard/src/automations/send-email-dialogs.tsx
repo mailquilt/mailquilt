@@ -46,6 +46,7 @@ import { callApi } from "../api.ts";
 import { formatDay } from "../audience/format.ts";
 import { CampaignPreviewFrame } from "../campaigns/campaign-preview.tsx";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
@@ -1106,6 +1107,9 @@ const VisualSurface = ({
     [fields]
   );
 
+  const instanceStatus = useInstanceStatus();
+  const imageUploadsEnabled = instanceStatus.data?.imageUploadsEnabled === true;
+
   const media = useMemo<MediaLibraryProvider>(
     () => ({
       list: (query) => listEditorImages(organization.id, query),
@@ -1114,9 +1118,12 @@ const VisualSurface = ({
   );
 
   const uploadImage = useMemo(
-    () => (file: File, options: { readonly signal: AbortSignal }) =>
-      uploadEditorImage(organization.id, file, options),
-    [organization.id]
+    () =>
+      imageUploadsEnabled
+        ? (file: File, options: { readonly signal: AbortSignal }) =>
+            uploadEditorImage(organization.id, file, options)
+        : undefined,
+    [imageUploadsEnabled, organization.id]
   );
 
   if (loadError !== null) {

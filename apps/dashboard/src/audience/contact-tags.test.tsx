@@ -1,5 +1,11 @@
 import { Contact, Organization, Tag } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -12,6 +18,7 @@ import { server } from "../test-setup.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import { ContactTagsCard } from "./contact-tags-card.tsx";
 import { ContactsPage } from "./contacts-page.tsx";
+import { EditContactDialog } from "./edit-contact-dialog.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
@@ -360,5 +367,123 @@ describe("ContactTagsCard and Contacts page tag workflows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Show all contacts" }));
     expect(onSearch).toHaveBeenCalledWith({});
+  });
+
+  it("stages tag changes in EditContactDialog until Save changes and discards them on Cancel", async () => {
+    const attached: string[] = [];
+    const detached: string[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/attach",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(BulkTagBody)(
+            await request.json()
+          );
+
+          attached.push(...body.tagIds);
+
+          return HttpResponse.json({
+            alreadyAttached: 0,
+            attached: body.contactIds.length * body.tagIds.length,
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts/tags/detach",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(BulkTagBody)(
+            await request.json()
+          );
+
+          detached.push(...body.tagIds);
+
+          return HttpResponse.json({
+            detached: body.contactIds.length * body.tagIds.length,
+            notAttached: 0,
+          });
+        }
+      )
+    );
+
+    const ada = Schema.decodeUnknownSync(Contact)({
+      ...ADA_RAW,
+      createdAt: CREATED_AT,
+    });
+
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ada}
+        customFields={[]}
+        finalFocus={{ current: null }}
+        onOpenChange={onOpenChange}
+        open
+        organization={organization}
+        tags={[VIP, WHOLESALE]}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Edit contact" });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove VIP customer tag" })
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add tag" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Wholesale/u }));
+
+    expect({ attached, detached }).toStrictEqual({
+      attached: [],
+      detached: [],
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onOpenChange.mock.calls.map(([next]) => next)).toStrictEqual([
+      false,
+    ]);
+    expect({ attached, detached }).toStrictEqual({
+      attached: [],
+      detached: [],
+    });
+
+    cleanup();
+
+    renderWithOrganizations(
+      <EditContactDialog
+        contact={ada}
+        customFields={[]}
+        finalFocus={{ current: null }}
+        onOpenChange={onOpenChange}
+        open
+        organization={organization}
+        tags={[VIP, WHOLESALE]}
+      />
+    );
+
+    const secondDialog = await screen.findByRole("dialog", {
+      name: "Edit contact",
+    });
+
+    fireEvent.click(
+      within(secondDialog).getByRole("button", {
+        name: "Remove VIP customer tag",
+      })
+    );
+    fireEvent.click(
+      within(secondDialog).getByRole("button", { name: "Add tag" })
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /Wholesale/u }));
+    fireEvent.click(
+      within(secondDialog).getByRole("button", { name: "Save changes" })
+    );
+
+    await waitFor(() => {
+      expect({ attached, detached }).toStrictEqual({
+        attached: [WHOLESALE_RAW.id],
+        detached: [VIP_RAW.id],
+      });
+    });
   });
 });

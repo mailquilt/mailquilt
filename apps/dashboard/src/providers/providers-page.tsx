@@ -368,7 +368,17 @@ const ConnectionBadges = ({
 
 const feedbackSummary = (connection: ProviderConnection) => {
   if (connection.provider === "ses") {
-    return null;
+    return connection.ses.snsConfirmedAt === null
+      ? {
+          danger: false,
+          label: "SNS confirmation not recorded",
+          linkToBounces: true,
+        }
+      : {
+          danger: false,
+          label: "SNS confirmed",
+          linkToBounces: false,
+        };
   }
 
   if (

@@ -60,6 +60,10 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL (and optional 
 
     To try Mailquilt locally on your own machine without a reverse proxy, set `APP_URL=http://localhost:3000` and leave `CLIENT_IP_HEADER` unset.
 
+    <Callout type="info" title="Forwarding extra environment variables">
+      The default `compose.yaml` only forwards the standard self-host variables (such as `APP_URL`, `AUTH_SECRET`, `ENCRYPTION_KEYS`, `POSTGRES_PASSWORD`, `CLIENT_IP_HEADER`, `S3_*`, and `MAILQUILT_VERSION`). To set additional optional variables such as `SYSTEM_MAILER_*`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`, `TLS_ALLOW_SECRET`, or `OTEL_*`, add them under `services.app.environment:` in a `compose.override.yaml` (see the [configuration reference](/self-hosting/configuration)).
+    </Callout>
+
   </Step>
 
   <Step title="Start Mailquilt">
@@ -127,6 +131,13 @@ Mailquilt runs as a single Bun 1.5 container backed by PostgreSQL (and optional 
     Your Instance admin email is marked verified immediately because a fresh install has no System Mailer yet. Sign-up defaults to **invite-only**, so nobody else can register without an invitation.
 
   </Step>
+
+  <Step title="Configure the System Mailer">
+    Account emails—verification links, magic links, password resets, security alerts, and Organization invitations—are sent through the **System Mailer**, which is separate from every Organization's Provider Connections.
+
+    After signing in as the Instance admin, open **Instance settings → Account emails** to configure an SMTP server or Amazon SES account (no YAML changes required). To lock the System Mailer from the environment instead, pass `SYSTEM_MAILER_*` in `.env` and forward those keys under `services.app.environment:` in a `compose.override.yaml` (see [Configuration Reference](/self-hosting/configuration#system-mailer)).
+
+  </Step>
 </Steps>
 
 ## Choosing a runtime variant (JIT vs AOT)
@@ -144,12 +155,6 @@ Every release publishes two interchangeable multi-arch (`linux/amd64`, `linux/ar
   `MAILQUILT_VERSION` in `.env` (for example `0.6.0` ↔ `0.6.0-aot`) and run
   `docker compose pull app && docker compose up -d app`.
 </Callout>
-
-## Configure the System Mailer
-
-Account emails—verification links, magic links, password resets, security alerts, and Organization invitations—are sent through the **System Mailer**, which is separate from every Organization's Provider Connections.
-
-After signing in as the Instance admin, open **Instance settings → Account emails** to configure an SMTP server or Amazon SES account. To lock the System Mailer from the environment instead, pass `SYSTEM_MAILER_*` in `.env` and add those keys under `services.app.environment:` in a `compose.override.yaml` (they are omitted from the default `compose.yaml`; see [Configuration Reference](/self-hosting/configuration#system-mailer)).
 
 ## Optional: S3-compatible image uploads
 

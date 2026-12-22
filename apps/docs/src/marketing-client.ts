@@ -406,6 +406,7 @@ const initHomeEconomics = (signal: AbortSignal) => {
   const saveEl = root.querySelector<HTMLElement>("[data-e-save]");
   const sesAmtEl = root.querySelector<HTMLElement>("[data-e-ses]");
   const emailsEl = root.querySelector<HTMLElement>("[data-e-emails]");
+  const scaleNoteEl = root.querySelector<HTMLElement>("[data-e-scale-note]");
   const liveEl = root.querySelector<HTMLElement>("[data-e-live]");
   const barMq = root.querySelector<HTMLElement>("[data-bar-mq]");
   const barCombined = root.querySelector<HTMLElement>("[data-bar-combined]");
@@ -464,6 +465,10 @@ const initHomeEconomics = (signal: AbortSignal) => {
 
     if (emailsEl) {
       emailsEl.textContent = `${bill.emailsCompactLabel} emails`;
+    }
+
+    if (scaleNoteEl) {
+      scaleNoteEl.hidden = bill.planTier !== "scale";
     }
 
     if (barMq && barCombined) {
@@ -829,9 +834,15 @@ const initPricingCalculators = (signal: AbortSignal) => {
 
 const formatAgencyFeeBreakdown = (
   agencyPlanMonthly: number,
+  agencyPlanAnnualYearly: number,
   extraOrganizations: number,
-  extraCapacityBlocks: number
+  extraCapacityBlocks: number,
+  annual: boolean
 ) => {
+  if (annual) {
+    return `$${agencyPlanMonthly}/mo Agency fee billed annually ($${agencyPlanAnnualYearly.toLocaleString("en-US")}/yr)`;
+  }
+
   const parts: string[] = [`$${PRICING.agencyMonthly} base`];
 
   if (extraOrganizations > 0) {
@@ -855,6 +866,55 @@ const formatAgencyFeeBreakdown = (
   return `$${agencyPlanMonthly} Agency fee (${parts.join(" + ")})`;
 };
 
+const formatAgencyExtraBlockNote = (annual: boolean) => {
+  if (annual) {
+    const annualMonthlyRate = Math.round(
+      PRICING.scaleExtraBlockAnnualYearly / 12
+    );
+
+    return ` Includes +$${annualMonthlyRate}/mo ($${PRICING.scaleExtraBlockAnnualYearly.toLocaleString("en-US")}/yr) per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.scaleMaxMonthlyLabel}.`;
+  }
+
+  return ` Includes +$${PRICING.scaleExtraBlockMonthly}/mo per extra ${PRICING.scaleExtraBlockLabel} block above ${PRICING.scaleMaxMonthlyLabel}.`;
+};
+
+const formatAgencyLiveSummary = ({
+  annual,
+  annualSavings,
+  combinedMonthly,
+  extraCapacityBlocks,
+  organizations,
+  proRate,
+  showProNote,
+}: {
+  annual: boolean;
+  annualSavings: number;
+  combinedMonthly: number;
+  extraCapacityBlocks: number;
+  organizations: number;
+  proRate: number;
+  showProNote: boolean;
+}) => {
+  const orgFullWord = organizations === 1 ? "Organization" : "Organizations";
+
+  const savingsSummary = showProNote
+    ? `for 1 to 2 Organizations, Mailquilt Pro ($${proRate}/mo per Organization) is lower`
+    : `retaining about $${annualSavings.toLocaleString("en-US")} per year`;
+
+  const extraBlockRate = annual
+    ? Math.round(PRICING.scaleExtraBlockAnnualYearly / 12)
+    : PRICING.scaleExtraBlockMonthly;
+
+  const blockWord = extraCapacityBlocks === 1 ? "block" : "blocks";
+
+  const blockNote =
+    extraCapacityBlocks > 0
+      ? ` Includes ${extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity ${blockWord} (+$${extraBlockRate}/mo each).`
+      : "";
+
+  return `Estimated agency total $${combinedMonthly.toLocaleString("en-US")} per month across ${organizations} ${orgFullWord}, ${savingsSummary}.${blockNote}`;
+};
+
 const initAgencyCalculator = (signal: AbortSignal) => {
   const root = document.querySelector<HTMLElement>("[data-ag-calc]");
 
@@ -870,8 +930,13 @@ const initAgencyCalculator = (signal: AbortSignal) => {
     '[data-slider-input="ag-avg"]'
   );
 
+  const billingToggle = root.querySelector<HTMLElement>(
+    "[data-ag-billing-toggle]"
+  );
+
   const labelEl = root.querySelector<HTMLElement>("[data-ag-lbl]");
   const feeEl = root.querySelector<HTMLElement>("[data-ag-fee]");
+  const perOrgEl = root.querySelector<HTMLElement>("[data-ag-per-org]");
   const totalEl = root.querySelector<HTMLElement>("[data-ag-total]");
   const sesEl = root.querySelector<HTMLElement>("[data-ag-ses]");
   const emailsEl = root.querySelector<HTMLElement>("[data-ag-emails]");
@@ -881,14 +946,15 @@ const initAgencyCalculator = (signal: AbortSignal) => {
   const noSaveEl = root.querySelector<HTMLElement>("[data-ag-no-save]");
   const liveEl = root.querySelector<HTMLElement>("[data-ag-live]");
 
-  const agencyState = { avgContactsK: 25, organizations: 10 };
+  const agencyState = { annual: false, avgContactsK: 25, organizations: 10 };
 
   const update = (announce: boolean) => {
     const result = calculateAgencyMargin(agencyState);
     const orgWord = agencyState.organizations === 1 ? "Org" : "Orgs";
 
-    const orgFullWord =
-      agencyState.organizations === 1 ? "Organization" : "Organizations";
+    const proRate = agencyState.annual
+      ? PRICING.proAnnualMonthly
+      : PRICING.proMonthly;
 
     if (labelEl) {
       labelEl.textContent = `Mailquilt Agency + Amazon SES (${agencyState.organizations} ${orgWord} · ${result.contactsLabel} Contacts)`;
@@ -897,9 +963,15 @@ const initAgencyCalculator = (signal: AbortSignal) => {
     if (feeEl) {
       feeEl.textContent = formatAgencyFeeBreakdown(
         result.agencyPlanMonthly,
+        result.agencyPlanAnnualYearly,
         result.extraOrganizations,
-        result.extraCapacityBlocks
+        result.extraCapacityBlocks,
+        agencyState.annual
       );
+    }
+
+    if (perOrgEl) {
+      perOrgEl.textContent = `($${result.perOrgMonthly}/Org/mo)`;
     }
 
     if (totalEl) {
@@ -916,37 +988,38 @@ const initAgencyCalculator = (signal: AbortSignal) => {
 
     if (extraBlockEl) {
       extraBlockEl.hidden = result.extraCapacityBlocks === 0;
+      extraBlockEl.textContent = formatAgencyExtraBlockNote(agencyState.annual);
     }
 
     if (platformEl) {
       platformEl.textContent = `~$${result.separatePlatformsMonthly.toLocaleString("en-US")}`;
     }
 
-    const hasSavings = result.annualSavings > 0;
+    const showProNote = result.proIsCheaper || result.annualSavings <= 0;
 
     if (saveEl) {
-      saveEl.hidden = !hasSavings;
+      saveEl.hidden = showProNote;
 
-      if (hasSavings) {
+      if (!showProNote) {
         saveEl.textContent = `Retain ~$${result.annualSavings.toLocaleString("en-US")} every year`;
       }
     }
 
     if (noSaveEl) {
-      noSaveEl.hidden = hasSavings;
+      noSaveEl.hidden = !showProNote;
+      noSaveEl.textContent = `Running 1–2 Organizations? Mailquilt Pro ($${proRate}/mo per Organization) fits smaller setups better than Agency.`;
     }
 
     if (liveEl && announce) {
-      const savingsSummary = hasSavings
-        ? `retaining about $${result.annualSavings.toLocaleString("en-US")} per year`
-        : `for 1 to 2 Organizations, Mailquilt Pro ($${PRICING.proMonthly}/mo per Organization) is lower`;
-
-      const blockNote =
-        result.extraCapacityBlocks > 0
-          ? ` Includes ${result.extraCapacityBlocks} extra ${PRICING.scaleExtraBlockLabel} capacity block (+$${PRICING.scaleExtraBlockMonthly}/mo).`
-          : "";
-
-      liveEl.textContent = `Estimated agency total $${result.combinedMonthly.toLocaleString("en-US")} per month across ${agencyState.organizations} ${orgFullWord}, ${savingsSummary}.${blockNote}`;
+      liveEl.textContent = formatAgencyLiveSummary({
+        annual: agencyState.annual,
+        annualSavings: result.annualSavings,
+        combinedMonthly: result.combinedMonthly,
+        extraCapacityBlocks: result.extraCapacityBlocks,
+        organizations: agencyState.organizations,
+        proRate,
+        showProNote,
+      });
     }
   };
 
@@ -1031,6 +1104,31 @@ const initAgencyCalculator = (signal: AbortSignal) => {
       },
       { signal }
     );
+  }
+
+  if (billingToggle) {
+    const buttons = [
+      ...billingToggle.querySelectorAll<HTMLButtonElement>("[data-cycle]"),
+    ];
+
+    for (const button of buttons) {
+      button.addEventListener(
+        "click",
+        () => {
+          agencyState.annual = button.dataset.cycle === "annual";
+
+          for (const candidate of buttons) {
+            candidate.setAttribute(
+              "aria-pressed",
+              String(candidate === button)
+            );
+          }
+
+          update(true);
+        },
+        { signal }
+      );
+    }
   }
 
   window.addEventListener("pageshow", syncAllFromDom, { signal });

@@ -1354,4 +1354,32 @@ describe(TrackingDomainPage, () => {
       within(reopenedDialog).getByRole("button", { name: "Show token" })
     ).toBeTruthy();
   });
+
+  it("shows a Cloudflare grey-cloud hint when a CNAME is missing on Cloudflare DNS", async () => {
+    const unverifiedOrg = {
+      ...BOLT,
+      trackingDomain: "track.fernhillcoffee.com",
+      trackingDomainLastCheck: {
+        checkedAt: "2026-12-19T12:00:00.000Z",
+        cnameTarget: "track.mailquilt.test",
+        dnsHost: "cloudflare" as const,
+        dnsZoneApex: "fernhillcoffee.com",
+        foundTargets: [],
+        problem: "missing" as const,
+        status: "unverified" as const,
+      },
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      setupInstance(),
+      http.get("*/api/organizations", () => HttpResponse.json([unverifiedOrg]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    await expect(
+      screen.findByText(/DNS only \(grey cloud\)/u)
+    ).resolves.toBeTruthy();
+  });
 });

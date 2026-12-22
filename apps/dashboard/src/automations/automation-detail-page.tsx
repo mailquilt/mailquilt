@@ -92,7 +92,7 @@ import { StepInspector } from "./step-inspector.tsx";
 import type { InspectorTarget } from "./step-inspector.tsx";
 
 interface ServerBannerError {
-  readonly linkHref?: "/domains" | "/settings";
+  readonly linkHref?: "/domains" | "/settings" | "/settings/tracking-domain";
   readonly linkLabel?: string;
   readonly message: string;
 }
@@ -285,17 +285,24 @@ const mapPublishServerError = (error: Error) => {
     isApiErrorTag(error, "SendingDomainRequired") ||
     isApiErrorTag(error, "SendingDomainNotReady");
 
-  const isSettingsError =
-    isApiErrorTag(error, "PostalAddressRequired") ||
-    isApiErrorTag(error, "TrackingDomainRequired");
+  const isTrackingDomainError = isApiErrorTag(error, "TrackingDomainRequired");
+  const isPostalAddressError = isApiErrorTag(error, "PostalAddressRequired");
 
-  let linkHref: "/domains" | "/settings" | undefined;
+  let linkHref:
+    | "/domains"
+    | "/settings"
+    | "/settings/tracking-domain"
+    | undefined;
+
   let linkLabel: string | undefined;
 
   if (isDomainError) {
     linkHref = "/domains";
     linkLabel = "Go to Domains";
-  } else if (isSettingsError) {
+  } else if (isTrackingDomainError) {
+    linkHref = "/settings/tracking-domain";
+    linkLabel = "Go to Tracking domain";
+  } else if (isPostalAddressError) {
     linkHref = "/settings";
     linkLabel = "Go to Organization settings";
   }
@@ -311,19 +318,23 @@ const mapPublishServerError = (error: Error) => {
 };
 
 const RenameDialog = ({
+  busy,
   currentName,
   finalFocus,
   onExited,
   onOpenChange,
   onRename,
   open,
+  serverError,
 }: {
+  readonly busy: boolean;
   readonly currentName: string;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRename: (nextName: string) => void;
   readonly open: boolean;
+  readonly serverError: string | null;
 }) => {
   const [name, setName] = useState(currentName);
   const [error, setError] = useState<string | undefined>();
@@ -335,7 +346,7 @@ const RenameDialog = ({
   return (
     <ActionDialog
       actionLabel="Rename"
-      busy={false}
+      busy={busy}
       description="Choose a new name for this automation."
       finalFocus={finalFocus}
       formId={formId}
@@ -351,6 +362,11 @@ const RenameDialog = ({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
+
+          if (busy) {
+            return;
+          }
+
           const trimmed = name.trim();
 
           if (trimmed === "") {
@@ -367,10 +383,23 @@ const RenameDialog = ({
             return;
           }
 
+          if (trimmed === currentName) {
+            onOpenChange(false);
+
+            return;
+          }
+
           onRename(trimmed);
-          onOpenChange(false);
         }}
       >
+        {serverError === null ? null : (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={serverError}
+            variant="error"
+          />
+        )}
         <div className="flex flex-col gap-1.5">
           <label
             className="text-sm font-medium text-kumo-strong"
@@ -403,11 +432,13 @@ const RenameDialog = ({
 };
 
 const DraftChangesBar = ({
+  discardBtnRef,
   discarding,
   nextVersionNumber,
   onDiscardDraft,
   publishedVersionNumber,
 }: {
+  readonly discardBtnRef: React.RefObject<HTMLButtonElement | null>;
   readonly discarding: boolean;
   readonly nextVersionNumber: number;
   readonly onDiscardDraft: () => void;
@@ -427,6 +458,7 @@ const DraftChangesBar = ({
       busy={discarding}
       busyLabel="Discarding…"
       onClick={onDiscardDraft}
+      ref={discardBtnRef}
       size="sm"
       type="button"
       variant="secondary"
@@ -438,6 +470,7 @@ const DraftChangesBar = ({
 
 const DetailSubbar = ({
   activeTab,
+  discardBtnRef,
   discarding,
   hasPublishedVersion,
   hasUnpublishedChanges,
@@ -451,6 +484,7 @@ const DetailSubbar = ({
   validationIssues,
 }: {
   readonly activeTab: "flow" | "runs";
+  readonly discardBtnRef: React.RefObject<HTMLButtonElement | null>;
   readonly discarding: boolean;
   readonly hasPublishedVersion: boolean;
   readonly hasUnpublishedChanges: boolean;
@@ -473,6 +507,7 @@ const DetailSubbar = ({
   const draftBar =
     showDraftBar && publishedVersionNumber !== undefined ? (
       <DraftChangesBar
+        discardBtnRef={discardBtnRef}
         discarding={discarding}
         nextVersionNumber={nextVersionNumber}
         onDiscardDraft={onDiscardDraft}
@@ -873,6 +908,158 @@ const StepDestructiveDialogs = ({
   );
 };
 
+const DiscardDraftDialog = ({
+  busy,
+  dialog,
+  error,
+  finalFocus,
+  formId,
+  onConfirm,
+  onExited,
+  publishedVersionNumber,
+}: {
+  readonly busy: boolean;
+  readonly dialog: ReturnType<typeof useDialog>;
+  readonly error: string | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly formId: string;
+  readonly onConfirm: () => void;
+  readonly onExited: () => void;
+  readonly publishedVersionNumber: number | null;
+}) => (
+  <ActionDialog
+    actionLabel="Discard draft"
+    busy={busy}
+    description={
+      publishedVersionNumber === null
+        ? "Discard unsaved changes to this automation draft? This cannot be undone."
+        : `Discard all unpublished draft changes and revert the editor back to live v${publishedVersionNumber}? This cannot be undone.`
+    }
+    destructive
+    finalFocus={finalFocus}
+    formId={formId}
+    key={dialog.key}
+    onExited={onExited}
+    onOpenChange={dialog.handleOpenChange}
+    open={dialog.open}
+    title="Discard draft changes?"
+  >
+    <form
+      className="flex flex-col gap-3"
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConfirm();
+      }}
+    >
+      {error === null ? null : (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={error}
+          variant="error"
+        />
+      )}
+    </form>
+  </ActionDialog>
+);
+
+const AutomationLifecycleDialogs = ({
+  archive,
+  archiveDialog,
+  archiveFormId,
+  deleteDialog,
+  deleteFormId,
+  draftName,
+  moreMenuRef,
+  onArchiveSubmit,
+  onDeleteSubmit,
+  remove,
+}: {
+  readonly archive: ReturnType<typeof useArchiveAutomation>;
+  readonly archiveDialog: ReturnType<typeof useDialog>;
+  readonly archiveFormId: string;
+  readonly deleteDialog: ReturnType<typeof useDialog>;
+  readonly deleteFormId: string;
+  readonly draftName: string;
+  readonly moreMenuRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onArchiveSubmit: () => void;
+  readonly onDeleteSubmit: () => void;
+  readonly remove: ReturnType<typeof useDeleteAutomation>;
+}) => (
+  <>
+    <ActionDialog
+      actionLabel="Archive automation"
+      busy={archive.isPending}
+      description={`Archiving stops new contacts from entering "${draftName}" and exits waiting runs. Completed run history stays available, and the flow becomes read-only.`}
+      destructive
+      finalFocus={moreMenuRef}
+      formId={archiveFormId}
+      key={archiveDialog.key}
+      onExited={archiveDialog.handleExited}
+      onOpenChange={archiveDialog.handleOpenChange}
+      open={archiveDialog.open}
+      title="Archive automation"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={archiveFormId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onArchiveSubmit();
+        }}
+      >
+        {archive.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={automationErrorMessage(
+              archive.error,
+              "Mailquilt couldn’t archive this automation. Try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+
+    <ActionDialog
+      actionLabel="Delete draft"
+      busy={remove.isPending}
+      description={`Delete draft "${draftName}" permanently? This cannot be undone.`}
+      destructive
+      finalFocus={moreMenuRef}
+      formId={deleteFormId}
+      key={deleteDialog.key}
+      onExited={deleteDialog.handleExited}
+      onOpenChange={deleteDialog.handleOpenChange}
+      open={deleteDialog.open}
+      title="Delete draft automation"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={deleteFormId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onDeleteSubmit();
+        }}
+      >
+        {remove.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={automationErrorMessage(
+              remove.error,
+              "Mailquilt couldn’t delete this draft. Try again."
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  </>
+);
+
 const isAnyDialogOpen = (...states: readonly boolean[]) => states.some(Boolean);
 
 const AutomationDetailWorkspace = ({
@@ -904,6 +1091,10 @@ const AutomationDetailWorkspace = ({
 
   const [draftName, setDraftName] = useState(automation.name);
 
+  const [draftProviderConnectionId, setDraftProviderConnectionId] = useState(
+    automation.providerConnectionId
+  );
+
   const [draftDefinition, setDraftDefinition] = useState<AutomationDefinition>(
     automation.draftDefinition
   );
@@ -920,7 +1111,12 @@ const AutomationDetailWorkspace = ({
   >([]);
 
   const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [invalidCloseRequestCount, setInvalidCloseRequestCount] = useState(0);
+  const pendingInspectorNavRef = useRef<(() => void) | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
 
   const [serverError, setServerError] = useState<ServerBannerError | null>(
     null
@@ -928,6 +1124,7 @@ const AutomationDetailWorkspace = ({
 
   const nodeTriggerRef = useRef<HTMLElement | null>(null);
   const moreMenuRef = useRef<HTMLButtonElement>(null);
+  const discardDraftBtnRef = useRef<HTMLButtonElement>(null);
   const deleteStepFinalFocusRef = useRef<HTMLElement | null>(null);
   const insertExitFinalFocusRef = useRef<HTMLElement | null>(null);
 
@@ -955,11 +1152,13 @@ const AutomationDetailWorkspace = ({
   const archiveDialog = useDialog();
   const deleteDialog = useDialog();
   const deleteStepDialog = useDialog();
+  const discardDraftDialog = useDialog();
   const insertExitDialog = useDialog();
   const renameDialog = useDialog();
   const archiveFormId = useId();
   const deleteFormId = useId();
   const deleteStepFormId = useId();
+  const discardDraftFormId = useId();
   const insertExitFormId = useId();
 
   useEffect(
@@ -1057,12 +1256,14 @@ const AutomationDetailWorkspace = ({
 
   const commitServerDefinition = (
     nextName: string,
-    nextDefinition: AutomationDefinition
+    nextDefinition: AutomationDefinition,
+    nextProviderConnectionId = draftProviderConnectionId
   ) => {
     draftDefinitionRef.current = nextDefinition;
     draftGenerationRef.current += 1;
     invalidatePendingUndo();
     setDraftName(nextName);
+    setDraftProviderConnectionId(nextProviderConnectionId);
     setDraftDefinition(nextDefinition);
     setIsDirty(false);
   };
@@ -1338,10 +1539,14 @@ const AutomationDetailWorkspace = ({
       const updated = await update.mutateAsync({
         definition: draftDefinition,
         name: draftName,
-        providerConnectionId: automation.providerConnectionId,
+        providerConnectionId: draftProviderConnectionId,
       });
 
-      commitServerDefinition(updated.name, updated.draftDefinition);
+      commitServerDefinition(
+        updated.name,
+        updated.draftDefinition,
+        updated.providerConnectionId
+      );
       toasts.add({ title: "Saved automation draft" });
     } catch (error) {
       if (error instanceof Error) {
@@ -1383,14 +1588,22 @@ const AutomationDetailWorkspace = ({
         const saved = await update.mutateAsync({
           definition: draftDefinition,
           name: draftName,
-          providerConnectionId: automation.providerConnectionId,
+          providerConnectionId: draftProviderConnectionId,
         });
 
-        commitServerDefinition(saved.name, saved.draftDefinition);
+        commitServerDefinition(
+          saved.name,
+          saved.draftDefinition,
+          saved.providerConnectionId
+        );
       }
 
       const published = await publish.mutateAsync();
-      commitServerDefinition(published.name, published.draftDefinition);
+      commitServerDefinition(
+        published.name,
+        published.draftDefinition,
+        published.providerConnectionId
+      );
 
       const ver = published.publishedVersion?.versionNumber;
 
@@ -1407,12 +1620,48 @@ const AutomationDetailWorkspace = ({
     }
   };
 
+  const handleRename = async (nextName: string) => {
+    if (readOnly || renaming || update.isPending) {
+      return;
+    }
+
+    setRenameError(null);
+    setRenaming(true);
+
+    try {
+      const updated = await update.mutateAsync({
+        definition: automation.draftDefinition,
+        name: nextName,
+        providerConnectionId: automation.providerConnectionId,
+      });
+
+      draftGenerationRef.current += 1;
+      invalidatePendingUndo();
+      setDraftName(updated.name);
+      setRenaming(false);
+      renameDialog.setOpen(false);
+      toasts.add({ title: `Renamed to ${updated.name}` });
+    } catch (error) {
+      setRenaming(false);
+
+      if (error instanceof Error) {
+        setRenameError(
+          automationErrorMessage(
+            error,
+            "Mailquilt couldn’t rename this automation. Try again."
+          )
+        );
+      }
+    }
+  };
+
   const handleDiscardDraft = async () => {
     if (discarding || update.isPending) {
       return;
     }
 
     clearErrors();
+    setDiscardError(null);
 
     if (publishedVersion !== null) {
       const resetDef: AutomationDefinition = {
@@ -1426,33 +1675,43 @@ const AutomationDetailWorkspace = ({
       try {
         const updated = await update.mutateAsync({
           definition: resetDef,
-          name: automation.name,
+          name: draftName,
           providerConnectionId: automation.providerConnectionId,
         });
 
-        commitServerDefinition(updated.name, updated.draftDefinition);
+        commitServerDefinition(
+          updated.name,
+          updated.draftDefinition,
+          updated.providerConnectionId
+        );
         setInspectorError(null);
         setSelectedTarget(null);
         setDiscarding(false);
+        discardDraftDialog.setOpen(false);
         toasts.add({ title: "Discarded draft changes" });
       } catch (error) {
         setDiscarding(false);
 
         if (error instanceof Error) {
-          setServerError({
-            message: automationErrorMessage(
+          setDiscardError(
+            automationErrorMessage(
               error,
               "Mailquilt couldn’t discard draft changes. Try again."
-            ),
-          });
+            )
+          );
         }
       }
 
       return;
     }
 
-    commitServerDefinition(automation.name, automation.draftDefinition);
+    commitServerDefinition(
+      draftName,
+      automation.draftDefinition,
+      automation.providerConnectionId
+    );
     setInspectorError(null);
+    discardDraftDialog.setOpen(false);
   };
 
   const handlePause = () => {
@@ -1507,7 +1766,7 @@ const AutomationDetailWorkspace = ({
       {
         definition: draftDefinition,
         name: duplicateNameOf(draftName),
-        providerConnectionId: automation.providerConnectionId,
+        providerConnectionId: draftProviderConnectionId,
       },
       {
         onError: (error) => {
@@ -1542,11 +1801,24 @@ const AutomationDetailWorkspace = ({
     }
   };
 
+  const runOrPromptInspectorLeave = (action: () => void) => {
+    if (selectedTarget !== null && inspectorError !== null) {
+      pendingInspectorNavRef.current = action;
+      setInvalidCloseRequestCount((count) => count + 1);
+
+      return;
+    }
+
+    pendingInspectorNavRef.current = null;
+    action();
+  };
+
   const anyModalOpen = isAnyDialogOpen(
     renameDialog.open,
     archiveDialog.open,
     deleteDialog.open,
     deleteStepDialog.open,
+    discardDraftDialog.open,
     insertExitDialog.open
   );
 
@@ -1590,7 +1862,11 @@ const AutomationDetailWorkspace = ({
             <button
               aria-selected={activeTab === "runs"}
               className="mq-auto-tab"
-              onClick={() => onSearchChange({ ...search, tab: "runs" })}
+              onClick={() =>
+                runOrPromptInspectorLeave(() =>
+                  onSearchChange({ ...search, tab: "runs" })
+                )
+              }
               role="tab"
               type="button"
             >
@@ -1632,14 +1908,20 @@ const AutomationDetailWorkspace = ({
 
       <DetailSubbar
         activeTab={activeTab}
+        discardBtnRef={discardDraftBtnRef}
         discarding={discarding}
         hasPublishedVersion={hasPublishedVersion}
         hasUnpublishedChanges={hasUnpublishedChanges}
         nextVersionNumber={nextVersionNumber}
         onDiscardDraft={() => {
-          void handleDiscardDraft();
+          setDiscardError(null);
+          discardDraftDialog.setOpen(true);
         }}
-        onSelectStep={(stepId) => setSelectedTarget({ kind: "step", stepId })}
+        onSelectStep={(stepId) =>
+          runOrPromptInspectorLeave(() =>
+            setSelectedTarget({ kind: "step", stepId })
+          )
+        }
         publishedVersionNumber={publishedVersion?.versionNumber}
         serverError={serverError}
         status={automation.status}
@@ -1658,8 +1940,10 @@ const AutomationDetailWorkspace = ({
             lookup={lookup}
             onInsertStep={handleInsertStep}
             onSelectTarget={(target, triggerEl) => {
-              nodeTriggerRef.current = triggerEl;
-              setSelectedTarget(target);
+              runOrPromptInspectorLeave(() => {
+                nodeTriggerRef.current = triggerEl;
+                setSelectedTarget(target);
+              });
             }}
             publishedEntryStepId={publishedVersion?.entryStepId ?? null}
             publishedVersionNumber={publishedVersion?.versionNumber}
@@ -1672,14 +1956,30 @@ const AutomationDetailWorkspace = ({
           {selectedTarget === null ? null : (
             <StepInspector
               automationId={automation.id}
+              automationProviderConnectionId={draftProviderConnectionId}
               definition={draftDefinition}
+              invalidCloseRequestCount={invalidCloseRequestCount}
               lookup={lookup}
               onClose={() => {
                 setInspectorError(null);
+                const pendingAction = pendingInspectorNavRef.current;
+                pendingInspectorNavRef.current = null;
+
+                if (pendingAction !== null) {
+                  pendingAction();
+
+                  return;
+                }
+
                 setSelectedTarget(null);
               }}
               onDeleteStep={handleDeleteStep}
               onMoveStep={handleMoveStep}
+              onUpdateProviderConnection={(nextConnectionId) => {
+                setDraftProviderConnectionId(nextConnectionId);
+                setIsDirty(true);
+                clearErrors();
+              }}
               onUpdateStep={handleUpdateStep}
               onUpdateTrigger={handleUpdateTrigger}
               onValidationErrorChange={setInspectorError}
@@ -1703,18 +2003,36 @@ const AutomationDetailWorkspace = ({
       )}
 
       <RenameDialog
+        busy={renaming}
         currentName={draftName}
         finalFocus={moreMenuRef}
         key={renameDialog.key}
-        onExited={renameDialog.handleExited}
+        onExited={() => {
+          setRenameError(null);
+          renameDialog.handleExited();
+        }}
         onOpenChange={renameDialog.handleOpenChange}
         onRename={(nextName) => {
-          draftGenerationRef.current += 1;
-          invalidatePendingUndo();
-          setDraftName(nextName);
-          setIsDirty(true);
+          void handleRename(nextName);
         }}
         open={renameDialog.open}
+        serverError={renameError}
+      />
+
+      <DiscardDraftDialog
+        busy={discarding}
+        dialog={discardDraftDialog}
+        error={discardError}
+        finalFocus={discardDraftBtnRef}
+        formId={discardDraftFormId}
+        onConfirm={() => {
+          void handleDiscardDraft();
+        }}
+        onExited={() => {
+          setDiscardError(null);
+          discardDraftDialog.handleExited();
+        }}
+        publishedVersionNumber={publishedVersion?.versionNumber ?? null}
       />
 
       <StepDestructiveDialogs
@@ -1752,102 +2070,47 @@ const AutomationDetailWorkspace = ({
         pendingExitInsert={pendingExitInsert}
       />
 
-      <ActionDialog
-        actionLabel="Archive automation"
-        busy={archive.isPending}
-        description={`Archiving stops new contacts from entering "${draftName}" and exits waiting runs. Completed run history stays available, and the flow becomes read-only.`}
-        destructive
-        finalFocus={moreMenuRef}
-        formId={archiveFormId}
-        key={archiveDialog.key}
-        onExited={archiveDialog.handleExited}
-        onOpenChange={archiveDialog.handleOpenChange}
-        open={archiveDialog.open}
-        title="Archive automation"
-      >
-        <form
-          className="flex flex-col gap-3"
-          id={archiveFormId}
-          onSubmit={(event) => {
-            event.preventDefault();
+      <AutomationLifecycleDialogs
+        archive={archive}
+        archiveDialog={archiveDialog}
+        archiveFormId={archiveFormId}
+        deleteDialog={deleteDialog}
+        deleteFormId={deleteFormId}
+        draftName={draftName}
+        moreMenuRef={moreMenuRef}
+        onArchiveSubmit={() => {
+          if (archive.isPending) {
+            return;
+          }
 
-            if (archive.isPending) {
-              return;
-            }
+          archive.mutate(automation.id, {
+            onSuccess: () => {
+              draftGenerationRef.current += 1;
+              invalidatePendingUndo();
+              setSelectedTarget(null);
+              toasts.add({ title: `Archived ${draftName}` });
+              archiveDialog.setOpen(false);
+            },
+          });
+        }}
+        onDeleteSubmit={() => {
+          if (remove.isPending) {
+            return;
+          }
 
-            archive.mutate(automation.id, {
-              onSuccess: () => {
-                draftGenerationRef.current += 1;
-                invalidatePendingUndo();
-                setSelectedTarget(null);
-                toasts.add({ title: `Archived ${draftName}` });
-                archiveDialog.setOpen(false);
-              },
-            });
-          }}
-        >
-          {archive.isError ? (
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={automationErrorMessage(
-                archive.error,
-                "Mailquilt couldn’t archive this automation. Try again."
-              )}
-              variant="error"
-            />
-          ) : null}
-        </form>
-      </ActionDialog>
-
-      <ActionDialog
-        actionLabel="Delete draft"
-        busy={remove.isPending}
-        description={`Delete draft "${draftName}" permanently? This cannot be undone.`}
-        destructive
-        finalFocus={moreMenuRef}
-        formId={deleteFormId}
-        key={deleteDialog.key}
-        onExited={deleteDialog.handleExited}
-        onOpenChange={deleteDialog.handleOpenChange}
-        open={deleteDialog.open}
-        title="Delete draft automation"
-      >
-        <form
-          className="flex flex-col gap-3"
-          id={deleteFormId}
-          onSubmit={(event) => {
-            event.preventDefault();
-
-            if (remove.isPending) {
-              return;
-            }
-
-            remove.mutate(automation.id, {
-              onSuccess: () => {
-                draftGenerationRef.current += 1;
-                invalidatePendingUndo();
-                guard.allowNextNavigation();
-                toasts.add({ title: `Deleted ${draftName}` });
-                deleteDialog.setOpen(false);
-                void navigate({ to: "/automations" });
-              },
-            });
-          }}
-        >
-          {remove.isError ? (
-            <Banner
-              icon={<WarningCircleIcon />}
-              role="alert"
-              title={automationErrorMessage(
-                remove.error,
-                "Mailquilt couldn’t delete this draft. Try again."
-              )}
-              variant="error"
-            />
-          ) : null}
-        </form>
-      </ActionDialog>
+          remove.mutate(automation.id, {
+            onSuccess: () => {
+              draftGenerationRef.current += 1;
+              invalidatePendingUndo();
+              guard.allowNextNavigation();
+              toasts.add({ title: `Deleted ${draftName}` });
+              deleteDialog.setOpen(false);
+              void navigate({ to: "/automations" });
+            },
+          });
+        }}
+        remove={remove}
+      />
       <UnsavedChangesDialog guard={guard} />
     </div>
   );

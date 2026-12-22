@@ -1017,7 +1017,7 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
               webhookUrl,
               JSON.parse(sampleBody),
               SIGNING_SECRET,
-              { timestampSeconds: nowSeconds + 901 }
+              { timestampSeconds: Math.floor(Date.now() / 1000) + 905 }
             ),
             403
           );

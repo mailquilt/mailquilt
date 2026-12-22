@@ -39,7 +39,10 @@ import {
   useAcceptInvitationWithNewAccount,
   useInvitationPreview,
 } from "./members-api.ts";
-import { clearRemembered } from "./organizations.tsx";
+import {
+  clearOrganizationForReauth,
+  clearRemembered,
+} from "./organizations.tsx";
 import {
   clearPendingInvitationToken,
   readPendingInvitationToken,
@@ -472,6 +475,7 @@ export const AcceptInvitationPage = ({
     },
     onSuccess: () => {
       clearRemembered();
+      clearOrganizationForReauth();
       clearVerificationEmail();
       queryClient.clear();
 

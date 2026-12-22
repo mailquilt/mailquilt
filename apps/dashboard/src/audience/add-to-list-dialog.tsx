@@ -16,7 +16,11 @@ import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useAddToList } from "./audience-api.ts";
 import { formatCount } from "./format.ts";
-import { addToListDescription, doubleOptInAddedSentence } from "./list-copy.ts";
+import {
+  addToListDescription,
+  doubleOptInAddedSentence,
+  listPickerDetail,
+} from "./list-copy.ts";
 
 const contacts = (count: number) =>
   count === 1 ? "1 contact" : `${formatCount(count)} contacts`;
@@ -100,7 +104,7 @@ export const AddToListDialog = ({
   const options = useMemo<readonly SearchablePickerOption[]>(
     () =>
       lists.map((candidate) => ({
-        detail: `${formatCount(candidate.subscriptions.subscribed)} subscribed`,
+        detail: listPickerDetail(candidate),
         id: candidate.id,
         label: candidate.name,
       })),

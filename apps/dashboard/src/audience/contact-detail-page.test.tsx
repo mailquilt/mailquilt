@@ -1,5 +1,11 @@
 import { ContactIdSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -1080,5 +1086,49 @@ describe("Contact detail page", () => {
       screen.getByText(/Cached for 90 days \(rechecks after/u)
     ).toBeTruthy();
     expect(screen.getByText("1 address flag")).toBeTruthy();
+  });
+
+  it("distinguishes transactional-message impact for manual vs hard-bounce suppressions", async () => {
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        suppression: {
+          createdAt: "2026-12-19T09:00:00.000Z",
+          id: "sup_01h455vb4pex5vsknk084sn02q",
+          reason: "manual",
+        },
+      },
+    });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.getByText(
+        /Blocks campaigns and automations\. Transactional messages still send\./u
+      )
+    ).toBeTruthy();
+
+    cleanup();
+
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        suppression: {
+          createdAt: "2026-12-19T09:00:00.000Z",
+          id: "sup_01h455vb4pex5vsknk084sn02r",
+          reason: "hard-bounce",
+        },
+      },
+    });
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.getByText(
+        /Blocks campaigns, automations, and transactional messages\./u
+      )
+    ).toBeTruthy();
   });
 });

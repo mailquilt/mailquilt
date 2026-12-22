@@ -46,6 +46,7 @@ import {
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, WarningCircleIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -302,6 +303,14 @@ const NotificationsAddress = ({
 }) => {
   const slot = useRef<HTMLDivElement>(null);
 
+  if (loadingFirstTime(address)) {
+    return (
+      <output className="block text-sm text-kumo-subtle">
+        Loading notifications address…
+      </output>
+    );
+  }
+
   return (
     <div
       className="flex min-w-0 flex-col gap-2 outline-none"
@@ -339,6 +348,49 @@ const NotificationsAddress = ({
   );
 };
 
+const webhookSubmitLabel = (
+  pending: boolean,
+  mode: "initial" | "rotate",
+  initialLabel: string,
+  rotateLabel: string
+) => {
+  if (pending) {
+    return "Saving…";
+  }
+
+  return mode === "rotate" ? rotateLabel : initialLabel;
+};
+
+const ManualWebhookKeyDrawer = ({
+  address,
+  children,
+  description,
+  onOpenChange,
+  summary,
+}: {
+  readonly address: Parameters<typeof NotificationsAddress>[0]["address"];
+  readonly children: React.ReactNode;
+  readonly description: React.ReactNode;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly summary: string;
+}) => (
+  <details
+    className="group rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline"
+    onToggle={(event) => {
+      onOpenChange(event.currentTarget.open);
+    }}
+  >
+    <summary className="cursor-pointer rounded-sm text-sm font-medium text-kumo-strong outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+      {summary}
+    </summary>
+    <div className="flex flex-col gap-4 pt-4">
+      <p className={`max-w-[42rem] ${BODY}`}>{description}</p>
+      <NotificationsAddress address={address} />
+      {children}
+    </div>
+  </details>
+);
+
 const Step = ({
   children,
   last = false,
@@ -365,12 +417,18 @@ const Step = ({
   </li>
 );
 
+const SES_SNS_POLL_MS = 15_000;
+
 const Steps = ({
   address,
   connection,
+  onRefresh,
+  refreshing,
 }: {
   address: ReturnType<typeof useSesNotificationsUrl>;
   connection: SesConnection;
+  onRefresh: () => void;
+  refreshing: boolean;
 }) => {
   const { configurationSetName, region, snsConfirmedAt } = connection.ses;
 
@@ -482,29 +540,46 @@ const Steps = ({
 
   return (
     <div className="flex flex-col gap-8">
-      {hasConfigurationSet ? (
-        <section
-          aria-labelledby="bounces-config-set"
-          className="flex flex-col gap-1.5 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline"
-        >
+      <section
+        aria-labelledby="bounces-sns-pending"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
             className="font-display text-display-xs font-semibold text-kumo-strong"
-            id="bounces-config-set"
+            id="bounces-sns-pending"
           >
-            Configuration set active
+            Waiting for SNS confirmation
           </h2>
-          <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
-            Mailquilt attaches configuration set{" "}
-            <span className="font-mono text-kumo-strong">
-              {configurationSetName}
-            </span>{" "}
-            to emails sent through this connection. If you used 1-click AWS
-            CloudFormation setup when connecting, bounces and complaints already
-            route to Mailquilt automatically. Otherwise, follow the three steps
-            below.
-          </p>
-        </section>
-      ) : null}
+          <BusyButton
+            busy={refreshing}
+            busyLabel="Checking…"
+            onClick={onRefresh}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Check status
+          </BusyButton>
+        </div>
+        <p className="max-w-[42rem] text-sm text-pretty text-(--mq-body)">
+          {hasConfigurationSet ? (
+            <>
+              Mailquilt attaches configuration set{" "}
+              <span className="font-mono text-kumo-strong">
+                {configurationSetName}
+              </span>{" "}
+              to emails sent through this connection, but hasn’t recorded an SNS
+              subscription confirmation yet. Bounces and complaints won’t
+              suppress addresses until SNS confirms the subscription below (or
+              if your SNS topic was confirmed on an earlier version of
+              Mailquilt).
+            </>
+          ) : (
+            "Mailquilt hasn’t recorded an SNS subscription confirmation for this connection yet. Follow the three steps below so bounces and complaints suppress matching addresses automatically."
+          )}
+        </p>
+      </section>
       {manualSteps}
     </div>
   );
@@ -513,10 +588,12 @@ const Steps = ({
 const MailgunBounces = ({
   address,
   connection,
+  onManualOpenChange,
   organization,
 }: {
   address: ReturnType<typeof useMailgunNotificationsUrl>;
   connection: MailgunConnection;
+  onManualOpenChange: (open: boolean) => void;
   organization: Organization;
 }) => {
   const configure = useConfigureMailgunWebhooks(organization.id, connection.id);
@@ -566,60 +643,148 @@ const MailgunBounces = ({
     });
   };
 
+  const renderKeyForm = (mode: "initial" | "rotate") => (
+    <form
+      className="flex flex-col gap-3 pt-1"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      <form.Field
+        name="httpSigningKey"
+        validators={{
+          onSubmit: ({ value }) =>
+            signingSecretIssue(value, "Mailgun HTTP webhook signing key"),
+        }}
+      >
+        {(field) => (
+          <PasswordField
+            autoComplete="new-password"
+            className={SIGNING_KEY_FIELD}
+            field={field}
+            label="Mailgun HTTP webhook signing key"
+            size="base"
+          />
+        )}
+      </form.Field>
+      <RecentSignInDisclosure action="Saving webhook settings" />
+      {saveKey.isError ? (
+        <WebhookActionErrorBanner
+          action="Saving the Mailgun webhook signing key"
+          error={saveKey.error}
+          providerLabel="Mailgun"
+        />
+      ) : null}
+      {mode === "initial" && configure.isError ? (
+        <WebhookActionErrorBanner
+          action="Configuring Mailgun webhooks"
+          error={configure.error}
+          providerLabel="Mailgun"
+        />
+      ) : null}
+      {mode === "initial" &&
+      setupOutcome !== undefined &&
+      !setupOutcome.webhookConfigured &&
+      setupOutcome.reason !== null ? (
+        <Banner
+          description={setupOutcome.reason}
+          role="alert"
+          title="Automatic setup couldn’t finish"
+          variant="alert"
+        />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+          {webhookSubmitLabel(
+            saveKey.isPending,
+            mode,
+            "Save signing key",
+            "Update signing key"
+          )}
+        </Button>
+        {mode === "initial" ? (
+          <>
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Setting up webhooks…"
+                : "Try automatic setup"}
+            </Button>
+            <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
+          </>
+        ) : null}
+      </div>
+    </form>
+  );
+
   if (connection.mailgun.webhookConfigured) {
     return (
-      <section
-        aria-labelledby="mailgun-webhook-status"
-        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="sr-only" id="mailgun-webhook-status">
-            Mailgun webhook status
-          </h2>
-          <DoneLine>
-            Webhook configured on {connection.mailgun.domain} (
-            {connection.mailgun.region.toUpperCase()})
-          </DoneLine>
-          <Badge variant="outline">HMAC-SHA256 verified</Badge>
-        </div>
-        <p className={`max-w-[42rem] ${BODY}`}>
-          Mailgun sends permanent failure, temporary failure, and spam complaint
-          events to this connection’s signed webhook URL. Mailquilt checks every
-          payload’s HMAC-SHA256 signature and timestamp before recording it.
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Checking webhooks…"
-              : "Re-check or repair webhooks"}
-          </Button>
-          <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
-        </div>
-        <RecentSignInDisclosure action="Repairing Mailgun webhooks" />
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring Mailgun webhooks"
-            error={configure.error}
-            providerLabel="Mailgun"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic repair couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-      </section>
+      <div className="flex flex-col gap-6">
+        <section
+          aria-labelledby="mailgun-webhook-status"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="sr-only" id="mailgun-webhook-status">
+              Mailgun webhook status
+            </h2>
+            <DoneLine>
+              Webhook configured on {connection.mailgun.domain} (
+              {connection.mailgun.region.toUpperCase()})
+            </DoneLine>
+            <Badge variant="outline">HMAC-SHA256 verified</Badge>
+          </div>
+          <p className={`max-w-[42rem] ${BODY}`}>
+            Mailgun sends permanent failure, temporary failure, and spam
+            complaint events to this connection’s signed webhook URL. Mailquilt
+            checks every payload’s HMAC-SHA256 signature and timestamp before
+            recording it.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Checking webhooks…"
+                : "Re-check or repair webhooks"}
+            </Button>
+            <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
+          </div>
+          <RecentSignInDisclosure action="Repairing Mailgun webhooks" />
+          {configure.isError ? (
+            <WebhookActionErrorBanner
+              action="Configuring Mailgun webhooks"
+              error={configure.error}
+              providerLabel="Mailgun"
+            />
+          ) : null}
+          {setupOutcome !== undefined &&
+          !setupOutcome.webhookConfigured &&
+          setupOutcome.reason !== null ? (
+            <Banner
+              description={setupOutcome.reason}
+              role="alert"
+              title="Automatic repair couldn’t finish"
+              variant="alert"
+            />
+          ) : null}
+        </section>
+        <ManualWebhookKeyDrawer
+          address={address}
+          description="Rotated your Mailgun HTTP webhook signing key, or using a send-only API key? Paste the replacement key below to update verification without waiting for automatic repair."
+          onOpenChange={onManualOpenChange}
+          summary="Update signing key manually"
+        >
+          {renderKeyForm("rotate")}
+        </ManualWebhookKeyDrawer>
+      </div>
     );
   }
 
@@ -646,70 +811,7 @@ const MailgunBounces = ({
         , then paste your account HTTP webhook signing key below.
       </p>
       <NotificationsAddress address={address} />
-      <form
-        className="flex flex-col gap-3 pt-1"
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field
-          name="httpSigningKey"
-          validators={{
-            onSubmit: ({ value }) =>
-              signingSecretIssue(value, "Mailgun HTTP webhook signing key"),
-          }}
-        >
-          {(field) => (
-            <PasswordField
-              autoComplete="new-password"
-              className={SIGNING_KEY_FIELD}
-              field={field}
-              label="Mailgun HTTP webhook signing key"
-              size="base"
-            />
-          )}
-        </form.Field>
-        <RecentSignInDisclosure action="Saving webhook settings" />
-        {saveKey.isError ? (
-          <WebhookActionErrorBanner
-            action="Saving the Mailgun webhook signing key"
-            error={saveKey.error}
-            providerLabel="Mailgun"
-          />
-        ) : null}
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring Mailgun webhooks"
-            error={configure.error}
-            providerLabel="Mailgun"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic setup couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
-            {saveKey.isPending ? "Saving…" : "Save signing key"}
-          </Button>
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Setting up webhooks…"
-              : "Try automatic setup"}
-          </Button>
-          <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
-        </div>
-      </form>
+      {renderKeyForm("initial")}
     </section>
   );
 };
@@ -717,10 +819,12 @@ const MailgunBounces = ({
 const PostmarkBounces = ({
   address,
   connection,
+  onManualOpenChange,
   organization,
 }: {
   address: ReturnType<typeof usePostmarkNotificationsUrl>;
   connection: PostmarkConnection;
+  onManualOpenChange: (open: boolean) => void;
   organization: Organization;
 }) => {
   const configure = useConfigurePostmarkWebhooks(
@@ -776,65 +880,173 @@ const PostmarkBounces = ({
     });
   };
 
+  const renderSecretForm = (mode: "initial" | "rotate") => (
+    <form
+      className="flex flex-col gap-3 pt-1"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      <form.Field
+        name="webhookSecret"
+        validators={{
+          onSubmit: ({ value }) =>
+            signingSecretIssue(value, "Postmark webhook secret"),
+        }}
+      >
+        {(field) => (
+          <div className="flex flex-col gap-2">
+            <PasswordField
+              autoComplete="new-password"
+              className={SIGNING_KEY_FIELD}
+              field={field}
+              label="Postmark webhook secret"
+              size="base"
+            />
+            <GenerateSecretAction
+              onGenerate={(secret) => field.handleChange(secret)}
+              value={String(field.state.value ?? "")}
+            />
+          </div>
+        )}
+      </form.Field>
+      <RecentSignInDisclosure action="Saving webhook settings" />
+      {saveSecret.isError ? (
+        <WebhookActionErrorBanner
+          action="Saving the Postmark webhook secret"
+          error={saveSecret.error}
+          providerLabel="Postmark"
+        />
+      ) : null}
+      {mode === "initial" && configure.isError ? (
+        <WebhookActionErrorBanner
+          action="Configuring Postmark webhooks"
+          error={configure.error}
+          providerLabel="Postmark"
+        />
+      ) : null}
+      {mode === "initial" &&
+      setupOutcome !== undefined &&
+      !setupOutcome.webhookConfigured &&
+      setupOutcome.reason !== null ? (
+        <Banner
+          description={setupOutcome.reason}
+          role="alert"
+          title="Automatic setup couldn’t finish"
+          variant="alert"
+        />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button
+          aria-busy={saveSecret.isPending}
+          type="submit"
+          variant="primary"
+        >
+          {webhookSubmitLabel(
+            saveSecret.isPending,
+            mode,
+            "Save webhook secret",
+            "Update webhook secret"
+          )}
+        </Button>
+        {mode === "initial" ? (
+          <>
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Setting up webhook…"
+                : "Try automatic setup"}
+            </Button>
+            <ConsoleLink href={POSTMARK_SERVERS_URL}>
+              Open Postmark Servers
+            </ConsoleLink>
+          </>
+        ) : null}
+      </div>
+    </form>
+  );
+
   if (connection.postmark.webhookConfigured) {
     return (
-      <section
-        aria-labelledby="postmark-webhook-status"
-        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="sr-only" id="postmark-webhook-status">
-            Postmark webhook status
-          </h2>
-          <DoneLine>
-            Webhook configured on {connection.postmark.messageStream} (
-            {connection.postmark.streamType})
-          </DoneLine>
-          <Badge variant="outline">Secret header verified</Badge>
-        </div>
-        <p className={`max-w-[42rem] ${BODY}`}>
-          Postmark sends Bounce, SpamComplaint, and SubscriptionChange events to
-          this connection’s signed webhook URL. Mailquilt checks the{" "}
-          <span className="font-mono text-kumo-strong">
-            X-Mailquilt-Webhook-Secret
-          </span>{" "}
-          header in constant time before recording any event.
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Checking webhook…"
-              : "Re-check or repair webhook"}
-          </Button>
-          <ConsoleLink href={POSTMARK_SERVERS_URL}>
-            Open Postmark Servers
-          </ConsoleLink>
-        </div>
-        <RecentSignInDisclosure action="Repairing Postmark webhooks" />
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring Postmark webhooks"
-            error={configure.error}
-            providerLabel="Postmark"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic repair couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-      </section>
+      <div className="flex flex-col gap-6">
+        <section
+          aria-labelledby="postmark-webhook-status"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="sr-only" id="postmark-webhook-status">
+              Postmark webhook status
+            </h2>
+            <DoneLine>
+              Webhook configured on {connection.postmark.messageStream} (
+              {connection.postmark.streamType})
+            </DoneLine>
+            <Badge variant="outline">Secret header verified</Badge>
+          </div>
+          <p className={`max-w-[42rem] ${BODY}`}>
+            Postmark sends Bounce, SpamComplaint, and SubscriptionChange events
+            to this connection’s signed webhook URL. Mailquilt checks the{" "}
+            <span className="font-mono text-kumo-strong">
+              X-Mailquilt-Webhook-Secret
+            </span>{" "}
+            header in constant time before recording any event.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Checking webhook…"
+                : "Re-check or repair webhook"}
+            </Button>
+            <ConsoleLink href={POSTMARK_SERVERS_URL}>
+              Open Postmark Servers
+            </ConsoleLink>
+          </div>
+          <RecentSignInDisclosure action="Repairing Postmark webhooks" />
+          {configure.isError ? (
+            <WebhookActionErrorBanner
+              action="Configuring Postmark webhooks"
+              error={configure.error}
+              providerLabel="Postmark"
+            />
+          ) : null}
+          {setupOutcome !== undefined &&
+          !setupOutcome.webhookConfigured &&
+          setupOutcome.reason !== null ? (
+            <Banner
+              description={setupOutcome.reason}
+              role="alert"
+              title="Automatic repair couldn’t finish"
+              variant="alert"
+            />
+          ) : null}
+        </section>
+        <ManualWebhookKeyDrawer
+          address={address}
+          description={
+            <>
+              Rotated your{" "}
+              <span className="font-mono text-kumo-strong">
+                X-Mailquilt-Webhook-Secret
+              </span>{" "}
+              header in Postmark? Save the matching secret below to update
+              verification right away.
+            </>
+          }
+          onOpenChange={onManualOpenChange}
+          summary="Update webhook secret manually"
+        >
+          {renderSecretForm("rotate")}
+        </ManualWebhookKeyDrawer>
+      </div>
     );
   }
 
@@ -865,82 +1077,7 @@ const PostmarkBounces = ({
         , then paste the same secret below.
       </p>
       <NotificationsAddress address={address} />
-      <form
-        className="flex flex-col gap-3 pt-1"
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field
-          name="webhookSecret"
-          validators={{
-            onSubmit: ({ value }) =>
-              signingSecretIssue(value, "Postmark webhook secret"),
-          }}
-        >
-          {(field) => (
-            <div className="flex flex-col gap-2">
-              <PasswordField
-                autoComplete="new-password"
-                className={SIGNING_KEY_FIELD}
-                field={field}
-                label="Postmark webhook secret"
-                size="base"
-              />
-              <GenerateSecretAction
-                onGenerate={(secret) => field.handleChange(secret)}
-                value={String(field.state.value ?? "")}
-              />
-            </div>
-          )}
-        </form.Field>
-        <RecentSignInDisclosure action="Saving webhook settings" />
-        {saveSecret.isError ? (
-          <WebhookActionErrorBanner
-            action="Saving the Postmark webhook secret"
-            error={saveSecret.error}
-            providerLabel="Postmark"
-          />
-        ) : null}
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring Postmark webhooks"
-            error={configure.error}
-            providerLabel="Postmark"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic setup couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            aria-busy={saveSecret.isPending}
-            type="submit"
-            variant="primary"
-          >
-            {saveSecret.isPending ? "Saving…" : "Save webhook secret"}
-          </Button>
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Setting up webhook…"
-              : "Try automatic setup"}
-          </Button>
-          <ConsoleLink href={POSTMARK_SERVERS_URL}>
-            Open Postmark Servers
-          </ConsoleLink>
-        </div>
-      </form>
+      {renderSecretForm("initial")}
     </section>
   );
 };
@@ -948,10 +1085,12 @@ const PostmarkBounces = ({
 const SendGridBounces = ({
   address,
   connection,
+  onManualOpenChange,
   organization,
 }: {
   address: ReturnType<typeof useSendGridNotificationsUrl>;
   connection: SendGridConnection;
+  onManualOpenChange: (open: boolean) => void;
   organization: Organization;
 }) => {
   const configure = useConfigureSendGridWebhooks(
@@ -1008,59 +1147,147 @@ const SendGridBounces = ({
     });
   };
 
+  const renderKeyForm = (mode: "initial" | "rotate") => (
+    <form
+      className="flex flex-col gap-3 pt-1"
+      noValidate
+      onSubmit={(event) => submitForm(event, form)}
+    >
+      <form.Field
+        name="webhookPublicKey"
+        validators={{
+          onSubmit: ({ value }) => sendGridPublicKeyIssue(value),
+        }}
+      >
+        {(field) => (
+          <PasswordField
+            autoComplete="new-password"
+            className={SIGNING_KEY_FIELD}
+            field={field}
+            label="SendGrid ECDSA verification key"
+            size="base"
+          />
+        )}
+      </form.Field>
+      <RecentSignInDisclosure action="Saving webhook settings" />
+      {saveKey.isError ? (
+        <WebhookActionErrorBanner
+          action="Saving the SendGrid webhook verification key"
+          error={saveKey.error}
+          providerLabel="SendGrid"
+        />
+      ) : null}
+      {mode === "initial" && configure.isError ? (
+        <WebhookActionErrorBanner
+          action="Configuring SendGrid webhooks"
+          error={configure.error}
+          providerLabel="SendGrid"
+        />
+      ) : null}
+      {mode === "initial" &&
+      setupOutcome !== undefined &&
+      !setupOutcome.webhookConfigured &&
+      setupOutcome.reason !== null ? (
+        <Banner
+          description={setupOutcome.reason}
+          role="alert"
+          title="Automatic setup couldn’t finish"
+          variant="alert"
+        />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+          {webhookSubmitLabel(
+            saveKey.isPending,
+            mode,
+            "Save verification key",
+            "Update verification key"
+          )}
+        </Button>
+        {mode === "initial" ? (
+          <>
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Setting up webhook…"
+                : "Try automatic setup"}
+            </Button>
+            <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
+              Open SendGrid Event Webhooks
+            </ConsoleLink>
+          </>
+        ) : null}
+      </div>
+    </form>
+  );
+
   if (connection.sendgrid.webhookConfigured) {
     return (
-      <section
-        aria-labelledby="sendgrid-webhook-status"
-        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="sr-only" id="sendgrid-webhook-status">
-            SendGrid Event Webhook status
-          </h2>
-          <DoneLine>Signed Event Webhook configured</DoneLine>
-          <Badge variant="outline">ECDSA verified</Badge>
-        </div>
-        <p className={`max-w-[42rem] ${BODY}`}>
-          SendGrid sends bounce, dropped, and spam report events to this
-          connection’s signed webhook URL. Mailquilt checks every payload’s
-          ECDSA P-256 signature and timestamp before recording it.
-        </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Checking webhook…"
-              : "Re-check or repair webhook"}
-          </Button>
-          <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
-            Open SendGrid Event Webhooks
-          </ConsoleLink>
-        </div>
-        <RecentSignInDisclosure action="Repairing SendGrid webhooks" />
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring SendGrid webhooks"
-            error={configure.error}
-            providerLabel="SendGrid"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic repair couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-      </section>
+      <div className="flex flex-col gap-6">
+        <section
+          aria-labelledby="sendgrid-webhook-status"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="sr-only" id="sendgrid-webhook-status">
+              SendGrid Event Webhook status
+            </h2>
+            <DoneLine>Signed Event Webhook configured</DoneLine>
+            <Badge variant="outline">ECDSA verified</Badge>
+          </div>
+          <p className={`max-w-[42rem] ${BODY}`}>
+            SendGrid sends bounce, dropped, and spam report events to this
+            connection’s signed webhook URL. Mailquilt checks every payload’s
+            ECDSA P-256 signature and timestamp before recording it.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Checking webhook…"
+                : "Re-check or repair webhook"}
+            </Button>
+            <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
+              Open SendGrid Event Webhooks
+            </ConsoleLink>
+          </div>
+          <RecentSignInDisclosure action="Repairing SendGrid webhooks" />
+          {configure.isError ? (
+            <WebhookActionErrorBanner
+              action="Configuring SendGrid webhooks"
+              error={configure.error}
+              providerLabel="SendGrid"
+            />
+          ) : null}
+          {setupOutcome !== undefined &&
+          !setupOutcome.webhookConfigured &&
+          setupOutcome.reason !== null ? (
+            <Banner
+              description={setupOutcome.reason}
+              role="alert"
+              title="Automatic repair couldn’t finish"
+              variant="alert"
+            />
+          ) : null}
+        </section>
+        <ManualWebhookKeyDrawer
+          address={address}
+          description="Rotated your SendGrid Signed Event Webhook key, or using a restricted API key? Paste the replacement ECDSA public key below."
+          onOpenChange={onManualOpenChange}
+          summary="Update verification key manually"
+        >
+          {renderKeyForm("rotate")}
+        </ManualWebhookKeyDrawer>
+      </div>
     );
   }
 
@@ -1084,71 +1311,7 @@ const SendGridBounces = ({
         Requests, then paste the ECDSA verification key here.
       </p>
       <NotificationsAddress address={address} />
-      <form
-        className="flex flex-col gap-3 pt-1"
-        noValidate
-        onSubmit={(event) => submitForm(event, form)}
-      >
-        <form.Field
-          name="webhookPublicKey"
-          validators={{
-            onSubmit: ({ value }) => sendGridPublicKeyIssue(value),
-          }}
-        >
-          {(field) => (
-            <PasswordField
-              autoComplete="new-password"
-              className={SIGNING_KEY_FIELD}
-              field={field}
-              label="SendGrid ECDSA verification key"
-              size="base"
-            />
-          )}
-        </form.Field>
-        <RecentSignInDisclosure action="Saving webhook settings" />
-        {saveKey.isError ? (
-          <WebhookActionErrorBanner
-            action="Saving the SendGrid webhook verification key"
-            error={saveKey.error}
-            providerLabel="SendGrid"
-          />
-        ) : null}
-        {configure.isError ? (
-          <WebhookActionErrorBanner
-            action="Configuring SendGrid webhooks"
-            error={configure.error}
-            providerLabel="SendGrid"
-          />
-        ) : null}
-        {setupOutcome !== undefined &&
-        !setupOutcome.webhookConfigured &&
-        setupOutcome.reason !== null ? (
-          <Banner
-            description={setupOutcome.reason}
-            role="alert"
-            title="Automatic setup couldn’t finish"
-            variant="alert"
-          />
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
-            {saveKey.isPending ? "Saving…" : "Save verification key"}
-          </Button>
-          <Button
-            aria-disabled={configure.isPending || undefined}
-            onClick={handleAutoSetup}
-            type="button"
-            variant="secondary"
-          >
-            {configure.isPending
-              ? "Setting up webhook…"
-              : "Try automatic setup"}
-          </Button>
-          <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
-            Open SendGrid Event Webhooks
-          </ConsoleLink>
-        </div>
-      </form>
+      {renderKeyForm("initial")}
     </section>
   );
 };
@@ -1230,6 +1393,7 @@ const BouncesBody = ({
   connection,
   connections,
   mailgunAddress,
+  onManualOpenChange,
   organization,
   postmarkAddress,
   sendGridAddress,
@@ -1240,6 +1404,7 @@ const BouncesBody = ({
   connection: ProviderConnection | undefined;
   connections: ReturnType<typeof useProviderConnections>;
   mailgunAddress: ReturnType<typeof useMailgunNotificationsUrl>;
+  onManualOpenChange: (open: boolean) => void;
   organization: Organization;
   postmarkAddress: ReturnType<typeof usePostmarkNotificationsUrl>;
   sendGridAddress: ReturnType<typeof useSendGridNotificationsUrl>;
@@ -1289,7 +1454,16 @@ const BouncesBody = ({
     }
 
     if (connection.provider === "ses") {
-      return <Steps address={sesAddress} connection={connection} />;
+      return (
+        <Steps
+          address={sesAddress}
+          connection={connection}
+          onRefresh={() => {
+            void connections.refetch();
+          }}
+          refreshing={connections.isFetching}
+        />
+      );
     }
 
     if (connection.provider === "mailgun") {
@@ -1297,6 +1471,7 @@ const BouncesBody = ({
         <MailgunBounces
           address={mailgunAddress}
           connection={connection}
+          onManualOpenChange={onManualOpenChange}
           organization={organization}
         />
       );
@@ -1307,6 +1482,7 @@ const BouncesBody = ({
         <PostmarkBounces
           address={postmarkAddress}
           connection={connection}
+          onManualOpenChange={onManualOpenChange}
           organization={organization}
         />
       );
@@ -1316,6 +1492,7 @@ const BouncesBody = ({
       <SendGridBounces
         address={sendGridAddress}
         connection={connection}
+        onManualOpenChange={onManualOpenChange}
         organization={organization}
       />
     );
@@ -1349,7 +1526,8 @@ const BouncesBody = ({
 
 const neededNotificationsUrls = (
   connection: ProviderConnection | undefined,
-  canManage: boolean
+  canManage: boolean,
+  manualDrawerOpen = false
 ) => {
   if (connection === undefined || !canManage) {
     return {
@@ -1364,13 +1542,13 @@ const neededNotificationsUrls = (
   return {
     mailgun:
       connection.provider === "mailgun" &&
-      !connection.mailgun.webhookConfigured,
+      (!connection.mailgun.webhookConfigured || manualDrawerOpen),
     postmark:
       connection.provider === "postmark" &&
-      !connection.postmark.webhookConfigured,
+      (!connection.postmark.webhookConfigured || manualDrawerOpen),
     sendgrid:
       connection.provider === "sendgrid" &&
-      !connection.sendgrid.webhookConfigured,
+      (!connection.sendgrid.webhookConfigured || manualDrawerOpen),
     ses: connection.provider === "ses",
     smtp: connection.provider === "smtp",
   };
@@ -1395,14 +1573,37 @@ export const BouncesPage = ({
   organization: Organization;
   providerConnectionId: ProviderConnectionId;
 }) => {
-  const connections = useProviderConnections(organization.id);
+  const [pollSesStatus, setPollSesStatus] = useState(false);
+
+  const [manualDrawerConnectionId, setManualDrawerConnectionId] =
+    useState<ProviderConnectionId | null>(null);
+
+  const manualDrawerOpen = manualDrawerConnectionId === providerConnectionId;
+
+  const connections = useProviderConnections(organization.id, {
+    pollIntervalMs: pollSesStatus ? SES_SNS_POLL_MS : false,
+  });
 
   const connection = connections.data?.find(
     (candidate) => candidate.id === providerConnectionId
   );
 
+  const shouldPollSes =
+    connection?.provider === "ses" && connection.ses.snsConfirmedAt === null;
+
+  if (pollSesStatus !== shouldPollSes) {
+    setPollSesStatus(shouldPollSes);
+  }
+
   const canManage = hasOrgRole(organization.role, "admin");
-  const needed = neededNotificationsUrls(connection, canManage);
+
+  const initialNeeded = neededNotificationsUrls(connection, canManage, false);
+
+  const needed = neededNotificationsUrls(
+    connection,
+    canManage,
+    manualDrawerOpen
+  );
 
   const sesAddress = useSesNotificationsUrl(
     organization.id,
@@ -1435,11 +1636,11 @@ export const BouncesPage = ({
   );
 
   const addressLoading = isAnyNotificationsUrlLoading([
-    [needed.ses, sesAddress],
-    [needed.mailgun, mailgunAddress],
-    [needed.postmark, postmarkAddress],
-    [needed.sendgrid, sendGridAddress],
-    [needed.smtp, smtpAddress],
+    [initialNeeded.ses, sesAddress],
+    [initialNeeded.mailgun, mailgunAddress],
+    [initialNeeded.postmark, postmarkAddress],
+    [initialNeeded.sendgrid, sendGridAddress],
+    [initialNeeded.smtp, smtpAddress],
   ]);
 
   if (loadingFirstTime(connections) || addressLoading) {
@@ -1483,6 +1684,9 @@ export const BouncesPage = ({
           connection={connection}
           connections={connections}
           mailgunAddress={mailgunAddress}
+          onManualOpenChange={(open) => {
+            setManualDrawerConnectionId(open ? providerConnectionId : null);
+          }}
           organization={organization}
           postmarkAddress={postmarkAddress}
           sendGridAddress={sendGridAddress}

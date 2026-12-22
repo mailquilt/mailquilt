@@ -514,6 +514,38 @@ const UntrackedFeedbackNotice = ({
   );
 };
 
+const reportScopeNote = (campaign: Campaign) => {
+  if (campaign.status === "cancelled") {
+    return `Partial report — ${formatCount(campaign.recipients.sent)} sent before cancellation`;
+  }
+
+  if (campaign.status === "sending" || campaign.status === "paused") {
+    return "Live report — updates as delivery feedback arrives";
+  }
+
+  return "Totals are kept after raw events expire";
+};
+
+/** Whether the full or partial Campaign report should be shown. */
+export const shouldShowCampaignReport = (campaign: Campaign) => {
+  if (campaign.status === "sent") {
+    return true;
+  }
+
+  const hasDeliveryActivity =
+    campaign.recipients.sent > 0 || campaign.recipients.failed > 0;
+
+  if (!hasDeliveryActivity) {
+    return false;
+  }
+
+  return (
+    campaign.status === "cancelled" ||
+    campaign.status === "paused" ||
+    campaign.status === "sending"
+  );
+};
+
 const ReportLedger = ({
   campaign,
   canManage,
@@ -565,7 +597,7 @@ const ReportLedger = ({
             <span className="text-sm text-kumo-subtle">{heroSubtitle}</span>
           </div>
           <span className="text-xs text-kumo-subtle">
-            Totals are kept after raw events expire
+            {reportScopeNote(campaign)}
           </span>
         </div>
         <ProportionalBar report={report} />
@@ -714,21 +746,28 @@ export const CampaignReportSection = ({
   canManage = false,
   connection,
   organizationId,
+  reportQuery,
 }: {
   campaign: Campaign;
   canManage?: boolean;
   connection?: ProviderConnection;
   organizationId: OrganizationId;
+  reportQuery?: ReturnType<typeof useCampaignReport>;
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
+  const visible = shouldShowCampaignReport(campaign);
+  const poll = campaign.status === "sending";
 
-  const report = useCampaignReport(
+  const internalReport = useCampaignReport(
     organizationId,
     campaign.id,
-    campaign.status === "sent"
+    visible && reportQuery === undefined,
+    { poll }
   );
 
-  if (campaign.status !== "sent") {
+  const report = reportQuery ?? internalReport;
+
+  if (!visible) {
     return null;
   }
 
@@ -786,6 +825,7 @@ export const CampaignHealthStrip = ({
   readonly campaign: Campaign;
   readonly report: CampaignReport | undefined;
 }) => {
+  const hasReport = report !== undefined;
   const sent = report?.sent ?? campaign.recipients.sent;
   const bounceDenominator = bounceDenominatorOf(report, sent);
   const delivered = report?.delivered ?? Math.max(0, sent);
@@ -793,14 +833,16 @@ export const CampaignHealthStrip = ({
   const complained = report?.complained ?? 0;
 
   const hardBounceDanger =
-    campaign.pauseReason === "hard-bounce-rate" ||
-    (campaign.pauseReason === "sample-failed" &&
-      exceedsHardBounceRateLimit(hardBounced, bounceDenominator));
+    hasReport &&
+    (campaign.pauseReason === "hard-bounce-rate" ||
+      (campaign.pauseReason === "sample-failed" &&
+        exceedsHardBounceRateLimit(hardBounced, bounceDenominator)));
 
   const complaintDanger =
-    campaign.pauseReason === "complaint-rate" ||
-    (campaign.pauseReason === "sample-failed" &&
-      exceedsComplaintRateLimit(complained, sent));
+    hasReport &&
+    (campaign.pauseReason === "complaint-rate" ||
+      (campaign.pauseReason === "sample-failed" &&
+        exceedsComplaintRateLimit(complained, sent)));
 
   return (
     <section
@@ -816,7 +858,7 @@ export const CampaignHealthStrip = ({
       <div className="mq-contact-summary-cell">
         <span className="text-xs text-kumo-subtle">Delivered</span>
         <span className="text-sm font-semibold text-kumo-strong tabular-nums">
-          {formatCount(delivered)}
+          {hasReport ? formatCount(delivered) : "—"}
         </span>
       </div>
       <div className="mq-contact-summary-cell">
@@ -824,8 +866,9 @@ export const CampaignHealthStrip = ({
         <span
           className={`text-sm font-semibold tabular-nums ${hardBounceDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
         >
-          {formatCount(hardBounced)} (
-          {formatHardBounceRate(hardBounced, bounceDenominator)})
+          {hasReport
+            ? `${formatCount(hardBounced)} (${formatHardBounceRate(hardBounced, bounceDenominator)})`
+            : "—"}
         </span>
         <span className="text-xs text-kumo-subtle">Auto-pause limit: 5%</span>
       </div>
@@ -834,7 +877,9 @@ export const CampaignHealthStrip = ({
         <span
           className={`text-sm font-semibold tabular-nums ${complaintDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
         >
-          {formatCount(complained)} ({formatComplaintRate(complained, sent)})
+          {hasReport
+            ? `${formatCount(complained)} (${formatComplaintRate(complained, sent)})`
+            : "—"}
         </span>
         <span className="text-xs text-kumo-subtle">Auto-pause limit: 0.2%</span>
       </div>

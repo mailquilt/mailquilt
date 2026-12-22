@@ -8,6 +8,7 @@ import {
   SignOutIcon,
 } from "../icons/icons.tsx";
 import type { Account } from "../layout/session-gates.tsx";
+import { clearOrganizationForReauth } from "../organizations/organizations.tsx";
 import { ThemePicker } from "../theme/theme-picker.tsx";
 import { authClient, authErrorMessage } from "./auth-client.ts";
 import { clearSignInReturnPath } from "./next-path.ts";
@@ -96,6 +97,7 @@ export const AccountMenu = ({ account }: { account: Account }) => {
   const signOut = useMutation({
     mutationFn: async () => {
       clearSignInReturnPath();
+      clearOrganizationForReauth();
       const { error } = await authClient.signOut();
 
       if (error) {

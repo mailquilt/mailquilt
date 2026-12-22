@@ -216,6 +216,11 @@ const CnameRecordBlock = ({
 }) => {
   const showWrongTargetBanner = lastCheck?.problem === "wrong-target";
 
+  const showCloudflareProxyHint =
+    !firstCheckRunning &&
+    lastCheck?.problem === "missing" &&
+    lastCheck.dnsHost === "cloudflare";
+
   const recordName = recordNameForDisplay(
     trackingDomain,
     lastCheck,
@@ -225,16 +230,28 @@ const CnameRecordBlock = ({
   return (
     <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5">
       {showWrongTargetBanner ? null : (
-        <p className="flex items-start gap-2 text-sm text-pretty text-kumo-default">
-          <span className="flex h-lh items-center">
-            <MarkBlock mark="pending" />
-          </span>
-          <span>
-            {firstCheckRunning
-              ? "Checking DNS records…"
-              : "Waiting for CNAME record. Not found yet."}
-          </span>
-        </p>
+        <div className="flex flex-col gap-1.5">
+          <p className="flex items-start gap-2 text-sm text-pretty text-kumo-default">
+            <span className="flex h-lh items-center">
+              <MarkBlock mark="pending" />
+            </span>
+            <span>
+              {firstCheckRunning
+                ? "Checking DNS records…"
+                : "Waiting for CNAME record. Not found yet."}
+            </span>
+          </p>
+          {showCloudflareProxyHint ? (
+            <p className="pl-5 text-xs text-pretty text-kumo-subtle">
+              Using Cloudflare? Make sure the proxy toggle is set to{" "}
+              <strong className="font-medium text-kumo-default">
+                DNS only (grey cloud)
+              </strong>
+              . Cloudflare’s orange cloud hides CNAME records and blocks HTTPS
+              certificates.
+            </p>
+          ) : null}
+        </div>
       )}
       <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
         <dt className="text-kumo-subtle">Type</dt>
