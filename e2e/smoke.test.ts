@@ -318,9 +318,9 @@ const sendVipSegmentCampaign = async (page: Page) => {
     .click();
   await page.getByRole("button", { name: "Add list or segment" }).click();
 
-  await page.getByLabel("Subject").fill(CAMPAIGN_SUBJECT);
+  await page.getByLabel("Subject", { exact: true }).fill(CAMPAIGN_SUBJECT);
   await page
-    .getByLabel("Content")
+    .getByLabel("Content", { exact: true })
     .fill(
       "<h1>VIP weekly dispatch</h1><p>Exclusive update for subscribed VIP contacts.</p>"
     );

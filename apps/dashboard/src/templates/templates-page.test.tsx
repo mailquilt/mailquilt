@@ -1669,7 +1669,11 @@ describe("templates dashboard UI", () => {
     await screen.findByRole("button", { name: "Visual" });
     expect(screen.queryByRole("button", { name: "Plain text" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
     expect(screen.getByRole("button", { name: "Plain text" })).toBeDefined();
   });
 
@@ -1696,7 +1700,11 @@ describe("templates dashboard UI", () => {
       screen.getByText(/MJML compiles responsive.*Format locks once saved\./u)
     ).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
     expect(
       screen.getByText(/raw markup.*Format locks once saved\./u)
     ).toBeDefined();
@@ -1757,7 +1765,11 @@ describe("templates dashboard UI", () => {
     fireEvent.click(basicEmailButton);
     expect(subjectInput.value).toBe("Hello {{ email }}!");
 
-    fireEvent.click(screen.getByRole("button", { name: "HTML" }));
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
 
     const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
 
@@ -2398,5 +2410,143 @@ describe("templates dashboard UI", () => {
       .poll(() => mjmlInput.value)
       .toContain('<mj-image src="https://cdn.example.com/hero.png" alt="" />');
     expect(mjmlInput.value.startsWith("<mjml>")).toBeTruthy();
+  });
+
+  it("auto-selects literal fallback text inside quotes when inserting a fallback merge tag and warns until replaced", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    try {
+      server.use(
+        organizationsHandler,
+        instanceStatusHandler(),
+        http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+          HttpResponse.json([
+            {
+              createdAt: "2026-12-04T10:00:00.000Z",
+              id: CONTACT_FIELD_ID,
+              key: "fallback",
+              name: "Fallback label",
+              type: "text",
+            },
+          ])
+        )
+      );
+
+      renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+      const subjectInput = await screen.findByLabelText<HTMLInputElement>(
+        "Default subject (optional)"
+      );
+
+      fireEvent.change(subjectInput, { target: { value: "Hi " } });
+      subjectInput.focus();
+      subjectInput.setSelectionRange(3, 3);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Insert merge tag into subject/iu })
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "{{ fallback | default: 'fallback' }}",
+        })
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+
+      expect({
+        selected: subjectInput.value.slice(
+          subjectInput.selectionStart ?? 0,
+          subjectInput.selectionEnd ?? 0
+        ),
+        value: subjectInput.value,
+      }).toStrictEqual({
+        selected: "fallback",
+        value: "Hi {{ fallback | default: 'fallback' }}",
+      });
+
+      expect(
+        screen.getByText("Replace placeholder fallback text before sending")
+      ).toBeDefined();
+
+      fireEvent.change(subjectInput, {
+        target: { value: "Hi {{ fallback | default: 'there' }}" },
+      });
+
+      expect(
+        screen.queryByText("Replace placeholder fallback text before sending")
+      ).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Insert merge tag into subject/iu })
+      );
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "{{ fallback }}" })
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+
+      expect({
+        selectionEnd: subjectInput.selectionEnd,
+        selectionStart: subjectInput.selectionStart,
+      }).toStrictEqual({
+        selectionEnd: subjectInput.value.length,
+        selectionStart: subjectInput.value.length,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders merged Subject header, live estimated plain text, and optional footer toggle in Code preview", async () => {
+    server.use(
+      organizationsHandler,
+      instanceStatusHandler(),
+      http.get(`*/api/organizations/${ACME.id}/contact-fields`, () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<NewTemplatePage organization={organization} />);
+
+    const subjectInput = await screen.findByLabelText<HTMLInputElement>(
+      "Default subject (optional)"
+    );
+
+    fireEvent.change(subjectInput, {
+      target: { value: "Hello {{ email }}" },
+    });
+
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Template editor format" })
+      ).getByRole("button", { name: "HTML" })
+    );
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("HTML source");
+
+    fireEvent.change(htmlInput, {
+      target: { value: "<h1>Welcome</h1><p>Glad you joined.</p>" },
+    });
+
+    expect(screen.getByText("Hello preview@example.com")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Plain text" }));
+
+    const plainTextPreview = await screen.findByText(
+      /Welcome\s+Glad you joined\./u
+    );
+
+    expect(plainTextPreview.textContent).not.toContain("Unsubscribe");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show footer" }));
+
+    await expect(screen.findByText(/Unsubscribe/u)).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Desktop" })).toBeNull();
   });
 });

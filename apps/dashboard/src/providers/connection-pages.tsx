@@ -495,6 +495,7 @@ export const EditPage = ({
         failureMessage={(provider, authMode) =>
           connectionFailureMessage(update.error, provider, authMode)
         }
+        organizationId={organization.id}
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}
         sendingRate

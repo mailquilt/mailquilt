@@ -140,6 +140,7 @@ export const ready = ({
   http.get(`${ORGANIZATION}/sending-domains`, () => HttpResponse.json(domains)),
   http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json(lists)),
   http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json(segments)),
+  http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
   http.get(RECIPIENT_COUNT, () => HttpResponse.json({ recipients })),
 ];
 

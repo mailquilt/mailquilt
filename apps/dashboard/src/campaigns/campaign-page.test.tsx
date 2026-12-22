@@ -42,6 +42,7 @@ import {
   campaignPageDefaults,
   DRAFT,
   OFFERS,
+  POSTMARK,
   ready,
   RECIPIENT_COUNT,
   ROAST,
@@ -281,7 +282,14 @@ describe("one campaign's page", () => {
       expect(
         screen.getAllByRole("link", { name: action })[0]?.getAttribute("href")
       ).toBe(href);
-      expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+        "disabled",
+        true
+      );
+      expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+        "disabled",
+        true
+      );
     }
   );
 
@@ -377,7 +385,12 @@ describe("one campaign's page", () => {
 
       await expect(screen.findByText(title)).resolves.toBeDefined();
       await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+
+      const sendNow = screen.queryByRole<HTMLButtonElement>("button", {
+        name: "Send now",
+      });
+
+      expect(sendNow === null || sendNow.disabled).toBeTruthy();
     }
   );
 
@@ -432,7 +445,10 @@ describe("one campaign's page", () => {
 
       await expect(screen.findByText(why)).resolves.toBeDefined();
       expect(screen.getByText("No one now")).toBeDefined();
-      expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+        "disabled",
+        true
+      );
       expect(screen.getByRole("link", { name: "Edit" })).toBeDefined();
     }
   );
@@ -591,8 +607,16 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Add a postal address before sending")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Send test" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    await expect(
+      screen.findByRole("menuitem", { name: "Send test" })
+    ).resolves.toBeDefined();
     expect(
       screen
         .getByRole("link", { name: "Add postal address" })
@@ -708,9 +732,19 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Sending for this organization is suspended")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(screen.queryByRole("menuitem", { name: "Send test" })).toBeNull();
     expect(screen.getByRole("link", { name: "Edit" })).toBeDefined();
   });
 
@@ -729,7 +763,10 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Sending for this organization is suspended")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
   });
 
   it("explains PlanVolumeLimitReached inside SendCampaignDialog with a link to Billing", async () => {
@@ -814,18 +851,24 @@ describe("one campaign's page", () => {
         .getAttribute("href")
     ).toBe(`/settings/tracking-domain?returnToCampaign=${DRAFT.id}`);
     expect([
-      screen.queryByRole("button", { name: "Send now" }),
-      screen.queryByRole("button", { name: "Schedule" }),
-    ]).toStrictEqual([null, null]);
+      screen.getByRole<HTMLButtonElement>("button", { name: "Send now" })
+        .disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Schedule" })
+        .disabled,
+    ]).toStrictEqual([true, true]);
 
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
 
-    await expect(
-      screen.findByRole("button", { name: "Send now" })
-    ).resolves.toBeDefined();
+    await expect
+      .poll(
+        () =>
+          screen.getByRole<HTMLButtonElement>("button", { name: "Send now" })
+            .disabled
+      )
+      .toBe(false);
     expect(
       screen.queryByText("Add a tracking domain before sending")
     ).toBeNull();
@@ -862,16 +905,23 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
 
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
 
-    await expect(
-      screen.findByRole("button", { name: "Send now" })
-    ).resolves.toBeDefined();
+    await expect
+      .poll(
+        () =>
+          screen.getByRole<HTMLButtonElement>("button", { name: "Send now" })
+            .disabled
+      )
+      .toBe(false);
     expect(
       screen.queryByText("Add a tracking domain before sending")
     ).toBeNull();
@@ -916,12 +966,29 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect(
+      within(checklist).getByText(
+        /Configure a tracking domain in Organization settings/u
+      )
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+      "disabled",
+      true
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
     await expect(
-      screen.findByText(/Configure a tracking domain in Organization settings/u)
+      screen.findByRole("menuitem", { name: "Send test" })
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Send test" })).toBeDefined();
   });
 
   it("asks to finish CNAME verification when a tracking domain is saved but unverified on missed and refused banners", async () => {
@@ -955,12 +1022,16 @@ describe("one campaign's page", () => {
       /tracking domain \(track\.acme\.example\) wasn’t verified yet then/u
     );
 
+    const missedChecklist = screen.getByRole("region", {
+      name: "Before you send",
+    });
+
     const missedState = {
-      actionHref: screen
+      actionHref: within(missedChecklist)
         .getByRole("link", { name: "Verify tracking domain" })
         .getAttribute("href"),
       verificationGuidance: Boolean(
-        screen.queryByText(
+        within(missedChecklist).queryByText(
           /Finish CNAME verification for track\.acme\.example in Organization settings/u
         )
       ),
@@ -1046,9 +1117,9 @@ describe("one campaign's page", () => {
     );
     renderPage(memberOrg);
 
-    await expect(
-      screen.findByText(/Ask an organization admin or owner/u)
-    ).resolves.toBeDefined();
+    const adminNotes = await screen.findAllByText("Ask an organization admin");
+
+    expect(adminNotes.length).toBeGreaterThanOrEqual(2);
     expect(
       screen.queryByRole("link", { name: "Add postal address" })
     ).toBeNull();
@@ -1402,5 +1473,140 @@ describe("one campaign's page", () => {
     expect(
       screen.queryByRole("button", { name: "More campaign actions" })
     ).toBeNull();
+  });
+
+  it("renders a collapsed Ready to send strip with Delivery & tracking facts when all checks pass, and expands on click", async () => {
+    server.use(
+      ...ready(),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({
+          ...DRAFT,
+          trackClicks: true,
+          trackOpens: true,
+        })
+      )
+    );
+    renderPage();
+
+    const toggle = await screen.findByRole("button", {
+      name: /Ready to send/u,
+    });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByText("Delivery & tracking")).toBeDefined();
+    expect(screen.getByText("Instance URL")).toBeDefined();
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen.getByText("3 contacts will receive this campaign.")
+    ).toBeDefined();
+  });
+
+  it("auto-expands Ready to send and shows a Sample-first recommendation for newly imported large lists", async () => {
+    const importedRoast = {
+      ...ROAST,
+      lastImportedAt: "2026-12-20T10:00:00.000Z",
+      lastSentAt: null,
+    };
+
+    server.use(
+      ...ready({
+        connections: [{ ...POSTMARK, webhookConfigured: true }],
+        lists: [importedRoast],
+        recipients: 500,
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    const toggle = await screen.findByRole("button", {
+      name: /Ready to send/u,
+    });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Consider Sample-first sending")).toBeDefined();
+  });
+
+  it("shows pre-flight checks in decisions.md precedence order and promotes Schedule beside Send now", async () => {
+    const suspendedTrackedOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      postalAddress: null,
+      suspendedAt: DateTime.makeUnsafe("2026-11-26T09:00:00.000Z"),
+    });
+
+    server.use(
+      ...ready({
+        connections: [],
+        domains: [],
+        hosted: true,
+        organization: {
+          ...ACME,
+          postalAddress: null,
+          suspendedAt: "2026-11-26T09:00:00.000Z",
+        },
+        recipients: 0,
+      }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({ ...DRAFT, trackOpens: true })
+      )
+    );
+    renderPage(suspendedTrackedOrg);
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    const titles = within(checklist)
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("p")?.textContent);
+
+    expect(titles).toStrictEqual([
+      "Action required: Sending for this organization is suspended",
+      "Action required: Add a tracking domain before sending",
+      "Action required: Choose a provider connection before sending",
+      "Action required: Add a postal address before sending",
+      "Action required: Add acme.example before sending",
+      "Action required: No one to send to yet",
+    ]);
+    expect(
+      within(document.querySelector("header") ?? document.body)
+        .getAllByRole("button")
+        .map(
+          (button) => button.textContent || button.getAttribute("aria-label")
+        )
+    ).toStrictEqual(["Schedule", "Send now", "More campaign actions"]);
+  });
+
+  it("shows a problem toast when ?sendTest=1 cannot open the test dialog", async () => {
+    const onTestOpened = vi.fn<() => void>();
+
+    server.use(
+      ...ready({ connections: [] }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderWithOrganizations(
+      <CampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        onTestOpened={onTestOpened}
+        openTestOnMount
+        organization={organization}
+      />
+    );
+
+    const notifications = within(
+      await screen.findByRole("region", { name: "Notifications" })
+    );
+
+    await expect(
+      notifications.findByText("Can’t send a test email")
+    ).resolves.toBeDefined();
+    expect(
+      notifications.getByText(
+        "Choose a provider connection before sending a test email."
+      )
+    ).toBeDefined();
+    expect(onTestOpened).toHaveBeenCalledOnce();
   });
 });

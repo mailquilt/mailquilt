@@ -6,6 +6,7 @@ import {
   formatHardBounceRate,
   isAutoPauseReason,
   isFeedbackCapableConnection,
+  SAMPLE_FIRST_MIN_RECIPIENTS,
 } from "@repo/domain";
 import type {
   AutoPauseReason,
@@ -36,8 +37,6 @@ import { loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { formatCount, sentenceEnd } from "../audience/format.ts";
 import {
-  blockedBy,
-  checkedWhen,
   domainOf,
   recordsOf,
   statusOf,
@@ -55,6 +54,7 @@ import {
   PlayIcon,
   TrashIcon,
 } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -74,6 +74,14 @@ import {
   listSummary,
   listsInWords,
 } from "./campaign-lists.tsx";
+import {
+  CampaignPreflight,
+  hasMissedTrackingProblem,
+  hasVerifiedTrackingDomain,
+  isTracked,
+  nobodyWhy,
+} from "./campaign-preflight.tsx";
+import type { Problem } from "./campaign-preflight.tsx";
 import {
   appendPreviewFooter,
   CampaignPreviewFrame,
@@ -343,16 +351,6 @@ const Facts = ({ rows }: { rows: FactRows }) => (
   </dl>
 );
 
-type Problem =
-  | "connection"
-  | "nobody"
-  | "address"
-  | "domain"
-  | "domain-held"
-  | "suspended"
-  | "tracking-domain"
-  | "already";
-
 const sendingDomainOf = (
   campaign: Campaign,
   domains: readonly SendingDomain[]
@@ -537,17 +535,131 @@ const senderFacts = (
     ],
   ] satisfies FactRows;
 
-const hasVerifiedTrackingDomain = (organization: Organization) =>
-  organization.trackingDomain !== null &&
-  organization.trackingDomainVerifiedAt !== null;
-
-const hasMissedTrackingProblem = (
+const trackingDomainFact = (
   campaign: Campaign,
-  organization: Organization
+  organization: Organization,
+  canManage: boolean,
+  trackingDomainRequired: boolean
+) => {
+  const { trackingDomain } = organization;
+
+  if (hasVerifiedTrackingDomain(organization)) {
+    return canManage ? (
+      <Link
+        className={`${FACT_LINK} w-fit`}
+        search={{ returnToCampaign: campaign.id }}
+        to="/settings/tracking-domain"
+      >
+        {trackingDomain} (Verified)
+      </Link>
+    ) : (
+      `${trackingDomain} (Verified)`
+    );
+  }
+
+  if (trackingDomain !== null) {
+    return canManage ? (
+      <Link
+        className={`${FACT_LINK} w-fit`}
+        search={{ returnToCampaign: campaign.id }}
+        to="/settings/tracking-domain"
+      >
+        {trackingDomain} (Not verified yet)
+      </Link>
+    ) : (
+      `${trackingDomain} (Not verified yet)`
+    );
+  }
+
+  if (trackingDomainRequired) {
+    return canManage ? (
+      <Link
+        className={`${FACT_LINK} w-fit`}
+        search={{ returnToCampaign: campaign.id }}
+        to="/settings/tracking-domain"
+      >
+        Not configured (required)
+      </Link>
+    ) : (
+      "Not configured (required)"
+    );
+  }
+
+  return "Instance URL";
+};
+
+const sampleFirstFact = (
+  campaign: Campaign,
+  connection: ProviderConnection | undefined,
+  counted: number | undefined,
+  unsent: boolean
+) => {
+  if (!campaign.sampleFirst) {
+    return "Off";
+  }
+
+  if (campaign.sampleSize !== null) {
+    return `On (5% sample — ${contacts(campaign.sampleSize)})`;
+  }
+
+  if (connection !== undefined && !isFeedbackCapableConnection(connection)) {
+    return "Skipped (connection doesn’t report bounces)";
+  }
+
+  if (
+    unsent &&
+    counted !== undefined &&
+    counted < SAMPLE_FIRST_MIN_RECIPIENTS
+  ) {
+    return `Skipped (fewer than ${contacts(SAMPLE_FIRST_MIN_RECIPIENTS)})`;
+  }
+
+  return "On (5% sample, 30-minute health check)";
+};
+
+const deliveryAndTrackingFacts = (
+  campaign: Campaign,
+  connection: ProviderConnection | undefined,
+  organization: Organization,
+  counted: number | undefined,
+  canManage: boolean,
+  trackingDomainRequired: boolean
+) => {
+  const rows: (readonly [string, React.ReactNode])[] = [
+    [
+      "Sample-first",
+      sampleFirstFact(campaign, connection, counted, isUnsent(campaign)),
+    ],
+    ["Open tracking", campaign.trackOpens ? "On" : "Off"],
+    ["Click tracking", campaign.trackClicks ? "On" : "Off"],
+  ];
+
+  if (isTracked(campaign)) {
+    rows.push([
+      "Tracking domain",
+      trackingDomainFact(
+        campaign,
+        organization,
+        canManage,
+        trackingDomainRequired
+      ),
+    ]);
+  }
+
+  return rows satisfies FactRows;
+};
+
+const hasTrackingDomainProblem = (
+  campaign: Campaign,
+  organization: Organization,
+  refusal: SendRefusal | undefined,
+  trackingDomainRequired: boolean
 ) =>
-  campaign.schedule?.missed === "tracking-domain-required" &&
-  !hasVerifiedTrackingDomain(organization) &&
-  (campaign.trackOpens || campaign.trackClicks);
+  refusal === "tracking-domain" ||
+  hasMissedTrackingProblem(campaign, organization) ||
+  (trackingDomainRequired &&
+    isTracked(campaign) &&
+    !hasVerifiedTrackingDomain(organization));
 
 const problemOf = (
   campaign: Campaign,
@@ -555,7 +667,8 @@ const problemOf = (
   domain: SendingDomain | undefined,
   organization: Organization,
   count: number | undefined,
-  refusal: SendRefusal | undefined
+  refusal: SendRefusal | undefined,
+  trackingDomainRequired: boolean
 ) => {
   // WARNING: CampaignNotDraft also answers a Campaign someone else scheduled; once it has loaded as scheduled, the page says so in its status line, not as "already sending".
   if (refusal === "already" && campaign.status !== "scheduled") {
@@ -574,8 +687,12 @@ const problemOf = (
   }
 
   if (
-    refusal === "tracking-domain" ||
-    hasMissedTrackingProblem(campaign, organization)
+    hasTrackingDomainProblem(
+      campaign,
+      organization,
+      refusal,
+      trackingDomainRequired
+    )
   ) {
     return "tracking-domain" satisfies Problem;
   }
@@ -646,143 +763,30 @@ const alreadySentWhen = (campaign: Campaign) => {
   return `It started sending ${formatMoment(campaign.sendingStartedAt)}`;
 };
 
-const nobodyWhy = (
-  campaign: Campaign,
-  lists: readonly List[],
-  segments: readonly Segment[]
-) => {
-  const names = listsInWords(
-    audienceNamesOf(campaign.listIds, campaign.segmentIds, lists, segments)
-  );
-
-  if (campaign.segmentIds.length > 0 && campaign.listIds.length === 0) {
-    return `No subscribed contacts match ${names} right now (excluding anyone opted out, suppressed, or excluded). Update the segment rules, add contacts, or edit the draft to choose another audience.`;
-  }
-
-  const anyoneSubscribed = lists.some(
-    (list) =>
-      campaign.listIds.includes(list.id) && list.subscriptions.subscribed > 0
-  );
-
-  if (campaign.segmentIds.length === 0) {
-    return anyoneSubscribed
-      ? `Everyone subscribed to ${names} is or was on a list it leaves out, stopped all marketing email, or has a suppressed address. Add contacts, or edit the draft to choose other lists.`
-      : `No contacts are subscribed to ${names}. Add some, or edit the draft to choose other lists.`;
-  }
-
-  return anyoneSubscribed
-    ? `Everyone subscribed to ${names} is excluded, stopped all marketing email, or has a suppressed address. Add contacts, or edit the draft to choose another audience.`
-    : `No contacts are subscribed to ${names}. Add some, or edit the draft to choose another audience.`;
-};
-
-const heldBecause = (domain: SendingDomain | undefined) => {
-  const check = domain?.check;
-
-  return domain === undefined || check === null || check === undefined
-    ? "Its DKIM or DMARC records didn’t pass when it was last checked."
-    : `When it was checked ${checkedWhen(check.checkedAt, DateTime.nowUnsafe())}, ${blockedBy(recordsOf(domain, []))} didn’t pass.`;
-};
-
-const ProblemBanner = ({
+const AlreadySentBanner = ({
   campaign,
-  domain,
-  lists,
   organization,
-  problem,
-  segments,
 }: {
   campaign: Campaign;
-  domain: SendingDomain | undefined;
-  lists: readonly List[];
   organization: Organization;
-  problem: Problem;
-  segments: readonly Segment[];
 }) => {
-  if (problem === "already") {
-    const when = alreadySentWhen(campaign);
+  const when = alreadySentWhen(campaign);
 
-    const startedOnSchedule =
-      campaign.status !== "draft" && campaign.schedule !== null;
-
-    return (
-      <Banner
-        description={
-          startedOnSchedule
-            ? `${when}, at the time it was scheduled for.`
-            : `${when}, from another tab or by someone else in ${sentenceEnd(organization.name)} It wasn’t sent again.`
-        }
-        title={
-          campaign.status === "sent"
-            ? "This campaign had already been sent"
-            : "This campaign was already sending"
-        }
-      />
-    );
-  }
-
-  const canManage = hasOrgRole(organization.role, "admin");
-
-  const unverifiedTrackingDomain =
-    organization.trackingDomain !== null &&
-    organization.trackingDomainVerifiedAt === null
-      ? organization.trackingDomain
-      : null;
-
-  let trackingDomainDescription = canManage
-    ? "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Configure a tracking domain in Organization settings, or edit the draft to turn off tracking."
-    : "Hosted installs require your organization’s own tracking domain before open or click tracking can be used. Ask an organization admin or owner to configure one in Organization settings, or edit the draft to turn off tracking.";
-
-  if (unverifiedTrackingDomain !== null) {
-    trackingDomainDescription = canManage
-      ? `Hosted installs require a verified tracking domain before open or click tracking can be used. Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or edit the draft to turn off tracking.`
-      : `Hosted installs require a verified tracking domain before open or click tracking can be used. Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or edit the draft to turn off tracking.`;
-  }
-
-  const blocked = {
-    address: {
-      description: canManage
-        ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`
-        : `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Ask an organization admin or owner to add it in Organization settings.`,
-      title: "Add a postal address before sending",
-    },
-    connection: {
-      description:
-        "The provider connection this draft went through was deleted. Edit the draft to choose another.",
-      title: "Choose a provider connection before sending",
-    },
-    domain: {
-      description: canManage
-        ? `It’s from ${campaign.from.email}, and campaigns are sent only from a domain whose DNS records Mailquilt has checked. Add ${domainOf(campaign.from.email)}, then add the records it shows.`
-        : `It’s from ${campaign.from.email}, and campaigns are sent only from a domain whose DNS records Mailquilt has checked. Ask an organization admin or owner to add ${domainOf(campaign.from.email)} and verify its DNS records.`,
-      title: `Add ${domainOf(campaign.from.email)} before sending`,
-    },
-    "domain-held": {
-      description: `${heldBecause(domain)} Gmail and Yahoo reject email like that, so it can’t be sent until they do.`,
-      title: `${domainOf(campaign.from.email)} can’t send yet`,
-    },
-    nobody: {
-      description: nobodyWhy(campaign, lists, segments),
-      title: "No one to send to yet",
-    },
-    suspended: {
-      description:
-        "This organization has been suspended by an instance administrator and can’t send or schedule campaigns until it’s unsuspended. Contact your instance administrator.",
-      title: "Sending for this organization is suspended",
-    },
-    "tracking-domain": {
-      description: trackingDomainDescription,
-      title:
-        unverifiedTrackingDomain === null
-          ? "Add a tracking domain before sending"
-          : "Verify your tracking domain before sending",
-    },
-  }[problem];
+  const startedOnSchedule =
+    campaign.status !== "draft" && campaign.schedule !== null;
 
   return (
     <Banner
-      description={blocked.description}
-      title={blocked.title}
-      variant="alert"
+      description={
+        startedOnSchedule
+          ? `${when}, at the time it was scheduled for.`
+          : `${when}, from another tab or by someone else in ${sentenceEnd(organization.name)} It wasn’t sent again.`
+      }
+      title={
+        campaign.status === "sent"
+          ? "This campaign had already been sent"
+          : "This campaign was already sending"
+      }
     />
   );
 };
@@ -1004,20 +1008,32 @@ const missedStillHolds = (
 // WARNING: one banner at most: a missed schedule's note takes the place of the problem that made it miss while that problem still holds, but a different problem since then is the one to show.
 const PageBanner = ({
   campaign,
+  connection,
+  connectionsCount,
+  count,
   counted,
   domain,
+  editHref,
   lists,
   organization,
   problem,
+  refusal,
   segments,
+  trackingDomainRequired,
 }: {
   campaign: Campaign;
+  connection: ProviderConnection | undefined;
+  connectionsCount: number;
+  count: RecipientCount;
   counted: number | undefined;
   domain: SendingDomain | undefined;
+  editHref: string;
   lists: readonly List[];
   organization: Organization;
   problem: Problem | undefined;
+  refusal: SendRefusal | undefined;
   segments: readonly Segment[];
+  trackingDomainRequired: boolean;
 }) => {
   const { schedule } = campaign;
 
@@ -1039,38 +1055,53 @@ const PageBanner = ({
     );
   }
 
-  const missed =
-    campaign.status === "draft" ? (schedule?.missed ?? null) : null;
-
-  const stillHolds = missedStillHolds(campaign, missed, organization, problem);
-
-  if (
-    schedule !== null &&
-    missed !== null &&
-    (problem === undefined || stillHolds)
-  ) {
+  if (problem === "already") {
     return (
-      <MissedBanner
-        campaign={campaign}
-        counted={counted}
-        lists={lists}
-        organization={organization}
-        schedule={schedule}
-        segments={segments}
-        stillHolds={stillHolds}
-      />
+      <AlreadySentBanner campaign={campaign} organization={organization} />
     );
   }
 
-  return problem === undefined ? null : (
-    <ProblemBanner
-      campaign={campaign}
-      domain={domain}
-      lists={lists}
-      organization={organization}
-      problem={problem}
-      segments={segments}
-    />
+  if (campaign.status !== "draft") {
+    return null;
+  }
+
+  const missed = schedule?.missed ?? null;
+  const stillHolds = missedStillHolds(campaign, missed, organization, problem);
+
+  const showMissed =
+    schedule !== null &&
+    missed !== null &&
+    (problem === undefined || stillHolds);
+
+  return (
+    <div className="flex flex-col gap-3">
+      {showMissed ? (
+        <MissedBanner
+          campaign={campaign}
+          counted={counted}
+          lists={lists}
+          organization={organization}
+          schedule={schedule}
+          segments={segments}
+          stillHolds={stillHolds}
+        />
+      ) : null}
+      <CampaignPreflight
+        campaign={campaign}
+        connection={connection}
+        connectionsCount={connectionsCount}
+        count={count}
+        counted={counted}
+        domain={domain}
+        editHref={editHref}
+        lists={lists}
+        organization={organization}
+        problem={problem}
+        refusal={refusal}
+        segments={segments}
+        trackingDomainRequired={trackingDomainRequired}
+      />
+    </div>
   );
 };
 
@@ -1086,79 +1117,11 @@ const EditLink = ({
   </LinkButton>
 );
 
-const fixElsewhere = (
-  problem: Problem,
-  campaign: Campaign,
-  domain: SendingDomain | undefined,
-  canManage: boolean,
-  organization: Organization
-) => {
-  const returnQuery = `returnToCampaign=${encodeURIComponent(campaign.id)}`;
-
-  if (problem === "address") {
-    return canManage
-      ? { href: `/settings?${returnQuery}`, label: "Add postal address" }
-      : undefined;
-  }
-
-  if (problem === "domain") {
-    if (!canManage) {
-      return;
-    }
-
-    const name = domainOf(campaign.from.email);
-
-    return {
-      href: `/domains/new?domain=${encodeURIComponent(name)}&${returnQuery}`,
-      label: `Add ${name}`,
-    };
-  }
-
-  if (problem === "domain-held" && domain !== undefined) {
-    return {
-      href: `/domains/${domain.id}?${returnQuery}`,
-      label: "See its DNS records",
-    };
-  }
-
-  if (problem === "tracking-domain") {
-    if (!canManage) {
-      return;
-    }
-
-    return {
-      href: `/settings/tracking-domain?${returnQuery}`,
-      label:
-        organization.trackingDomain === null
-          ? "Set up tracking domain"
-          : "Verify tracking domain",
-    };
-  }
-};
-
 const canSendTest = (problem: Problem | undefined) =>
   problem === undefined ||
   problem === "nobody" ||
   problem === "address" ||
   problem === "tracking-domain";
-
-const BlockedActions = ({
-  editHref,
-  fix,
-}: {
-  editHref: string;
-  fix: { readonly href: string; readonly label: string } | undefined;
-}) =>
-  fix === undefined ? (
-    <EditLink href={editHref} variant="primary" />
-  ) : (
-    <>
-      <EditLink href={editHref} variant="secondary" />
-      <LinkButton href={fix.href} variant="primary">
-        {fix.label}
-      </LinkButton>
-    </>
-  );
 
 interface Loaded {
   readonly campaign: Campaign;
@@ -1424,7 +1387,6 @@ const CampaignHeaderActions = ({
   campaign,
   cancelCampaign,
   cancellingSchedule,
-  canManage,
   canWrite,
   duplicating,
   duplicateButton,
@@ -1436,6 +1398,7 @@ const CampaignHeaderActions = ({
   onOpenResume,
   onOpenSchedule,
   onOpenSend,
+  onOpenTest,
   onPause,
   onResume,
   organization,
@@ -1445,13 +1408,10 @@ const CampaignHeaderActions = ({
   resuming,
   scheduleButton,
   sendButton,
-  sendingDomain,
-  sendTestButton,
 }: {
   readonly campaign: Campaign;
   readonly cancelCampaign: React.ReactNode;
   readonly cancellingSchedule: boolean;
-  readonly canManage: boolean;
   readonly canWrite: boolean;
   readonly duplicating: boolean;
   readonly duplicateButton: React.RefObject<HTMLButtonElement | null>;
@@ -1463,6 +1423,7 @@ const CampaignHeaderActions = ({
   readonly onOpenResume: () => void;
   readonly onOpenSchedule: () => void;
   readonly onOpenSend: () => void;
+  readonly onOpenTest: (trigger: HTMLButtonElement | null) => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
   readonly organization: Organization;
@@ -1472,8 +1433,6 @@ const CampaignHeaderActions = ({
   readonly resuming: boolean;
   readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
   readonly sendButton: React.RefObject<HTMLButtonElement | null>;
-  readonly sendingDomain: SendingDomain | undefined;
-  readonly sendTestButton: React.ReactNode;
 }) => {
   if (campaign.status === "sending") {
     return (
@@ -1545,38 +1504,23 @@ const CampaignHeaderActions = ({
     );
   }
 
-  if (campaign.status === "draft" && problem !== undefined) {
-    return (
-      <>
-        {canSendTest(problem) ? sendTestButton : null}
-        <BlockedActions
-          editHref={editHref}
-          fix={fixElsewhere(
-            problem,
-            campaign,
-            sendingDomain,
-            canManage,
-            organization
-          )}
-        />
-        <MoreCampaignActions
-          busy={duplicating}
-          onDelete={
-            canWrite ? () => onOpenDelete(moreActionsButton.current) : undefined
-          }
-          onDuplicate={() => onDuplicate(moreActionsButton.current)}
-          triggerRef={moreActionsButton}
-        />
-      </>
-    );
-  }
-
   if (campaign.status === "draft") {
+    const blocked = problem !== undefined;
+
     return (
       <>
         <EditLink href={editHref} variant="secondary" />
-        {sendTestButton}
         <Button
+          disabled={blocked}
+          icon={CalendarIcon}
+          onClick={onOpenSchedule}
+          ref={scheduleButton}
+          variant="secondary"
+        >
+          Schedule
+        </Button>
+        <Button
+          disabled={blocked}
           icon={PaperPlaneTiltIcon}
           onClick={onOpenSend}
           ref={sendButton}
@@ -1587,14 +1531,19 @@ const CampaignHeaderActions = ({
         <MoreCampaignActions
           busy={duplicating}
           onDelete={
-            canWrite ? () => onOpenDelete(scheduleButton.current) : undefined
+            canWrite ? () => onOpenDelete(moreActionsButton.current) : undefined
           }
-          onDuplicate={() => onDuplicate(scheduleButton.current)}
-          triggerRef={scheduleButton}
+          onDuplicate={() => onDuplicate(moreActionsButton.current)}
+          triggerRef={moreActionsButton}
         >
-          <DropdownMenu.Item icon={CalendarIcon} onClick={onOpenSchedule}>
-            Schedule
-          </DropdownMenu.Item>
+          {canSendTest(problem) ? (
+            <DropdownMenu.Item
+              icon={PaperPlaneTiltIcon}
+              onClick={() => onOpenTest(moreActionsButton.current)}
+            >
+              Send test
+            </DropdownMenu.Item>
+          ) : null}
         </MoreCampaignActions>
       </>
     );
@@ -1617,24 +1566,55 @@ const canAutoOpenTest = (campaign: Campaign, problem: Problem | undefined) =>
   campaign.status === "draft" &&
   (problem === undefined || canSendTest(problem));
 
+const sendTestBlockedReason = (
+  campaign: Campaign,
+  problem: Problem | undefined
+) => {
+  if (campaign.status !== "draft") {
+    return "Only draft campaigns can send a test email.";
+  }
+
+  if (problem === "suspended") {
+    return "Sending for this organization is suspended, so test emails are disabled.";
+  }
+
+  if (problem === "connection") {
+    return "Choose a provider connection before sending a test email.";
+  }
+
+  if (problem === "domain") {
+    return `Add ${domainOf(campaign.from.email)} as a sending domain before sending a test email.`;
+  }
+
+  if (problem === "domain-held") {
+    return `${domainOf(campaign.from.email)} hasn’t passed its DKIM and DMARC checks yet, so a test email can’t be sent.`;
+  }
+
+  return "This campaign isn’t ready to send a test email right now.";
+};
+
 const useOpenTestOnMount = ({
   canOpen,
+  onBlocked,
   onOpen,
   onTestOpened,
   openTestOnMount,
 }: {
   readonly canOpen: boolean;
+  readonly onBlocked: () => void;
   readonly onOpen: () => void;
   readonly onTestOpened?: () => void;
   readonly openTestOnMount?: boolean;
 }) => {
   const handled = useRef(false);
   const canOpenRef = useRef(canOpen);
+  const onBlockedRef = useRef(onBlocked);
   const onOpenRef = useRef(onOpen);
   const onTestOpenedRef = useRef(onTestOpened);
 
   useLayoutEffect(() => {
     canOpenRef.current = canOpen;
+    onBlockedRef.current = onBlocked;
     onOpenRef.current = onOpen;
     onTestOpenedRef.current = onTestOpened;
   });
@@ -1646,6 +1626,7 @@ const useOpenTestOnMount = ({
 
     if (!canOpenRef.current) {
       handled.current = true;
+      onBlockedRef.current();
       onTestOpenedRef.current?.();
 
       return;
@@ -1661,6 +1642,82 @@ const useOpenTestOnMount = ({
   }, [openTestOnMount]);
 };
 
+const focusProblemRegion = (
+  problemRegion: React.RefObject<HTMLDivElement | null>,
+  statusLine: React.RefObject<HTMLSpanElement | null>
+) => {
+  if ((problemRegion.current?.childElementCount ?? 0) > 0) {
+    problemRegion.current?.focus();
+  } else {
+    statusLine.current?.focus();
+  }
+};
+
+const useProblemFocus = ({
+  problem,
+  problemRegion,
+  scheduleButton,
+  sendButton,
+  statusLine,
+}: {
+  readonly problem: Problem | undefined;
+  readonly problemRegion: React.RefObject<HTMLDivElement | null>;
+  readonly scheduleButton: React.RefObject<HTMLButtonElement | null>;
+  readonly sendButton: React.RefObject<HTMLButtonElement | null>;
+  readonly statusLine: React.RefObject<HTMLSpanElement | null>;
+}) => {
+  const shownProblem = useRef(problem);
+
+  // WARNING: a problem found by asking again disables Send now and Schedule; focus moves off them (or off body once the browser blurs a disabled button) to the checklist so keyboard focus isn't lost.
+  useEffect(() => {
+    if (shownProblem.current === problem) {
+      return;
+    }
+
+    shownProblem.current = problem;
+
+    const focusLost =
+      document.activeElement === document.body ||
+      document.activeElement === sendButton.current ||
+      document.activeElement === scheduleButton.current;
+
+    if (problem !== undefined && focusLost) {
+      focusProblemRegion(problemRegion, statusLine);
+    }
+  }, [problem, problemRegion, scheduleButton, sendButton, statusLine]);
+};
+
+const useStatusFocus = (
+  status: Campaign["status"],
+  statusLine: React.RefObject<HTMLSpanElement | null>
+) => {
+  const shownStatus = useRef(status);
+
+  // WARNING: when asking again moves the Campaign on (it finished, or someone else paused or cancelled it), the button that had focus goes with the old status; focus would drop to the page, so it moves to the status line, which says what changed.
+  useEffect(() => {
+    if (shownStatus.current === status) {
+      return;
+    }
+
+    shownStatus.current = status;
+
+    if (document.activeElement === document.body) {
+      statusLine.current?.focus();
+    }
+  }, [status, statusLine]);
+};
+
+const isInSampleCheck = (campaign: Campaign) =>
+  campaign.status === "sending" &&
+  campaign.sampleSize !== null &&
+  campaign.sampleEvaluatedAt === null;
+
+const isAutoPausedCampaign = (campaign: Campaign) =>
+  campaign.status === "paused" && isAutoPauseReason(campaign.pauseReason);
+
+const countedOf = (count: RecipientCount) =>
+  failedToCount(count) || count.isPlaceholderData ? undefined : count.data;
+
 const CampaignView = ({
   campaign,
   connections,
@@ -1673,6 +1730,7 @@ const CampaignView = ({
   openTestOnMount,
   organization,
   segments,
+  trackingDomainRequired,
 }: {
   campaign: Campaign;
   connections: readonly ProviderConnection[];
@@ -1685,6 +1743,7 @@ const CampaignView = ({
   openTestOnMount?: boolean;
   organization: Organization;
   segments: readonly Segment[];
+  trackingDomainRequired: boolean;
 }) => {
   const [refused, setRefused] = useState<Refused>();
 
@@ -1697,8 +1756,7 @@ const CampaignView = ({
   };
 
   // WARNING: a count that failed to refresh, or one kept from other Lists, is no count; going by it would block or confirm a send on a number that isn't current.
-  const counted =
-    failedToCount(count) || count.isPlaceholderData ? undefined : count.data;
+  const counted = countedOf(count);
 
   const refusal = stillRefused(refused, loaded);
 
@@ -1713,7 +1771,6 @@ const CampaignView = ({
   const sendButton = useRef<HTMLButtonElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
-  const testButton = useRef<HTMLButtonElement>(null);
   const moreActionsButton = useRef<HTMLButtonElement>(null);
   const duplicateButton = useRef<HTMLButtonElement>(null);
   const statusLine = useRef<HTMLSpanElement>(null);
@@ -1729,13 +1786,9 @@ const CampaignView = ({
   const feedbackCapable =
     connection !== undefined && isFeedbackCapableConnection(connection);
 
-  const inSampleCheck =
-    campaign.status === "sending" &&
-    campaign.sampleSize !== null &&
-    campaign.sampleEvaluatedAt === null;
+  const inSampleCheck = isInSampleCheck(campaign);
 
-  const isAutoPaused =
-    campaign.status === "paused" && isAutoPauseReason(campaign.pauseReason);
+  const isAutoPaused = isAutoPausedCampaign(campaign);
 
   const liveReport = useCampaignReport(
     organization.id,
@@ -1752,7 +1805,8 @@ const CampaignView = ({
     sendingDomain,
     organization,
     counted,
-    refusal
+    refusal,
+    trackingDomainRequired
   );
 
   const unsent = isUnsent(campaign);
@@ -1760,6 +1814,11 @@ const CampaignView = ({
   const canWrite = hasOrgRole(organization.role, "member");
   const editHref = `/campaigns/${campaign.id}/edit`;
   const toasts = useConfirmationToast();
+
+  const sendTestBlocked = useProblemToast(
+    `send-test-blocked-${campaign.id}`,
+    `${campaign.status}:${problem ?? "ok"}`
+  );
 
   const cancelling = useCancelSchedule(organization.id, campaign.id);
 
@@ -1835,39 +1894,15 @@ const CampaignView = ({
     });
   };
 
-  const shownStatus = useRef(campaign.status);
+  useStatusFocus(campaign.status, statusLine);
 
-  // WARNING: when asking again moves the Campaign on (it finished, or someone else paused or cancelled it), the button that had focus goes with the old status; focus would drop to the page, so it moves to the status line, which says what changed.
-  useEffect(() => {
-    if (shownStatus.current === campaign.status) {
-      return;
-    }
-
-    shownStatus.current = campaign.status;
-
-    if (document.activeElement === document.body) {
-      statusLine.current?.focus();
-    }
-  }, [campaign.status]);
-
-  const shownProblem = useRef(problem);
-
-  // WARNING: a problem found by asking again, such as its domain failing a check run elsewhere, puts what fixes it where Send now and Schedule were; focus would drop to the page with them, so it moves to the problem.
-  useEffect(() => {
-    if (shownProblem.current === problem) {
-      return;
-    }
-
-    shownProblem.current = problem;
-
-    if (problem !== undefined && document.activeElement === document.body) {
-      if ((problemRegion.current?.childElementCount ?? 0) > 0) {
-        problemRegion.current?.focus();
-      } else {
-        statusLine.current?.focus();
-      }
-    }
-  }, [problem, shownProblem]);
+  useProblemFocus({
+    problem,
+    problemRegion,
+    scheduleButton,
+    sendButton,
+    statusLine,
+  });
 
   // WARNING: problemRegion uses empty:hidden (display: none when empty); if a refusal refetch clears its banner before a dialog finishes closing, move returnFocus to statusLine so focus never drops to document.body.
   useLayoutEffect(() => {
@@ -1961,33 +1996,25 @@ const CampaignView = ({
 
   useOpenTestOnMount({
     canOpen: canAutoOpenTest(campaign, problem),
+    onBlocked: () => {
+      sendTestBlocked.show({
+        description: sendTestBlockedReason(campaign, problem),
+        title: "Can’t send a test email",
+      });
+    },
     onOpen: () => {
-      returnFocus.current = testButton.current;
+      returnFocus.current = moreActionsButton.current;
       testing.setOpen(true);
     },
     onTestOpened,
     openTestOnMount,
   });
 
-  const sendTestButton = (
-    <Button
-      onClick={() => {
-        returnFocus.current = testButton.current;
-        testing.setOpen(true);
-      }}
-      ref={testButton}
-      variant="secondary"
-    >
-      Send test
-    </Button>
-  );
-
   const actions = (
     <CampaignHeaderActions
       campaign={campaign}
       cancelCampaign={cancelCampaign}
       cancellingSchedule={cancelling.isPending}
-      canManage={canManage}
       canWrite={canWrite}
       duplicateButton={duplicateButton}
       duplicating={duplicating.isPending}
@@ -2008,6 +2035,10 @@ const CampaignView = ({
         returnFocus.current = sendButton.current;
         sending.setOpen(true);
       }}
+      onOpenTest={(trigger) => {
+        returnFocus.current = trigger;
+        testing.setOpen(true);
+      }}
       onPause={pause}
       onResume={resume}
       organization={organization}
@@ -2017,8 +2048,6 @@ const CampaignView = ({
       resuming={resuming.isPending}
       scheduleButton={scheduleButton}
       sendButton={sendButton}
-      sendingDomain={sendingDomain}
-      sendTestButton={sendTestButton}
     />
   );
 
@@ -2067,12 +2096,18 @@ const CampaignView = ({
         >
           <PageBanner
             campaign={campaign}
+            connection={connection}
+            connectionsCount={connections.length}
+            count={count}
             counted={counted}
             domain={sendingDomain}
+            editHref={editHref}
             lists={lists}
             organization={organization}
             problem={problem}
+            refusal={refusal}
             segments={segments}
+            trackingDomainRequired={trackingDomainRequired}
           />
         </div>
         <div className={sectionsClass(unsent)}>
@@ -2090,6 +2125,21 @@ const CampaignView = ({
           >
             <Facts
               rows={senderFacts(campaign, connection, sendingDomain, canManage)}
+            />
+          </SettingsSection>
+          <SettingsSection
+            about="Deliverability safeguards and tracking settings for this campaign."
+            title="Delivery & tracking"
+          >
+            <Facts
+              rows={deliveryAndTrackingFacts(
+                campaign,
+                connection,
+                organization,
+                counted,
+                canManage,
+                trackingDomainRequired
+              )}
             />
           </SettingsSection>
           <SettingsSection about={aboutTheEmail(campaign)} title="Email">
@@ -2329,6 +2379,22 @@ const CampaignLoadError = ({
   </PageFrame>
 );
 
+const isTrackedUnsent = (campaign: Campaign | null | undefined) =>
+  campaign !== undefined &&
+  campaign !== null &&
+  isUnsent(campaign) &&
+  (campaign.trackOpens || campaign.trackClicks);
+
+const retryFailedQueries = (
+  queries: readonly Pick<UseQueryResult, "isError" | "refetch">[]
+) => {
+  for (const query of queries) {
+    if (query.isError) {
+      query.refetch();
+    }
+  }
+};
+
 /**
  * One Campaign, read-only, in the same sections as its form: who it goes to,
  * who it's from and through which connection, and the email as it's sent.
@@ -2354,6 +2420,7 @@ export const CampaignPage = ({
   const domains = useSendingDomains(organization.id);
   const lists = useLists(organization.id);
   const segments = useSegments(organization.id);
+  const instanceStatus = useInstanceStatus();
   const account = useAccount();
   const queryClient = useQueryClient();
 
@@ -2423,8 +2490,12 @@ export const CampaignPage = ({
     toasts,
   ]);
 
-  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count too; drawn later, its "No one to send to yet" and Send now would change after the page appeared.
-  const queries = [campaign, connections, domains, lists, segments];
+  const trackedUnsent = isTrackedUnsent(campaign.data);
+
+  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count (and instance hosted mode when tracking is enabled); drawn later, readiness and Send now / Schedule would flip after the page appeared.
+  const queries = trackedUnsent
+    ? [campaign, connections, domains, lists, segments, instanceStatus]
+    : [campaign, connections, domains, lists, segments];
 
   const waiting =
     queries.some((query) => loadingFirstTime(query)) ||
@@ -2464,17 +2535,12 @@ export const CampaignPage = ({
     connections.data === undefined ||
     domains.data === undefined ||
     lists.data === undefined ||
-    segments.data === undefined
+    segments.data === undefined ||
+    (trackedUnsent && instanceStatus.data === undefined)
   ) {
     return (
       <CampaignLoadError
-        onRetry={() => {
-          for (const query of queries) {
-            if (query.isError) {
-              query.refetch();
-            }
-          }
-        }}
+        onRetry={() => retryFailedQueries(queries)}
         retrying={queries.some((query) => query.isFetching)}
       />
     );
@@ -2508,6 +2574,7 @@ export const CampaignPage = ({
       openTestOnMount={openTestOnMount}
       organization={organization}
       segments={segments.data}
+      trackingDomainRequired={instanceStatus.data?.hosted === true}
     />
   );
 };

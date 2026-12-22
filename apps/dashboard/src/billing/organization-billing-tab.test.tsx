@@ -14,7 +14,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { DateTime } from "effect";
 import { Deferred, Effect, Exit, Schema } from "effect";
 import { http, HttpResponse } from "msw";
@@ -190,14 +190,21 @@ const TEST_ACCOUNT = {
 } as const;
 
 const renderSettingsBilling = ({
+  checkoutConfirming = false,
   hosted = true,
+  onCheckoutConfirmed,
   organization = OWNER_ORG,
+  queryClient = createTestQueryClient(),
   retry = false,
 }: {
+  readonly checkoutConfirming?: boolean;
   readonly hosted?: boolean;
+  readonly onCheckoutConfirmed?: () => void;
   readonly organization?: Organization;
+  readonly queryClient?: ReturnType<typeof createTestQueryClient>;
   readonly retry?: boolean;
 } = {}) => {
+  const client = retry ? createTestQueryClient({ retry: true }) : queryClient;
   const root = createRootRoute({ component: Outlet });
 
   const router = createRouter({
@@ -207,7 +214,9 @@ const renderSettingsBilling = ({
         component: () => (
           <OrganizationSettingsPage
             activeTab="billing"
+            checkoutConfirming={checkoutConfirming}
             hosted={hosted}
+            onCheckoutConfirmed={onCheckoutConfirmed}
             organization={organization}
           />
         ),
@@ -233,7 +242,7 @@ const renderSettingsBilling = ({
   });
 
   render(
-    <QueryClientProvider client={createTestQueryClient({ retry })}>
+    <QueryClientProvider client={client}>
       <LinkProvider component={RouterLink}>
         <Toasty>
           <AccountContext value={TEST_ACCOUNT}>
@@ -2238,5 +2247,196 @@ describe("Organization Billing tab", () => {
     );
 
     expect(warning.closest('[aria-live="polite"]')).not.toBeNull();
+  });
+});
+
+describe("checkout confirmation polling", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the confirming banner with Creem copy when checkoutConfirming is active", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            plan: "pro",
+            status: "trialing",
+            trialEndsAt: "2026-12-29T00:00:00.000Z",
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ checkoutConfirming: true });
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText("Confirming your checkout with Creem…")
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        "This usually takes a few seconds. Your updated plan will appear automatically."
+      )
+    ).toBeDefined();
+    expect(
+      screen.getByRole("status").querySelector(".mq-loader-patch")
+    ).not.toBeNull();
+  });
+
+  it("polls every 2s, settles when billing updates, invalidates sibling org caches, and shows toast", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let requests = 0;
+
+    const queryClient = createTestQueryClient();
+
+    const siblingKey = [
+      "organizations",
+      "org_sibling_test",
+      "billing",
+    ] as const;
+
+    queryClient.setQueryData(siblingKey, billingPayload({ plan: "pro" }));
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const confirmed = makeSignal<undefined>();
+    let confirmedCount = 0;
+
+    const onCheckoutConfirmed = () => {
+      confirmedCount += 1;
+      confirmed.resolve(undefined);
+    };
+
+    server.use(
+      http.get(BILLING_URL, () => {
+        requests += 1;
+
+        if (requests === 1) {
+          return HttpResponse.json(
+            billingPayload({
+              plan: "pro",
+              status: "trialing",
+              trialEndsAt: "2026-12-29T00:00:00.000Z",
+            })
+          );
+        }
+
+        return HttpResponse.json(
+          billingPayload({
+            plan: "scale",
+            status: "active",
+            updatedAt: "2026-12-22T05:35:00.000Z",
+          })
+        );
+      })
+    );
+
+    renderSettingsBilling({
+      checkoutConfirming: true,
+      onCheckoutConfirmed,
+      queryClient,
+    });
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    await confirmed.promise;
+    expect(confirmedCount).toBe(1);
+    expect(requests).toBe(2);
+    expect(invalidateSpy).toHaveBeenCalledOnce();
+    await expect(screen.findByText("Plan updated")).resolves.toBeDefined();
+  });
+
+  it("stops polling after 60s and shows a manual Refresh billing action", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let requests = 0;
+    const onCheckoutConfirmed = vi.fn<() => void>();
+
+    server.use(
+      http.get(BILLING_URL, () => {
+        requests += 1;
+
+        return HttpResponse.json(
+          billingPayload({
+            plan: "pro",
+            status: "trialing",
+            trialEndsAt: "2026-12-29T00:00:00.000Z",
+          })
+        );
+      })
+    );
+
+    renderSettingsBilling({
+      checkoutConfirming: true,
+      onCheckoutConfirmed,
+    });
+
+    await expect(
+      screen.findByText("Confirming your checkout with Creem…")
+    ).resolves.toBeDefined();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    const requestsAtTimeout = requests;
+
+    await expect(
+      screen.findByText("Still confirming your checkout")
+    ).resolves.toBeDefined();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(requests).toBe(requestsAtTimeout);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh billing" }));
+
+    await vi.waitFor(() => {
+      expect(requests).toBe(requestsAtTimeout + 1);
+    });
+    expect(onCheckoutConfirmed).not.toHaveBeenCalled();
+  });
+
+  it("settles immediately when the first billing response after redirect is already active", async () => {
+    let requests = 0;
+    const confirmed = makeSignal<undefined>();
+    let confirmedCount = 0;
+
+    const onCheckoutConfirmed = () => {
+      confirmedCount += 1;
+      confirmed.resolve(undefined);
+    };
+
+    server.use(
+      http.get(BILLING_URL, () => {
+        requests += 1;
+
+        return HttpResponse.json(
+          billingPayload({
+            hasProviderSubscription: true,
+            plan: "pro",
+            status: "active",
+          })
+        );
+      })
+    );
+
+    renderSettingsBilling({
+      checkoutConfirming: true,
+      onCheckoutConfirmed,
+    });
+
+    await confirmed.promise;
+    expect(confirmedCount).toBe(1);
+    expect(requests).toBe(1);
+    await expect(screen.findByText("Plan updated")).resolves.toBeDefined();
   });
 });

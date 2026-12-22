@@ -400,10 +400,12 @@ const SeamInsertion = ({
 
 const StepCountsFooter = ({
   counts,
+  countsVersionNumber,
   isPaused,
   stepKind,
 }: {
   readonly counts: AutomationStepCount | undefined;
+  readonly countsVersionNumber: number | undefined;
   readonly isPaused: boolean;
   readonly stepKind: StepKind;
 }) => {
@@ -414,6 +416,9 @@ const StepCountsFooter = ({
   return (
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
       <span>
+        {countsVersionNumber === undefined ? null : (
+          <span className="font-mono">v{countsVersionNumber}: </span>
+        )}
         <strong className="font-medium text-kumo-strong">
           {formatCount(counts.entered)}
         </strong>{" "}
@@ -451,6 +456,7 @@ interface ChainContext {
   readonly activeSlotKey: string | null;
   readonly atStepLimit: boolean;
   readonly countsByStepId: ReadonlyMap<StepId, AutomationStepCount>;
+  readonly countsVersionNumber: number | undefined;
   readonly definition: AutomationDefinition;
   readonly errorsByStepId: ReadonlyMap<StepId, readonly string[]>;
   readonly handlePickerClose: () => void;
@@ -704,6 +710,7 @@ const StepNodeCard = ({
       ) : (
         <StepCountsFooter
           counts={counts}
+          countsVersionNumber={context.countsVersionNumber}
           isPaused={context.isPaused}
           stepKind={step.kind}
         />
@@ -879,6 +886,7 @@ const EmptyFlowSlot = ({
  * live per-step counts.
  */
 export const FlowchartCanvas = ({
+  countsVersionNumber,
   definition,
   issues,
   lookup,
@@ -891,6 +899,7 @@ export const FlowchartCanvas = ({
   status,
   stepCounts,
 }: {
+  readonly countsVersionNumber?: number;
   readonly definition: AutomationDefinition;
   readonly issues: readonly DraftValidationIssue[];
   readonly lookup: AutomationLookup;
@@ -1053,6 +1062,7 @@ export const FlowchartCanvas = ({
     activeSlotKey: openPicker === null ? null : slotKeyOf(openPicker.slot),
     atStepLimit,
     countsByStepId,
+    countsVersionNumber,
     definition,
     errorsByStepId,
     handlePickerClose,

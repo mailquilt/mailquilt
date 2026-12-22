@@ -58,10 +58,7 @@ const renderPage = () =>
 const statusLine = () => document.querySelector("header p")?.textContent ?? "";
 
 const openSchedule = async () => {
-  fireEvent.click(
-    await screen.findByRole("button", { name: "More campaign actions" })
-  );
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Schedule" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Schedule" }));
 
   return screen.findByRole("dialog", { name: "Schedule this campaign" });
 };
@@ -278,12 +275,9 @@ describe("scheduling a campaign", () => {
         "It was set for 9:00 on Monday, Nov 30 in New York. It’s a draft again, and nothing was sent."
       )
     ).toBeDefined();
-    fireEvent.click(
-      screen.getByRole("button", { name: "More campaign actions" })
-    );
     await expect(
-      screen.findByRole("menuitem", { name: "Schedule" })
-    ).resolves.toBeDefined();
+      screen.findByRole("button", { name: "Schedule" })
+    ).resolves.toHaveProperty("disabled", false);
   });
 
   it("moves a schedule, starting from the time it has", async () => {
@@ -575,11 +569,15 @@ describe("scheduling a campaign", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
 
-    await expect(
-      screen.findByText(
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect(
+      within(checklist).getByText(
         /Everyone subscribed to Roast of the month is or was on a list/u
       )
-    ).resolves.toBeDefined();
+    ).toBeDefined();
     expect(screen.queryByText(/would get it now/u)).toBeNull();
   });
 
@@ -603,8 +601,15 @@ describe("scheduling a campaign", () => {
         "Its provider connection was deleted before then, so it went back to being a draft. Edit it to choose another connection, then schedule it again or send it now."
       )
     ).toBeDefined();
-    expect(screen.queryByText(/Choose a provider connection/u)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "Before you send" })).getByText(
+        "Choose a provider connection before sending"
+      )
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+      "disabled",
+      true
+    );
   });
 
   it("checks its domain's state again when a scheduled campaign comes back as a draft its domain stopped", async () => {
@@ -677,12 +682,9 @@ describe("scheduling a campaign", () => {
       )
     ).resolves.toBeDefined();
     expect(screen.getByRole("button", { name: "Send now" })).toBeDefined();
-    fireEvent.click(
-      screen.getByRole("button", { name: "More campaign actions" })
-    );
     await expect(
-      screen.findByRole("menuitem", { name: "Schedule" })
-    ).resolves.toBeDefined();
+      screen.findByRole("button", { name: "Schedule" })
+    ).resolves.toHaveProperty("disabled", false);
   });
 
   it("surfaces OrganizationSuspended when scheduling is refused for a suspended Organization", async () => {
@@ -703,7 +705,10 @@ describe("scheduling a campaign", () => {
     await expect(
       screen.findByText("Sending for this organization is suspended")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("button", { name: "Schedule" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Schedule" })).toHaveProperty(
+      "disabled",
+      true
+    );
   });
 
   it("explains PlanVolumeLimitReached inside ScheduleCampaignDialog with a link to Billing", async () => {

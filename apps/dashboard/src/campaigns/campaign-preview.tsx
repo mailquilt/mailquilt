@@ -9,6 +9,7 @@ import {
 import type { CampaignId, Contact, Organization, Sender } from "@repo/domain";
 import { useMemo, useState } from "react";
 
+import { estimatePlainText } from "../templates/plain-text.ts";
 import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useCampaignPreview } from "./campaigns-api.ts";
 import { ContactPickerSelect, ContactPickerStatus } from "./contact-picker.tsx";
@@ -28,6 +29,8 @@ const ADDRESS_SLOT_PARAGRAPH = `<p style="margin:6px 0 32px;${FOOTER_STYLE}"><sp
 export type PreviewViewport = "desktop" | "mobile";
 
 export type PreviewTheme = "dark" | "light";
+
+export type PreviewFormat = "html" | "text";
 
 const replaceLast = (text: string, search: string, replacement: string) => {
   const at = text.lastIndexOf(search);
@@ -119,12 +122,16 @@ const segmentClass = (active: boolean) =>
     : `${SEGMENT_BASE} text-kumo-subtle hover:text-kumo-strong`;
 
 export const PreviewToolbar = ({
+  format,
+  onFormat,
   onTheme,
   onViewport,
   picker,
   theme,
   viewport,
 }: {
+  format?: PreviewFormat;
+  onFormat?: (format: PreviewFormat) => void;
   onTheme: (theme: PreviewTheme) => void;
   onViewport: (viewport: PreviewViewport) => void;
   picker: ReturnType<typeof useContactPicker>;
@@ -134,6 +141,8 @@ export const PreviewToolbar = ({
   const fieldHint = firstFieldHint(picker.selectedContact);
   const dark = theme === "dark";
   const mobile = viewport === "mobile";
+  const showFormatToggle = format !== undefined && onFormat !== undefined;
+  const isText = format === "text";
 
   return (
     <div
@@ -160,25 +169,49 @@ export const PreviewToolbar = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
-          <legend className="sr-only">Preview width</legend>
-          <button
-            aria-pressed={!mobile}
-            className={segmentClass(!mobile)}
-            onClick={() => onViewport("desktop")}
-            type="button"
-          >
-            Desktop
-          </button>
-          <button
-            aria-pressed={mobile}
-            className={segmentClass(mobile)}
-            onClick={() => onViewport("mobile")}
-            type="button"
-          >
-            Mobile
-          </button>
-        </fieldset>
+        {showFormatToggle ? (
+          <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+            <legend className="sr-only">Preview format</legend>
+            <button
+              aria-pressed={!isText}
+              className={segmentClass(!isText)}
+              onClick={() => onFormat("html")}
+              type="button"
+            >
+              HTML
+            </button>
+            <button
+              aria-pressed={isText}
+              className={segmentClass(isText)}
+              onClick={() => onFormat("text")}
+              type="button"
+            >
+              Plain text
+            </button>
+          </fieldset>
+        ) : null}
+
+        {isText ? null : (
+          <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+            <legend className="sr-only">Preview width</legend>
+            <button
+              aria-pressed={!mobile}
+              className={segmentClass(!mobile)}
+              onClick={() => onViewport("desktop")}
+              type="button"
+            >
+              Desktop
+            </button>
+            <button
+              aria-pressed={mobile}
+              className={segmentClass(mobile)}
+              onClick={() => onViewport("mobile")}
+              type="button"
+            >
+              Mobile
+            </button>
+          </fieldset>
+        )}
 
         <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
           <legend className="sr-only">Preview theme</legend>
@@ -204,7 +237,7 @@ export const PreviewToolbar = ({
   );
 };
 
-const InboxHeader = ({
+export const InboxHeader = ({
   from,
   subject,
 }: {
@@ -262,6 +295,7 @@ export const CampaignPreviewFrame = ({
   subject: string;
   useServerPreview?: boolean;
 }) => {
+  const [format, setFormat] = useState<PreviewFormat>("html");
   const [viewport, setViewport] = useState<PreviewViewport>("desktop");
   const [theme, setTheme] = useState<PreviewTheme>("light");
 
@@ -320,11 +354,30 @@ export const CampaignPreviewFrame = ({
     ? withMissingAddressSlot(serverPreview.data.html, organization)
     : clientHtml;
 
-  const mobile = viewport === "mobile";
+  const renderedText = hasCurrentServerPreview ? serverPreview.data.text : null;
+
+  const plainText = useMemo(() => {
+    if (format !== "text") {
+      return "";
+    }
+
+    if (renderedText !== null) {
+      return organization.postalAddress === null &&
+        !renderedText.includes(ADDRESS_SLOT)
+        ? `${renderedText}\n\n${ADDRESS_SLOT}`
+        : renderedText;
+    }
+
+    return estimatePlainText(renderedHtml);
+  }, [format, organization.postalAddress, renderedHtml, renderedText]);
+
+  const mobile = format === "html" && viewport === "mobile";
 
   return (
     <div className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
       <PreviewToolbar
+        format={format}
+        onFormat={setFormat}
         onTheme={setTheme}
         onViewport={setViewport}
         picker={picker}
@@ -337,16 +390,24 @@ export const CampaignPreviewFrame = ({
           className="mq-preview-card"
           data-preview-flush={mobile ? undefined : "true"}
           data-preview-theme={theme}
-          data-preview-viewport={viewport}
+          data-preview-viewport={format === "text" ? "desktop" : viewport}
         >
           <InboxHeader from={from} subject={renderedSubject} />
-          <EmailPreview
-            bare
-            className={className}
-            dark={theme === "dark"}
-            fit={fit}
-            html={renderedHtml}
-          />
+          {format === "html" ? (
+            <EmailPreview
+              bare
+              className={className}
+              dark={theme === "dark"}
+              fit={fit}
+              html={renderedHtml}
+            />
+          ) : (
+            <pre
+              className={`overflow-auto p-5 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit ${className}`}
+            >
+              {plainText === "" ? "No plain-text content." : plainText}
+            </pre>
+          )}
         </div>
       </div>
     </div>

@@ -2126,4 +2126,223 @@ describe("automation flowchart builder", () => {
       expect(document.activeElement).toBe(moveDown);
     });
   });
+
+  it("toggles between Draft and read-only Live versions and labels live step counts while editing a draft", async () => {
+    const automationWithDraftChanges: MockAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.id === "send_1"
+            ? { ...step, subject: "Updated draft welcome subject" }
+            : step
+        ),
+        trigger: DRAFT_AUTOMATION.draftDefinition.trigger,
+      },
+      status: "active",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(automationWithDraftChanges)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+        () =>
+          HttpResponse.json([
+            {
+              automationId: AUT_ID,
+              entered: 1248,
+              exited: 8,
+              sent: 1240,
+              stepId: "send_1",
+              versionId: "auv_01h455vb4pex5vsknk084sn02q",
+              waiting: 0,
+            },
+          ])
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const draftSendCard = await screen.findByRole("button", {
+      name: /^Send email.*Updated draft welcome subject/u,
+    });
+
+    await waitFor(() => {
+      expect(within(draftSendCard).getByText("v2:")).toBeTruthy();
+      expect(within(draftSendCard).getByText("1,248")).toBeTruthy();
+    });
+
+    fireEvent.click(draftSendCard);
+    await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Live (v2)" }));
+
+    const liveSendCard = await screen.findByRole("button", {
+      name: /^Send email.*Welcome to Fernhill Coffee/u,
+    });
+
+    expect({
+      addButtons: screen.queryAllByRole("button", { name: /^Add step/u })
+        .length,
+      backToDraftVisible:
+        screen.queryByRole("button", { name: "Back to draft" }) !== null,
+      discardVisible:
+        screen.queryByRole("button", { name: "Discard draft" }) !== null,
+      inspectorOpen: screen.queryByRole("complementary") !== null,
+      liveBannerVisible:
+        screen.queryByText(
+          "Viewing live version v2 (read-only). New contacts follow these steps."
+        ) !== null,
+      readonlySeams: document.querySelectorAll(
+        '.mq-seam-line[data-readonly="true"]'
+      ).length,
+    }).toStrictEqual({
+      addButtons: 0,
+      backToDraftVisible: true,
+      discardVisible: false,
+      inspectorOpen: false,
+      liveBannerVisible: true,
+      readonlySeams: 5,
+    });
+
+    fireEvent.click(liveSendCard);
+
+    const liveInspector = await screen.findByRole("complementary", {
+      name: "Send email step inspector",
+    });
+
+    expect({
+      deleteVisible:
+        within(liveInspector).queryByRole("button", { name: "Delete step" }) !==
+        null,
+      moveDownVisible:
+        within(liveInspector).queryByRole("button", {
+          name: "Move step down",
+        }) !== null,
+      moveUpVisible:
+        within(liveInspector).queryByRole("button", {
+          name: "Move step up",
+        }) !== null,
+    }).toStrictEqual({
+      deleteVisible: false,
+      moveDownVisible: false,
+      moveUpVisible: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to draft" }));
+
+    const backToDraftSendCard = await screen.findByRole("button", {
+      name: /^Send email.*Updated draft welcome subject/u,
+    });
+
+    const draftTab = screen.getByRole("tab", { name: "Draft (v3)" });
+
+    expect({
+      addButtonsPresent:
+        screen.queryAllByRole("button", { name: /^Add step/u }).length > 0,
+      cardPresent: backToDraftSendCard !== null,
+      discardVisible:
+        screen.queryByRole("button", { name: "Discard draft" }) !== null,
+      draftTabFocused: document.activeElement === draftTab,
+      inspectorClosed: screen.queryByRole("complementary") === null,
+    }).toStrictEqual({
+      addButtonsPresent: true,
+      cardPresent: true,
+      discardVisible: true,
+      draftTabFocused: true,
+      inspectorClosed: true,
+    });
+  });
+
+  it("resets back to editable Draft view automatically after publishing from Live preview", async () => {
+    let current: MockAutomation = {
+      ...ACTIVE_AUTOMATION,
+      draftDefinition: {
+        ...ACTIVE_AUTOMATION.draftDefinition,
+        steps: ACTIVE_AUTOMATION.draftDefinition.steps.map((step) =>
+          step.id === "send_1"
+            ? { ...step, subject: "Updated draft welcome subject" }
+            : step
+        ),
+        trigger: DRAFT_AUTOMATION.draftDefinition.trigger,
+      },
+      status: "active",
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(current)
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/publish`,
+        () => {
+          current = {
+            ...current,
+            publishedVersion: {
+              automationId: AUT_ID,
+              createdAt: "2026-11-15T10:00:00.000Z",
+              ...current.draftDefinition,
+              id: "auv_01h455vb4pex5vsknk084sn02z",
+              versionNumber: 3,
+            },
+            publishedVersionId: "auv_01h455vb4pex5vsknk084sn02z",
+            status: "active",
+          };
+
+          return HttpResponse.json(current);
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("tab", { name: "Live (v2)" }));
+
+    await screen.findByText(
+      "Viewing live version v2 (read-only). New contacts follow these steps."
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish v3" }));
+
+    await screen.findByRole("button", {
+      name: /^Send email.*Updated draft welcome subject/u,
+    });
+
+    expect({
+      addButtonsPresent:
+        screen.queryAllByRole("button", { name: /^Add step/u }).length > 0,
+      liveBannerHidden:
+        screen.queryByText(
+          "Viewing live version v2 (read-only). New contacts follow these steps."
+        ) === null,
+      versionTabsHidden:
+        screen.queryByRole("tablist", { name: "Automation version" }) === null,
+    }).toStrictEqual({
+      addButtonsPresent: true,
+      liveBannerHidden: true,
+      versionTabsHidden: true,
+    });
+  });
 });

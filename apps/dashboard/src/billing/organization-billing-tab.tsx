@@ -3,9 +3,13 @@ import type {
   BillingAccount,
   BillingInterval,
   Organization,
+  OrganizationBilling,
   OrganizationBillingUsage,
+  OrganizationId,
   Plan,
 } from "@repo/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -25,6 +29,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { AgencyUsageBreakdownSection } from "./agency-usage-breakdown.tsx";
 import {
+  invalidateSiblingBillingQueries,
   useCreateBillingCheckout,
   useCreateBillingPortal,
   useOrganizationBilling,
@@ -1635,36 +1640,253 @@ const ActiveOrPastDueBillingView = ({
   );
 };
 
+const CHECKOUT_POLL_INTERVAL_MS = 2000;
+const CHECKOUT_POLL_TIMEOUT_MS = 60_000;
+
+const billingSnapshotKey = (billing: OrganizationBilling) => {
+  const account = billing.billingAccount;
+
+  if (account === null) {
+    return "none";
+  }
+
+  return [
+    account.status,
+    account.plan,
+    account.billingInterval,
+    String(account.extraOrganizations),
+    String(account.extraVolumeBlocks),
+    DateTime.formatIso(account.updatedAt),
+  ].join("|");
+};
+
+const hasActiveProviderSubscription = (billing: OrganizationBilling) =>
+  billing.billingAccount?.status === "active" &&
+  billing.billingAccount.hasProviderSubscription;
+
+const hasCheckoutSettled = (
+  initialSnapshot: string | null,
+  latest: OrganizationBilling
+) => {
+  if (hasActiveProviderSubscription(latest)) {
+    return true;
+  }
+
+  if (initialSnapshot === null) {
+    return false;
+  }
+
+  return billingSnapshotKey(latest) !== initialSnapshot;
+};
+
+const CheckoutConfirmingBanner = ({
+  onRefresh,
+  refreshing,
+  timedOut,
+}: {
+  readonly onRefresh: () => void;
+  readonly refreshing: boolean;
+  readonly timedOut: boolean;
+}) => {
+  if (timedOut) {
+    return (
+      <output className="block">
+        <Banner
+          action={
+            <BusyButton
+              busy={refreshing}
+              busyLabel="Refreshing…"
+              onClick={onRefresh}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Refresh billing
+            </BusyButton>
+          }
+          description="Creem hasn’t confirmed your checkout yet. You can refresh billing manually in a moment."
+          icon={<WarningIcon />}
+          title="Still confirming your checkout"
+          variant="alert"
+        />
+      </output>
+    );
+  }
+
+  return (
+    <output className="block">
+      <Banner
+        description="This usually takes a few seconds. Your updated plan will appear automatically."
+        icon={<PatchLoader />}
+        title="Confirming your checkout with Creem…"
+        variant="default"
+      />
+    </output>
+  );
+};
+
+const useCheckoutConfirmation = ({
+  checkoutConfirming,
+  onCheckoutConfirmed,
+  organizationId,
+}: {
+  readonly checkoutConfirming: boolean;
+  readonly onCheckoutConfirmed?: () => void;
+  readonly organizationId: OrganizationId;
+}) => {
+  const queryClient = useQueryClient();
+  const toasts = useConfirmationToast();
+  const settledRef = useRef(false);
+
+  const [checkoutBaseline, setCheckoutBaseline] = useState<{
+    readonly orgId: OrganizationId;
+    readonly snapshot: string;
+  } | null>(null);
+
+  const [checkoutTimedOut, setCheckoutTimedOut] = useState(false);
+
+  const activeBaseline =
+    checkoutBaseline?.orgId === organizationId
+      ? checkoutBaseline.snapshot
+      : null;
+
+  const billingQuery = useOrganizationBilling(organizationId, {
+    refetchInterval:
+      checkoutConfirming && !checkoutTimedOut
+        ? (query) => {
+            const latest = query.state.data;
+
+            if (
+              latest !== undefined &&
+              hasCheckoutSettled(activeBaseline, latest)
+            ) {
+              return false;
+            }
+
+            return CHECKOUT_POLL_INTERVAL_MS;
+          }
+        : false,
+  });
+
+  if (
+    checkoutConfirming &&
+    activeBaseline === null &&
+    billingQuery.data !== undefined
+  ) {
+    setCheckoutBaseline({
+      orgId: organizationId,
+      snapshot: billingSnapshotKey(billingQuery.data),
+    });
+  } else if (
+    !checkoutConfirming &&
+    (checkoutBaseline !== null || checkoutTimedOut)
+  ) {
+    setCheckoutBaseline(null);
+    setCheckoutTimedOut(false);
+  }
+
+  const checkoutSettled =
+    checkoutConfirming &&
+    billingQuery.data !== undefined &&
+    hasCheckoutSettled(activeBaseline, billingQuery.data);
+
+  useEffect(() => {
+    if (!checkoutConfirming || checkoutTimedOut || checkoutSettled) {
+      return;
+    }
+
+    const timer = globalThis.setTimeout(() => {
+      setCheckoutTimedOut(true);
+    }, CHECKOUT_POLL_TIMEOUT_MS);
+
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [checkoutConfirming, checkoutSettled, checkoutTimedOut]);
+
+  useEffect(() => {
+    if (!checkoutSettled || settledRef.current) {
+      return;
+    }
+
+    settledRef.current = true;
+    void invalidateSiblingBillingQueries(queryClient, organizationId);
+    toasts.add({
+      description: "Your billing changes are now active.",
+      title: "Plan updated",
+    });
+    onCheckoutConfirmed?.();
+  }, [
+    checkoutSettled,
+    onCheckoutConfirmed,
+    organizationId,
+    queryClient,
+    toasts,
+  ]);
+
+  useEffect(() => {
+    if (!checkoutConfirming) {
+      settledRef.current = false;
+    }
+  }, [checkoutConfirming]);
+
+  return { billingQuery, checkoutTimedOut };
+};
+
 /**
  * Organization Settings → Billing tab (Direction 1 pure `SettingsSection` flow).
  * Hosted-only (ADR 0028); renders trial, comped beta, active, past-due, and
  * read-only states cleanly for owners and read-only for members/admins.
  */
 export const OrganizationBillingTab = ({
+  checkoutConfirming = false,
+  onCheckoutConfirmed,
   organization,
 }: {
+  readonly checkoutConfirming?: boolean;
+  readonly onCheckoutConfirmed?: () => void;
   readonly organization: Organization;
 }) => {
-  const billingQuery = useOrganizationBilling(organization.id);
+  const { billingQuery, checkoutTimedOut } = useCheckoutConfirmation({
+    checkoutConfirming,
+    onCheckoutConfirmed,
+    organizationId: organization.id,
+  });
+
   const portal = useCreateBillingPortal(organization.id);
   const [portalUrlError, setPortalUrlError] = useState<string | null>(null);
   const isOwner = organization.role === "owner";
 
+  const confirmingBanner = checkoutConfirming ? (
+    <div className="mb-6">
+      <CheckoutConfirmingBanner
+        onRefresh={() => {
+          void billingQuery.refetch();
+        }}
+        refreshing={billingQuery.isFetching}
+        timedOut={checkoutTimedOut}
+      />
+    </div>
+  ) : null;
+
   if (loadingFirstTime(billingQuery)) {
-    return <BillingTabLoading />;
+    return confirmingBanner ?? <BillingTabLoading />;
   }
 
   if (failedWithoutRealData(billingQuery) || billingQuery.data === undefined) {
     return (
-      <TableRegion label="Billing">
-        <LoadFailed
-          onRetry={() => {
-            void billingQuery.refetch();
-          }}
-          retrying={billingQuery.isFetching}
-          title="Billing details didn’t load"
-        />
-      </TableRegion>
+      <>
+        {confirmingBanner}
+        <TableRegion label="Billing">
+          <LoadFailed
+            onRetry={() => {
+              void billingQuery.refetch();
+            }}
+            retrying={billingQuery.isFetching}
+            title="Billing details didn’t load"
+          />
+        </TableRegion>
+      </>
     );
   }
 
@@ -1673,12 +1895,15 @@ export const OrganizationBillingTab = ({
 
   if (!hosted || billingAccount === null) {
     return (
-      <TableRegion label="Billing">
-        <EmptyState
-          description="This organization isn’t linked to a hosted billing account."
-          title="No billing account"
-        />
-      </TableRegion>
+      <>
+        {confirmingBanner}
+        <TableRegion label="Billing">
+          <EmptyState
+            description="This organization isn’t linked to a hosted billing account."
+            title="No billing account"
+          />
+        </TableRegion>
+      </>
     );
   }
 
@@ -1708,8 +1933,10 @@ export const OrganizationBillingTab = ({
         )
       : null);
 
+  let content: React.ReactNode;
+
   if (billingAccount.status === "trialing") {
-    return (
+    content = (
       <TrialingBillingView
         account={billingAccount}
         billingConfigured={billingConfigured}
@@ -1718,10 +1945,8 @@ export const OrganizationBillingTab = ({
         usage={usage}
       />
     );
-  }
-
-  if (billingAccount.status === "beta") {
-    return (
+  } else if (billingAccount.status === "beta") {
+    content = (
       <BetaBillingView
         account={billingAccount}
         billingConfigured={billingConfigured}
@@ -1733,10 +1958,8 @@ export const OrganizationBillingTab = ({
         usage={usage}
       />
     );
-  }
-
-  if (billingAccount.status === "read_only") {
-    return (
+  } else if (billingAccount.status === "read_only") {
+    content = (
       <ReadOnlyBillingView
         account={billingAccount}
         billingConfigured={billingConfigured}
@@ -1747,18 +1970,25 @@ export const OrganizationBillingTab = ({
         portalError={portalError}
       />
     );
+  } else {
+    content = (
+      <ActiveOrPastDueBillingView
+        account={billingAccount}
+        billingConfigured={billingConfigured}
+        isOwner={isOwner}
+        onOpenPortal={handleOpenPortal}
+        organization={organization}
+        portalBusy={portal.isPending}
+        portalError={portalError}
+        usage={usage}
+      />
+    );
   }
 
   return (
-    <ActiveOrPastDueBillingView
-      account={billingAccount}
-      billingConfigured={billingConfigured}
-      isOwner={isOwner}
-      onOpenPortal={handleOpenPortal}
-      organization={organization}
-      portalBusy={portal.isPending}
-      portalError={portalError}
-      usage={usage}
-    />
+    <>
+      {confirmingBanner}
+      {content}
+    </>
   );
 };

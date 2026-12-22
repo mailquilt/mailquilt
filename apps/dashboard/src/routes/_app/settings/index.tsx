@@ -3,10 +3,9 @@ import {
   SecurityEventIdSchema,
   SecurityEventKindSchema,
 } from "@repo/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../../api.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
@@ -16,7 +15,6 @@ import { PageFrame } from "../../../layout/page-frame.tsx";
 import { PageHeader } from "../../../layout/page-header.tsx";
 import { PageAreaLoading } from "../../../layout/page-states.tsx";
 import { TableRegion } from "../../../layout/table-region.tsx";
-import { useConfirmationToast } from "../../../layout/toast.tsx";
 import { OrganizationSettingsPage } from "../../../organizations/organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "../../../organizations/organization-settings-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
@@ -117,14 +115,78 @@ const clearOrganizationCursors = (search: SettingsSearchValue) => {
   return { tab: search.tab } satisfies SettingsSearchValue;
 };
 
+type CheckoutConfirmState = {
+  readonly orgId: string;
+  readonly phase: "confirming" | "settled";
+} | null;
+
+const useCheckoutConfirmState = ({
+  activeOrgId,
+  activeTab,
+  checkoutSucceeded,
+  navigate,
+}: {
+  readonly activeOrgId: string | null;
+  readonly activeTab: OrganizationSettingsTab;
+  readonly checkoutSucceeded: boolean;
+  readonly navigate: ReturnType<typeof Route.useNavigate>;
+}) => {
+  const checkoutStrippedRef = useRef(false);
+  const [state, setState] = useState<CheckoutConfirmState>(null);
+
+  const shouldStart =
+    checkoutSucceeded && activeOrgId !== null && state?.orgId !== activeOrgId;
+
+  const shouldClear =
+    state !== null &&
+    (activeOrgId !== state.orgId ||
+      (state.phase === "settled" && !checkoutSucceeded) ||
+      (activeTab !== "billing" && !checkoutSucceeded));
+
+  if (shouldStart) {
+    setState({ orgId: activeOrgId, phase: "confirming" });
+  } else if (shouldClear) {
+    setState(null);
+  }
+
+  useEffect(() => {
+    if (!checkoutSucceeded) {
+      checkoutStrippedRef.current = false;
+
+      return;
+    }
+
+    if (activeOrgId === null || checkoutStrippedRef.current) {
+      return;
+    }
+
+    checkoutStrippedRef.current = true;
+    void navigate({
+      replace: true,
+      search: { tab: "billing" },
+      to: "/settings",
+    });
+  }, [activeOrgId, checkoutSucceeded, navigate]);
+
+  const checkoutConfirming =
+    activeOrgId !== null &&
+    state?.orgId === activeOrgId &&
+    state.phase === "confirming";
+
+  const markConfirmed = () => {
+    if (activeOrgId !== null) {
+      setState({ orgId: activeOrgId, phase: "settled" });
+    }
+  };
+
+  return { checkoutConfirming, markConfirmed };
+};
+
 const Settings = () => {
   const { active } = useOrganizations();
   const instanceStatus = useInstanceStatus();
-  const queryClient = useQueryClient();
-  const toasts = useConfirmationToast();
   const navigate = Route.useNavigate();
   const rawSearch = Route.useSearch();
-  const checkoutToastedRef = useRef(false);
 
   // WARNING: security-log cursors belong to one Organization; switching keeps the tab, clears cursors in the URL, and holds them back until the URL catches up.
   const search = useOrganizationScopedSearch({
@@ -150,26 +212,12 @@ const Settings = () => {
   const checkoutSucceeded =
     hosted && activeTab === "billing" && search.checkout === "success";
 
-  useEffect(() => {
-    if (!checkoutSucceeded || !active || checkoutToastedRef.current) {
-      return;
-    }
-
-    checkoutToastedRef.current = true;
-    toasts.add({
-      description:
-        "Your hosted plan changes will appear as soon as Creem confirms checkout.",
-      title: "Checkout complete",
-    });
-    void queryClient.invalidateQueries({
-      queryKey: ["organizations", active.id, "billing"],
-    });
-    void navigate({
-      replace: true,
-      search: { tab: "billing" },
-      to: "/settings",
-    });
-  }, [active, checkoutSucceeded, navigate, queryClient, toasts]);
+  const { checkoutConfirming, markConfirmed } = useCheckoutConfirmState({
+    activeOrgId: active?.id ?? null,
+    activeTab,
+    checkoutSucceeded,
+    navigate,
+  });
 
   if (!active) {
     return (
@@ -217,8 +265,10 @@ const Settings = () => {
   return (
     <OrganizationSettingsPage
       activeTab={activeTab}
+      checkoutConfirming={checkoutConfirming}
       hosted={hosted}
       key={active.id}
+      onCheckoutConfirmed={markConfirmed}
       onDeleted={() => {
         void navigate({ to: "/" });
       }}
