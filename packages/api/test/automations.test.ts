@@ -3313,10 +3313,10 @@ layer(TestApp, { timeout: "3 minutes" })(
           yield* sql`
             insert into automation_runs (
               id, organization_id, automation_id, version_id, contact_id,
-              status, current_step_id, hop_depth, trigger_context
+              status, current_step_id, hop_depth, trigger_context, completed_at
             ) values
-              (${runAId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactA.id}, 'failed', 'send_1', 0, '{}'::jsonb),
-              (${runBId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactB.id}, 'waiting', 'wait_1', 0, '{}'::jsonb)
+              (${runAId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactA.id}, 'failed', 'send_1', 0, '{}'::jsonb, now()),
+              (${runBId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactB.id}, 'waiting', 'wait_1', 0, '{}'::jsonb, null)
           `;
 
           yield* sql`
