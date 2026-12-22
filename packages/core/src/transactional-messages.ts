@@ -9,6 +9,7 @@ import type {
   TransactionalMessageAccepted,
   TransactionalMessageId,
   TransactionalMessageNotFound,
+  TransactionalMessagePage,
   TransactionalMessageStatus,
   TransactionalSuppressionReason,
 } from "@repo/domain";
@@ -81,6 +82,15 @@ export type TransactionalClaimResult =
   | "stale_failed"
   | "still_sending";
 
+/** Which page of Transactional Messages to list (ADR 0008, ADR 0025). */
+export interface TransactionalMessageFilter {
+  readonly after?: TransactionalMessageId;
+  readonly before?: TransactionalMessageId;
+  readonly search?: string;
+  readonly status?: TransactionalMessageStatus;
+  readonly templateId?: TemplateId;
+}
+
 /**
  * Port: Transactional Messages persisted in Postgres, scoped to the request
  * or queue message's `CurrentOrganization` (ADR 0007, ADR 0014, ADR 0025).
@@ -88,6 +98,10 @@ export type TransactionalClaimResult =
 export class TransactionalMessages extends Context.Service<
   TransactionalMessages,
   {
+    /** One page of the current Organization's Transactional Messages, newest first. */
+    readonly page: (
+      filter: TransactionalMessageFilter
+    ) => Effect.Effect<TransactionalMessagePage, never, CurrentOrganization>;
     /**
      * Looks up an unexpired Transactional Message matching `idempotencyKey`
      * in the current Organization (`idempotency_expires_at > now`).
@@ -199,6 +213,14 @@ const VOLUME_SOFT_BUFFER_FAILURE = new SendFailed({
     "Monthly plan send volume soft buffer (110%) reached. Upgrade your plan or wait for the next billing period.",
   reason: "failed",
 });
+
+/** One page of the Organization's Transactional Messages, newest first. */
+export const listTransactionalMessages = (filter: TransactionalMessageFilter) =>
+  Effect.gen(function* listOrganizationTransactionalMessages() {
+    const messages = yield* TransactionalMessages;
+
+    return yield* messages.page(filter);
+  });
 
 /** Returns one Transactional Message's delivery status, timestamps, and failure/feedback details. */
 export const getTransactionalMessage = (id: TransactionalMessageId) =>

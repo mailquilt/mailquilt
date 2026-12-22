@@ -3,7 +3,12 @@ import type {
   QueuedTransactionalMessage,
   TransactionalClaimResult,
 } from "@repo/core";
-import type { OrganizationId, TransactionalMessageId } from "@repo/domain";
+import type {
+  OrganizationId,
+  TemplateId,
+  TransactionalMessageId,
+  TransactionalMessageStatus,
+} from "@repo/domain";
 import {
   newTransactionalMessageId,
   normalizeSenderName,
@@ -16,6 +21,7 @@ import {
   TransactionalMessageAccepted,
   TransactionalMessageIdSchema,
   TransactionalMessageNotFound,
+  TransactionalMessagePage,
   TransactionalMessageStatusSchema,
   TransactionalSuppressionReasonSchema,
 } from "@repo/domain";
@@ -24,6 +30,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { newestFirstPage } from "./newest-first-page.ts";
 import {
   organizations,
   providerConnections,
@@ -38,6 +45,31 @@ const decodeAccepted = Schema.decodeUnknownEffect(TransactionalMessageAccepted);
 
 const decodeMessage = Schema.decodeUnknownEffect(TransactionalMessage);
 
+const decodePage = Schema.decodeUnknownEffect(TransactionalMessagePage);
+
+const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
+
+const escapeLikePattern = (value: string) =>
+  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
+
+const searchPredicate = (search: string | undefined) => {
+  if (search === undefined) {
+    return;
+  }
+
+  const pattern = `%${escapeLikePattern(search)}%`;
+
+  return sql`(lower(${transactionalMessages.toEmail}) like lower(${pattern}) escape '\\' or lower(${transactionalMessages.subject}) like lower(${pattern}) escape '\\' or lower(${transactionalMessages.id}) like lower(${pattern}) escape '\\')`;
+};
+
+const statusPredicate = (status: TransactionalMessageStatus | undefined) =>
+  status === undefined ? undefined : eq(transactionalMessages.status, status);
+
+const templatePredicate = (templateId: TemplateId | undefined) =>
+  templateId === undefined
+    ? undefined
+    : eq(transactionalMessages.templateId, templateId);
+
 const decodeStatus = Schema.decodeUnknownEffect(
   TransactionalMessageStatusSchema
 );
@@ -46,7 +78,34 @@ const decodeBlockingSuppressionReason = Schema.decodeUnknownEffect(
   TransactionalSuppressionReasonSchema
 );
 
+const transactionalMetadataColumns = {
+  complainedAt: transactionalMessages.complainedAt,
+  createdAt: transactionalMessages.createdAt,
+  failedAt: transactionalMessages.failedAt,
+  failureDetail: transactionalMessages.failureDetail,
+  failureReason: transactionalMessages.failureReason,
+  fromEmail: transactionalMessages.fromEmail,
+  fromName: transactionalMessages.fromName,
+  hardBouncedAt: transactionalMessages.hardBouncedAt,
+  id: transactionalMessages.id,
+  providerConnectionId: transactionalMessages.providerConnectionId,
+  providerMessageId: transactionalMessages.providerMessageId,
+  replyTo: transactionalMessages.replyTo,
+  sentAt: transactionalMessages.sentAt,
+  softBouncedAt: transactionalMessages.softBouncedAt,
+  status: transactionalMessages.status,
+  subject: transactionalMessages.subject,
+  templateId: transactionalMessages.templateId,
+  toEmail: transactionalMessages.toEmail,
+  updatedAt: transactionalMessages.updatedAt,
+};
+
 type TransactionalRow = typeof transactionalMessages.$inferSelect;
+
+type TransactionalMetadataRow = Pick<
+  TransactionalRow,
+  keyof typeof transactionalMetadataColumns
+>;
 
 const inOrganization = (
   organization: OrganizationId,
@@ -57,40 +116,42 @@ const inOrganization = (
     eq(transactionalMessages.id, id)
   );
 
-const toDomainMessage = (row: TransactionalRow) =>
-  decodeMessage({
-    complainedAt:
-      row.complainedAt === null
-        ? null
-        : DateTime.fromDateUnsafe(row.complainedAt),
-    createdAt: DateTime.fromDateUnsafe(row.createdAt),
-    failedAt:
-      row.failedAt === null ? null : DateTime.fromDateUnsafe(row.failedAt),
-    failureDetail: row.failureDetail,
-    failureReason: row.failureReason,
-    from: {
-      email: row.fromEmail,
-      name: normalizeSenderName(row.fromName),
-    },
-    hardBouncedAt:
-      row.hardBouncedAt === null
-        ? null
-        : DateTime.fromDateUnsafe(row.hardBouncedAt),
-    id: row.id,
-    providerConnectionId: row.providerConnectionId,
-    providerMessageId: row.providerMessageId,
-    replyTo: row.replyTo,
-    sentAt: row.sentAt === null ? null : DateTime.fromDateUnsafe(row.sentAt),
-    softBouncedAt:
-      row.softBouncedAt === null
-        ? null
-        : DateTime.fromDateUnsafe(row.softBouncedAt),
-    status: row.status,
-    subject: row.subject,
-    templateId: row.templateId,
-    to: row.toEmail,
-    updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
-  }).pipe(Effect.orDie);
+const toMessageFields = (row: TransactionalMetadataRow) => ({
+  complainedAt:
+    row.complainedAt === null
+      ? null
+      : DateTime.fromDateUnsafe(row.complainedAt),
+  createdAt: DateTime.fromDateUnsafe(row.createdAt),
+  failedAt:
+    row.failedAt === null ? null : DateTime.fromDateUnsafe(row.failedAt),
+  failureDetail: row.failureDetail,
+  failureReason: row.failureReason,
+  from: {
+    email: row.fromEmail,
+    name: normalizeSenderName(row.fromName),
+  },
+  hardBouncedAt:
+    row.hardBouncedAt === null
+      ? null
+      : DateTime.fromDateUnsafe(row.hardBouncedAt),
+  id: row.id,
+  providerConnectionId: row.providerConnectionId,
+  providerMessageId: row.providerMessageId,
+  replyTo: row.replyTo,
+  sentAt: row.sentAt === null ? null : DateTime.fromDateUnsafe(row.sentAt),
+  softBouncedAt:
+    row.softBouncedAt === null
+      ? null
+      : DateTime.fromDateUnsafe(row.softBouncedAt),
+  status: row.status,
+  subject: row.subject,
+  templateId: row.templateId,
+  to: row.toEmail,
+  updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+});
+
+const toDomainMessage = (row: TransactionalMetadataRow) =>
+  decodeMessage(toMessageFields(row)).pipe(Effect.orDie);
 
 const toQueuedMessage = (row: TransactionalRow) =>
   Effect.gen(function* decodeQueued() {
@@ -477,7 +538,7 @@ export const TransactionalMessagesLive = Layer.effect(
           const organization = yield* currentOrganizationId;
 
           const [row] = yield* db
-            .select()
+            .select(transactionalMetadataColumns)
             .from(transactionalMessages)
             .where(inOrganization(organization, id))
             .pipe(Effect.orDie);
@@ -504,6 +565,41 @@ export const TransactionalMessagesLive = Layer.effect(
 
           return Option.some(yield* toQueuedMessage(row));
         }).pipe(Effect.orDie),
+
+      page: (filter) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* transactionalMessagePage() {
+                const organization = yield* currentOrganizationId;
+
+                const { items, ...page } = yield* newestFirstPage(db, {
+                  cursor: filter,
+                  id: transactionalMessages.id,
+                  matching: and(
+                    searchPredicate(filter.search),
+                    statusPredicate(filter.status),
+                    templatePredicate(filter.templateId)
+                  ),
+                  rows: (where, order, limit) =>
+                    db
+                      .select(transactionalMetadataColumns)
+                      .from(transactionalMessages)
+                      .where(where)
+                      .orderBy(order)
+                      .limit(limit),
+                  scope: eq(transactionalMessages.organizationId, organization),
+                  table: transactionalMessages,
+                });
+
+                return yield* decodePage({
+                  ...page,
+                  messages: items.map(toMessageFields),
+                }).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pruneExpiredIdempotencyKeys: (now) =>
         Effect.gen(function* pruneExpiredKeys() {

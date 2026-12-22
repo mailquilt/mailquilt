@@ -1,9 +1,13 @@
-import { Organization, TransactionalMessageIdSchema } from "@repo/domain";
-import type { TransactionalMessageId } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  Organization,
+  TemplateIdSchema,
+  TransactionalMessageIdSchema,
+} from "@repo/domain";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -11,203 +15,640 @@ import {
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { TransactionalLookupPage } from "./transactional-lookup-page.tsx";
+import { readTransactionalSearch } from "./transactional-search.ts";
+import type { TransactionalSearch } from "./transactional-search.ts";
 
 const ORG = Schema.decodeUnknownSync(Organization)(ACME);
 
-const MESSAGE_ID = TransactionalMessageIdSchema.make(
+const MSG_1 = TransactionalMessageIdSchema.make(
   "trx_01h455vb4pex5vsknk084sn02q"
 );
 
-describe("Transactional message lookup page", () => {
-  it("validates trx_ message IDs and calls onLookup on valid submit", async () => {
-    const onLookup =
-      vi.fn<(nextId: TransactionalMessageId | undefined) => void>();
+const MSG_2 = TransactionalMessageIdSchema.make(
+  "trx_01h455vb4pex5vsknk084sn02r"
+);
 
+const MSG_DEEP = TransactionalMessageIdSchema.make(
+  "trx_01h455vb4pex5vsknk084sn02s"
+);
+
+const TEMPLATE_ID = TemplateIdSchema.make("tpl_01h455vb4pex5vsknk084sn02q");
+const PROVIDER_ID = "pcn_01h455vb4pex5vsknk084sn02q";
+
+const makeProvider = (defaultForTransactional: boolean) => ({
+  createdAt: "2026-12-01T10:00:00.000Z",
+  defaultForCampaigns: true,
+  defaultForTransactional,
+  emailsPerMinute: null,
+  from: { email: "receipts@fernhill.co", name: "Fernhill" },
+  id: PROVIDER_ID,
+  name: "Postmark Transactional",
+  provider: "postmark" as const,
+  postmark: {
+    messageStream: "outbound",
+    streamType: "transactional" as const,
+    webhookConfigured: true,
+    webhookSecretSaved: true,
+  },
+  updatedAt: "2026-12-01T10:00:00.000Z",
+});
+
+const makeTemplate = () => ({
+  createdAt: "2026-12-01T10:00:00.000Z",
+  format: "html" as const,
+  id: TEMPLATE_ID,
+  name: "Password Reset",
+  subject: "Reset your password",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+});
+
+interface MessageFixture {
+  readonly complainedAt: string | null;
+  readonly createdAt: string;
+  readonly failedAt: string | null;
+  readonly failureDetail: string | null;
+  readonly failureReason:
+    | "auth"
+    | "blocked"
+    | "failed"
+    | "host-not-found"
+    | "rejected"
+    | "tls"
+    | "unavailable"
+    | "unreachable"
+    | null;
+  readonly from: { readonly email: string; readonly name: string | null };
+  readonly hardBouncedAt: string | null;
+  readonly id: typeof MSG_1;
+  readonly providerConnectionId: string | null;
+  readonly providerMessageId: string | null;
+  readonly replyTo: string | null;
+  readonly sentAt: string | null;
+  readonly softBouncedAt: string | null;
+  readonly status: "failed" | "queued" | "sending" | "sent";
+  readonly subject: string;
+  readonly templateId: typeof TEMPLATE_ID | null;
+  readonly to: string;
+  readonly updatedAt: string;
+}
+
+const makeMessage = (overrides: Partial<MessageFixture> = {}) => ({
+  complainedAt: null,
+  createdAt: "2026-12-20T10:00:00.000Z",
+  failedAt: null,
+  failureDetail: null,
+  failureReason: null,
+  from: { email: "no-reply@fernhill.co", name: "Fernhill" },
+  hardBouncedAt: null,
+  id: MSG_1,
+  providerConnectionId: PROVIDER_ID,
+  providerMessageId: "<msg-123@smtp.fernhill.co>",
+  replyTo: null,
+  sentAt: "2026-12-20T10:00:02.000Z",
+  softBouncedAt: null,
+  status: "sent",
+  subject: "Reset your password",
+  templateId: TEMPLATE_ID,
+  to: "ada@example.com",
+  updatedAt: "2026-12-20T10:00:02.000Z",
+  ...overrides,
+});
+
+const emptyPage = () => ({
+  messages: [],
+  next: null,
+  previous: null,
+  start: 0,
+  total: 0,
+});
+
+const mockSupportEndpoints = ({
+  providers = [makeProvider(true)],
+  templates = [makeTemplate()],
+}: {
+  readonly providers?: readonly unknown[];
+  readonly templates?: readonly unknown[];
+} = {}) => {
+  server.use(
+    http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+    http.get(`*/api/organizations/${ORG.id}/provider-connections`, () =>
+      HttpResponse.json(providers)
+    ),
+    http.get(`*/api/organizations/${ORG.id}/templates`, () =>
+      HttpResponse.json({
+        next: null,
+        previous: null,
+        start: 0,
+        templates,
+        total: templates.length,
+      })
+    )
+  );
+};
+
+const EMPTY_SEARCH: TransactionalSearch = {};
+
+const StatefulTransactionalPage = ({
+  initialSearch = EMPTY_SEARCH,
+  onSearchSpy,
+}: {
+  readonly initialSearch?: TransactionalSearch;
+  readonly onSearchSpy?: (next: TransactionalSearch) => void;
+}) => {
+  const [search, setSearch] = useState<TransactionalSearch>(initialSearch);
+
+  return (
+    <TransactionalLookupPage
+      onSearch={(next) => {
+        onSearchSpy?.(next);
+        setSearch(next);
+      }}
+      organization={ORG}
+      search={search}
+    />
+  );
+};
+
+describe("Transactional page", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders Developer Quickstart and no-default-provider banner on true empty state", async () => {
+    mockSupportEndpoints({ providers: [], templates: [] });
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    await expect(
+      screen.findByRole("heading", {
+        name: "Send your first transactional email",
+      })
+    ).resolves.toBeDefined();
+
+    const banner = await screen.findByText(
+      "No default transactional provider set."
+    );
+
+    expect(banner).toBeDefined();
+
+    const codeBlock = screen.getByText(/\/transactional\/send/u);
+    expect(codeBlock.textContent).toContain(
+      `/api/organizations/${ORG.id}/transactional/send`
+    );
+    expect(codeBlock.textContent).toContain("orders@yourdomain.com");
+    expect(screen.getByText(/Using a template\?/u)).toBeDefined();
+  });
+
+  it("prefills default transactional provider email and opens/closes API quickstart dialog", async () => {
+    mockSupportEndpoints({ providers: [makeProvider(true)], templates: [] });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    await screen.findByRole("heading", {
+      name: "Send your first transactional email",
+    });
+
+    expect(
+      screen.queryByText("No default transactional provider set.")
+    ).toBeNull();
+    expect(screen.getByText(/\/transactional\/send/u).textContent).toContain(
+      "receipts@fernhill.co"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "API quickstart" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "API quickstart",
+    });
+
+    expect(
+      within(dialog).getByRole("link", { name: "Manage API keys" })
+    ).toBeDefined();
+    expect(
+      within(dialog).getByRole("link", { name: "Provider connections" })
+    ).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "API quickstart" })
+      ).toBeNull();
+    });
+  });
+
+  it("renders activity feed with resolved template names, filters, and filtered empty clear action", async () => {
+    const requestedUrls: string[] = [];
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, ({ request }) => {
+        requestedUrls.push(request.url);
+        const url = new URL(request.url);
+
+        if (url.searchParams.get("search") === "missing") {
+          return HttpResponse.json(emptyPage());
+        }
+
+        return HttpResponse.json({
+          messages: [
+            makeMessage(),
+            makeMessage({
+              id: MSG_2,
+              status: "failed",
+              subject: "Receipt #1042",
+              templateId: null,
+              to: "grace@example.com",
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 2,
+        });
+      })
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com/u,
+    });
+    expect(screen.getByText("Password Reset")).toBeDefined();
+    expect(screen.getByText("Inline HTML")).toBeDefined();
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search transactional messages",
+    });
+
+    fireEvent.change(searchInput, { target: { value: "missing" } });
+    fireEvent.submit(searchInput);
+
+    await expect(
+      screen.findByText("No matching transactional messages")
+    ).resolves.toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await expect(
+      screen.findByRole("button", {
+        name: /Inspect message to ada@example\.com/u,
+      })
+    ).resolves.toBeDefined();
+    expect(
+      requestedUrls.some((url) => url.includes("search=missing"))
+    ).toBeTruthy();
+  });
+
+  it("forwards status and templateId filters to the list API", async () => {
+    const requestedUrls: string[] = [];
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, ({ request }) => {
+        requestedUrls.push(request.url);
+
+        return HttpResponse.json({
+          messages: [makeMessage({ status: "failed" })],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      })
     );
 
     renderWithOrganizations(
-      <TransactionalLookupPage
-        messageId={undefined}
-        onLookup={onLookup}
-        organization={ORG}
+      <StatefulTransactionalPage
+        initialSearch={{ status: "failed", templateId: TEMPLATE_ID }}
       />
     );
 
-    const input = await screen.findByRole("searchbox", { name: "Message ID" });
-    fireEvent.change(input, { target: { value: "invalid" } });
-    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
+    await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com, Failed/u,
+    });
 
     expect(
-      screen.getByText("Enter a valid transactional message ID (trx_…).")
-    ).toBeDefined();
-    expect(onLookup).not.toHaveBeenCalled();
-
-    fireEvent.change(input, { target: { value: MESSAGE_ID } });
-    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-
-    expect(onLookup).toHaveBeenCalledWith(MESSAGE_ID);
+      requestedUrls.some(
+        (url) =>
+          url.includes("status=failed") &&
+          url.includes(`templateId=${TEMPLATE_ID}`)
+      )
+    ).toBeTruthy();
   });
 
-  it("renders status, subject, recipient, provider message ID, and template link for a found message", async () => {
+  it("pages forward and backward using cursor pagination", async () => {
+    const onSearchSpy = vi.fn<(next: TransactionalSearch) => void>();
+    mockSupportEndpoints();
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(
-        `*/api/organizations/${ORG.id}/transactional/${MESSAGE_ID}`,
-        () =>
-          HttpResponse.json({
-            complainedAt: null,
-            createdAt: "2026-12-20T10:00:00.000Z",
-            failedAt: null,
-            failureDetail: null,
-            failureReason: null,
-            from: { email: "no-reply@fernhill.co", name: "Fernhill" },
-            hardBouncedAt: null,
-            id: MESSAGE_ID,
-            providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02q",
-            providerMessageId: "<msg-123@smtp.fernhill.co>",
-            replyTo: null,
-            sentAt: "2026-12-20T10:00:02.000Z",
-            softBouncedAt: null,
-            status: "sent",
-            subject: "Reset your password",
-            templateId: "tpl_01h455vb4pex5vsknk084sn02q",
-            to: "ada@example.com",
-            updatedAt: "2026-12-20T10:00:02.000Z",
+      http.get(`*/api/organizations/${ORG.id}/transactional`, ({ request }) => {
+        const url = new URL(request.url);
+
+        if (url.searchParams.get("after") === MSG_1) {
+          return HttpResponse.json({
+            messages: [
+              makeMessage({
+                id: MSG_2,
+                subject: "Second page email",
+                to: "grace@example.com",
+              }),
+            ],
+            next: null,
+            previous: MSG_2,
+            start: 1,
+            total: 2,
+          });
+        }
+
+        return HttpResponse.json({
+          messages: [makeMessage()],
+          next: MSG_1,
+          previous: null,
+          start: 0,
+          total: 2,
+        });
+      })
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage onSearchSpy={onSearchSpy} />
+    );
+
+    await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com/u,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    await expect(
+      screen.findByRole("button", {
+        name: /Inspect message to grace@example\.com/u,
+      })
+    ).resolves.toBeDefined();
+    expect(onSearchSpy).toHaveBeenCalledWith({ after: MSG_1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    await expect(
+      screen.findByRole("button", {
+        name: /Inspect message to ada@example\.com/u,
+      })
+    ).resolves.toBeDefined();
+    expect(onSearchSpy).toHaveBeenCalledWith({ before: MSG_2 });
+  });
+
+  it("opens docked inspector with copyable IDs, resolved names, and auth failure link", async () => {
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [
+            makeMessage({
+              failedAt: "2026-12-20T10:00:05.000Z",
+              failureDetail: "Invalid API token",
+              failureReason: "auth",
+              status: "failed",
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_1}`, () =>
+        HttpResponse.json(
+          makeMessage({
+            failedAt: "2026-12-20T10:00:05.000Z",
+            failureDetail: "Invalid API token",
+            failureReason: "auth",
+            status: "failed",
           })
+        )
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const rowButton = await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com/u,
+    });
+
+    fireEvent.click(rowButton);
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Message details",
+    });
+
+    await expect(
+      within(inspector).findByText("Postmark Transactional")
+    ).resolves.toBeDefined();
+    expect(
+      within(inspector).getByRole("button", {
+        name: `Copy message ID ${MSG_1}`,
+      })
+    ).toBeDefined();
+    expect(
+      within(inspector).getByRole("button", {
+        name: "Copy provider message ID <msg-123@smtp.fernhill.co>",
+      })
+    ).toBeDefined();
+    expect(
+      within(inspector)
+        .getByRole("link", { name: "Check provider credentials" })
+        .getAttribute("href")
+    ).toBe("/providers");
+    expect(
+      within(inspector)
+        .getByRole("link", { name: "Password Reset" })
+        .getAttribute("href")
+    ).toBe(`/templates/${TEMPLATE_ID}`);
+  });
+
+  it("links blocked suppression and domain failures to the right remediation page", async () => {
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_1}`, () =>
+        HttpResponse.json(
+          makeMessage({
+            failureDetail: "Recipient is suppressed",
+            failureReason: "blocked",
+            status: "failed",
+          })
+        )
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_2}`, () =>
+        HttpResponse.json(
+          makeMessage({
+            failureDetail: "Sending domain verification failed",
+            failureReason: "blocked",
+            id: MSG_2,
+            status: "failed",
+          })
+        )
       )
     );
 
     renderWithOrganizations(
-      <TransactionalLookupPage
-        messageId={MESSAGE_ID}
-        onLookup={vi.fn<(nextId: TransactionalMessageId | undefined) => void>()}
-        organization={ORG}
-      />
+      <StatefulTransactionalPage initialSearch={{ messageId: MSG_1 }} />
     );
 
     await expect(
-      screen.findByText("Reset your password")
+      screen.findByRole("link", { name: "View suppressions" })
     ).resolves.toBeDefined();
     expect(
-      screen.getByText("Sent", { selector: "[data-kumo-component='Badge']" })
-    ).toBeDefined();
-    expect(screen.getByText("To").nextElementSibling?.textContent).toBe(
-      "ada@example.com"
+      screen
+        .getByRole("link", { name: "View suppressions" })
+        .getAttribute("href")
+    ).toBe("/suppressions");
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ messageId: MSG_2 }} />
     );
-    expect(screen.getByText("<msg-123@smtp.fernhill.co>")).toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "tpl_01h455vb4pex5vsknk084sn02q" })
-    ).toBeDefined();
+
+    const domainLink = await screen.findByRole("link", {
+      name: "Check sending domains",
+    });
+
+    expect(domainLink.getAttribute("href")).toBe("/domains");
   });
 
-  it("renders a not-found state when the API returns 404", async () => {
+  it("polls every 3s while queued until the message settles to sent", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fetches = 0;
+    const secondFetch = Promise.withResolvers<boolean>();
+
+    mockSupportEndpoints();
     server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-      http.get(
-        `*/api/organizations/${ORG.id}/transactional/${MESSAGE_ID}`,
-        () =>
-          HttpResponse.json(
-            { _tag: "TransactionalMessageNotFound" },
-            { status: 404 }
-          )
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [
+            makeMessage({
+              providerMessageId: null,
+              sentAt: null,
+              status: "queued",
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_1}`, () => {
+        fetches += 1;
+
+        if (fetches === 1) {
+          return HttpResponse.json(
+            makeMessage({
+              providerMessageId: null,
+              sentAt: null,
+              status: "queued",
+            })
+          );
+        }
+
+        secondFetch.resolve(true);
+
+        return HttpResponse.json(makeMessage({ status: "sent" }));
+      })
+    );
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ messageId: MSG_1 }} />
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Message details",
+    });
+
+    await expect(within(inspector).findByText("Queued")).resolves.toBeDefined();
+
+    await vi.advanceTimersByTimeAsync(3000);
+    await secondFetch.promise;
+
+    await expect(
+      within(inspector).findByText("Sent", { selector: "span" })
+    ).resolves.toBeDefined();
+    expect(fetches).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetches).toBe(2);
+  });
+
+  it("supports deep-linking a messageId not present on page 1 and handles 404", async () => {
+    mockSupportEndpoints();
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json({
+          messages: [makeMessage({ id: MSG_1, subject: "Page 1 email" })],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_DEEP}`, () =>
+        HttpResponse.json(
+          makeMessage({
+            id: MSG_DEEP,
+            providerConnectionId: "pcn_01h455vb4pex5vsknk084sn99z",
+            subject: "Deep-linked receipt",
+            to: "linus@example.com",
+          })
+        )
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_2}`, () =>
+        HttpResponse.json(
+          { _tag: "TransactionalMessageNotFound" },
+          { status: 404 }
+        )
       )
     );
 
     renderWithOrganizations(
-      <TransactionalLookupPage
-        messageId={MESSAGE_ID}
-        onLookup={vi.fn<(nextId: TransactionalMessageId | undefined) => void>()}
-        organization={ORG}
-      />
+      <StatefulTransactionalPage initialSearch={{ messageId: MSG_DEEP }} />
     );
 
+    const inspector = await screen.findByRole("complementary", {
+      name: "Message details",
+    });
+
+    await expect(
+      within(inspector).findByText("Deep-linked receipt")
+    ).resolves.toBeDefined();
+    expect(within(inspector).getByText("Removed connection")).toBeDefined();
+
+    renderWithOrganizations(
+      <StatefulTransactionalPage initialSearch={{ messageId: MSG_2 }} />
+    );
     await expect(screen.findByText("Message not found")).resolves.toBeDefined();
   });
+});
 
-  it("keeps empty-input errors and focus after a loaded message, refetches on same-ID submit, and logs no Kumo label warning", async () => {
-    let fetches = 0;
+describe(readTransactionalSearch, () => {
+  it("keeps valid filters, drops invalid fields, and preserves only one cursor", () => {
+    const parsed = readTransactionalSearch({
+      after: MSG_1,
+      before: MSG_2,
+      messageId: "invalid",
+      search: "ada",
+      status: "failed",
+      templateId: TEMPLATE_ID,
+    });
 
-    const onLookup =
-      vi.fn<(nextId: TransactionalMessageId | undefined) => void>();
-
-    const warnSpy = vi.spyOn(console, "warn");
-
-    try {
-      server.use(
-        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
-        http.get(
-          `*/api/organizations/${ORG.id}/transactional/${MESSAGE_ID}`,
-          () => {
-            fetches += 1;
-
-            return HttpResponse.json({
-              complainedAt: null,
-              createdAt: "2026-12-20T10:00:00.000Z",
-              failedAt: null,
-              failureDetail: null,
-              failureReason: null,
-              from: { email: "no-reply@fernhill.co", name: "Fernhill" },
-              hardBouncedAt: null,
-              id: MESSAGE_ID,
-              providerConnectionId: "pcn_01h455vb4pex5vsknk084sn02q",
-              providerMessageId: "<msg-123@smtp.fernhill.co>",
-              replyTo: null,
-              sentAt: "2026-12-20T10:00:02.000Z",
-              softBouncedAt: null,
-              status: "sent",
-              subject: "Reset your password",
-              templateId: null,
-              to: "ada@example.com",
-              updatedAt: "2026-12-20T10:00:02.000Z",
-            });
-          }
-        )
-      );
-
-      renderWithOrganizations(
-        <TransactionalLookupPage
-          messageId={MESSAGE_ID}
-          onLookup={onLookup}
-          organization={ORG}
-        />
-      );
-
-      await screen.findByText("Reset your password");
-      expect(fetches).toBe(1);
-
-      fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-
-      await waitFor(() => {
-        expect(fetches).toBe(2);
-      });
-
-      const input = screen.getByRole("searchbox", { name: "Message ID" });
-      fireEvent.change(input, { target: { value: "   " } });
-      fireEvent.click(screen.getByRole("button", { name: "Look up" }));
-
-      const error = screen.getByText(
-        "Enter a transactional message ID starting with trx_."
-      );
-
-      const labelWarnings = warnSpy.mock.calls
-        .map((args) => args.map(String).join(" "))
-        .filter((line) => /accessible|label/iu.test(line));
-
-      expect({
-        describedByMatches: input.getAttribute("aria-describedby") === error.id,
-        focusedInput: document.activeElement === input,
-        labelWarnings,
-        onLookupCalls: onLookup.mock.calls.length,
-      }).toStrictEqual({
-        describedByMatches: true,
-        focusedInput: true,
-        labelWarnings: [],
-        onLookupCalls: 0,
-      });
-    } finally {
-      warnSpy.mockRestore();
-    }
+    expect(parsed).toStrictEqual({
+      after: MSG_1,
+      search: "ada",
+      status: "failed",
+      templateId: TEMPLATE_ID,
+    });
   });
 });

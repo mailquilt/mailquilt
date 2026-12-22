@@ -149,6 +149,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["templates.remove", requireScope("campaigns:write")],
   ["templates.update", requireScope("campaigns:write")],
   ["transactional.get", requireScope("transactional:read")],
+  ["transactional.list", requireScope("transactional:read")],
   ["transactional.send", requireScope("transactional:send")],
 ]);
 
@@ -1593,6 +1594,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Validates a single-recipient Transactional Message synchronously (suspension, optional 24-hour `Idempotency-Key` header, Template or inline merge-tag rendering, bounce/complaint Suppressions while ignoring Subscriptions and Opt-outs, and 15-minute cached Sending Domain DKIM/DMARC) and enqueues it onto the high-priority `send-transactional` queue before returning `202 Accepted`.",
       summary: "Send a Transactional Message",
+    },
+  ],
+  [
+    "transactional.list",
+    {
+      description:
+        "Returns a cursor-paged list of Transactional Messages in the Organization, newest first, optionally filtered by `search`, `status`, or `templateId`.",
+      summary: "List Transactional Messages",
     },
   ],
   [

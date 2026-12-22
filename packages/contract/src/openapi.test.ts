@@ -107,6 +107,7 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
   ["templates.remove", ["campaigns:write"]],
   ["templates.update", ["campaigns:write"]],
   ["transactional.get", ["transactional:read"]],
+  ["transactional.list", ["transactional:read"]],
   ["transactional.send", ["transactional:send"]],
 ]);
 

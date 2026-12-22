@@ -1,9 +1,13 @@
 import {
+  ContactSearch,
   IdempotencyKey,
   SendTransactionalMessageInput,
+  TemplateIdSchema,
   TransactionalMessage,
   TransactionalMessageAccepted,
   TransactionalMessageIdSchema,
+  TransactionalMessagePage,
+  TransactionalMessageStatusSchema,
 } from "@repo/domain";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
@@ -25,7 +29,15 @@ import {
   TemplateNotFoundError,
   TransactionalMessageNotFoundError,
 } from "./errors.ts";
-import { organizationParams } from "./params.ts";
+import { organizationParams, singleCursorFilter } from "./params.ts";
+
+const TransactionalMessageQuery = Schema.Struct({
+  after: Schema.optionalKey(TransactionalMessageIdSchema),
+  before: Schema.optionalKey(TransactionalMessageIdSchema),
+  search: Schema.optionalKey(ContactSearch),
+  status: Schema.optionalKey(TransactionalMessageStatusSchema),
+  templateId: Schema.optionalKey(TemplateIdSchema),
+}).check(singleCursorFilter);
 
 const transactionalMessageParams = {
   ...organizationParams,
@@ -44,6 +56,23 @@ const transactionalSendHeaders = {
  * returning `202 Accepted`.
  */
 export class TransactionalApi extends HttpApiGroup.make("transactional")
+  .add(
+    HttpApiEndpoint.get(
+      "list",
+      "/organizations/:organizationId/transactional",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        query: TransactionalMessageQuery,
+        success: TransactionalMessagePage,
+      }
+    )
+  )
   .add(
     HttpApiEndpoint.post(
       "send",

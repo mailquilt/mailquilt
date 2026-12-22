@@ -342,6 +342,7 @@ const commonBatchLayers = Layer.mergeAll(
     findByIdempotencyKey: unused,
     get: unused,
     loadForDelivery: unused,
+    page: unused,
     pruneExpiredIdempotencyKeys: unused,
     putBack: unused,
     recordFailed: unused,

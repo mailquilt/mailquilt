@@ -1,19 +1,38 @@
-import {
-  createFileRoute,
-  deepEqual,
-  redirect,
-  useNavigate,
-} from "@tanstack/react-router";
+import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
+import type { Types } from "effect";
 
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../organizations/organizations.tsx";
+import { useOrganizationScopedSearch } from "../../organizations/use-organization-scoped-search.ts";
 import { TransactionalLookupPage } from "../../transactional/transactional-lookup-page.tsx";
 import { readTransactionalSearch } from "../../transactional/transactional-search.ts";
+import type { TransactionalSearch } from "../../transactional/transactional-search.ts";
+
+const clearOrganizationScoped = ({ search, status }: TransactionalSearch) => {
+  const kept: Types.Mutable<TransactionalSearch> = {};
+
+  if (search !== undefined) {
+    kept.search = search;
+  }
+
+  if (status !== undefined) {
+    kept.status = status;
+  }
+
+  return kept;
+};
 
 const Transactional = () => {
   const { active } = useOrganizations();
-  const { messageId } = Route.useSearch();
-  const navigate = useNavigate({ from: Route.fullPath });
+  const navigate = Route.useNavigate();
+
+  // WARNING: cursors, template IDs, and message IDs belong to one Organization; switching keeps search/status filters and holds back stale IDs until the URL catches up.
+  const search = useOrganizationScopedSearch({
+    navigate,
+    organizationId: active?.id,
+    sanitize: clearOrganizationScoped,
+    search: Route.useSearch(),
+  });
 
   if (!active) {
     return <NeedsOrganization title="Transactional" />;
@@ -22,14 +41,13 @@ const Transactional = () => {
   return (
     <TransactionalLookupPage
       key={active.id}
-      messageId={messageId}
-      onLookup={(nextId) => {
+      onSearch={(next: TransactionalSearch) => {
         void navigate({
-          replace: true,
-          search: nextId === undefined ? {} : { messageId: nextId },
+          search: next,
         });
       }}
       organization={active}
+      search={search}
     />
   );
 };

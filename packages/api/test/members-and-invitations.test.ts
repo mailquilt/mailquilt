@@ -963,6 +963,14 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/transactional": {
+    call: (client, { organizationId }) =>
+      client.transactional.list({
+        params: { organizationId },
+        query: {},
+      }),
+    role: "member",
+  },
   "GET /api/organizations/:organizationId/transactional/:messageId": {
     call: (client, { organizationId, transactionalMessageId }) =>
       client.transactional.get({

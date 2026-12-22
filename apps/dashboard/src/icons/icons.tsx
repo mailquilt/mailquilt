@@ -13,6 +13,7 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   Clock01Icon,
+  CodeIcon as HugeCodeIcon,
   ComputerIcon,
   Copy01Icon,
   CreditCardIcon as HugeCreditCardIcon,
@@ -251,6 +252,7 @@ export const SignOutIcon = hugeicon(Logout03Icon, "SignOutIcon");
 export const SunIcon = hugeicon(Sun03Icon, "SunIcon");
 export const ArchiveIcon = hugeicon(Archive01Icon, "ArchiveIcon");
 export const ClockIcon = hugeicon(Clock01Icon, "ClockIcon");
+export const CodeIcon = hugeicon(HugeCodeIcon, "CodeIcon");
 export const FieldEditIcon = hugeicon(Edit02Icon, "FieldEditIcon");
 export const FlowchartIcon = hugeicon(Flowchart01Icon, "FlowchartIcon");
 export const GitBranchStepIcon = hugeicon(GitBranchIcon, "GitBranchStepIcon");
