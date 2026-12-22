@@ -1,4 +1,10 @@
-import { Banner, Breadcrumbs, DropdownMenu, Input } from "@cloudflare/kumo";
+import {
+  Banner,
+  Breadcrumbs,
+  Button,
+  DropdownMenu,
+  Input,
+} from "@cloudflare/kumo";
 import type {
   Automation,
   AutomationDefinition,
@@ -436,37 +442,94 @@ const DraftChangesBar = ({
   discarding,
   nextVersionNumber,
   onDiscardDraft,
+  onVersionViewChange,
   publishedVersionNumber,
+  versionView,
 }: {
   readonly discardBtnRef: React.RefObject<HTMLButtonElement | null>;
   readonly discarding: boolean;
   readonly nextVersionNumber: number;
   readonly onDiscardDraft: () => void;
+  readonly onVersionViewChange: (next: "draft" | "live") => void;
   readonly publishedVersionNumber: number;
-}) => (
-  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm sm:px-6">
-    <div className="flex flex-wrap items-center gap-2.5">
-      <span className="inline-flex h-6 items-center rounded border border-dashed border-(--mq-logo-slot) bg-kumo-base px-2 text-xs font-medium text-kumo-strong">
-        Draft changes
-      </span>
-      <p className="text-kumo-subtle">
-        Active contacts finish on v{publishedVersionNumber}. Publishing starts
-        new contacts on v{nextVersionNumber}.
-      </p>
+  readonly versionView: "draft" | "live";
+}) => {
+  const draftTabRef = useRef<HTMLButtonElement>(null);
+  const viewingLive = versionView === "live";
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm sm:px-6">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div
+          aria-label="Automation version"
+          className="mq-auto-tabs"
+          role="tablist"
+        >
+          <button
+            aria-selected={!viewingLive}
+            className="mq-auto-tab"
+            onClick={() => onVersionViewChange("draft")}
+            ref={draftTabRef}
+            role="tab"
+            type="button"
+          >
+            Draft (v{nextVersionNumber})
+          </button>
+          <button
+            aria-selected={viewingLive}
+            className="mq-auto-tab"
+            onClick={() => onVersionViewChange("live")}
+            role="tab"
+            type="button"
+          >
+            Live (v{publishedVersionNumber})
+          </button>
+        </div>
+        {viewingLive ? (
+          <p className="text-kumo-subtle">
+            Viewing live version v{publishedVersionNumber} (read-only). New
+            contacts follow these steps.
+          </p>
+        ) : (
+          <>
+            <span className="inline-flex h-6 items-center rounded border border-dashed border-(--mq-logo-slot) bg-kumo-base px-2 text-xs font-medium text-kumo-strong">
+              Draft changes
+            </span>
+            <p className="text-kumo-subtle">
+              Active contacts finish on v{publishedVersionNumber}. Publishing
+              starts new contacts on v{nextVersionNumber}.
+            </p>
+          </>
+        )}
+      </div>
+      {viewingLive ? (
+        <Button
+          onClick={() => {
+            onVersionViewChange("draft");
+            draftTabRef.current?.focus();
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Back to draft
+        </Button>
+      ) : (
+        <BusyButton
+          busy={discarding}
+          busyLabel="Discarding…"
+          onClick={onDiscardDraft}
+          ref={discardBtnRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Discard draft
+        </BusyButton>
+      )}
     </div>
-    <BusyButton
-      busy={discarding}
-      busyLabel="Discarding…"
-      onClick={onDiscardDraft}
-      ref={discardBtnRef}
-      size="sm"
-      type="button"
-      variant="secondary"
-    >
-      Discard draft
-    </BusyButton>
-  </div>
-);
+  );
+};
 
 const DetailSubbar = ({
   activeTab,
@@ -477,11 +540,13 @@ const DetailSubbar = ({
   nextVersionNumber,
   onDiscardDraft,
   onSelectStep,
+  onVersionViewChange,
   publishedVersionNumber,
   serverError,
   status,
   stepsCount,
   validationIssues,
+  versionView,
 }: {
   readonly activeTab: "flow" | "runs";
   readonly discardBtnRef: React.RefObject<HTMLButtonElement | null>;
@@ -491,11 +556,13 @@ const DetailSubbar = ({
   readonly nextVersionNumber: number;
   readonly onDiscardDraft: () => void;
   readonly onSelectStep: (stepId: StepId) => void;
+  readonly onVersionViewChange: (next: "draft" | "live") => void;
   readonly publishedVersionNumber: number | undefined;
   readonly serverError: ServerBannerError | null;
   readonly status: Automation["status"];
   readonly stepsCount: number;
   readonly validationIssues: readonly DraftValidationIssue[];
+  readonly versionView: "draft" | "live";
 }) => {
   const showDraftBar =
     activeTab === "flow" &&
@@ -511,7 +578,9 @@ const DetailSubbar = ({
         discarding={discarding}
         nextVersionNumber={nextVersionNumber}
         onDiscardDraft={onDiscardDraft}
+        onVersionViewChange={onVersionViewChange}
         publishedVersionNumber={publishedVersionNumber}
+        versionView={versionView}
       />
     ) : null;
 
@@ -1062,6 +1131,66 @@ const AutomationLifecycleDialogs = ({
 
 const isAnyDialogOpen = (...states: readonly boolean[]) => states.some(Boolean);
 
+const resolveVersionViewState = ({
+  activeTab,
+  draftDefinition,
+  hasPublishedVersion,
+  hasUnpublishedChanges,
+  publishedVersion,
+  readOnly,
+  validationIssues,
+  versionView,
+}: {
+  readonly activeTab: "flow" | "runs";
+  readonly draftDefinition: AutomationDefinition;
+  readonly hasPublishedVersion: boolean;
+  readonly hasUnpublishedChanges: boolean;
+  readonly publishedVersion: Automation["publishedVersion"];
+  readonly readOnly: boolean;
+  readonly validationIssues: readonly DraftValidationIssue[];
+  readonly versionView: "draft" | "live";
+}) => {
+  const publishedVersionNumber = publishedVersion?.versionNumber;
+
+  const publishedDefinition: AutomationDefinition | null =
+    publishedVersion === null
+      ? null
+      : {
+          entryStepId: publishedVersion.entryStepId,
+          steps: publishedVersion.steps,
+          trigger: publishedVersion.trigger,
+        };
+
+  const showDraftBar =
+    activeTab === "flow" &&
+    !readOnly &&
+    hasPublishedVersion &&
+    hasUnpublishedChanges &&
+    publishedVersionNumber !== undefined;
+
+  const viewingLive =
+    versionView === "live" && showDraftBar && publishedDefinition !== null;
+
+  const effectiveVersionView: "draft" | "live" = viewingLive ? "live" : "draft";
+
+  const displayedDefinition =
+    viewingLive && publishedDefinition !== null
+      ? publishedDefinition
+      : draftDefinition;
+
+  const countsVersionNumber =
+    showDraftBar && !viewingLive ? publishedVersionNumber : undefined;
+
+  return {
+    countsVersionNumber,
+    displayedDefinition,
+    displayedIssues: viewingLive ? [] : validationIssues,
+    effectiveReadOnly: readOnly || viewingLive,
+    effectiveVersionView,
+    nextVersionNumber: (publishedVersionNumber ?? 0) + 1,
+  };
+};
+
 const AutomationDetailWorkspace = ({
   automation,
   lookup,
@@ -1105,6 +1234,8 @@ const AutomationDetailWorkspace = ({
   const [selectedTarget, setSelectedTarget] = useState<InspectorTarget | null>(
     null
   );
+
+  const [versionView, setVersionView] = useState<"draft" | "live">("draft");
 
   const [validationIssues, setValidationIssues] = useState<
     readonly DraftValidationIssue[]
@@ -1225,7 +1356,23 @@ const AutomationDetailWorkspace = ({
     [automation, draftDefinition, isDirty]
   );
 
-  const nextVersionNumber = (publishedVersion?.versionNumber ?? 0) + 1;
+  const {
+    countsVersionNumber,
+    displayedDefinition,
+    displayedIssues,
+    effectiveReadOnly,
+    effectiveVersionView,
+    nextVersionNumber,
+  } = resolveVersionViewState({
+    activeTab,
+    draftDefinition,
+    hasPublishedVersion,
+    hasUnpublishedChanges,
+    publishedVersion,
+    readOnly,
+    validationIssues,
+    versionView,
+  });
 
   const clearErrors = () => {
     setValidationIssues([]);
@@ -1249,6 +1396,7 @@ const AutomationDetailWorkspace = ({
     invalidatePendingUndo();
     setDraftDefinition(nextDefinition);
     setIsDirty(true);
+    setVersionView("draft");
     clearErrors();
 
     return draftGenerationRef.current;
@@ -1266,6 +1414,7 @@ const AutomationDetailWorkspace = ({
     setDraftProviderConnectionId(nextProviderConnectionId);
     setDraftDefinition(nextDefinition);
     setIsDirty(false);
+    setVersionView("draft");
   };
 
   const restoreUndoSnapshot = ({
@@ -1301,6 +1450,7 @@ const AutomationDetailWorkspace = ({
     pendingUndoRef.current = null;
     draftDefinitionRef.current = previousDefinition;
     draftGenerationRef.current += 1;
+    setVersionView("draft");
     setDraftDefinition(previousDefinition);
     setIsDirty(previousIsDirty);
     clearErrors();
@@ -1411,7 +1561,7 @@ const AutomationDetailWorkspace = ({
     kind: StepKind,
     triggerEl?: HTMLElement | null
   ) => {
-    if (readOnly) {
+    if (effectiveReadOnly) {
       return;
     }
 
@@ -1431,7 +1581,7 @@ const AutomationDetailWorkspace = ({
   };
 
   const handleUpdateTrigger = (nextTrigger: AutomationTrigger) => {
-    if (readOnly) {
+    if (effectiveReadOnly) {
       return;
     }
 
@@ -1442,7 +1592,7 @@ const AutomationDetailWorkspace = ({
   };
 
   const handleUpdateStep = (nextStep: AutomationStep) => {
-    if (readOnly) {
+    if (effectiveReadOnly) {
       return;
     }
 
@@ -1487,7 +1637,7 @@ const AutomationDetailWorkspace = ({
   };
 
   const handleDeleteStep = (stepId: StepId, triggerEl?: HTMLElement | null) => {
-    if (readOnly) {
+    if (effectiveReadOnly) {
       return;
     }
 
@@ -1790,6 +1940,10 @@ const AutomationDetailWorkspace = ({
   };
 
   const handleMoveStep = (stepId: StepId, direction: "down" | "up") => {
+    if (effectiveReadOnly) {
+      return;
+    }
+
     const nextDefinition = moveStepInDefinition(
       draftDefinition,
       stepId,
@@ -1799,6 +1953,17 @@ const AutomationDetailWorkspace = ({
     if (nextDefinition !== draftDefinition) {
       applyDraftChange(nextDefinition);
     }
+  };
+
+  const handleVersionViewChange = (next: "draft" | "live") => {
+    if (next === effectiveVersionView) {
+      return;
+    }
+
+    runOrPromptInspectorLeave(() => {
+      setSelectedTarget(null);
+      setVersionView(next);
+    });
   };
 
   const runOrPromptInspectorLeave = (action: () => void) => {
@@ -1918,15 +2083,18 @@ const AutomationDetailWorkspace = ({
           discardDraftDialog.setOpen(true);
         }}
         onSelectStep={(stepId) =>
-          runOrPromptInspectorLeave(() =>
-            setSelectedTarget({ kind: "step", stepId })
-          )
+          runOrPromptInspectorLeave(() => {
+            setVersionView("draft");
+            setSelectedTarget({ kind: "step", stepId });
+          })
         }
+        onVersionViewChange={handleVersionViewChange}
         publishedVersionNumber={publishedVersion?.versionNumber}
         serverError={serverError}
         status={automation.status}
         stepsCount={draftDefinition.steps.length}
         validationIssues={validationIssues}
+        versionView={effectiveVersionView}
       />
 
       {activeTab === "flow" ? (
@@ -1935,8 +2103,9 @@ const AutomationDetailWorkspace = ({
           data-inspector={selectedTarget === null ? "closed" : "open"}
         >
           <FlowchartCanvas
-            definition={draftDefinition}
-            issues={validationIssues}
+            countsVersionNumber={countsVersionNumber}
+            definition={displayedDefinition}
+            issues={displayedIssues}
             lookup={lookup}
             onInsertStep={handleInsertStep}
             onSelectTarget={(target, triggerEl) => {
@@ -1947,7 +2116,7 @@ const AutomationDetailWorkspace = ({
             }}
             publishedEntryStepId={publishedVersion?.entryStepId ?? null}
             publishedVersionNumber={publishedVersion?.versionNumber}
-            readOnly={readOnly}
+            readOnly={effectiveReadOnly}
             selectedTarget={selectedTarget}
             status={automation.status}
             stepCounts={stepCountsQuery.data ?? []}
@@ -1956,8 +2125,12 @@ const AutomationDetailWorkspace = ({
           {selectedTarget === null ? null : (
             <StepInspector
               automationId={automation.id}
-              automationProviderConnectionId={draftProviderConnectionId}
-              definition={draftDefinition}
+              automationProviderConnectionId={
+                effectiveVersionView === "live"
+                  ? automation.providerConnectionId
+                  : draftProviderConnectionId
+              }
+              definition={displayedDefinition}
               invalidCloseRequestCount={invalidCloseRequestCount}
               lookup={lookup}
               onClose={() => {
@@ -1976,6 +2149,10 @@ const AutomationDetailWorkspace = ({
               onDeleteStep={handleDeleteStep}
               onMoveStep={handleMoveStep}
               onUpdateProviderConnection={(nextConnectionId) => {
+                if (effectiveReadOnly) {
+                  return;
+                }
+
                 setDraftProviderConnectionId(nextConnectionId);
                 setIsDirty(true);
                 clearErrors();
@@ -1984,7 +2161,7 @@ const AutomationDetailWorkspace = ({
               onUpdateTrigger={handleUpdateTrigger}
               onValidationErrorChange={setInspectorError}
               organization={organization}
-              readOnly={readOnly}
+              readOnly={effectiveReadOnly}
               returnFocusRef={nodeTriggerRef}
               suppressEscape={anyModalOpen}
               target={selectedTarget}

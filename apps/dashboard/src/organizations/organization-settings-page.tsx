@@ -715,18 +715,22 @@ const ReturnToCampaignBanner = ({
 );
 
 const SettingsTabPanel = ({
+  checkoutConfirming,
   currentFilter,
   currentTab,
   hosted,
+  onCheckoutConfirmed,
   onDeleted,
   onSecurityKindChange,
   onSecurityPage,
   organization,
   trackingCnameTarget,
 }: {
+  readonly checkoutConfirming?: boolean;
   readonly currentFilter: SecurityEventsFilter;
   readonly currentTab: OrganizationSettingsTab;
   readonly hosted: boolean;
+  readonly onCheckoutConfirmed?: () => void;
   readonly onDeleted?: () => void;
   readonly onSecurityKindChange: (kind: SecurityEventsFilter["kind"]) => void;
   readonly onSecurityPage: (cursor: PageCursor<SecurityEventId>) => void;
@@ -781,7 +785,13 @@ const SettingsTabPanel = ({
     );
   }
 
-  return hosted ? <OrganizationBillingTab organization={organization} /> : null;
+  return hosted ? (
+    <OrganizationBillingTab
+      checkoutConfirming={checkoutConfirming}
+      onCheckoutConfirmed={onCheckoutConfirmed}
+      organization={organization}
+    />
+  ) : null;
 };
 
 /**
@@ -791,7 +801,9 @@ const SettingsTabPanel = ({
  */
 export const OrganizationSettingsPage = ({
   activeTab,
+  checkoutConfirming = false,
   hosted = false,
+  onCheckoutConfirmed,
   onDeleted,
   onSecurityFilterChange,
   onSecurityPage,
@@ -803,7 +815,9 @@ export const OrganizationSettingsPage = ({
 }: {
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
+  readonly checkoutConfirming?: boolean;
   readonly hosted?: boolean;
+  readonly onCheckoutConfirmed?: () => void;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
   readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
@@ -963,9 +977,11 @@ export const OrganizationSettingsPage = ({
           role="tabpanel"
         >
           <SettingsTabPanel
+            checkoutConfirming={checkoutConfirming}
             currentFilter={currentFilter}
             currentTab={currentTab}
             hosted={hosted}
+            onCheckoutConfirmed={onCheckoutConfirmed}
             onDeleted={onDeleted}
             onSecurityKindChange={handleSecurityKindChange}
             onSecurityPage={handleSecurityPage}

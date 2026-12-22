@@ -1,6 +1,7 @@
 import {
   Banner,
   Button,
+  Input,
   LinkButton,
   Switch,
   Tabs,
@@ -42,6 +43,7 @@ import type { Types } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { useContactFields } from "../audience/audience-api.ts";
 import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
@@ -57,6 +59,12 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+import {
+  buildMergeTagOptions,
+  literalFallbackWarning,
+  MergeTagInsertPopover,
+} from "../templates/merge-tag-insert.tsx";
+import type { MergeTagOption } from "../templates/merge-tag-insert.tsx";
 import { formatMoment } from "./campaign-dates.ts";
 import { CampaignPreviewFrame } from "./campaign-preview.tsx";
 import { CampaignTemplatePickerDialog } from "./campaign-template-picker-dialog.tsx";
@@ -465,10 +473,72 @@ const ConnectionField = ({
   );
 };
 
+const SubjectField = ({
+  field,
+  mergeTags,
+}: {
+  field: AnyFieldApi;
+  mergeTags: readonly MergeTagOption[];
+}) => {
+  const { message, submissions } = useFieldError(field);
+  const id = useId();
+  const labelId = useId();
+  const hintId = useId();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const value = String(field.state.value);
+  const invalid = message !== undefined;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label
+          className="text-base font-medium text-kumo-default"
+          htmlFor={id}
+          id={labelId}
+        >
+          Subject
+        </label>
+        <MergeTagInsertPopover
+          currentValue={value}
+          onInsert={(nextValue) => field.handleChange(nextValue)}
+          tags={mergeTags}
+          targetLabel="subject"
+          targetRef={inputRef}
+        />
+      </div>
+      <Input
+        aria-describedby={invalid ? hintId : undefined}
+        aria-invalid={invalid}
+        aria-labelledby={labelId}
+        autoComplete="off"
+        className={FIELD}
+        id={id}
+        name={field.name}
+        onBlur={field.handleBlur}
+        onChange={(event) => field.handleChange(event.target.value)}
+        ref={inputRef}
+        size="base"
+        value={value}
+      />
+      {invalid ? (
+        <p
+          className="text-sm text-kumo-danger"
+          id={hintId}
+          key={submissions}
+          role="alert"
+        >
+          {message}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
 const ContentField = ({
   field,
   fromEmail,
   fromName,
+  mergeTags,
   onOpenTemplatePicker,
   onTab,
   organization,
@@ -479,6 +549,7 @@ const ContentField = ({
   field: AnyFieldApi;
   fromEmail: string;
   fromName: string | null;
+  mergeTags: readonly MergeTagOption[];
   onOpenTemplatePicker: () => void;
   onTab: (tab: Tab) => void;
   organization: Organization;
@@ -489,6 +560,7 @@ const ContentField = ({
   const { message, submissions } = useFieldError(field);
   const id = useId();
   const hintId = useId();
+  const htmlTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const html = String(field.state.value);
   const bytes = campaignHtmlBytes(html);
   const tooLong = bytes > MAX_CAMPAIGN_HTML_BYTES;
@@ -525,6 +597,7 @@ const ContentField = ({
         onBlur={field.handleBlur}
         onChange={(event) => field.handleChange(event.target.value)}
         placeholder="<!doctype html>"
+        ref={htmlTextareaRef}
         spellCheck={false}
         value={html}
         variant={invalid ? "error" : "default"}
@@ -554,6 +627,15 @@ const ContentField = ({
           </span>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          {tab === "html" ? (
+            <MergeTagInsertPopover
+              currentValue={html}
+              onInsert={(nextValue) => field.handleChange(nextValue)}
+              tags={mergeTags}
+              targetLabel="HTML content"
+              targetRef={htmlTextareaRef}
+            />
+          ) : null}
           <Button
             icon={LayoutIcon}
             onClick={onOpenTemplatePicker}
@@ -868,10 +950,19 @@ export const CampaignForm = ({
     },
   });
 
+  const fieldsQuery = useContactFields(organization.id);
+
+  const mergeTags = useMemo(
+    () => buildMergeTagOptions(fieldsQuery.data),
+    [fieldsQuery.data]
+  );
+
   const connectionId = useStore(
     form.store,
     (state) => state.values.providerConnectionId
   );
+
+  const previousConnectionIdRef = useRef(connectionId);
 
   const fromEmail = useStore(form.store, (state) => state.values.fromEmail);
   const fromName = useStore(form.store, (state) => state.values.fromName);
@@ -1016,6 +1107,12 @@ export const CampaignForm = ({
     }
   }, [connections, form]);
 
+  const fallbackWarningWhere = literalFallbackWarning(
+    subject,
+    htmlValue,
+    "HTML content"
+  );
+
   return (
     <form
       className="flex flex-col"
@@ -1065,12 +1162,37 @@ export const CampaignForm = ({
         <form.Field
           listeners={{
             onChange: ({ value }) => {
+              const previousConnection = connections.find(
+                (candidate) => candidate.id === previousConnectionIdRef.current
+              );
+
               const chosen = connections.find(
                 (candidate) => candidate.id === value
               );
 
-              if (chosen !== undefined) {
+              previousConnectionIdRef.current = value;
+
+              if (chosen === undefined) {
+                return;
+              }
+
+              const currentFromName = form.getFieldValue("fromName") ?? "";
+              const prevDefaultName = previousConnection?.from.name ?? "";
+
+              if (
+                currentFromName.trim() === "" ||
+                currentFromName === prevDefaultName
+              ) {
                 form.setFieldValue("fromName", chosen.from.name ?? "");
+              }
+
+              const currentFromEmail = form.getFieldValue("fromEmail");
+              const prevDefaultEmail = previousConnection?.from.email ?? "";
+
+              if (
+                currentFromEmail.trim() === "" ||
+                currentFromEmail === prevDefaultEmail
+              ) {
                 form.setFieldValue("fromEmail", chosen.from.email);
               }
             },
@@ -1286,15 +1408,7 @@ export const CampaignForm = ({
         title="Email"
       >
         <form.Field name="subject" validators={CHECKS.subject}>
-          {(field) => (
-            <FormField
-              autoComplete="off"
-              className={FIELD}
-              field={field}
-              label="Subject"
-              size="base"
-            />
-          )}
+          {(field) => <SubjectField field={field} mergeTags={mergeTags} />}
         </form.Field>
         <form.Field name="html" validators={CHECKS.html}>
           {(field) => (
@@ -1302,6 +1416,7 @@ export const CampaignForm = ({
               field={field}
               fromEmail={fromEmail}
               fromName={fromName}
+              mergeTags={mergeTags}
               onOpenTemplatePicker={() => templatePicker.setOpen(true)}
               onTab={setTab}
               organization={organization}
@@ -1311,6 +1426,15 @@ export const CampaignForm = ({
             />
           )}
         </form.Field>
+        {fallbackWarningWhere === null ? null : (
+          <output className="block">
+            <Banner
+              description={`Your ${fallbackWarningWhere} still contains default: 'fallback'. Replace 'fallback' with real text so recipients without that field don’t see the placeholder word.`}
+              title="Replace placeholder fallback text before sending"
+              variant="alert"
+            />
+          </output>
+        )}
         {failureMessage === undefined ? null : (
           <Banner role="alert" title={failureMessage} variant="error" />
         )}

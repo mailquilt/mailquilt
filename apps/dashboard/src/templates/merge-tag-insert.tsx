@@ -1,5 +1,70 @@
 import { Button, Popover } from "@cloudflare/kumo";
+import type { ContactField } from "@repo/domain";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+const FALLBACK_PLACEHOLDER = "fallback";
+const FALLBACK_SEGMENT_PREFIX = "default: '";
+const FALLBACK_SEGMENT = `${FALLBACK_SEGMENT_PREFIX}${FALLBACK_PLACEHOLDER}'`;
+
+const LITERAL_FALLBACK_PATTERN =
+  /\|\s*default\s*:\s*(?<quote>['"])fallback\k<quote>/iu;
+
+const sampleForContactField = (field: ContactField) => {
+  if (field.type === "number") {
+    return "42";
+  }
+
+  if (field.type === "date") {
+    return "2026-06-01";
+  }
+
+  return field.type === "boolean" ? "true" : field.name;
+};
+
+/** Builds merge tag insertion options for `email` and Organization custom fields. */
+export const buildMergeTagOptions = (
+  fields: readonly ContactField[] | undefined
+) => [
+  {
+    group: "Contact",
+    label: "Email",
+    name: "email",
+    sample: "reader@example.com",
+  },
+  ...(fields ?? []).map((field) => ({
+    group: "Custom fields",
+    label: field.name,
+    name: field.key,
+    sample: sampleForContactField(field),
+  })),
+];
+
+const hasLiteralFallbackPlaceholder = (value: string) =>
+  LITERAL_FALLBACK_PATTERN.test(value);
+
+/** Describes which fields still contain a literal `'fallback'` placeholder, or null if none do. */
+export const literalFallbackWarning = (
+  subject: string,
+  body: string,
+  bodyLabel: string
+) => {
+  const inSubject = hasLiteralFallbackPlaceholder(subject);
+  const inBody = hasLiteralFallbackPlaceholder(body);
+
+  if (inSubject && inBody) {
+    return `subject and ${bodyLabel}`;
+  }
+
+  if (inSubject) {
+    return "subject";
+  }
+
+  if (inBody) {
+    return bodyLabel;
+  }
+
+  return null;
+};
 
 /** One merge tag offered in the insertion popover. */
 export interface MergeTagOption {
@@ -111,7 +176,7 @@ export const MergeTagInsertPopover = ({
     setOpen(nextOpen);
   };
 
-  const handleInsert = (token: string) => {
+  const handleInsert = (token: string, selectFallback = false) => {
     const element = targetRef.current;
 
     const { nextCursor, value } = insertTokenAtCursor(
@@ -120,6 +185,20 @@ export const MergeTagInsertPopover = ({
       element,
       hasTargetFocusRef.current
     );
+
+    let selectionStart = nextCursor;
+    let selectionEnd = nextCursor;
+
+    if (selectFallback) {
+      const tokenStart = nextCursor - token.length;
+      const segmentOffset = token.lastIndexOf(FALLBACK_SEGMENT);
+
+      if (segmentOffset !== -1) {
+        selectionStart =
+          tokenStart + segmentOffset + FALLBACK_SEGMENT_PREFIX.length;
+        selectionEnd = selectionStart + FALLBACK_PLACEHOLDER.length;
+      }
+    }
 
     setReturnToTarget(true);
     onInsert(value);
@@ -135,7 +214,7 @@ export const MergeTagInsertPopover = ({
 
       if (target !== null && target.isConnected && target.value === value) {
         target.focus({ preventScroll: true });
-        target.setSelectionRange(nextCursor, nextCursor);
+        target.setSelectionRange(selectionStart, selectionEnd);
       }
     });
   };
@@ -194,7 +273,7 @@ export const MergeTagInsertPopover = ({
                           </button>
                           <button
                             className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
-                            onClick={() => handleInsert(fallbackToken)}
+                            onClick={() => handleInsert(fallbackToken, true)}
                             type="button"
                           >
                             {fallbackToken}

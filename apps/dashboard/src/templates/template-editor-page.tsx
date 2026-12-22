@@ -22,7 +22,6 @@ import type {
 } from "@mailquilt/editor";
 import "@mailquilt/editor/react";
 import type {
-  ContactField,
   Organization,
   Template,
   TemplateDraft,
@@ -33,6 +32,7 @@ import {
   CampaignSubject,
   MAX_TEMPLATE_CONTENT_BYTES,
   renderMergeTagsHtml,
+  renderMergeTagsSubject,
   TemplateDocument,
   TemplateIdSchema,
   TemplateName,
@@ -54,8 +54,13 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
 import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
-import { PreviewToolbar } from "../campaigns/campaign-preview.tsx";
+import {
+  appendPreviewFooter,
+  InboxHeader,
+  PreviewToolbar,
+} from "../campaigns/campaign-preview.tsx";
 import type {
+  PreviewFormat,
   PreviewTheme,
   PreviewViewport,
 } from "../campaigns/campaign-preview.tsx";
@@ -73,11 +78,14 @@ import {
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
 import {
+  buildMergeTagOptions,
   insertTokenAtCursor,
+  literalFallbackWarning,
   MergeTagInsertPopover,
 } from "./merge-tag-insert.tsx";
 import type { MergeTagOption } from "./merge-tag-insert.tsx";
 import { compileMjml } from "./mjml.ts";
+import { estimatePlainText } from "./plain-text.ts";
 import {
   listEditorImages,
   uploadEditorImage,
@@ -143,93 +151,6 @@ const EDITOR_STRINGS: MailquiltStrings = {
   "check.ready": "Ready to save",
   "check.title": "Before you save",
   "problem.customBlockWhy": "Check this block's settings before saving.",
-};
-
-const SKIPPED_TEXT_TAGS = new Set(["noscript", "script", "style", "title"]);
-
-const BLOCK_TEXT_TAGS = new Set([
-  "br",
-  "div",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "li",
-  "p",
-  "table",
-  "td",
-  "th",
-  "tr",
-]);
-
-const readTagInfo = (html: string, start: number) => {
-  const close = html.indexOf(">", start + 1);
-
-  if (close === -1) {
-    return null;
-  }
-
-  const raw = html.slice(start + 1, close).trim();
-  const isClosing = raw.startsWith("/");
-  const body = isClosing ? raw.slice(1).trimStart() : raw;
-  const nameEnd = body.search(/[\s/>]/u);
-  const name = (nameEnd === -1 ? body : body.slice(0, nameEnd)).toLowerCase();
-
-  return { close, isClosing, name };
-};
-
-const estimatePlainText = (html: string) => {
-  if (html.trim() === "") {
-    return "";
-  }
-
-  const parts: string[] = [];
-  let skippedTag: string | null = null;
-  let index = 0;
-
-  while (index < html.length) {
-    const tagStart = html.indexOf("<", index);
-
-    if (tagStart === -1) {
-      if (skippedTag === null) {
-        parts.push(html.slice(index));
-      }
-
-      break;
-    }
-
-    if (skippedTag === null && tagStart > index) {
-      parts.push(html.slice(index, tagStart));
-    }
-
-    const tag = readTagInfo(html, tagStart);
-
-    if (tag === null) {
-      break;
-    }
-
-    if (skippedTag !== null) {
-      if (tag.isClosing && tag.name === skippedTag) {
-        skippedTag = null;
-      }
-    } else if (!tag.isClosing && SKIPPED_TEXT_TAGS.has(tag.name)) {
-      skippedTag = tag.name;
-    } else if (BLOCK_TEXT_TAGS.has(tag.name)) {
-      parts.push("\n");
-    }
-
-    index = tag.close + 1;
-  }
-
-  return parts
-    .join("")
-    .replaceAll(/[ \t\f\r]+/gu, " ")
-    .replaceAll(/\n[ \t]+/gu, "\n")
-    .replaceAll(/[ \t]+\n/gu, "\n")
-    .replaceAll(/\n{3,}/gu, "\n\n")
-    .trim();
 };
 
 const budgetTooltip = (format: TemplateFormat, mjmlHasError: boolean) => {
@@ -311,18 +232,6 @@ export const checkTemplateContentBudget: CheckRule = ({
 };
 
 const TEMPLATE_CHECK_RULES: readonly CheckRule[] = [checkTemplateContentBudget];
-
-const sampleForContactField = (field: ContactField) => {
-  if (field.type === "number") {
-    return "42";
-  }
-
-  if (field.type === "date") {
-    return "2026-06-01";
-  }
-
-  return field.type === "boolean" ? "true" : field.name;
-};
 
 const readMode = () => {
   if (typeof document === "undefined") {
@@ -658,8 +567,8 @@ const CodeTemplatePane = ({
   mjmlWarnings,
   onChangeHtml,
   onChangeMjml,
-  organizationId,
-  plainTextPreview,
+  organization,
+  subject,
   uploadImage,
 }: {
   readonly compiledMjmlHtml: string;
@@ -671,8 +580,8 @@ const CodeTemplatePane = ({
   readonly mjmlWarnings: readonly string[];
   readonly onChangeHtml: (value: string) => void;
   readonly onChangeMjml: (value: string) => void;
-  readonly organizationId: Organization["id"];
-  readonly plainTextPreview: string;
+  readonly organization: Organization;
+  readonly subject: string;
   readonly uploadImage:
     | ((
         file: File,
@@ -680,7 +589,8 @@ const CodeTemplatePane = ({
       ) => Promise<{ readonly url: string }>)
     | undefined;
 }) => {
-  const [previewTab, setPreviewTab] = useState<"html" | "text">("html");
+  const [previewFormat, setPreviewFormat] = useState<PreviewFormat>("html");
+  const [showFooter, setShowFooter] = useState(false);
   const [viewport, setViewport] = useState<PreviewViewport>("desktop");
   const [previewTheme, setPreviewTheme] = useState<PreviewTheme>("light");
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -692,7 +602,7 @@ const CodeTemplatePane = ({
   const selectionRafRef = useRef<number | null>(null);
   const activeSourceRef = useRef(format === "mjml" ? mjmlSource : htmlSource);
   const formatRef = useRef(format);
-  const picker = useContactPicker(organizationId);
+  const picker = useContactPicker(organization.id);
   const activeSource = format === "mjml" ? mjmlSource : htmlSource;
   const sourceLabel = format === "mjml" ? "MJML source" : "HTML source";
   const chosenContact = picker.selectedContact;
@@ -727,9 +637,20 @@ const CodeTemplatePane = ({
 
   const rawPreviewHtml = format === "mjml" ? compiledMjmlHtml : htmlSource;
 
-  const previewHtml = useMemo(
-    () => renderMergeTagsHtml(rawPreviewHtml, clientContext),
-    [clientContext, rawPreviewHtml]
+  const previewHtml = useMemo(() => {
+    const merged = renderMergeTagsHtml(rawPreviewHtml, clientContext);
+
+    return showFooter ? appendPreviewFooter(merged, organization) : merged;
+  }, [clientContext, organization, rawPreviewHtml, showFooter]);
+
+  const previewSubject = useMemo(
+    () => renderMergeTagsSubject(subject, clientContext),
+    [clientContext, subject]
+  );
+
+  const plainText = useMemo(
+    () => (previewFormat === "text" ? estimatePlainText(previewHtml) : ""),
+    [previewFormat, previewHtml]
   );
 
   const handleSourceChange = (nextValue: string) => {
@@ -817,7 +738,7 @@ const CodeTemplatePane = ({
     }
   };
 
-  const mobile = viewport === "mobile";
+  const mobile = previewFormat === "html" && viewport === "mobile";
 
   return (
     <div className="flex flex-1 flex-col p-4 sm:p-6">
@@ -908,75 +829,67 @@ const CodeTemplatePane = ({
         <div className="flex min-h-0 flex-col gap-2">
           <div className="flex min-h-8 items-center justify-between gap-2">
             <span className="text-xs font-medium text-kumo-subtle">
-              {previewTab === "html"
+              {previewFormat === "html"
                 ? "Live preview (sandboxed)"
-                : "Stored plain text"}
+                : "Live plain text (estimated)"}
             </span>
-            <div className="inline-flex h-8 items-center rounded-lg border border-kumo-line bg-kumo-control p-0.5">
-              <button
-                aria-pressed={previewTab === "html"}
-                className={`mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
-                  previewTab === "html"
-                    ? "bg-(--mq-block-ink) text-kumo-inverse"
-                    : "text-kumo-subtle hover:text-kumo-strong"
-                }`}
-                onClick={() => setPreviewTab("html")}
-                type="button"
-              >
-                HTML preview
-              </button>
-              <button
-                aria-pressed={previewTab === "text"}
-                className={`mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
-                  previewTab === "text"
-                    ? "bg-(--mq-block-ink) text-kumo-inverse"
-                    : "text-kumo-subtle hover:text-kumo-strong"
-                }`}
-                onClick={() => setPreviewTab("text")}
-                type="button"
-              >
-                Plain text
-              </button>
-            </div>
+            <button
+              aria-pressed={showFooter}
+              className={`mq-press h-8 cursor-pointer rounded-md border px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:h-9 ${
+                showFooter
+                  ? "border-(--mq-block-ink) bg-(--mq-block-ink) text-kumo-inverse"
+                  : "border-kumo-line bg-kumo-control text-kumo-subtle hover:text-kumo-strong"
+              }`}
+              onClick={() => setShowFooter((current) => !current)}
+              type="button"
+            >
+              Show footer
+            </button>
           </div>
-          {previewTab === "html" ? (
-            <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-kumo-base lg:min-h-[480px]">
-              <PreviewToolbar
-                onTheme={setPreviewTheme}
-                onViewport={setViewport}
-                picker={picker}
-                theme={previewTheme}
-                viewport={viewport}
-              />
+          <div className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-lg border border-kumo-line bg-kumo-base lg:min-h-[480px]">
+            <PreviewToolbar
+              format={previewFormat}
+              onFormat={setPreviewFormat}
+              onTheme={setPreviewTheme}
+              onViewport={setViewport}
+              picker={picker}
+              theme={previewTheme}
+              viewport={viewport}
+            />
+            <div
+              className={
+                mobile
+                  ? "flex flex-1 flex-col bg-kumo-recessed p-4 sm:p-6"
+                  : "flex flex-1 flex-col"
+              }
+            >
               <div
-                className={
-                  mobile
-                    ? "flex flex-1 flex-col bg-kumo-recessed p-4 sm:p-6"
-                    : "flex flex-1 flex-col"
+                className="mq-preview-card flex w-full flex-1 flex-col"
+                data-preview-flush={mobile ? undefined : "true"}
+                data-preview-theme={previewTheme}
+                data-preview-viewport={
+                  previewFormat === "text" ? "desktop" : viewport
                 }
               >
-                <div
-                  className="mq-preview-card flex w-full flex-1 flex-col"
-                  data-preview-flush={mobile ? undefined : "true"}
-                  data-preview-theme={previewTheme}
-                  data-preview-viewport={viewport}
-                >
+                <InboxHeader
+                  from={{ email: "news@example.com", name: organization.name }}
+                  subject={previewSubject}
+                />
+                {previewFormat === "html" ? (
                   <EmailPreview
                     bare
                     className="min-h-[320px] flex-1 lg:min-h-[480px]"
                     dark={previewTheme === "dark"}
                     html={previewHtml}
                   />
-                </div>
+                ) : (
+                  <pre className="min-h-[320px] flex-1 overflow-auto p-5 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
+                    {plainText === "" ? "No plain-text content." : plainText}
+                  </pre>
+                )}
               </div>
             </div>
-          ) : (
-            <pre className="min-h-[320px] flex-1 overflow-auto rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 whitespace-pre-wrap text-kumo-default lg:min-h-[480px]">
-              {plainTextPreview === ""
-                ? "Plain text is generated automatically from the rendered HTML when you save."
-                : plainTextPreview}
-            </pre>
-          )}
+          </div>
         </div>
       </div>
     </div>
@@ -1607,33 +1520,16 @@ const useTemplateBudgetBytes = ({
   };
 };
 
-const buildMergeTagOptions = (fields: readonly ContactField[] | undefined) => [
-  {
-    group: "Contact",
-    label: "Email",
-    name: "email",
-    sample: "reader@example.com",
-  },
-  ...(fields ?? []).map((field) => ({
-    group: "Custom fields",
-    label: field.name,
-    name: field.key,
-    sample: sampleForContactField(field),
-  })),
-];
-
 const applyBuiltPreview = ({
   format,
   mjml,
   payload,
-  setPlainTextPreview,
   setVisualRendered,
   warnings,
 }: {
   readonly format: TemplateFormat;
   readonly mjml: ReturnType<typeof useMjmlCompiler>;
   readonly payload: typeof TemplateDraft.Type;
-  readonly setPlainTextPreview: (text: string) => void;
   readonly setVisualRendered: (rendered: {
     readonly html: string;
     readonly text: string;
@@ -1652,8 +1548,6 @@ const applyBuiltPreview = ({
     return;
   }
 
-  setPlainTextPreview(payload.text);
-
   if (format === "visual") {
     setVisualRendered({ html: payload.html, text: payload.text });
   }
@@ -1664,7 +1558,6 @@ const initialStudioState = (initial: Template | null) => ({
   id: initial?.id ?? null,
   name: initial?.name ?? "",
   subject: initial?.subject ?? "",
-  text: initial?.text ?? "",
   updateId: initial?.id ?? PLACEHOLDER_TEMPLATE_ID,
 });
 
@@ -1722,7 +1615,6 @@ const TemplateStudio = ({
   const [htmlSource, setHtmlSource] = useState(initialSources.html);
   const [mjmlSource, setMjmlSource] = useState(initialSources.mjml);
   const mjml = useMjmlCompiler(format, mjmlSource, initialSources.compiledHtml);
-  const [plainTextPreview, setPlainTextPreview] = useState(initialValues.text);
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -1849,7 +1741,6 @@ const TemplateStudio = ({
         format,
         mjml,
         payload: built.payload,
-        setPlainTextPreview,
         setVisualRendered: budget.setVisualRendered,
         warnings: built.warnings,
       });
@@ -1867,7 +1758,6 @@ const TemplateStudio = ({
         const submittedSnapshot = currentSnapshot;
         const updated = await updateTemplate.mutateAsync(built.payload);
         setSavedSnapshot(submittedSnapshot);
-        setPlainTextPreview(updated.text);
         setExporting(false);
         toast.add({ title: `Saved “${updated.name}”.` });
       }
@@ -1876,6 +1766,22 @@ const TemplateStudio = ({
       setLocalError(saveErrorMessage(error instanceof Error ? error : null));
     }
   };
+
+  let bodySourceForWarning = "";
+
+  if (format === "mjml") {
+    bodySourceForWarning = mjmlSource;
+  } else if (format === "html") {
+    bodySourceForWarning = htmlSource;
+  }
+
+  const bodyLabelForWarning = format === "mjml" ? "MJML source" : "HTML source";
+
+  const fallbackWarningWhere = literalFallbackWarning(
+    subject,
+    bodySourceForWarning,
+    bodyLabelForWarning
+  );
 
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:min-h-[calc(100svh-1rem)]">
@@ -1904,6 +1810,16 @@ const TemplateStudio = ({
         saving={saving}
         subject={subject}
       />
+
+      {fallbackWarningWhere === null ? null : (
+        <output className="block border-b border-kumo-line px-4 py-3">
+          <Banner
+            description={`Your ${fallbackWarningWhere} still contains default: 'fallback'. Replace 'fallback' with real text so recipients without that field don’t see the placeholder word.`}
+            title="Replace placeholder fallback text before sending"
+            variant="alert"
+          />
+        </output>
+      )}
 
       {activeError === null ? null : (
         <div className="border-b border-kumo-line px-4 py-3">
@@ -1947,8 +1863,8 @@ const TemplateStudio = ({
             setMjmlSource(value);
             clearErrors();
           }}
-          organizationId={organization.id}
-          plainTextPreview={plainTextPreview}
+          organization={organization}
+          subject={subject}
           uploadImage={imageUploadsEnabled ? uploadImage : undefined}
         />
       )}

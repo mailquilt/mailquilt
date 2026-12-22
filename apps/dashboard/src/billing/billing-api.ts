@@ -5,17 +5,45 @@ import type {
   Plan,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { callApi, updateQueryData } from "../api.ts";
 
 const billingQueryKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "billing"] as const;
 
+const isSiblingBillingQuery = (organizationId: OrganizationId, query: Query) =>
+  query.queryKey.length === 3 &&
+  query.queryKey[0] === "organizations" &&
+  query.queryKey[1] !== organizationId &&
+  query.queryKey[2] === "billing";
+
+/** Invalidates cached billing state for sibling Organizations sharing an Agency Billing Account. */
+export const invalidateSiblingBillingQueries = (
+  queryClient: QueryClient,
+  organizationId: OrganizationId
+) =>
+  queryClient.invalidateQueries({
+    predicate: (query) => isSiblingBillingQuery(organizationId, query),
+  });
+
 /** Reads the hosted Billing Account attached to `organizationId`. */
 export const useOrganizationBilling = (
   organizationId: OrganizationId | undefined,
   options?: {
     readonly enabled?: boolean;
+    readonly refetchInterval?:
+      | false
+      | number
+      | ((
+          query: Query<
+            OrganizationBilling,
+            Error,
+            OrganizationBilling,
+            | ReturnType<typeof billingQueryKey>
+            | readonly ["organizations", "none", "billing"]
+          >
+        ) => false | number | undefined);
     readonly refetchOnWindowFocus?: boolean;
     readonly staleTime?: number;
   }
@@ -36,6 +64,7 @@ export const useOrganizationBilling = (
       organizationId === undefined
         ? (["organizations", "none", "billing"] as const)
         : billingQueryKey(organizationId),
+    refetchInterval: options?.refetchInterval,
     refetchOnWindowFocus: options?.refetchOnWindowFocus,
     staleTime: options?.staleTime,
   });
@@ -93,13 +122,7 @@ export const useUpdateBillingPlan = (organizationId: OrganizationId) => {
       );
 
       // WARNING: Agency Billing Accounts span multiple Organizations; invalidate sibling caches so switching Organizations never displays stale plan or add-on counts.
-      void queryClient.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey.length === 3 &&
-          query.queryKey[0] === "organizations" &&
-          query.queryKey[1] !== organizationId &&
-          query.queryKey[2] === "billing",
-      });
+      void invalidateSiblingBillingQueries(queryClient, organizationId);
     },
   });
 };
@@ -127,10 +150,7 @@ export const useRequestHighVolumeVerification = (
       // WARNING: Agency Billing Accounts share verification state across Organizations, and instance admins read it on /instance.
       void queryClient.invalidateQueries({
         predicate: (query) =>
-          (query.queryKey.length === 3 &&
-            query.queryKey[0] === "organizations" &&
-            query.queryKey[1] !== organizationId &&
-            query.queryKey[2] === "billing") ||
+          isSiblingBillingQuery(organizationId, query) ||
           (query.queryKey.length === 2 &&
             query.queryKey[0] === "instance" &&
             query.queryKey[1] === "billing-accounts"),

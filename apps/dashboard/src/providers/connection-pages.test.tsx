@@ -1144,4 +1144,196 @@ describe("connecting and editing an SMTP server", () => {
       target: "_blank",
     });
   });
+
+  it("shows SMTP live verification on edit when entering new credentials or disabling sign-in", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK]))
+    );
+    renderEdit();
+
+    await screen.findByDisplayValue("Postmark");
+    expect(screen.queryByRole("button", { name: "Verify server" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Enter a new username and password to verify sign-in before saving."
+      )
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Enter new ones" }));
+    expect(screen.getByRole("button", { name: "Verify server" })).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: "This server doesn’t need a sign-in" })
+    );
+    expect(screen.getByRole("button", { name: "Verify server" })).toBeDefined();
+  });
+
+  it("shows SES live verification on edit only when entering a new access key and keeps guided setup create-only", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES]))
+    );
+    renderEdit(SES.id);
+
+    await screen.findByDisplayValue("SES");
+    expect(screen.queryByText("1-click AWS CloudFormation setup")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Enter a new one" }));
+    expect(
+      screen.getByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    ).toBeDefined();
+    expect(screen.queryByText("1-click AWS CloudFormation setup")).toBeNull();
+  });
+
+  it("hides SES live verification and guided setup when editing an IAM-role SES connection", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES_IAM_ROLE]))
+    );
+    renderEdit(SES_IAM_ROLE.id);
+
+    await screen.findByDisplayValue("SES (IAM role)");
+    expect(screen.queryByText("1-click AWS CloudFormation setup")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Check credentials and discover domains",
+      })
+    ).toBeNull();
+  });
+
+  it("shows Mailgun live verification on edit when entering a new API key", async () => {
+    const mailgun = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@mg.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02w",
+      mailgun: {
+        domain: "mg.acme.example",
+        region: "us",
+        webhookConfigured: true,
+      },
+      name: "Mailgun US",
+      provider: "mailgun",
+    };
+
+    const inspectBodies: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([mailgun])),
+      http.post(`${CONNECTIONS}/inspect`, async ({ request }) => {
+        inspectBodies.push(
+          Schema.decodeUnknownSync(Body)(await request.json())
+        );
+
+        return HttpResponse.json({
+          canConfigureWebhooks: true,
+          canListDomains: true,
+          domains: [],
+          provider: "mailgun",
+          region: "us",
+        });
+      })
+    );
+    renderEdit(mailgun.id);
+
+    await screen.findByDisplayValue("Mailgun US");
+    expect(
+      screen.queryByRole("button", { name: "Check key and discover domains" })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Enter a new one" }));
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "key-mg-edit" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    );
+
+    await waitFor(() => expect(inspectBodies).toHaveLength(1));
+    expect(inspectBodies[0]).toMatchObject({
+      credentials: { apiKey: "key-mg-edit" },
+      provider: "mailgun",
+    });
+  });
+
+  it("shows Postmark live verification on edit when entering a new Server API token", async () => {
+    const postmark = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@pm.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "Postmark Broadcast",
+      postmark: {
+        messageStream: "broadcast",
+        streamType: "broadcast",
+        webhookConfigured: true,
+      },
+      provider: "postmark",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([postmark]))
+    );
+    renderEdit(postmark.id);
+
+    await screen.findByDisplayValue("Postmark Broadcast");
+    expect(
+      screen.queryByRole("button", {
+        name: "Check token and discover streams",
+      })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Enter a new one" }));
+    expect(
+      screen.getByRole("button", { name: "Check token and discover streams" })
+    ).toBeDefined();
+  });
+
+  it("shows SendGrid live verification on edit when entering a new API key", async () => {
+    const sendgrid = {
+      createdAt: "2026-12-20T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@sg.acme.example", name: "Acme" },
+      id: "pcn_01h455vb4pex5vsknk084sn02y",
+      name: "SendGrid Primary",
+      provider: "sendgrid",
+      sendgrid: {
+        webhookConfigured: true,
+        webhookId: "wh_123",
+      },
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([sendgrid]))
+    );
+    renderEdit(sendgrid.id);
+
+    await screen.findByDisplayValue("SendGrid Primary");
+    expect(
+      screen.queryByRole("button", { name: "Check key and discover domains" })
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Enter a new one" }));
+    expect(
+      screen.getByRole("button", { name: "Check key and discover domains" })
+    ).toBeDefined();
+  });
 });

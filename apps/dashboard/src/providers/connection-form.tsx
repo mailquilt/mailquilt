@@ -1228,7 +1228,6 @@ const sesCredentialPartCopy = (isRole: boolean) =>
 
 const formFlagsFor = (
   connection: SavedConnection | undefined,
-  chooseProvider: boolean,
   organizationId: OrganizationId | undefined
 ) => {
   const savedServer = isServer(connection) ? connection : undefined;
@@ -1239,7 +1238,7 @@ const formFlagsFor = (
     connection.ses.authMode === "iam-role";
 
   return {
-    assistantOrgId: chooseProvider ? organizationId : undefined,
+    assistantOrgId: organizationId,
     existingSesRole,
     saved: savedServer?.signsIn ?? false,
     savedServer,
@@ -1668,7 +1667,6 @@ export const ConnectionForm = ({
 }) => {
   const { assistantOrgId, existingSesRole, saved, savedServer } = formFlagsFor(
     connection,
-    chooseProvider,
     organizationId
   );
 
@@ -2120,20 +2118,35 @@ export const ConnectionForm = ({
             `${state.values.host}|${state.values.port}|${state.values.security}|${state.values.signIn}|${state.values.username}|${state.values.password}`
           }
         >
-          {(smtpKey) => (
-            <OptionalSmtpVerify
-              getValues={() => ({
-                host: form.getFieldValue("host"),
-                password: form.getFieldValue("password"),
-                port: form.getFieldValue("port"),
-                security: form.getFieldValue("security"),
-                signIn: form.getFieldValue("signIn"),
-                username: form.getFieldValue("username"),
-              })}
-              organizationId={assistantOrgId}
-              resetKey={smtpKey}
-            />
-          )}
+          {(smtpKey) => {
+            if (assistantOrgId === undefined) {
+              return null;
+            }
+
+            if (form.getFieldValue("signIn") === "keep") {
+              return (
+                <p className="text-sm text-kumo-subtle">
+                  Enter a new username and password to verify sign-in before
+                  saving.
+                </p>
+              );
+            }
+
+            return (
+              <OptionalSmtpVerify
+                getValues={() => ({
+                  host: form.getFieldValue("host"),
+                  password: form.getFieldValue("password"),
+                  port: form.getFieldValue("port"),
+                  security: form.getFieldValue("security"),
+                  signIn: form.getFieldValue("signIn"),
+                  username: form.getFieldValue("username"),
+                })}
+                organizationId={assistantOrgId}
+                resetKey={smtpKey}
+              />
+            );
+          }}
         </form.Subscribe>
       </Part>
     </>
@@ -2270,7 +2283,7 @@ export const ConnectionForm = ({
                   }}
                   onSessionReset={handleSesSessionReset}
                   onStartSession={handleStartSesSession}
-                  organizationId={assistantOrgId}
+                  organizationId={chooseProvider ? assistantOrgId : undefined}
                   sendingDomain={derivedDomain}
                   sessionFailure={sessionFailure}
                   setupSession={setupSession}
@@ -2377,35 +2390,45 @@ export const ConnectionForm = ({
         )}
         <form.Subscribe
           selector={(state) =>
-            `${state.values.region}|${state.values.accessKeyId}|${state.values.secretAccessKey}|${state.values.roleArn}|${setupSession?.id ?? ""}`
+            `${state.values.accessKey}|${state.values.region}|${state.values.accessKeyId}|${state.values.secretAccessKey}|${state.values.roleArn}|${setupSession?.id ?? ""}`
           }
         >
-          {(sesKey) => (
-            <OptionalSesVerify
-              getValues={() => ({
-                accessKeyId: form.getFieldValue("accessKeyId"),
-                region: form.getFieldValue("region"),
-                roleArn: form.getFieldValue("roleArn"),
-                secretAccessKey: form.getFieldValue("secretAccessKey"),
-              })}
-              onInspectStart={clearSessionFailure}
-              onPickIdentity={(identity, discovered) => {
-                form.setFieldValue(
-                  "fromEmail",
-                  senderEmailForIdentity(
-                    form.getFieldValue("fromEmail"),
-                    identity
-                  )
-                );
-                onDiscoveredDomain?.(discovered);
-              }}
-              onResetDiscovery={clearDiscoveredDomain}
-              onSessionExpired={handleSesSessionExpired}
-              organizationId={assistantOrgId}
-              resetKey={sesKey}
-              setupSession={setupSession}
-            />
-          )}
+          {(sesKey) => {
+            const canVerifySes = isSesRole
+              ? setupSession !== undefined
+              : form.getFieldValue("accessKey") === "new";
+
+            if (!canVerifySes) {
+              return null;
+            }
+
+            return (
+              <OptionalSesVerify
+                getValues={() => ({
+                  accessKeyId: form.getFieldValue("accessKeyId"),
+                  region: form.getFieldValue("region"),
+                  roleArn: form.getFieldValue("roleArn"),
+                  secretAccessKey: form.getFieldValue("secretAccessKey"),
+                })}
+                onInspectStart={clearSessionFailure}
+                onPickIdentity={(identity, discovered) => {
+                  form.setFieldValue(
+                    "fromEmail",
+                    senderEmailForIdentity(
+                      form.getFieldValue("fromEmail"),
+                      identity
+                    )
+                  );
+                  onDiscoveredDomain?.(discovered);
+                }}
+                onResetDiscovery={clearDiscoveredDomain}
+                onSessionExpired={handleSesSessionExpired}
+                organizationId={assistantOrgId}
+                resetKey={sesKey}
+                setupSession={setupSession}
+              />
+            );
+          }}
         </form.Subscribe>
       </Part>
     </>

@@ -1734,4 +1734,163 @@ describe("writing and editing a campaign", () => {
       screen.queryByRole("alertdialog", { name: "Leave without saving?" })
     ).toBeNull();
   });
+
+  it("inserts merge tags into Subject and HTML content and warns on literal fallback placeholder", async () => {
+    server.use(...ready());
+    server.use(
+      http.get(`${ORGANIZATION}/contact-fields`, () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-04T10:00:00.000Z",
+            id: "fld_01h455vb4pex5vsknk084sn02q",
+            key: "first_name",
+            name: "First name",
+            type: "text",
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const subjectInput =
+      await screen.findByLabelText<HTMLInputElement>("Subject");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Insert merge tag into subject/iu })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "{{ first_name | default: 'fallback' }}",
+      })
+    );
+
+    expect(subjectInput.value).toBe("{{ first_name | default: 'fallback' }}");
+    expect(
+      screen.getByText("Replace placeholder fallback text before sending")
+    ).toBeDefined();
+
+    type("Subject", "Hi {{ first_name | default: 'there' }}");
+    expect(
+      screen.queryByText("Replace placeholder fallback text before sending")
+    ).toBeNull();
+
+    const htmlInput = screen.getByLabelText<HTMLTextAreaElement>("Content");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Insert merge tag into HTML content/iu,
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "{{ email }}",
+      })
+    );
+
+    expect(htmlInput.value).toBe("{{ email }}");
+    fireEvent.change(htmlInput, {
+      target: { value: '<p>Hi {{ first_name | default: "fallback" }}</p>' },
+    });
+    expect(
+      screen.getByText(/HTML content still contains default: 'fallback'/u)
+    ).toBeDefined();
+  });
+
+  it("preserves customized From name and From email independently when switching Provider connections", async () => {
+    const ses = {
+      ...POSTMARK,
+      defaultForCampaigns: false,
+      from: { email: "news@ses.example", name: "SES News" },
+      id: "pcn_01h455vb4pex5vsknk084sn02r",
+      name: "SES",
+    };
+
+    const postmarkDefault = {
+      ...POSTMARK,
+      defaultForCampaigns: true,
+    };
+
+    server.use(...ready({ connections: [postmarkDefault, ses] }));
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    const fromNameInput = await screen.findByLabelText<HTMLInputElement>(
+      "From name (optional)"
+    );
+
+    const fromEmailInput =
+      screen.getByLabelText<HTMLInputElement>("From email");
+
+    expect({
+      email: fromEmailInput.value,
+      name: fromNameInput.value,
+    }).toStrictEqual({
+      email: "news@acme.example",
+      name: "Acme News",
+    });
+
+    type("From name (optional)", "Weekly Digest");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider connection" })
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /SES/u }));
+
+    expect({
+      email: fromEmailInput.value,
+      name: fromNameInput.value,
+    }).toStrictEqual({
+      email: "news@ses.example",
+      name: "Weekly Digest",
+    });
+
+    type("From email", "custom@example.com");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Provider connection" })
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /Postmark/u }));
+
+    expect({
+      email: fromEmailInput.value,
+      name: fromNameInput.value,
+    }).toStrictEqual({
+      email: "custom@example.com",
+      name: "Weekly Digest",
+    });
+  });
+
+  it("toggles between HTML and estimated Plain text in the Campaign preview frame", async () => {
+    server.use(
+      ...ready(),
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+
+    await screen.findByLabelText("Subject");
+    type("Subject", "Spring issue");
+    type("Content", "<h1>Hello world</h1><p>Fresh beans are in.</p>");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+
+    await expect(screen.findByText("Spring issue")).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Desktop" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Plain text" }));
+
+    await expect(
+      screen.findByText(/Hello world\s+Fresh beans are in\./u)
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Desktop" })).toBeNull();
+  });
 });

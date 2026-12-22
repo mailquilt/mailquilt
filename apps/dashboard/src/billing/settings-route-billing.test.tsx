@@ -8,9 +8,9 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
@@ -115,6 +115,10 @@ const renderSettingsRoute = (initialEntry: string) => {
 };
 
 describe("/settings route billing tab gating", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("redirects /settings?tab=billing to General on self-hosted installs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
@@ -151,24 +155,58 @@ describe("/settings route billing tab gating", () => {
     expect(screen.getByText("$39/month")).toBeDefined();
   });
 
-  it("shows a Checkout complete toast and cleans ?checkout=success from the URL", async () => {
+  it("starts checkout confirmation, cleans ?checkout=success from the URL, and clears the banner when billing updates", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
-        HttpResponse.json(BILLING_RESPONSE)
-      )
+      http.get(`*/api/organizations/${BOLT.id}/billing`, () => {
+        calls += 1;
+
+        if (calls === 1) {
+          return HttpResponse.json({
+            ...BILLING_RESPONSE,
+            billingAccount: {
+              ...BILLING_RESPONSE.billingAccount,
+              status: "trialing",
+              trialEndsAt: "2026-12-29T00:00:00.000Z",
+            },
+          });
+        }
+
+        return HttpResponse.json(BILLING_RESPONSE);
+      })
     );
 
     const router = renderSettingsRoute(
       "/settings?tab=billing&checkout=success"
     );
 
-    await expect(screen.findByText("Checkout complete")).resolves.toBeDefined();
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText("Confirming your checkout with Creem…")
+    ).toBeDefined();
 
     await vi.waitFor(() => {
       expect(router.state.location.searchStr).toBe("?tab=billing");
     });
+
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    await expect(screen.findByText("Plan updated")).resolves.toBeDefined();
+
+    await vi.waitFor(() => {
+      expect(
+        screen.queryByText("Confirming your checkout with Creem…")
+      ).toBeNull();
+    });
+    expect(screen.getByText("$39/month")).toBeDefined();
   });
 
   it("shows LoadFailed instead of redirecting when /api/instance fails transiently on ?tab=billing", async () => {
