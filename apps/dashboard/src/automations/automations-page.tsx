@@ -43,6 +43,8 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -256,6 +258,67 @@ const buildStarterTrigger = ({
   };
 };
 
+const StarterSearchableField = ({
+  emptyListMessage,
+  emptySearchMessage,
+  itemPlural,
+  itemSingular,
+  label,
+  onSelect,
+  options,
+  placeholder,
+  searchPlaceholder,
+  targetError,
+  targetErrorId,
+  value,
+}: {
+  readonly emptyListMessage: string;
+  readonly emptySearchMessage: string;
+  readonly itemPlural: string;
+  readonly itemSingular: string;
+  readonly label: string;
+  readonly onSelect: (selected: string) => void;
+  readonly options: readonly SearchablePickerOption[];
+  readonly placeholder: string;
+  readonly searchPlaceholder: string;
+  readonly targetError: string | undefined;
+  readonly targetErrorId: string;
+  readonly value: string;
+}) => {
+  const labelId = useId();
+
+  if (options.length === 0) {
+    return <p className="text-sm text-kumo-subtle">{emptyListMessage}</p>;
+  }
+
+  const selected = options.find((item) => item.id === value);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-base font-medium text-kumo-strong" id={labelId}>
+        {label}
+      </span>
+      <SearchablePicker
+        aria-describedby={targetError === undefined ? undefined : targetErrorId}
+        aria-labelledby={labelId}
+        emptyMessage={emptySearchMessage}
+        invalid={targetError !== undefined}
+        itemPlural={itemPlural}
+        itemSingular={itemSingular}
+        label={label}
+        mode="single"
+        onSelect={onSelect}
+        options={options}
+        searchPlaceholder={searchPlaceholder}
+        triggerClassName="w-full"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.label ?? placeholder}
+        value={value}
+      />
+    </div>
+  );
+};
+
 const StarterTriggerTargetField = ({
   eventName,
   excludeMachineOpens,
@@ -300,13 +363,13 @@ const StarterTriggerTargetField = ({
   const urlInputId = useId();
   const urlLabelId = useId();
 
-  const listItems = useMemo(
-    () => toSelectRecord(lists.map((item) => [item.id, item.name] as const)),
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lists.map((item) => ({ id: item.id, label: item.name })),
     [lists]
   );
 
-  const tagItems = useMemo(
-    () => toSelectRecord(tags.map((item) => [item.id, item.name] as const)),
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => tags.map((item) => ({ id: item.id, label: item.name })),
     [tags]
   );
 
@@ -316,62 +379,40 @@ const StarterTriggerTargetField = ({
   );
 
   if (triggerKind === "list_joined") {
-    if (lists.length === 0) {
-      return (
-        <p className="text-sm text-kumo-subtle">
-          No lists yet. Create a list first or choose another trigger type.
-        </p>
-      );
-    }
-
     return (
-      <LabeledSelect
-        className="w-full"
-        items={listItems}
+      <StarterSearchableField
+        emptyListMessage="No lists yet. Create a list first or choose another trigger type."
+        emptySearchMessage="No lists match."
+        itemPlural="lists"
+        itemSingular="list"
         label="List"
-        onValueChange={(value) => {
-          if (Predicate.isString(value)) {
-            onListIdChange(value);
-          }
-        }}
+        onSelect={onListIdChange}
+        options={listOptions}
+        placeholder="Choose a list"
+        searchPlaceholder="Filter lists…"
+        targetError={targetError}
+        targetErrorId={targetErrorId}
         value={listId}
-      >
-        {lists.map((item) => (
-          <LabeledSelect.Option key={item.id} value={item.id}>
-            {item.name}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+      />
     );
   }
 
   if (triggerKind === "tag_added" || triggerKind === "tag_removed") {
-    if (tags.length === 0) {
-      return (
-        <p className="text-sm text-kumo-subtle">
-          No tags yet. Create a tag first or choose another trigger type.
-        </p>
-      );
-    }
-
     return (
-      <LabeledSelect
-        className="w-full"
-        items={tagItems}
+      <StarterSearchableField
+        emptyListMessage="No tags yet. Create a tag first or choose another trigger type."
+        emptySearchMessage="No tags match."
+        itemPlural="tags"
+        itemSingular="tag"
         label="Tag"
-        onValueChange={(value) => {
-          if (Predicate.isString(value)) {
-            onTagIdChange(value);
-          }
-        }}
+        onSelect={onTagIdChange}
+        options={tagOptions}
+        placeholder="Choose a tag"
+        searchPlaceholder="Filter tags…"
+        targetError={targetError}
+        targetErrorId={targetErrorId}
         value={tagId}
-      >
-        {tags.map((item) => (
-          <LabeledSelect.Option key={item.id} value={item.id}>
-            {item.name}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+      />
     );
   }
 
@@ -410,7 +451,7 @@ const StarterTriggerTargetField = ({
     return (
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={eventInputId}
           id={eventLabelId}
         >
@@ -437,7 +478,7 @@ const StarterTriggerTargetField = ({
     return (
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={urlInputId}
           id={urlLabelId}
         >
@@ -465,10 +506,12 @@ const StarterTriggerTargetField = ({
 
   return (
     <div
-      className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) p-3 text-sm text-(--mq-warning-text)"
+      className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm text-(--mq-warning-text)"
       role="note"
     >
-      <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span className="flex h-lh shrink-0 items-center">
+        <WarningIcon aria-hidden="true" className="size-4" />
+      </span>
       <div className="flex flex-col gap-2">
         <p className="font-medium">Apple Mail opens emails automatically</p>
         <p className="text-xs leading-relaxed">
@@ -477,7 +520,7 @@ const StarterTriggerTargetField = ({
         </p>
         <Checkbox
           checked={excludeMachineOpens}
-          label="Opened, excluding automatic opens (best-effort default)"
+          label="Opened, excluding automatic opens (default)"
           onCheckedChange={(checked) =>
             onExcludeMachineOpensChange(checked === true)
           }
@@ -620,7 +663,7 @@ const NewAutomationDialog = ({
       >
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={nameId}
             id={nameLabelId}
           >
@@ -762,9 +805,10 @@ const ArchiveIndexDialog = ({
       description={
         automation === null
           ? ""
-          : `Archiving stops new contacts from entering "${automation.name}" and exits any waiting runs. Completed run history stays available, and the flow becomes read-only.`
+          : `Archiving stops new contacts from entering “${automation.name}” and exits any waiting runs. Completed run history stays available, and the flow becomes read-only.`
       }
       destructive
+      dismissLabel="Keep automation"
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
@@ -832,9 +876,10 @@ const DeleteIndexDialog = ({
       description={
         automation === null
           ? ""
-          : `Delete draft "${automation.name}" permanently? This cannot be undone.`
+          : `Delete draft “${automation.name}” permanently? This cannot be undone.`
       }
       destructive
+      dismissLabel="Keep automation"
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
@@ -912,7 +957,7 @@ const AutomationRow = ({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_6.75rem] sm:items-center sm:gap-4"
+      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1.5 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] sm:gap-4"
       role="row"
     >
       <div className="min-w-0" role="cell">
@@ -920,6 +965,7 @@ const AutomationRow = ({
           <Link
             className="truncate font-medium text-kumo-strong hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             params={{ automationId: automation.id }}
+            title={automation.name}
             to="/automations/$automationId"
           >
             {automation.name}
@@ -956,24 +1002,21 @@ const AutomationRow = ({
         {updatedLabel}
       </div>
 
-      <div
-        className="col-span-2 flex items-center justify-start gap-2 pt-1 sm:col-span-1 sm:justify-end sm:pt-0"
-        role="cell"
-      >
-        <LinkButton
-          className="min-w-16 justify-center"
-          href={`/automations/${automation.id}`}
-          size="sm"
-          variant="secondary"
-        >
-          {isArchived ? "View" : "Edit"}
-        </LinkButton>
-
-        {isArchived ? null : (
+      <div className="flex items-center justify-end" role="cell">
+        {isArchived ? (
+          <LinkButton
+            className="h-8 justify-center px-2.5"
+            href={`/automations/${automation.id}`}
+            size="sm"
+            variant="secondary"
+          >
+            View
+          </LinkButton>
+        ) : (
           <DropdownMenu>
             <DropdownMenu.Trigger
               aria-busy={isRowBusy || undefined}
-              className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+              className="mq-press inline-flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
               ref={menuButtonRef}
               render={
                 <button
@@ -998,7 +1041,7 @@ const AutomationRow = ({
                   />
                 }
               >
-                Open builder
+                Edit
               </DropdownMenu.Item>
 
               {automation.status === "active" ? (
@@ -1244,7 +1287,7 @@ export const AutomationsPage = ({
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <Input
               aria-label="Filter automations"
-              className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
+              className="h-9 w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
               onChange={(event) => setSearchText(event.target.value)}
               placeholder="Filter automations"
               type="search"
@@ -1254,13 +1297,13 @@ export const AutomationsPage = ({
             <div className="hidden sm:block">
               <div
                 aria-label="Status filter"
-                className="mq-auto-tabs"
+                className="mq-auto-tabs h-9"
                 role="tablist"
               >
                 {STATUS_TABS.map((tab, index) => (
                   <button
                     aria-selected={statusFilter === tab.value}
-                    className="mq-auto-tab"
+                    className="mq-auto-tab h-full!"
                     key={tab.value}
                     onClick={() => setStatusFilter(tab.value)}
                     onKeyDown={(event) => {
@@ -1362,7 +1405,7 @@ export const AutomationsPage = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_6.75rem] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  className="grid grid-cols-[minmax(0,1.4fr)_8.5rem_minmax(0,1fr)_6.5rem_3.5rem] items-center gap-4 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
                   role="row"
                 >
                   <div role="columnheader">Automation</div>

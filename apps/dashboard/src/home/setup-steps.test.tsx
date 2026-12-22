@@ -757,7 +757,13 @@ describe("setup steps", () => {
     expect(
       screen.getByText("Postal address required before sending")
     ).toBeDefined();
-    expect(screen.getByText("acme.example needs DNS fixes")).toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "acme.example needs DNS fixes"
+      )
+    ).toBeDefined();
     expect(
       screen.queryByRole("list", { name: /^Steps to your first campaign/u })
     ).toBeNull();

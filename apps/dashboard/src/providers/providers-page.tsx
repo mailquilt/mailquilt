@@ -1,4 +1,4 @@
-import { Badge, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
   ProviderConnection,
@@ -18,6 +18,7 @@ import { loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   DotsThreeIcon,
   EnvelopeBlockIcon,
@@ -355,16 +356,22 @@ const ConnectionBadges = ({
   connection,
 }: {
   connection: ProviderConnection;
-}) => (
-  <>
-    {connection.defaultForCampaigns ? (
-      <Badge variant="secondary">Campaigns default</Badge>
-    ) : null}
-    {connection.defaultForTransactional ? (
-      <Badge variant="outline">Transactional default</Badge>
-    ) : null}
-  </>
-);
+}) => {
+  if (!connection.defaultForCampaigns && !connection.defaultForTransactional) {
+    return null;
+  }
+
+  return (
+    <span className="mt-1.5 mb-1 flex flex-wrap gap-1.5">
+      {connection.defaultForCampaigns ? (
+        <SquareChip tone="strong">Campaigns default</SquareChip>
+      ) : null}
+      {connection.defaultForTransactional ? (
+        <SquareChip>Transactional default</SquareChip>
+      ) : null}
+    </span>
+  );
+};
 
 const feedbackSummary = (connection: ProviderConnection) => {
   if (connection.provider === "ses") {
@@ -494,12 +501,10 @@ const COLUMNS = helper.columns([
             <EnvelopeSimpleIcon className="size-4" />
           </span>
           <span className="min-w-0">
-            <span className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium wrap-anywhere text-kumo-strong">
-                {connection.name}
-              </span>
-              <ConnectionBadges connection={connection} />
+            <span className="block font-medium wrap-anywhere text-kumo-strong">
+              {connection.name}
             </span>
+            <ConnectionBadges connection={connection} />
             <span className="block text-sm text-kumo-subtle">
               {PROVIDER_NAME[connection.provider]}, connected{" "}
               <span className="whitespace-nowrap">
@@ -519,10 +524,12 @@ const COLUMNS = helper.columns([
       const from = getValue();
 
       return from.name === null ? (
-        <Breakable value={from.email} />
+        <span className="block py-2 text-base text-kumo-strong max-sm:py-0">
+          <Breakable value={from.email} />
+        </span>
       ) : (
         <span className="block py-2 max-sm:py-0">
-          <span className="text-sm font-medium text-kumo-strong sm:font-normal">
+          <span className="block text-base font-medium text-kumo-strong sm:font-normal">
             {from.name}
           </span>
           <span className="block text-sm text-kumo-subtle">

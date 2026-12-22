@@ -138,7 +138,7 @@ const OrganizationFooterNav = () => {
   return (
     <nav
       aria-label="Organization"
-      className="px-0.5 group-data-[state=collapsed]/sidebar:px-0.75"
+      className="group-data-[state=collapsed]/sidebar:px-0.75"
     >
       <Sidebar.Menu>
         <Sidebar.MenuButton

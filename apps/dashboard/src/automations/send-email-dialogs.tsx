@@ -502,7 +502,7 @@ const TemplatePickerBody = ({
                   {item.name}
                 </p>
                 <p className="truncate text-xs text-kumo-subtle">
-                  {item.subject ?? "No default subject"} · Updated{" "}
+                  {item.subject ?? "No default subject"}, updated{" "}
                   {formatDay(item.updatedAt)}
                 </p>
               </div>
@@ -845,19 +845,21 @@ export const SendStepTestDialog = ({
     );
   };
 
+  const sent = outcome?.kind === "success";
+
   return (
     <ActionDialog
-      actionLabel={sendTest.isPending ? "Sending…" : "Send test"}
+      actionLabel={sent ? "Send another" : "Send test"}
       busy={sendTest.isPending}
       description={`Sends a test copy of “${step.subject}” through this step’s provider connection without creating a run. Limited to 10 test emails every 10 minutes.`}
-      dismissLabel="Close"
+      dismissLabel={sent ? "Done" : "Cancel"}
       finalFocus={finalFocus}
       formId={formId}
       initialFocus={recipientRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
-      title="Send test email"
+      title="Send a test email"
     >
       <form
         className="flex flex-col gap-3"
@@ -867,7 +869,7 @@ export const SendStepTestDialog = ({
       >
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={recipientId}
             id={recipientLabelId}
           >
@@ -916,8 +918,11 @@ export const SendStepTestDialog = ({
             tabIndex={-1}
           >
             <p className="font-medium text-kumo-strong">Test email sent</p>
-            <p className="mt-0.5 font-mono text-xs break-all text-kumo-subtle">
-              Message ID: {outcome.messageId}
+            <p className="mt-0.5 text-xs text-kumo-subtle">
+              Message ID:{" "}
+              <span className="mq-inline-mono break-all">
+                {outcome.messageId}
+              </span>
             </p>
           </output>
         ) : null}
@@ -1128,7 +1133,7 @@ const VisualSurface = ({
 
   if (loadError !== null) {
     return (
-      <div className="flex min-h-96 items-center justify-center p-6">
+      <div className="flex min-h-96 items-center justify-center px-5 py-4">
         <LoadFailed
           description={loadError}
           onRetry={() => setLoadError(null)}
@@ -1288,7 +1293,7 @@ const HtmlEditorPane = ({
   readonly text: string;
   readonly textId: string;
 }) => (
-  <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
+  <div className="flex flex-1 flex-col gap-4 px-5 py-4">
     {showDetachNotice ? (
       <output className="block">
         <Banner
@@ -1302,7 +1307,7 @@ const HtmlEditorPane = ({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={htmlId}
         >
           Email HTML
@@ -1325,16 +1330,17 @@ const HtmlEditorPane = ({
         value={html}
       />
       <p className="text-xs text-kumo-subtle">
-        Use Liquid merge tags such as {"{{ email }}"} or custom field keys.
-        Mailquilt adds unsubscribe links and your organization postal address
-        automatically.
+        Use Liquid merge tags such as{" "}
+        <code className="mq-inline-mono">{"{{ email }}"}</code> or custom field
+        keys. Mailquilt adds unsubscribe links and your organization postal
+        address automatically.
       </p>
     </div>
 
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={textId}
         >
           Plain text
@@ -1428,14 +1434,14 @@ const EditorModeTabs = ({
   return (
     <div
       aria-label="Editor mode"
-      className="mq-auto-tabs order-3 shrink-0 sm:order-2"
+      className="mq-auto-tabs order-3 h-8 shrink-0 sm:order-2"
       role="tablist"
     >
       <button
         aria-busy={switchingMode || undefined}
         aria-disabled={controlsDisabled || undefined}
         aria-selected={editorMode === "html"}
-        className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         onClick={() => {
           if (!controlsDisabled) {
             onSwitchToHtml();
@@ -1452,7 +1458,7 @@ const EditorModeTabs = ({
       <button
         aria-disabled={controlsDisabled || undefined}
         aria-selected={editorMode === "visual"}
-        className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        className="mq-auto-tab h-full! aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         onClick={() => {
           if (!controlsDisabled) {
             onSwitchToVisual();
@@ -1914,6 +1920,7 @@ export const SendStepEmailEditorDialog = ({
 
           <div className="order-4 flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto">
             <Button
+              className="h-8"
               disabled={saving || switchingMode}
               onClick={requestClose}
               size="sm"
@@ -1925,6 +1932,7 @@ export const SendStepEmailEditorDialog = ({
             <BusyButton
               busy={saving}
               busyLabel="Applying…"
+              className="h-8"
               disabled={switchingMode || pendingConfirm !== null}
               onClick={() => {
                 void handleSave();
@@ -1939,7 +1947,7 @@ export const SendStepEmailEditorDialog = ({
 
           <Button
             aria-label="Close email editor"
-            className="order-2 shrink-0 sm:order-4"
+            className="order-2 size-8 shrink-0 sm:order-4"
             disabled={saving || switchingMode}
             onClick={requestClose}
             ref={closeRef}

@@ -128,7 +128,7 @@ const AudienceChip = ({
     )}
     <button
       aria-label={`Remove ${kind.toLowerCase()} ${name}`}
-      className="mq-press -mr-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+      className="mq-press -mr-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
       onClick={onRemove}
       type="button"
     >
@@ -674,10 +674,12 @@ export const AudienceCard = ({
 
         {segmentOnly ? (
           <div className="flex items-start gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-elevated px-3.5 py-2.5">
-            <span
-              aria-hidden="true"
-              className="mt-1.5 block size-2 shrink-0 rounded-xs bg-(--mq-block-ink)"
-            />
+            <span className="flex h-lh shrink-0 items-center text-sm">
+              <span
+                aria-hidden="true"
+                className="block size-2 rounded-xs bg-(--mq-block-ink)"
+              />
+            </span>
             <div className="min-w-0 text-sm">
               <p className="font-medium text-kumo-strong">
                 Segment-only consent boundary

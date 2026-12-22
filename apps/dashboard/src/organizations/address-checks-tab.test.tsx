@@ -102,7 +102,7 @@ describe("Organization settings: Address checks tab", () => {
       ],
     });
 
-    const roleGroup = screen.getByRole("group", {
+    const roleGroup = screen.getByRole("radiogroup", {
       name: "Role addresses",
     });
 
@@ -205,7 +205,7 @@ describe("Organization settings: Address checks tab", () => {
 
     await screen.findByText("Built-in address checks");
 
-    const mxGroup = screen.getByRole("group", {
+    const mxGroup = screen.getByRole("radiogroup", {
       name: "Domain MX check",
     });
 

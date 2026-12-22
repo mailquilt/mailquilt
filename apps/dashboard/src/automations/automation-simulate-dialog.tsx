@@ -67,7 +67,7 @@ const suppressionSummary = (result: AutomationSimulationResult) => {
     parts.push("Opted out");
   }
 
-  return parts.length === 0 ? null : parts.join(" · ");
+  return parts.length === 0 ? null : parts.join(", ");
 };
 
 const SimulationTrace = ({
@@ -107,7 +107,7 @@ const SimulationTrace = ({
                 key={`${step.stepId ?? step.kind}:${index}`}
               >
                 <div className="flex flex-col items-center">
-                  <div className="mt-1">
+                  <div className="flex h-lh items-center text-sm">
                     <RunStepStatusBlock
                       status={stepBlockStatus(step.outcome)}
                     />
@@ -299,17 +299,17 @@ export const AutomationSimulateDialog = ({
 
           {hasPublishedVersion ? (
             <div className="flex shrink-0 flex-col gap-1.5">
-              <span className="text-sm font-medium text-kumo-strong">
+              <span className="text-base font-medium text-kumo-strong">
                 Version
               </span>
               <div
                 aria-label="Simulation version"
-                className="mq-auto-tabs"
+                className="mq-auto-tabs h-9"
                 role="tablist"
               >
                 <button
                   aria-selected={effectiveVersion === "draft"}
-                  className="mq-auto-tab"
+                  className="mq-auto-tab h-full!"
                   onClick={() => setVersion("draft")}
                   onKeyDown={(event) => {
                     if (
@@ -345,7 +345,7 @@ export const AutomationSimulateDialog = ({
                 </button>
                 <button
                   aria-selected={effectiveVersion === "live"}
-                  className="mq-auto-tab"
+                  className="mq-auto-tab h-full!"
                   onClick={() => setVersion("live")}
                   onKeyDown={(event) => {
                     if (

@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid ledger and VirtualList require div elements with explicit table/row/cell roles so phone restacking and virtualization preserve table semantics. */
-import { Button, LayerCard } from "@cloudflare/kumo";
+import { Button } from "@cloudflare/kumo";
 import type {
   ConsentEvent,
   ConsentEventAction,
@@ -9,14 +9,22 @@ import type {
   OrganizationId,
 } from "@repo/domain";
 import { Option, Schema } from "effect";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useMediaQuery, VirtualList } from "../layout/virtual-list.tsx";
-import { formatCount, formatDateTime } from "./format.ts";
+import { formatDateTime } from "./format.ts";
 import { StatusBlock } from "./subscription-status.tsx";
 
 const FILENAME_PATTERN = /filename="?(?<filename>[^";\n]+)"?/iu;
@@ -132,10 +140,7 @@ const ConsentActionIndicator = ({
   indicator: "pending" | "subscribed" | "unsubscribed" | "warning";
 }) =>
   indicator === "warning" ? (
-    <span
-      aria-hidden="true"
-      className="inline-block size-3 shrink-0 rounded-quilt bg-(--mq-warn)"
-    />
+    <QuiltStatusBlock tone="warn" />
   ) : (
     <StatusBlock status={indicator} />
   );
@@ -321,8 +326,10 @@ const ConsentEventRow = ({
   return (
     <div className="mq-consent-row" role="row">
       <div className="mq-consent-action" role="cell">
-        <span className="inline-flex items-center gap-2 font-medium text-kumo-strong">
-          <ConsentActionIndicator indicator={action.indicator} />
+        <span className="inline-flex items-start gap-2 font-medium text-kumo-strong">
+          <span className="flex h-lh shrink-0 items-center">
+            <ConsentActionIndicator indicator={action.indicator} />
+          </span>
           <span>{action.label}</span>
         </span>
       </div>
@@ -381,6 +388,7 @@ export const ContactConsentCard = ({
   exporting: boolean;
   onExportJson: () => void;
 }) => {
+  const headingId = useId();
   const [filter, setFilter] = useState<ConsentFilter>("all");
   const isDesktop = useMediaQuery("(min-width: 640px)", true);
 
@@ -510,56 +518,50 @@ export const ContactConsentCard = ({
   }
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap items-center justify-between gap-2">
-        <span className="order-1 inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-          Consent history
-          <span className="font-normal text-kumo-subtle tabular-nums">
-            {formatCount(events.length)}
-          </span>
-        </span>
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 className="sr-only" id={headingId}>
+        Consent history
+      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {events.length > 0 ? (
-          <div className="order-3 w-full sm:order-2 sm:ml-auto sm:w-auto">
-            <div
-              aria-label="Filter consent events"
-              className="mq-consent-seg"
-              role="group"
-            >
-              {FILTER_OPTIONS.map((option) => (
-                <button
-                  aria-pressed={filter === option.id}
-                  className="mq-consent-seg-btn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                  key={option.id}
-                  onClick={() => setFilter(option.id)}
-                  type="button"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+          <div
+            aria-label="Filter consent events"
+            className="mq-consent-seg"
+            role="group"
+          >
+            {FILTER_OPTIONS.map((option) => (
+              <button
+                aria-pressed={filter === option.id}
+                className="mq-consent-seg-btn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                key={option.id}
+                onClick={() => setFilter(option.id)}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
         ) : null}
-        <div className="order-2 sm:order-3">
-          <BusyButton
-            busy={exporting}
-            busyLabel="Exporting…"
-            onClick={onExportJson}
-            size="sm"
-            variant="secondary"
-          >
-            Export JSON
-          </BusyButton>
-        </div>
-      </LayerCard.Secondary>
+        <BusyButton
+          busy={exporting}
+          busyLabel="Exporting…"
+          className={`${events.length > 0 ? "sm:ml-auto" : "ml-auto"} h-8 rounded-lg px-3 text-sm`}
+          onClick={onExportJson}
+          size="sm"
+          variant="secondary"
+        >
+          Export JSON
+        </BusyButton>
+      </div>
 
-      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+      <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
         {ledgerContent}
 
         <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
           Append-only audit log. JSON export includes profile, custom fields,
           tags, subscriptions, consent history, engagement, and delivery events.
         </div>
-      </LayerCard.Primary>
-    </LayerCard>
+      </div>
+    </section>
   );
 };

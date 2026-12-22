@@ -24,7 +24,7 @@ export const LinkExpired = ({
         {expired ? "This link has expired" : "This link doesn’t work"}
       </AuthHeading>
       <SendLinkForm onSent={onSent} />
-      <p className="mt-6 text-center text-sm text-kumo-subtle">
+      <p className="mt-6 text-center text-base text-kumo-subtle">
         Already verified?{" "}
         <Link className="font-medium" href="/sign-in">
           Sign in

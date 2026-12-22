@@ -388,7 +388,7 @@ export const AddContactDialog = ({
                         selected
                       </span>
                       <button
-                        className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                        className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
                         onClick={() => field.handleChange([])}
                         type="button"
                       >

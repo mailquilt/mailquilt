@@ -456,12 +456,12 @@ const formatUsage100Copy = (input: {
   const { account, alert, detailed = false, organizationName } = input;
   const isTrial = account.status === "trialing";
 
-  let title = "Monthly send cap reached — new campaigns are paused";
+  let title = "Monthly send cap reached, new campaigns are paused";
 
   if (isTrial) {
-    title = "Trial send limit reached — new campaigns are paused";
+    title = "Trial send limit reached, new campaigns are paused";
   } else if (alert.scope === "organization") {
-    title = `${organizationName} monthly send cap reached — new campaigns are paused`;
+    title = `${organizationName} monthly send cap reached, new campaigns are paused`;
   }
 
   if (alert.softBufferExhausted) {

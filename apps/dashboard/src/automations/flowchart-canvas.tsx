@@ -23,6 +23,7 @@ import {
   WarningIcon,
   XIcon,
 } from "../icons/icons.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   describeStep,
@@ -116,6 +117,28 @@ const StepIcon = ({ kind }: { readonly kind: StepKind | "trigger" }) => {
 const slotKeyOf = (slot: InsertionSlot) =>
   slot.kind === "entry" ? "entry" : `${slot.kind}:${slot.stepId}`;
 
+const SPACE_SPLIT_PATTERN = /(?<space> )/u;
+
+const TextWithBreakableTokens = ({ text }: { readonly text: string }) => {
+  if (!text.includes("@") && !text.includes("://")) {
+    return text;
+  }
+
+  return (
+    <>
+      {text
+        .split(SPACE_SPLIT_PATTERN)
+        .map((part, index) =>
+          part.includes("@") || part.includes("://") ? (
+            <Breakable key={`${index}-${part}`} value={part} />
+          ) : (
+            part
+          )
+        )}
+    </>
+  );
+};
+
 const StepPickerList = ({
   autoFocusFirst = false,
   onPick,
@@ -168,7 +191,7 @@ const StepPickerList = ({
     <div className="flex flex-col gap-0.5" ref={listRef}>
       {STEP_PICKER_OPTIONS.map((option) => (
         <button
-          className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
+          className="flex w-full cursor-pointer items-start gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-kumo-tint focus-visible:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-13 max-sm:py-2.5"
           key={option.kind}
           onClick={() => onPick(option.kind)}
           onKeyDown={handleKeyDown}
@@ -561,12 +584,12 @@ const BranchNodeChildren = ({
       <div className="mb-3 w-full sm:hidden">
         <div
           aria-label="Branch paths"
-          className="mq-auto-tabs grid w-full grid-cols-2"
+          className="mq-auto-tabs grid h-9 w-full grid-cols-2"
           role="tablist"
         >
           <button
             aria-selected={mobileBranch === "yes"}
-            className="mq-auto-tab w-full"
+            className="mq-auto-tab h-full! w-full"
             onClick={() => setMobileBranch("yes")}
             onKeyDown={(event) =>
               handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
@@ -584,7 +607,7 @@ const BranchNodeChildren = ({
           </button>
           <button
             aria-selected={mobileBranch === "no"}
-            className="mq-auto-tab w-full"
+            className="mq-auto-tab h-full! w-full"
             onClick={() => setMobileBranch("no")}
             onKeyDown={(event) =>
               handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
@@ -743,11 +766,11 @@ const StepNodeCard = ({
               described.missingTitle ? "text-kumo-danger" : "text-kumo-strong"
             }`}
           >
-            {described.title}
+            <TextWithBreakableTokens text={described.title} />
           </p>
           {described.detail === undefined ? null : (
             <p className="mt-0.5 text-xs leading-snug break-words text-kumo-subtle">
-              {described.detail}
+              <TextWithBreakableTokens text={described.detail} />
             </p>
           )}
         </div>
@@ -755,10 +778,9 @@ const StepNodeCard = ({
 
       {hasError ? (
         <div className="flex items-start gap-1.5 border-t border-(--mq-danger-border) bg-(--mq-danger-bg) px-3.5 py-1.5 text-xs font-medium text-(--mq-danger-text)">
-          <WarningIcon
-            aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0"
-          />
+          <span className="flex h-lh shrink-0 items-center">
+            <WarningIcon aria-hidden="true" className="size-3.5" />
+          </span>
           <span>{stepErrors.join(" ")}</span>
         </div>
       ) : (
@@ -1173,10 +1195,10 @@ export const FlowchartCanvas = ({
                 </span>
               </div>
               <p className="mt-0.5 text-sm leading-snug font-medium break-words text-kumo-strong">
-                {triggerText.title}
+                <TextWithBreakableTokens text={triggerText.title} />
               </p>
               <p className="mt-0.5 text-xs leading-snug break-words text-kumo-subtle">
-                {triggerText.detail}
+                <TextWithBreakableTokens text={triggerText.detail} />
               </p>
             </div>
           </div>
@@ -1190,7 +1212,7 @@ export const FlowchartCanvas = ({
                 entered
               </span>
               {publishedVersionNumber === undefined ? null : (
-                <span className="inline-flex h-4.5 items-center rounded border border-kumo-line bg-kumo-base px-1.5 font-mono text-xs font-medium text-kumo-subtle">
+                <span className="mq-inline-mono inline-flex h-4.5 items-center rounded border border-kumo-line bg-kumo-base px-1.5 text-xs font-medium text-kumo-subtle">
                   v{publishedVersionNumber}
                 </span>
               )}

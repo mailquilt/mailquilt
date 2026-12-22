@@ -1021,7 +1021,7 @@ describe("Instance settings", () => {
     renderPage();
 
     const section = within(
-      await screen.findByRole("region", { name: "Organizations (6)" })
+      await screen.findByRole("region", { name: "Organizations 6" })
     );
 
     expect({

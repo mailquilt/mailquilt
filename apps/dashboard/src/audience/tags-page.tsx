@@ -450,31 +450,26 @@ const TagRow = ({
   return (
     <div
       className={[
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] sm:gap-x-4",
+        "relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 bg-kumo-base px-4 hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] sm:gap-x-4",
         isLast ? "" : "border-b border-kumo-hairline",
       ].join(" ")}
       role="row"
     >
-      <div className="min-w-0 max-sm:col-start-1" role="cell">
-        <div className="flex items-baseline justify-between gap-2 sm:block">
-          <Link
-            className="block truncate font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-            search={{ tagId: tag.id }}
-            to="/contacts"
-          >
-            {tag.name}
-          </Link>
-          <span className="shrink-0 text-sm font-medium text-kumo-strong tabular-nums sm:hidden">
-            {formatCount(tag.contactCount)}
-          </span>
-        </div>
+      <div className="min-w-0" role="cell">
+        <Link
+          className="block truncate font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          search={{ tagId: tag.id }}
+          to="/contacts"
+        >
+          {tag.name}
+        </Link>
         <span className="mt-0.5 block text-sm text-kumo-subtle sm:hidden">
           Created {formatDay(tag.createdAt)}
         </span>
       </div>
 
       <div
-        className="hidden text-right font-medium text-kumo-strong tabular-nums sm:block"
+        className="text-right font-medium text-kumo-strong tabular-nums max-sm:text-sm"
         role="cell"
       >
         {formatCount(tag.contactCount)}

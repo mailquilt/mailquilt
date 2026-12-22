@@ -183,7 +183,7 @@ export const SuppressAddressesDialog = ({
                   {summary.valid > 0
                     ? `${formatCount(summary.valid)} valid, `
                     : ""}
-                  {formatCount(summary.invalid)} invalid — fix invalid entries
+                  {formatCount(summary.invalid)} invalid. Fix invalid entries
                   before suppressing.
                 </p>
               ) : null}
@@ -192,8 +192,8 @@ export const SuppressAddressesDialog = ({
                   aria-live="polite"
                   className="text-sm text-kumo-subtle tabular-nums"
                 >
-                  {formatCount(summary.total)} addresses entered — suppress up
-                  to {MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time, or import them
+                  {formatCount(summary.total)} addresses entered. Suppress up to{" "}
+                  {MAX_SUPPRESSIONS_ADDED_AT_ONCE} at a time, or import them
                   from a CSV.
                 </p>
               ) : null}

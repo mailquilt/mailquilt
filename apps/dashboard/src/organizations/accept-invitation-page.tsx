@@ -74,7 +74,7 @@ const formatInviteHeadingDescription = (
   const expiry = formatExpiry(invitation.expiresAt);
 
   if (showCreateAccountHint) {
-    return `You’ve been invited as ${roleLabel}. Create your account below—it uses the email address this link was sent to. Expires ${expiry}.`;
+    return `You’ve been invited as ${roleLabel}. Create your account below. It uses the email address this link was sent to. Expires ${expiry}.`;
   }
 
   return `You’ve been invited as ${roleLabel}. Expires ${expiry}.`;
@@ -197,10 +197,10 @@ const InviteSignUpSection = ({
     return (
       <div className="flex flex-col gap-4">
         <Banner
-          description="Sign in with your existing account to accept this invitation—you’ll come right back here."
+          description="Sign in with your existing account to accept this invitation. You’ll come right back here."
           icon={<WarningIcon />}
           role="alert"
-          title="An account already exists for this email address."
+          title="An account already exists for this email address"
           variant="alert"
         />
         <Button

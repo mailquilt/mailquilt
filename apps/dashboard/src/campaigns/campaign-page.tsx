@@ -56,6 +56,8 @@ import {
 } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -336,10 +338,10 @@ const Missing = ({ children }: { children: React.ReactNode }) => (
 );
 
 const Facts = ({ rows }: { rows: FactRows }) => (
-  <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-xl border border-kumo-hairline bg-kumo-elevated/40 px-5 py-4 text-base max-sm:grid-cols-1 max-sm:gap-y-2.5 max-sm:px-4">
+  <dl className="divide-y divide-kumo-hairline text-base">
     {rows.map(([term, value]) => (
       <div
-        className="contents max-sm:flex max-sm:flex-col max-sm:gap-0.5"
+        className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 py-3 max-sm:grid-cols-1 max-sm:gap-y-0.5"
         key={term}
       >
         <dt className="text-kumo-subtle max-sm:text-sm">{term}</dt>
@@ -508,7 +510,7 @@ const senderFacts = (
               : "block text-sm text-kumo-subtle"
           }
         >
-          {campaign.from.email}
+          <Breakable value={campaign.from.email} />
         </span>
       </span>,
     ],
@@ -517,10 +519,12 @@ const senderFacts = (
       : []),
     [
       "Reply-to",
-      campaign.replyTo ?? (
+      campaign.replyTo === null ? (
         <span className="text-kumo-subtle" key="reply-to-from">
           The from email
         </span>
+      ) : (
+        <Breakable key="reply-to-value" value={campaign.replyTo} />
       ),
     ],
     [
@@ -597,7 +601,7 @@ const sampleFirstFact = (
   }
 
   if (campaign.sampleSize !== null) {
-    return `On (5% sample — ${contacts(campaign.sampleSize)})`;
+    return `On (5% sample, ${contacts(campaign.sampleSize)})`;
   }
 
   if (connection !== undefined && !isFeedbackCapableConnection(connection)) {
@@ -1399,14 +1403,20 @@ const CampaignHeaderActions = ({
     return (
       <>
         {cancelCampaign}
-        <Button
-          aria-busy={pausing}
-          icon={PauseIcon}
+        <BusyButton
+          busy={pausing}
+          busyLabel={
+            <>
+              <PauseIcon aria-hidden="true" className="size-4" />
+              Pausing…
+            </>
+          }
           onClick={onPause}
           variant="secondary"
         >
-          {pausing ? "Pausing…" : "Pause"}
-        </Button>
+          <PauseIcon aria-hidden="true" className="size-4" />
+          Pause
+        </BusyButton>
         <MoreCampaignActions
           busy={duplicating}
           onDuplicate={() => onDuplicate(moreActionsButton.current)}
@@ -1418,27 +1428,26 @@ const CampaignHeaderActions = ({
 
   if (campaign.status === "paused") {
     const autoPaused = isAutoPauseReason(campaign.pauseReason);
-    let resumeLabel = "Resume";
-
-    if (autoPaused) {
-      resumeLabel = "Resume sending";
-    } else if (resuming) {
-      resumeLabel = "Resuming…";
-    }
 
     return (
       <>
         {cancelCampaign}
-        <Button
-          aria-busy={!autoPaused && resuming}
+        <BusyButton
+          busy={!autoPaused && resuming}
+          busyLabel={
+            <>
+              <PlayIcon aria-hidden="true" className="size-4" />
+              Resuming…
+            </>
+          }
           disabled={organization.suspendedAt !== null}
-          icon={PlayIcon}
           onClick={autoPaused ? onOpenResume : onResume}
           ref={resumeButton}
           variant="primary"
         >
-          {resumeLabel}
-        </Button>
+          <PlayIcon aria-hidden="true" className="size-4" />
+          {autoPaused ? "Resume sending" : "Resume"}
+        </BusyButton>
         <MoreCampaignActions
           busy={duplicating}
           onDuplicate={() => onDuplicate(moreActionsButton.current)}
@@ -1451,13 +1460,14 @@ const CampaignHeaderActions = ({
   if (campaign.status === "scheduled") {
     return (
       <>
-        <Button
-          aria-busy={cancellingSchedule}
+        <BusyButton
+          busy={cancellingSchedule}
+          busyLabel="Cancelling…"
           onClick={onCancelSchedule}
           variant="secondary"
         >
-          {cancellingSchedule ? "Cancelling…" : "Cancel schedule"}
-        </Button>
+          Cancel schedule
+        </BusyButton>
         <Button
           icon={CalendarIcon}
           onClick={onOpenSchedule}
@@ -1521,15 +1531,21 @@ const CampaignHeaderActions = ({
   }
 
   return (
-    <Button
-      aria-busy={duplicating || undefined}
-      icon={CopyIcon}
+    <BusyButton
+      busy={duplicating}
+      busyLabel={
+        <>
+          <CopyIcon aria-hidden="true" className="size-4" />
+          Duplicating…
+        </>
+      }
       onClick={() => onDuplicate(duplicateButton.current)}
       ref={duplicateButton}
       variant="secondary"
     >
-      {duplicating ? "Duplicating…" : "Duplicate"}
-    </Button>
+      <CopyIcon aria-hidden="true" className="size-4" />
+      Duplicate
+    </BusyButton>
   );
 };
 

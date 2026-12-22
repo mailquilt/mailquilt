@@ -61,7 +61,7 @@ export const UpdateAvailableBanner = () => {
     >
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-medium text-kumo-strong">
-          Update available · {latest}
+          Update available, {latest}
         </span>
         <button
           aria-label={`Dismiss update notice for ${latest}`}
@@ -72,7 +72,14 @@ export const UpdateAvailableBanner = () => {
               document.activeElement instanceof Node &&
               noticeRef.current.contains(document.activeElement)
             ) {
+              const mobileDrawer = noticeRef.current.closest(
+                '[data-sidebar="sidebar"][data-mobile]'
+              );
+
               const target =
+                mobileDrawer?.querySelector<HTMLElement>(
+                  '[data-sidebar="close"]'
+                ) ??
                 document.querySelector<HTMLElement>("#main") ??
                 document.querySelector<HTMLElement>("main") ??
                 document.querySelector<HTMLElement>("h1");
@@ -96,6 +103,7 @@ export const UpdateAvailableBanner = () => {
           target="_blank"
         >
           Release notes
+          <span className="sr-only"> (opens in a new tab)</span>
           <ArrowSquareOutIcon aria-hidden="true" className="size-3" />
         </a>
       ) : null}

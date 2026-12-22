@@ -1,12 +1,4 @@
-import {
-  Badge,
-  Banner,
-  Button,
-  Input,
-  LayerCard,
-  Radio,
-  Switch,
-} from "@cloudflare/kumo";
+import { Banner, Button, Input, Radio, Switch } from "@cloudflare/kumo";
 import {
   AddressVerificationVendorSchema,
   MAX_CREDENTIAL_LENGTH,
@@ -24,10 +16,12 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
@@ -116,7 +110,6 @@ const validateApiKeyInput = (raw: string, emptyMessage: string) => {
 
 interface SegmentedOption<T extends string> {
   readonly label: string;
-  readonly tone?: "danger" | "warn";
   readonly value: T;
 }
 
@@ -136,60 +129,41 @@ const BinaryPolicyControl = <T extends string>({
   const groupName = useId();
 
   return (
-    <fieldset
-      className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-kumo-hairline bg-kumo-recessed p-0.5"
+    <Radio.Group
+      appearance="segmented"
+      className="shrink-0"
       disabled={disabled}
-    >
-      <legend className="sr-only">{label}</legend>
-      {options.map((option) => {
-        const selected = value === option.value;
-        let toneClass = "text-kumo-strong";
+      name={groupName}
+      onValueChange={(next) => {
+        const matched = options.find((option) => option.value === next);
 
-        if (option.tone === "danger") {
-          toneClass = "text-kumo-danger";
-        } else if (option.tone === "warn") {
-          toneClass = "text-(--mq-warn)";
+        if (matched !== undefined && matched.value !== value) {
+          onChange(matched.value);
         }
-
-        return (
-          <label
-            className={
-              selected
-                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus has-disabled:cursor-not-allowed max-sm:min-h-9 ${toneClass}`
-                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong has-disabled:cursor-not-allowed has-disabled:hover:text-kumo-subtle max-sm:min-h-9"
-            }
-            key={option.value}
-          >
-            <input
-              checked={selected}
-              className="sr-only"
-              disabled={disabled}
-              name={groupName}
-              onChange={() => {
-                if (!selected) {
-                  onChange(option.value);
-                }
-              }}
-              type="radio"
-              value={option.value}
-            />
-            {option.label}
-          </label>
-        );
-      })}
-    </fieldset>
+      }}
+      value={value}
+    >
+      <Radio.Legend className="sr-only">{label}</Radio.Legend>
+      {options.map((option) => (
+        <Radio.Item
+          key={option.value}
+          label={option.label}
+          value={option.value}
+        />
+      ))}
+    </Radio.Group>
   );
 };
 
 const INVALID_ACTION_OPTIONS: readonly SegmentedOption<AddressVerificationInvalidAction>[] =
   [
-    { label: "Block", tone: "danger", value: "block" },
-    { label: "Flag", tone: "warn", value: "flag" },
+    { label: "Block", value: "block" },
+    { label: "Flag", value: "flag" },
   ];
 
 const CATCH_ALL_ACTION_OPTIONS: readonly SegmentedOption<AddressVerificationCatchAllAction>[] =
   [
-    { label: "Flag", tone: "warn", value: "flag" },
+    { label: "Flag", value: "flag" },
     { label: "Allow", value: "allow" },
   ];
 
@@ -471,121 +445,111 @@ const DisconnectedAddressVerificationBody = ({
     : null;
 
   return (
-    <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-      <div className="flex flex-col gap-4 px-4 py-3.5">
-        {apiError === null ? null : (
-          <Banner
-            description={apiError.description}
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={apiError.title}
-            variant="error"
-          />
-        )}
+    <div className="flex flex-col gap-5">
+      {apiError === null ? null : (
         <Banner
-          description="Bring your own API key and pay your verification provider directly under your own agreement. Mailquilt never resells verification credits."
-          title="Direct customer-owned subprocessor"
-          variant="default"
+          description={apiError.description}
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={apiError.title}
+          variant="error"
         />
-        {canManage ? (
-          <form
-            className="flex flex-col gap-4"
-            noValidate
-            onSubmit={handleConnect}
+      )}
+      <Banner
+        description="Bring your own API key and pay your verification provider directly under your own agreement. Mailquilt never resells verification credits."
+        title="Direct customer-owned subprocessor"
+        variant="default"
+      />
+      {canManage ? (
+        <form
+          className="flex flex-col gap-5"
+          noValidate
+          onSubmit={handleConnect}
+        >
+          <Radio.Group
+            appearance="card"
+            controlPosition="start"
+            disabled={connect.isPending}
+            legend="Verification provider"
+            onValueChange={handleVendorChange}
+            value={selectedVendor}
           >
-            <Radio.Group
-              appearance="card"
-              controlPosition="start"
-              disabled={connect.isPending}
-              legend="Verification provider"
-              onValueChange={handleVendorChange}
-              value={selectedVendor}
-            >
-              {ADDRESS_VERIFICATION_VENDOR_ORDER.map((vendorId) => {
-                const info = addressVerificationVendorInfo(vendorId);
+            {ADDRESS_VERIFICATION_VENDOR_ORDER.map((vendorId) => {
+              const info = addressVerificationVendorInfo(vendorId);
 
-                return (
-                  <Radio.Item
-                    description={info.radioDescription}
-                    key={vendorId}
-                    label={info.name}
-                    value={vendorId}
-                  />
-                );
-              })}
-            </Radio.Group>
-            <div className="flex flex-col gap-1.5">
-              <label
-                className="text-sm font-medium text-kumo-strong"
-                htmlFor={inputId}
-                id={`${inputId}-label`}
-              >
-                {vendor.name} API key
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                <Input
-                  aria-describedby={
-                    clientError === undefined
-                      ? helperId
-                      : `${errorId} ${helperId}`
-                  }
-                  aria-invalid={clientError === undefined ? undefined : true}
-                  aria-labelledby={`${inputId}-label`}
-                  autoComplete="off"
-                  className="max-w-[26rem] min-w-52 flex-1 max-sm:text-lg pointer-coarse:text-lg"
-                  id={inputId}
-                  onChange={(event) => {
-                    setApiKey(event.target.value);
-
-                    if (clientError !== undefined) {
-                      setClientError(undefined);
-                    }
-
-                    if (connect.isError) {
-                      connect.reset();
-                    }
-                  }}
-                  placeholder={`Paste your ${vendor.name} API key`}
-                  ref={inputRef}
-                  type="password"
-                  value={apiKey}
+              return (
+                <Radio.Item
+                  description={info.radioDescription}
+                  key={vendorId}
+                  label={info.name}
+                  value={vendorId}
                 />
-                <BusyButton
-                  busy={connect.isPending}
-                  busyLabel="Connecting…"
-                  className="shrink-0"
-                  type="submit"
-                  variant="primary"
-                >
-                  Connect {vendor.name}
-                </BusyButton>
-              </div>
-              {clientError === undefined ? null : (
-                <p
-                  className="text-sm text-kumo-danger"
-                  id={errorId}
-                  role="alert"
-                >
-                  {clientError}
-                </p>
-              )}
-              <p className="text-sm text-kumo-subtle" id={helperId}>
-                {vendor.keyHelper}
-              </p>
+              );
+            })}
+          </Radio.Group>
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="text-sm font-medium text-kumo-strong"
+              htmlFor={inputId}
+              id={`${inputId}-label`}
+            >
+              {vendor.name} API key
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-describedby={
+                  clientError === undefined
+                    ? helperId
+                    : `${errorId} ${helperId}`
+                }
+                aria-invalid={clientError === undefined ? undefined : true}
+                aria-labelledby={`${inputId}-label`}
+                autoComplete="off"
+                className="max-w-[26rem] min-w-52 flex-1 max-sm:text-lg pointer-coarse:text-lg"
+                id={inputId}
+                onChange={(event) => {
+                  setApiKey(event.target.value);
+
+                  if (clientError !== undefined) {
+                    setClientError(undefined);
+                  }
+
+                  if (connect.isError) {
+                    connect.reset();
+                  }
+                }}
+                placeholder={`Paste your ${vendor.name} API key`}
+                ref={inputRef}
+                type="password"
+                value={apiKey}
+              />
+              <BusyButton
+                busy={connect.isPending}
+                busyLabel="Connecting…"
+                className="shrink-0"
+                type="submit"
+                variant="primary"
+              >
+                Connect {vendor.name}
+              </BusyButton>
             </div>
-          </form>
-        ) : (
-          <p className="text-sm text-kumo-subtle">
-            Only an organization admin or owner can connect an address
-            verification provider.
-          </p>
-        )}
-      </div>
-      <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-3 text-sm text-kumo-subtle">
-        90-day result reuse is built in to avoid paying twice for the same
-        address.
-      </div>
-    </LayerCard.Primary>
+            {clientError === undefined ? null : (
+              <p className="text-sm text-kumo-danger" id={errorId} role="alert">
+                {clientError}
+              </p>
+            )}
+            <p className="text-sm text-kumo-subtle" id={helperId}>
+              {vendor.keyHelper}
+            </p>
+          </div>
+        </form>
+      ) : (
+        <p className="text-sm text-kumo-subtle">
+          Only an organization admin or owner can connect an address
+          verification provider.
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -611,16 +575,16 @@ const AddressVerificationSwitchRow = ({
   const descId = `${switchId}-desc`;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3.5 first:pt-0 last:pb-0">
       <div className="min-w-48 flex-1">
         <label
-          className="text-sm font-semibold text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={switchId}
           id={labelId}
         >
           {label}
         </label>
-        <p className="mt-0.5 text-sm text-kumo-subtle" id={descId}>
+        <p className="mt-0.5 text-sm text-pretty text-kumo-subtle" id={descId}>
           {description}
         </p>
       </div>
@@ -634,7 +598,7 @@ const AddressVerificationSwitchRow = ({
           onCheckedChange={onCheckedChange}
         />
       ) : (
-        <Badge variant="outline">{readOnlyValue ? "On" : "Off"}</Badge>
+        <SquareChip>{readOnlyValue ? "On" : "Off"}</SquareChip>
       )}
     </div>
   );
@@ -672,12 +636,13 @@ const ConnectedAddressVerificationBody = ({
   canManage,
   disconnectButtonRef,
   draftSettings,
+  footerMessage,
   integration,
-  isDirty,
+  masterSwitchId,
   onOpenDisconnect,
   onOpenRotate,
-  onSave,
   onSettingsChange,
+  onToggleEnabled,
   rotateButtonRef,
   saving,
   toggling,
@@ -687,14 +652,15 @@ const ConnectedAddressVerificationBody = ({
   readonly canManage: boolean;
   readonly disconnectButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly draftSettings: AddressVerificationSettings;
+  readonly footerMessage: string;
   readonly integration: AddressVerificationIntegration;
-  readonly isDirty: boolean;
+  readonly masterSwitchId: string;
   readonly onOpenDisconnect: () => void;
   readonly onOpenRotate: () => void;
-  readonly onSave: () => void;
   readonly onSettingsChange: (
     patch: Partial<AddressVerificationSettings>
   ) => void;
+  readonly onToggleEnabled: (checked: boolean) => void;
   readonly rotateButtonRef: React.RefObject<HTMLButtonElement | null>;
   readonly saving: boolean;
   readonly toggling: boolean;
@@ -703,31 +669,49 @@ const ConnectedAddressVerificationBody = ({
 }) => {
   const subControlsDisabled = !integration.enabled || saving || toggling;
 
-  const footerMessage = connectedFooterMessage({
-    canManage,
-    enabled: integration.enabled,
-    isDirty,
-    vendor,
-  });
-
   return (
-    <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+    <div className="flex flex-col gap-5">
       {updateError === null ? null : (
-        <div className="border-b border-kumo-hairline px-4 py-3">
-          <Banner
-            icon={<WarningCircleIcon />}
-            role="alert"
-            title={updateErrorMessage(updateError, vendor)}
-            variant="error"
-          />
-        </div>
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={updateErrorMessage(updateError, vendor)}
+          variant="error"
+        />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-kumo-hairline bg-kumo-canvas px-4 py-3.5">
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline pb-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-2 text-sm font-medium text-kumo-strong">
+            <QuiltStatusBlock tone={integration.enabled ? "ok" : "slot-warn"} />
+            <span>{integrationStatusLabel(integration.enabled, toggling)}</span>
+          </span>
+          <SquareChip>{vendor.name}</SquareChip>
+        </div>
+        {canManage ? (
+          <Switch
+            aria-disabled={toggling || saving || undefined}
+            aria-label={`Enable ${vendor.name}`}
+            checked={integration.enabled}
+            id={masterSwitchId}
+            onCheckedChange={(checked) => {
+              if (toggling || saving) {
+                return;
+              }
+
+              onToggleEnabled(checked);
+            }}
+            transitioning={toggling}
+          />
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-kumo-hairline pb-4">
         <div className="min-w-48 flex-1">
-          <p className="text-sm font-semibold text-kumo-strong">
+          <p className="text-base font-medium text-kumo-strong">
             Subprocessor disclosure
           </p>
-          <p className="mt-0.5 text-sm text-kumo-subtle">
+          <p className="mt-0.5 text-sm text-pretty text-kumo-subtle">
             Email addresses go directly to {vendor.name} ({vendor.host}) under
             your own account. Your stored API key is sealed and write-only.
           </p>
@@ -761,7 +745,7 @@ const ConnectedAddressVerificationBody = ({
         className={
           integration.enabled
             ? "divide-y divide-kumo-hairline"
-            : "divide-y divide-kumo-hairline bg-kumo-recessed/60"
+            : "divide-y divide-kumo-hairline opacity-75"
         }
         data-paused={integration.enabled ? undefined : ""}
       >
@@ -799,12 +783,12 @@ const ConnectedAddressVerificationBody = ({
           readOnlyValue={integration.settings.onlyUnmailed}
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3.5">
           <div className="min-w-48 flex-1">
-            <p className="text-sm font-semibold text-kumo-strong">
+            <p className="text-base font-medium text-kumo-strong">
               Invalid addresses
             </p>
-            <p className="mt-0.5 text-sm text-kumo-subtle">
+            <p className="mt-0.5 text-sm text-pretty text-kumo-subtle">
               Block skips invalid rows on import; Flag imports them with
               vendor-invalid.
             </p>
@@ -818,20 +802,20 @@ const ConnectedAddressVerificationBody = ({
               value={draftSettings.actionOnInvalid}
             />
           ) : (
-            <Badge variant="outline">
+            <SquareChip>
               {integration.settings.actionOnInvalid === "block"
                 ? "Block"
                 : "Flag"}
-            </Badge>
+            </SquareChip>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3.5 last:pb-0">
           <div className="min-w-48 flex-1">
-            <p className="text-sm font-semibold text-kumo-strong">
+            <p className="text-base font-medium text-kumo-strong">
               Catch-all addresses
             </p>
-            <p className="mt-0.5 text-sm text-kumo-subtle">
+            <p className="mt-0.5 text-sm text-pretty text-kumo-subtle">
               Flag attaches vendor-catch-all so Segments can filter them before
               sending.
             </p>
@@ -845,32 +829,19 @@ const ConnectedAddressVerificationBody = ({
               value={draftSettings.actionOnCatchAll}
             />
           ) : (
-            <Badge variant="outline">
+            <SquareChip>
               {integration.settings.actionOnCatchAll === "flag"
                 ? "Flag"
                 : "Allow"}
-            </Badge>
+            </SquareChip>
           )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-canvas px-4 py-3">
-        <span className="text-sm text-kumo-subtle">{footerMessage}</span>
-        {canManage ? (
-          <BusyButton
-            busy={saving}
-            busyLabel="Saving…"
-            disabled={!isDirty}
-            onClick={onSave}
-            size="sm"
-            type="button"
-            variant="primary"
-          >
-            Save changes
-          </BusyButton>
-        ) : null}
-      </div>
-    </LayerCard.Primary>
+      {canManage ? null : (
+        <p className="text-sm text-kumo-subtle">{footerMessage}</p>
+      )}
+    </div>
   );
 };
 
@@ -896,75 +867,16 @@ const hasSettingsChanges = (
   currentSettings.actionOnInvalid !== saved.actionOnInvalid ||
   currentSettings.actionOnCatchAll !== saved.actionOnCatchAll;
 
-const headerToggleLabel = (enabled: boolean, toggling: boolean) => {
+const integrationStatusLabel = (enabled: boolean, toggling: boolean) => {
   if (toggling) {
     return enabled ? "Pausing…" : "Resuming…";
   }
 
-  return enabled ? "Enabled" : "Paused";
-};
-
-const AddressVerificationHeaderControl = ({
-  canManage,
-  integration,
-  masterSwitchId,
-  onToggleEnabled,
-  saving,
-  toggling,
-  vendor,
-}: {
-  readonly canManage: boolean;
-  readonly integration: AddressVerificationIntegration | null;
-  readonly masterSwitchId: string;
-  readonly onToggleEnabled: (checked: boolean) => void;
-  readonly saving: boolean;
-  readonly toggling: boolean;
-  readonly vendor: AddressVerificationVendorInfo | null;
-}) => {
-  if (integration === null || vendor === null) {
-    return (
-      <span className="text-sm font-normal text-kumo-subtle">
-        Optional BYO integration
-      </span>
-    );
-  }
-
-  if (!canManage) {
-    return (
-      <span className="text-sm font-normal text-kumo-subtle">
-        {integration.enabled ? "Enabled" : "Paused"}
-      </span>
-    );
-  }
-
-  return (
-    <div className="flex items-center gap-2">
-      <label
-        className="text-sm font-normal text-kumo-subtle"
-        htmlFor={masterSwitchId}
-      >
-        {headerToggleLabel(integration.enabled, toggling)}
-      </label>
-      <Switch
-        aria-disabled={toggling || saving || undefined}
-        aria-label={`Enable ${vendor.name}`}
-        checked={integration.enabled}
-        id={masterSwitchId}
-        onCheckedChange={(checked) => {
-          if (toggling || saving) {
-            return;
-          }
-
-          onToggleEnabled(checked);
-        }}
-        transitioning={toggling}
-      />
-    </div>
-  );
+  return enabled ? "Connected" : "Paused";
 };
 
 /**
- * Third-party BYO address verification settings card rendered below Built-in
+ * Third-party address verification settings section rendered below Built-in
  * address checks on Organization Settings -> Address checks.
  */
 export const AddressVerificationIntegrationCard = ({
@@ -1133,10 +1045,6 @@ export const AddressVerificationIntegrationCard = ({
     disconnectDialog.setOpen(true);
   };
 
-  const statusDotClass = integration?.enabled
-    ? "bg-(--mq-ok)"
-    : "bg-(--mq-warn)";
-
   let updateError: Error | null = null;
 
   if (toggle.isError) {
@@ -1145,53 +1053,55 @@ export const AddressVerificationIntegrationCard = ({
     updateError = update.error;
   }
 
+  const isConnectedSection =
+    integration !== null &&
+    currentSettings !== null &&
+    connectedVendor !== null;
+
+  const connectedFooter = isConnectedSection
+    ? connectedFooterMessage({
+        canManage,
+        enabled: integration.enabled,
+        isDirty,
+        vendor: connectedVendor,
+      })
+    : null;
+
   return (
     <>
-      <LayerCard>
-        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-          <span className="inline-flex flex-wrap items-center gap-2 text-sm font-semibold text-kumo-strong">
-            {integration === null ? null : (
-              <span
-                aria-hidden="true"
-                className={`inline-block size-2 shrink-0 rounded-xs ${statusDotClass}`}
-              />
-            )}
-            <span>Third-party address verification</span>
-            {connectedVendor === null ? null : (
-              <Badge variant="outline">{connectedVendor.name}</Badge>
-            )}
-          </span>
-          <AddressVerificationHeaderControl
-            canManage={canManage}
-            integration={integration}
-            masterSwitchId={masterSwitchId}
-            onToggleEnabled={handleToggleEnabled}
-            saving={update.isPending}
-            toggling={toggle.isPending}
-            vendor={connectedVendor}
-          />
-        </LayerCard.Secondary>
-
-        {integration === null ||
-        currentSettings === null ||
-        connectedVendor === null ? (
-          <DisconnectedAddressVerificationBody
-            canManage={canManage}
-            onConnected={() => {
-              pendingConnectFocusRef.current = true;
-            }}
-            organization={organization}
-          />
-        ) : (
+      <SettingsSection
+        about="Optional third-party integration. 90-day result reuse is built in to avoid paying twice for the same address."
+        footer={
+          isConnectedSection && canManage && connectedFooter !== null ? (
+            <>
+              <p className="mr-auto text-sm text-kumo-subtle">
+                {connectedFooter}
+              </p>
+              <BusyButton
+                busy={update.isPending}
+                busyLabel="Saving…"
+                disabled={!isDirty}
+                onClick={handleSave}
+                type="button"
+                variant="primary"
+              >
+                Save changes
+              </BusyButton>
+            </>
+          ) : undefined
+        }
+        title="Third-party address verification"
+      >
+        {isConnectedSection && connectedFooter !== null ? (
           <ConnectedAddressVerificationBody
             canManage={canManage}
             disconnectButtonRef={disconnectButtonRef}
             draftSettings={currentSettings}
+            footerMessage={connectedFooter}
             integration={integration}
-            isDirty={isDirty}
+            masterSwitchId={masterSwitchId}
             onOpenDisconnect={handleOpenDisconnect}
             onOpenRotate={handleOpenRotate}
-            onSave={handleSave}
             onSettingsChange={(patch) => {
               if (update.isError) {
                 update.reset();
@@ -1199,14 +1109,23 @@ export const AddressVerificationIntegrationCard = ({
 
               setDraftSettings((previous) => ({ ...previous, ...patch }));
             }}
+            onToggleEnabled={handleToggleEnabled}
             rotateButtonRef={rotateButtonRef}
             saving={update.isPending}
             toggling={toggle.isPending}
             updateError={updateError}
             vendor={connectedVendor}
           />
+        ) : (
+          <DisconnectedAddressVerificationBody
+            canManage={canManage}
+            onConnected={() => {
+              pendingConnectFocusRef.current = true;
+            }}
+            organization={organization}
+          />
         )}
-      </LayerCard>
+      </SettingsSection>
 
       <RotateApiKeyDialog
         finalFocus={rotateButtonRef}

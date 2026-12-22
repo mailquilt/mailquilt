@@ -236,7 +236,7 @@
   [data-kumo-component="Radio"][data-kumo-part="item-label"].bg-kumo-base:has(
     [data-checked]
   ) {
-  background-color: var(--color-kumo-fill-hover);
+  background-color: var(--color-kumo-tint);
 }
 
 [data-theme="mailquilt"] [role="switch"]:not([data-checked], :focus-visible) {
@@ -436,6 +436,11 @@
     margin: 0;
     -webkit-font-smoothing: antialiased;
   }
+
+  [data-theme="mailquilt"] a:focus-visible {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 2px;
+  }
 }
 
 /* The campaign column lights up from the bottom, once, when an auth page opens. */
@@ -577,7 +582,8 @@ aside.mq-frame {
   gap: 0.5rem;
   height: auto;
   border: 0;
-  padding: 0.5rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--mq-frame-line);
+  padding: 0.625rem 0.75rem 0.75rem;
 }
 
 .mq-frame-foot > * {
@@ -659,7 +665,14 @@ aside.mq-frame {
 .mq-frame [data-sidebar="close"]:focus-visible,
 .mq-frame [data-sidebar="trigger"]:focus-visible {
   outline: 2px solid var(--mq-frame-focus) !important;
-  outline-offset: -2px;
+  outline-offset: -2px !important;
+}
+
+/* WARNING: Kumo Sidebar menu buttons transition color on hover (150ms/250ms), which violates Kumo's own hover-color-transitions rule and feels sluggish. */
+.mq-frame [data-sidebar="menu-button"],
+.mq-frame [data-sidebar="menu-sub-button"] {
+  transition-property: none !important;
+  transition-duration: 0ms !important;
 }
 
 .mq-frame-head a:focus-visible,
@@ -712,6 +725,118 @@ aside.mq-frame {
 
 .mq-frame [data-sidebar="menu-sub"] {
   border-color: var(--mq-frame-line);
+}
+
+/* Square-cornered 4px metadata chip replacing rounded-full Badge pills across the dashboard. */
+.mq-chip {
+  display: inline-flex;
+  min-height: 1.5rem;
+  max-width: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.3125rem;
+  border-radius: 0.25rem;
+  border: 1px solid var(--color-kumo-hairline);
+  background: var(--color-kumo-elevated);
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  font-weight: 500;
+  color: var(--text-color-kumo-default);
+  white-space: nowrap;
+}
+
+.mq-chip[data-tone="strong"] {
+  border-color: var(--mq-control-border);
+  background: var(--color-kumo-tint);
+  color: var(--text-color-kumo-strong);
+}
+
+.mq-chip[data-tone="danger"] {
+  border-color: var(--mq-danger-border);
+  background: var(--mq-danger-bg);
+  color: var(--mq-danger-text);
+}
+
+.mq-chip[data-tone="warn"] {
+  border-color: var(--mq-warning-border);
+  background: var(--mq-warning-bg);
+  color: var(--mq-warning-text);
+}
+
+/* Open editorial hairline ledger strip (Direction A: Home Overview). */
+.mq-ledger-open {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--color-kumo-hairline);
+  border-bottom: 1px solid var(--color-kumo-hairline);
+}
+
+.mq-ledger-cell {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 1.25rem 1rem 0;
+}
+
+.mq-ledger-cell + .mq-ledger-cell {
+  border-left: 1px solid var(--color-kumo-hairline);
+  padding-left: 1.25rem;
+}
+
+.mq-ledger-cell:last-child {
+  padding-right: 0;
+}
+
+@media (max-width: 1023px) {
+  .mq-ledger-open {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mq-ledger-cell {
+    padding: 0.875rem 0.875rem 0.875rem 0;
+  }
+
+  .mq-ledger-cell:nth-child(even) {
+    border-left: 1px solid var(--color-kumo-hairline);
+    padding-left: 0.875rem;
+    padding-right: 0;
+  }
+
+  .mq-ledger-cell:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .mq-ledger-cell:nth-child(1),
+  .mq-ledger-cell:nth-child(2) {
+    border-bottom: 1px solid var(--color-kumo-hairline);
+  }
+}
+
+/* Open inline metadata strip (Direction A: Contact Detail & Contact Import). */
+.mq-meta-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.875rem 1.5rem;
+  border-top: 1px solid var(--color-kumo-hairline);
+  border-bottom: 1px solid var(--color-kumo-hairline);
+  padding-block: 0.875rem;
+}
+
+@media (max-width: 639px) {
+  .mq-meta-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.875rem 1rem;
+  }
+}
+
+.mq-meta-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
 }
 
 /* Square-cornered 4px tag chip used on Contact detail and Edit Contact; never pill-shaped. */
@@ -999,6 +1124,8 @@ aside.mq-frame {
 
 .mq-skip:focus-visible {
   transform: none;
+  outline: 2px solid var(--color-kumo-focus);
+  outline-offset: 2px;
 }
 
 /* Tabbing never lands on a control hidden under the sticky bar on phones and tablets (WCAG 2.4.11). */
@@ -1059,6 +1186,12 @@ aside.mq-frame {
  * with an ellipsis; Kumo's links never shrink. With no such crumb, the
  * current page's name truncates, as Kumo draws it.
  */
+.mq-crumbs [data-kumo-part="link"] {
+  display: inline-flex;
+  min-height: 1.5rem;
+  align-items: center;
+}
+
 .mq-crumbs [data-kumo-part="link"]:not(:first-child) {
   min-width: 0;
   flex-shrink: 1;
@@ -1366,6 +1499,17 @@ aside.mq-frame {
   animation: mq-piece 1200ms var(--ease-in-out-strong) infinite;
 }
 
+.mq-loader-sm {
+  width: 0.875rem;
+  height: 0.875rem;
+  gap: 2px;
+}
+
+.mq-loader-sm i {
+  border-radius: 1.5px;
+  background: currentColor;
+}
+
 .mq-loader-patch i:nth-child(2) {
   animation-delay: 150ms;
 }
@@ -1560,7 +1704,7 @@ aside.mq-frame {
   width: var(--mq-share, 0%);
 }
 
-/* Agency per-organization usage table: three columns on roomy viewports, two-line rows on phones and compact two-column 1024-1279px viewports so percentages never clip. */
+/* Agency per-organization usage table: three columns on roomy viewports, two-line rows on phones and compact two-column 1024-1279px viewports so organization names stay full width and percentages never clip. */
 @media (max-width: 639px), (min-width: 1024px) and (max-width: 1279px) {
   .mq-usage-table thead {
     position: absolute;
@@ -1574,7 +1718,8 @@ aside.mq-frame {
   .mq-usage-table tbody tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 0.375rem;
+    align-items: center;
+    row-gap: 0.5rem;
     column-gap: 0.75rem;
     padding: 0.75rem 1rem;
   }
@@ -1583,8 +1728,16 @@ aside.mq-frame {
     padding: 0;
   }
 
-  .mq-usage-table tbody tr > td[data-col="share"] {
+  .mq-usage-table tbody tr > td[data-col="organization"] {
     grid-column: 1 / -1;
+  }
+
+  .mq-usage-table tbody tr > td[data-col="sent"] {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .mq-usage-table tbody tr > td[data-col="share"] {
     justify-self: end;
   }
 }
@@ -1766,45 +1919,6 @@ aside.mq-frame {
   background: var(--text-color-kumo-strong);
 }
 
-.mq-import-stat-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--color-kumo-hairline);
-  background: var(--color-kumo-base);
-}
-
-.mq-import-stat-cell {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.1875rem;
-  padding: 0.75rem 0.875rem;
-  border-right: 1px solid var(--color-kumo-hairline);
-}
-
-.mq-import-stat-cell:last-child {
-  border-right: 0;
-}
-
-@media (max-width: 639px) {
-  .mq-import-stat-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .mq-import-stat-cell {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-kumo-hairline);
-  }
-
-  .mq-import-stat-cell:nth-child(odd) {
-    border-right: 1px solid var(--color-kumo-hairline);
-  }
-
-  .mq-import-stat-cell:nth-last-child(-n + 2) {
-    border-bottom: 0;
-  }
-}
-
 /* What arrives after its place is drawn, such as a count, fades in rather than popping. */
 .mq-fade-in {
   animation: mq-appear var(--duration-fade) var(--ease-out-strong) both;
@@ -1886,7 +2000,7 @@ aside.mq-frame {
 .mq-table td {
   height: 3rem;
   border-bottom: 1px solid var(--color-kumo-hairline);
-  padding-block: 0 !important;
+  padding-block: 0.5rem !important;
 }
 
 .mq-table tbody tr:last-child td {
@@ -2692,50 +2806,6 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   overflow-wrap: anywhere;
 }
 
-/* ---------- Contact detail summary & engagement ---------- */
-
-.mq-contact-summary {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-radius: 0.625rem;
-  background: var(--color-kumo-base);
-  box-shadow: 0 0 0 1px var(--color-kumo-hairline);
-  overflow: hidden;
-}
-
-.mq-contact-summary-cell {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.25rem;
-  min-width: 0;
-  padding: 0.8125rem 1rem;
-  border-right: 1px solid var(--color-kumo-hairline);
-}
-
-.mq-contact-summary-cell:last-child {
-  border-right: 0;
-}
-
-@media (max-width: 639px) {
-  .mq-contact-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .mq-contact-summary-cell {
-    border-right: 0;
-    border-bottom: 1px solid var(--color-kumo-hairline);
-  }
-
-  .mq-contact-summary-cell:nth-child(odd) {
-    border-right: 1px solid var(--color-kumo-hairline);
-  }
-
-  .mq-contact-summary-cell:nth-last-child(-n + 2) {
-    border-bottom: 0;
-  }
-}
-
 /* ---------- Contact consent history ledger ---------- */
 
 .mq-consent-seg {
@@ -2743,6 +2813,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem;
+  min-height: 2rem;
   max-width: 100%;
   padding: 0.125rem;
   border-radius: 0.5rem;
@@ -2751,11 +2822,15 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 }
 
 .mq-consent-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.625rem;
   border: 0;
   border-radius: 0.375rem;
   background: transparent;
   color: var(--text-color-kumo-subtle);
-  padding: 0.25rem 0.625rem;
+  padding: 0.1875rem 0.625rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 500;
@@ -2825,6 +2900,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-consent-list {
   grid-area: list;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mq-consent-source {
@@ -2842,6 +2918,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.9em;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .mq-consent-ua {
@@ -2859,7 +2936,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 
 @media (max-width: 639px) {
   .mq-consent-seg-btn {
-    padding: 0.25rem 0.5rem;
+    padding: 0.1875rem 0.5rem;
   }
 
   .mq-consent-head {
@@ -2998,6 +3075,18 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   --mq-color-surface-hover: var(--color-kumo-fill-hover);
 }
 
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(frame),
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(workspace),
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(canvas),
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(left-rail),
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(inspector) {
+  border-radius: 0;
+}
+
+[data-theme="mailquilt"] mailquilt-editor[chrome="docked"]::part(frame) {
+  box-shadow: none;
+}
+
 /* ---------- Core Automations builder & Runs (Direction A) ---------- */
 
 :root[data-theme="mailquilt"] {
@@ -3030,28 +3119,39 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 .mq-auto-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
+  gap: 0.125rem;
+  min-height: 2.25rem;
+  padding: 0.125rem;
+  border-radius: 0.5rem;
   border: 1px solid var(--mq-tabs-border);
   background: var(--mq-tabs-track);
+}
+
+.mq-auto-tabs.h-8 {
+  min-height: 2rem;
 }
 
 .mq-auto-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 6px;
+  gap: 0.375rem;
+  min-height: 1.875rem;
+  padding: 0.25rem 0.6875rem;
+  border-radius: 0.375rem;
   border: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
   font-weight: 500;
   color: var(--mq-tab-inactive);
   cursor: pointer;
   white-space: nowrap;
+}
+
+.mq-auto-tabs.h-8 .mq-auto-tab {
+  min-height: 1.625rem;
+  padding-block: 0.125rem;
 }
 
 .mq-auto-tab:hover {
@@ -3147,7 +3247,7 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
   border-color: var(--text-color-kumo-danger);
   box-shadow:
     0 0 0 1px var(--text-color-kumo-danger),
-    0 0 0 4px rgb(185 28 28 / 0.14);
+    0 0 0 4px color-mix(in srgb, var(--color-kumo-danger) 14%, transparent);
 }
 
 .mq-step-node[data-branch-child="true"] {
@@ -3257,7 +3357,11 @@ html[data-theme="mailquilt"]:has(.mq-lasting-toast):has(
 
 .mq-run-row[data-selected="true"] {
   background: var(--color-kumo-tint);
-  box-shadow: inset 3px 0 0 var(--color-kumo-brand);
+  box-shadow: inset 0 0 0 1px var(--color-kumo-line);
+}
+
+.mq-run-row[data-selected="true"] > :last-child {
+  color: var(--text-color-kumo-strong);
 }
 
 .mq-qblock-dot {

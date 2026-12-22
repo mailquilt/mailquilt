@@ -1,10 +1,41 @@
 import { Button } from "@cloudflare/kumo";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const TURNSTILE_SCRIPT_ID = "mailquilt-turnstile-script";
 
 const TURNSTILE_SCRIPT_SRC =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+
+const readTurnstileTheme = () => {
+  if (typeof document === "undefined") {
+    return "light" as const;
+  }
+
+  return document.documentElement.dataset.mode === "dark"
+    ? ("dark" as const)
+    : ("light" as const);
+};
+
+const subscribeToThemeMode = (onChange: () => void) => {
+  const observer =
+    typeof document === "undefined" ? null : new MutationObserver(onChange);
+
+  if (observer !== null) {
+    observer.observe(document.documentElement, {
+      attributeFilter: ["data-mode"],
+      attributes: true,
+    });
+  }
+
+  return () => observer?.disconnect();
+};
+
+const useTurnstileTheme = () =>
+  useSyncExternalStore(
+    subscribeToThemeMode,
+    readTurnstileTheme,
+    () => "light" as const
+  );
 
 interface TurnstileApi {
   readonly render: (
@@ -127,10 +158,19 @@ export const TurnstileWidget = ({
   const onTokenRef = useRef(onToken);
   const focusContainerOnRetryRef = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const theme = useTurnstileTheme();
+  const renderedThemeRef = useRef(theme);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
+
+  useEffect(() => {
+    if (renderedThemeRef.current !== theme) {
+      renderedThemeRef.current = theme;
+      onTokenRef.current(null);
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!loadFailed && focusContainerOnRetryRef.current) {
@@ -170,7 +210,7 @@ export const TurnstileWidget = ({
             "error-callback": () => onTokenRef.current(null),
             "expired-callback": () => onTokenRef.current(null),
             sitekey: siteKey,
-            theme: "auto",
+            theme,
           })
         );
       } catch {
@@ -239,7 +279,7 @@ export const TurnstileWidget = ({
       cancelled = true;
       cleanupWidget();
     };
-  }, [loadFailed, siteKey]);
+  }, [loadFailed, siteKey, theme]);
 
   useEffect(() => {
     if (resetSignal === 0) {

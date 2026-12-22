@@ -72,10 +72,34 @@ export const appendPreviewFooter = (
   });
 };
 
+const hasRenderedAddressFooter = (html: string) => {
+  const withAddressUnsubscribePrefix = `<p style="margin:32px 0 0;${FOOTER_STYLE}">`;
+  const addressParagraphPrefix = `<p style="margin:6px 0 32px;${FOOTER_STYLE}">`;
+  const footerStart = html.lastIndexOf(withAddressUnsubscribePrefix);
+
+  if (footerStart === -1) {
+    return false;
+  }
+
+  const footerEnd = html.indexOf("</p>", footerStart);
+
+  if (footerEnd === -1) {
+    return false;
+  }
+
+  const afterParagraph = footerEnd + "</p>".length;
+
+  return html
+    .slice(afterParagraph)
+    .trimStart()
+    .startsWith(addressParagraphPrefix);
+};
+
 const withMissingAddressSlot = (html: string, organization: Organization) => {
   if (
     organization.postalAddress !== null ||
-    html.includes(`>${ADDRESS_SLOT}</span></p>`)
+    html.includes(`>${ADDRESS_SLOT}</span></p>`) ||
+    hasRenderedAddressFooter(html)
   ) {
     return html;
   }
@@ -113,12 +137,15 @@ const firstFieldHint = (contact: Contact | undefined) => {
   }
 };
 
+const SEGMENT_GROUP =
+  "inline-flex h-8 items-center rounded-lg border border-kumo-hairline bg-kumo-recessed p-0.5";
+
 const SEGMENT_BASE =
-  "mq-press h-full rounded-md px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus";
+  "mq-press h-full cursor-pointer rounded-md px-2.5 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:px-1.5";
 
 const segmentClass = (active: boolean) =>
   active
-    ? `${SEGMENT_BASE} bg-(--mq-block-ink) text-kumo-inverse`
+    ? `${SEGMENT_BASE} bg-kumo-base text-kumo-strong shadow-xs ring-1 ring-kumo-line`
     : `${SEGMENT_BASE} text-kumo-subtle hover:text-kumo-strong`;
 
 export const PreviewToolbar = ({
@@ -146,16 +173,16 @@ export const PreviewToolbar = ({
 
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 outline-none"
+      className="flex flex-wrap items-center justify-between gap-2.5 border-b border-kumo-hairline bg-kumo-elevated px-5 py-3 outline-none max-sm:px-3.5 max-sm:py-2.5"
       tabIndex={-1}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5 max-sm:w-full">
-        <span className="shrink-0 text-xs font-medium text-kumo-subtle">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full sm:gap-2.5">
+        <span className="shrink-0 text-sm font-medium text-kumo-subtle">
           Preview as
         </span>
         <ContactPickerSelect
           ariaLabel="Preview as"
-          className="h-8 max-w-60 min-w-44 text-xs max-sm:h-9 max-sm:max-w-none max-sm:flex-1"
+          className="h-8 max-w-60 min-w-44 text-sm max-sm:h-9 max-sm:max-w-none max-sm:min-w-0 max-sm:flex-1"
           picker={picker}
           sampleLabel="Sample values"
           searchLabel="Filter preview contacts by email"
@@ -168,9 +195,9 @@ export const PreviewToolbar = ({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:gap-1.5">
         {showFormatToggle ? (
-          <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+          <fieldset className={SEGMENT_GROUP}>
             <legend className="sr-only">Preview format</legend>
             <button
               aria-pressed={!isText}
@@ -192,7 +219,7 @@ export const PreviewToolbar = ({
         ) : null}
 
         {isText ? null : (
-          <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+          <fieldset className={SEGMENT_GROUP}>
             <legend className="sr-only">Preview width</legend>
             <button
               aria-pressed={!mobile}
@@ -213,7 +240,7 @@ export const PreviewToolbar = ({
           </fieldset>
         )}
 
-        <fieldset className="inline-flex h-8 items-center rounded-lg bg-kumo-control p-0.5 ring ring-kumo-line max-sm:h-9">
+        <fieldset className={SEGMENT_GROUP}>
           <legend className="sr-only">Preview theme</legend>
           <button
             aria-pressed={!dark}
@@ -356,6 +383,10 @@ export const CampaignPreviewFrame = ({
 
   const renderedText = hasCurrentServerPreview ? serverPreview.data.text : null;
 
+  const serverHasAddressFooter =
+    hasCurrentServerPreview &&
+    hasRenderedAddressFooter(serverPreview.data.html);
+
   const plainText = useMemo(() => {
     if (format !== "text") {
       return "";
@@ -363,13 +394,20 @@ export const CampaignPreviewFrame = ({
 
     if (renderedText !== null) {
       return organization.postalAddress === null &&
+        !serverHasAddressFooter &&
         !renderedText.includes(ADDRESS_SLOT)
         ? `${renderedText}\n\n${ADDRESS_SLOT}`
         : renderedText;
     }
 
     return estimatePlainText(renderedHtml);
-  }, [format, organization.postalAddress, renderedHtml, renderedText]);
+  }, [
+    format,
+    organization.postalAddress,
+    renderedHtml,
+    renderedText,
+    serverHasAddressFooter,
+  ]);
 
   const mobile = format === "html" && viewport === "mobile";
 
@@ -385,7 +423,7 @@ export const CampaignPreviewFrame = ({
         viewport={viewport}
       />
 
-      <div className={mobile ? "bg-kumo-recessed p-4 sm:p-6" : ""}>
+      <div className={mobile ? "bg-kumo-recessed px-5 py-4" : ""}>
         <div
           className="mq-preview-card"
           data-preview-flush={mobile ? undefined : "true"}
@@ -403,7 +441,7 @@ export const CampaignPreviewFrame = ({
             />
           ) : (
             <pre
-              className={`overflow-auto p-5 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit ${className}`}
+              className={`overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit ${className}`}
             >
               {plainText === "" ? "No plain-text content." : plainText}
             </pre>

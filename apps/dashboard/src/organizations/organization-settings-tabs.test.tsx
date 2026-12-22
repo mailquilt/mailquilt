@@ -117,7 +117,7 @@ describe("Organization settings tabs (Direction A)", () => {
     ).resolves.toBeDefined();
     expect(
       screen.queryByText(
-        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet"
       )
     ).toBeNull();
 
@@ -385,7 +385,7 @@ describe("Organization settings tabs (Direction A)", () => {
     await expect(
       screen.findByText("Created API key “Shopify sync”.")
     ).resolves.toBeDefined();
-    expect(screen.getByText("ada@example.com · 203.0.113.42")).toBeDefined();
+    expect(screen.getByText("ada@example.com, 203.0.113.42")).toBeDefined();
     expect(screen.getByRole("button", { name: "Next page" })).toBeDefined();
   });
 
@@ -1392,7 +1392,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
     await expect(
       screen.findByText(
-        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet"
       )
     ).resolves.toBeDefined();
 
@@ -1433,7 +1433,7 @@ describe("Organization settings tabs (Direction A)", () => {
     expect({
       bannerShown:
         dialog.queryByText(
-          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+          "Account emails aren’t configured, so invitation emails can’t be delivered yet"
         ) !== null,
       closeShown: dialog.queryByRole("button", { name: "Close" }) !== null,
       configureHref: dialogConfigureLink.getAttribute("href"),
@@ -1522,7 +1522,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
       await expect(
         screen.findByText(
-          "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+          "Account emails aren’t configured, so invitation emails can’t be delivered yet"
         )
       ).resolves.toBeDefined();
 
@@ -1648,7 +1648,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
       await screen.findByText("Ada Lovelace");
       await screen.findByText(
-        "Account emails aren’t configured, so invitation emails can’t be delivered yet."
+        "Account emails aren’t configured, so invitation emails can’t be delivered yet"
       );
       expect(membersCalls).toBe(1);
     } finally {

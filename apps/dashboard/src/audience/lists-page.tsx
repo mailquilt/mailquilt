@@ -6,7 +6,6 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import {
-  CaretRightIcon,
   CopyIcon,
   DotsThreeIcon,
   EyeIcon,
@@ -120,7 +119,6 @@ const ListRowActions = ({
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu>
-      <CaretRightIcon aria-hidden="true" className="size-4 text-kumo-subtle" />
     </span>
   );
 };
@@ -145,7 +143,7 @@ const ListVirtualRow = ({
   return (
     <div
       className={[
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 py-3 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] sm:gap-x-4 xl:h-12 xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem] xl:py-0",
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 py-3 hover:bg-kumo-elevated sm:grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_3.5rem] sm:gap-x-4 xl:h-12 xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_3.5rem] xl:py-0",
         isLast ? "" : "border-b border-kumo-hairline",
       ].join(" ")}
       role="row"
@@ -259,7 +257,7 @@ const ListsTable = ({
   return (
     <div aria-label="Lists" aria-rowcount={lists.length + 1} role="table">
       <div
-        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem]"
+        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_3.5rem]"
         role="rowgroup"
       >
         <div className="contents" role="row">

@@ -1,11 +1,4 @@
-import {
-  Badge,
-  Banner,
-  Button,
-  Input,
-  LinkButton,
-  Switch,
-} from "@cloudflare/kumo";
+import { Banner, Button, Input, LinkButton, Switch } from "@cloudflare/kumo";
 import {
   EventName,
   EventPropertyKey,
@@ -48,6 +41,8 @@ import {
   useTags,
 } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
+import type { SquareChipTone } from "../brand/quilt-block.tsx";
 import {
   ArrowSquareOutIcon,
   CheckIcon,
@@ -63,6 +58,8 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
@@ -88,7 +85,6 @@ import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
 import { hasOrgRole } from "./roles.ts";
 
 const NO_LIST_VALUE = "__none__";
-const ADD_TAG_PLACEHOLDER = "__add_tag__";
 
 const decodeName = Schema.decodeUnknownOption(IncomingWebhookName);
 const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
@@ -378,15 +374,17 @@ const JsonPathPickerDialog = ({
                     }}
                     type="button"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <span className="mq-inline-mono text-kumo-strong">
                         <Breakable value={entry.path} />
                       </span>
                       {selected ? (
-                        <CheckIcon
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-kumo-strong"
-                        />
+                        <span className="flex h-lh shrink-0 items-center">
+                          <CheckIcon
+                            aria-hidden="true"
+                            className="size-4 text-kumo-strong"
+                          />
+                        </span>
                       ) : null}
                     </div>
                     <span className="truncate text-sm text-kumo-subtle">
@@ -991,7 +989,7 @@ const SampleViewerBody = ({
         className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto bg-kumo-elevated"
       >
         {sampleEntries.length === 0 ? (
-          <pre className="mq-inline-mono p-3.5 whitespace-pre-wrap text-kumo-default">
+          <pre className="mq-inline-mono px-4 py-3 whitespace-pre-wrap text-kumo-default">
             {JSON.stringify(activeSample?.payload ?? {}, null, 2)}
           </pre>
         ) : (
@@ -1012,9 +1010,7 @@ const SampleViewerBody = ({
                     {JSON.stringify(entry.value)}
                   </span>
                 </div>
-                {mappedLabel ? (
-                  <Badge variant="outline">{mappedLabel}</Badge>
-                ) : null}
+                {mappedLabel ? <SquareChip>{mappedLabel}</SquareChip> : null}
               </div>
             );
           })
@@ -1025,48 +1021,50 @@ const SampleViewerBody = ({
 };
 
 const FixedTagsSelector = ({
-  availableTagItems,
   availableTags,
   onAddTag,
   selectedTagCount,
   totalTagCount,
 }: {
-  readonly availableTagItems: Readonly<Record<string, string>>;
   readonly availableTags: readonly Tag[];
   readonly onAddTag: (tagId: TagId) => void;
   readonly selectedTagCount: number;
   readonly totalTagCount: number;
 }) => {
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      availableTags.map((tag) => ({
+        id: tag.id,
+        label: tag.name,
+      })),
+    [availableTags]
+  );
+
   if (
     availableTags.length > 0 &&
     selectedTagCount < MAX_INCOMING_WEBHOOK_TAGS
   ) {
     return (
       <div className="max-w-xs">
-        <LabeledSelect
-          aria-label="Add fixed tag"
-          className="w-full"
-          items={availableTagItems}
-          onValueChange={(value) => {
-            if (Predicate.isString(value) && value !== ADD_TAG_PLACEHOLDER) {
-              const found = availableTags.find((tag) => tag.id === value);
+        <SearchablePicker
+          emptyMessage="No matching tags"
+          itemPlural="tags"
+          itemSingular="tag"
+          label="Add fixed tag"
+          mode="single"
+          onSelect={(value) => {
+            const found = availableTags.find((tag) => tag.id === value);
 
-              if (found !== undefined) {
-                onAddTag(found.id);
-              }
+            if (found !== undefined) {
+              onAddTag(found.id);
             }
           }}
-          value={ADD_TAG_PLACEHOLDER}
-        >
-          <LabeledSelect.Option value={ADD_TAG_PLACEHOLDER}>
-            Add tag…
-          </LabeledSelect.Option>
-          {availableTags.map((tag) => (
-            <LabeledSelect.Option key={tag.id} value={tag.id}>
-              {tag.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
+          options={tagOptions}
+          searchPlaceholder="Search tags"
+          triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          triggerDataEmpty
+          triggerValue="Add tag…"
+        />
       </div>
     );
   }
@@ -1091,7 +1089,6 @@ const ContactFieldsSection = ({
   emailPath,
   emailPathError,
   emailPathRef,
-  fieldSelectItems,
   hasSamples,
   onAddCustomField,
   onEmailPathChange,
@@ -1108,7 +1105,6 @@ const ContactFieldsSection = ({
   readonly emailPath: string;
   readonly emailPathError: string | undefined;
   readonly emailPathRef: React.RefObject<HTMLInputElement | null>;
-  readonly fieldSelectItems: Readonly<Record<string, string>>;
   readonly hasSamples: boolean;
   readonly onAddCustomField: () => void;
   readonly onEmailPathChange: (value: string) => void;
@@ -1128,6 +1124,22 @@ const ContactFieldsSection = ({
 }) => {
   const emailPathId = useId();
   const emailPathErrorId = `${emailPathId}-error`;
+
+  const fieldOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      contactFields.map((field) => ({
+        detail: field.key,
+        id: field.key,
+        label: field.name,
+        searchText: `${field.name} ${field.key}`,
+      })),
+    [contactFields]
+  );
+
+  const fieldsByKey = useMemo(
+    () => new Map(contactFields.map((field) => [field.key, field])),
+    [contactFields]
+  );
 
   return (
     <SettingsSection
@@ -1157,7 +1169,7 @@ const ContactFieldsSection = ({
             value={emailPath}
           />
           <Button
-            className="shrink-0"
+            className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
             disabled={!hasSamples}
             onClick={(event) =>
               onOpenPicker(event.currentTarget, {
@@ -1192,29 +1204,33 @@ const ContactFieldsSection = ({
       {customFieldRows.map((row, index) => {
         const rowError = customFieldErrors?.[row.id];
         const rowErrorId = `${emailPathId}-cf-${row.id}-error`;
+        const selectedField = fieldsByKey.get(row.fieldKey);
+
+        const fieldLabel =
+          selectedField === undefined
+            ? row.fieldKey
+            : `${selectedField.name} (${selectedField.key})`;
 
         return (
           <div
             className="grid grid-cols-1 gap-2 sm:grid-cols-[12rem_minmax(0,1fr)_auto] sm:items-start"
             key={row.id}
           >
-            <LabeledSelect
-              aria-label={`Custom field ${index + 1}`}
-              className="w-full"
-              items={fieldSelectItems}
-              onValueChange={(value) => {
-                if (Predicate.isString(value)) {
-                  onUpdateCustomField(row.id, { fieldKey: value });
-                }
+            <SearchablePicker
+              emptyMessage="No matching fields"
+              itemPlural="fields"
+              itemSingular="field"
+              label={`Custom field ${index + 1}`}
+              mode="single"
+              onSelect={(value) => {
+                onUpdateCustomField(row.id, { fieldKey: value });
               }}
+              options={fieldOptions}
+              searchPlaceholder="Search fields"
+              triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+              triggerValue={fieldLabel}
               value={row.fieldKey}
-            >
-              {contactFields.map((field) => (
-                <LabeledSelect.Option key={field.id} value={field.key}>
-                  {fieldSelectItems[field.key]}
-                </LabeledSelect.Option>
-              ))}
-            </LabeledSelect>
+            />
 
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex items-stretch gap-2">
@@ -1233,7 +1249,7 @@ const ContactFieldsSection = ({
                   value={row.path}
                 />
                 <Button
-                  className="shrink-0"
+                  className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
                   disabled={!hasSamples}
                   onClick={(event) =>
                     onOpenPicker(event.currentTarget, {
@@ -1309,14 +1325,12 @@ const ContactFieldsSection = ({
 const ListAndTagsSection = ({
   activeSample,
   activeSampleIndex,
-  availableTagItems,
   availableTags,
   dynamicTagPath,
   dynamicTagPathError,
   dynamicTagPathRef,
   hasSamples,
   listId,
-  listSelectItems,
   lists,
   onAddTag,
   onDynamicTagPathChange,
@@ -1329,14 +1343,12 @@ const ListAndTagsSection = ({
 }: {
   readonly activeSample: IncomingWebhookSample | undefined;
   readonly activeSampleIndex: number;
-  readonly availableTagItems: Readonly<Record<string, string>>;
   readonly availableTags: readonly Tag[];
   readonly dynamicTagPath: string;
   readonly dynamicTagPathError: string | undefined;
   readonly dynamicTagPathRef: React.RefObject<HTMLInputElement | null>;
   readonly hasSamples: boolean;
   readonly listId: string;
-  readonly listSelectItems: Readonly<Record<string, string>>;
   readonly lists: readonly List[];
   readonly onAddTag: (tagId: TagId) => void;
   readonly onDynamicTagPathChange: (value: string) => void;
@@ -1350,8 +1362,24 @@ const ListAndTagsSection = ({
   readonly tagsById: ReadonlyMap<TagId, Tag>;
   readonly totalTagCount: number;
 }) => {
+  const listPickerId = useId();
+  const listLabelId = `${listPickerId}-label`;
   const dynamicTagId = useId();
   const dynamicTagErrorId = `${dynamicTagId}-error`;
+
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(
+    () =>
+      lists.map((list) => ({
+        id: list.id,
+        label: list.name,
+      })),
+    [lists]
+  );
+
+  const selectedList =
+    listId === NO_LIST_VALUE
+      ? undefined
+      : lists.find((list) => list.id === listId);
 
   return (
     <SettingsSection
@@ -1359,26 +1387,31 @@ const ListAndTagsSection = ({
       title="List and tags"
     >
       <div className="flex flex-col gap-1.5">
-        <LabeledSelect
-          className="w-full"
-          items={listSelectItems}
-          label="Target list"
-          onValueChange={(value) => {
-            if (Predicate.isString(value)) {
-              onListIdChange(value);
-            }
-          }}
-          value={listId}
+        <label
+          className="text-sm font-medium text-kumo-strong"
+          htmlFor={listPickerId}
+          id={listLabelId}
         >
-          <LabeledSelect.Option value={NO_LIST_VALUE}>
-            {listSelectItems[NO_LIST_VALUE]}
-          </LabeledSelect.Option>
-          {lists.map((list) => (
-            <LabeledSelect.Option key={list.id} value={list.id}>
-              {list.name}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
+          Target list
+        </label>
+        <SearchablePicker
+          aria-labelledby={listLabelId}
+          clearOption={{ label: "Do not subscribe to a list" }}
+          emptyMessage="No matching lists"
+          id={listPickerId}
+          itemPlural="lists"
+          itemSingular="list"
+          label="Target list"
+          mode="single"
+          onClear={() => onListIdChange(NO_LIST_VALUE)}
+          onSelect={(value) => onListIdChange(value)}
+          options={listOptions}
+          searchPlaceholder="Search lists"
+          triggerClassName="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+          triggerDataEmpty={selectedList === undefined}
+          triggerValue={selectedList?.name ?? "Do not subscribe to a list"}
+          value={selectedList?.id}
+        />
         <p className="text-sm text-kumo-subtle">
           Follows the list’s double opt-in setting and never resubscribes
           contacts who opted out or unsubscribed.
@@ -1413,7 +1446,7 @@ const ListAndTagsSection = ({
             value={dynamicTagPath}
           />
           <Button
-            className="shrink-0"
+            className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
             disabled={!hasSamples}
             onClick={(event) =>
               onOpenPicker(event.currentTarget, {
@@ -1471,7 +1504,6 @@ const ListAndTagsSection = ({
         ) : null}
 
         <FixedTagsSelector
-          availableTagItems={availableTagItems}
           availableTags={availableTags}
           onAddTag={onAddTag}
           selectedTagCount={selectedTagIds.length}
@@ -1654,7 +1686,7 @@ const EventSection = ({
                       value={row.path}
                     />
                     <Button
-                      className="shrink-0"
+                      className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
                       disabled={!hasSamples}
                       onClick={(event) =>
                         onOpenPicker(event.currentTarget, {
@@ -1929,26 +1961,6 @@ const WebhookEditorForm = ({
     return map;
   }, [customFieldRows, dynamicTagPath, emailPath, eventPropertyRows]);
 
-  const listSelectItems = useMemo(
-    () =>
-      Object.fromEntries([
-        [NO_LIST_VALUE, "Do not subscribe to a list"],
-        ...lists.map((list) => [list.id, list.name]),
-      ]),
-    [lists]
-  );
-
-  const fieldSelectItems = useMemo(
-    () =>
-      Object.fromEntries(
-        contactFields.map((field) => [
-          field.key,
-          `${field.name} (${field.key})`,
-        ])
-      ),
-    [contactFields]
-  );
-
   const tagsById = useMemo(
     () => new Map(tags.map((tag) => [tag.id, tag])),
     [tags]
@@ -1957,15 +1969,6 @@ const WebhookEditorForm = ({
   const availableTags = useMemo(
     () => tags.filter((tag) => !selectedTagIds.includes(tag.id)),
     [selectedTagIds, tags]
-  );
-
-  const availableTagItems = useMemo(
-    () =>
-      Object.fromEntries([
-        [ADD_TAG_PLACEHOLDER, "Add tag…"],
-        ...availableTags.map((tag) => [tag.id, tag.name]),
-      ]),
-    [availableTags]
   );
 
   const openPathPicker = (
@@ -2233,7 +2236,6 @@ const WebhookEditorForm = ({
           emailPath={emailPath}
           emailPathError={errors.emailPath}
           emailPathRef={emailPathRef}
-          fieldSelectItems={fieldSelectItems}
           hasSamples={samples.length > 0}
           onAddCustomField={() => {
             const used = new Set(customFieldRows.map((row) => row.fieldKey));
@@ -2289,14 +2291,12 @@ const WebhookEditorForm = ({
         <ListAndTagsSection
           activeSample={activeSample}
           activeSampleIndex={activeSampleIndex}
-          availableTagItems={availableTagItems}
           availableTags={availableTags}
           dynamicTagPath={dynamicTagPath}
           dynamicTagPathError={errors.dynamicTagPath}
           dynamicTagPathRef={dynamicTagPathRef}
           hasSamples={samples.length > 0}
           listId={listId}
-          listSelectItems={listSelectItems}
           lists={lists}
           onAddTag={(tagId) => setSelectedTagIds((prev) => [...prev, tagId])}
           onDynamicTagPathChange={(value) => {
@@ -2422,15 +2422,15 @@ const DELIVERY_OUTCOME_LABELS: Record<IncomingWebhookDeliveryOutcome, string> =
     skipped: "Skipped",
   };
 
-const DELIVERY_OUTCOME_VARIANTS: Record<
+const DELIVERY_OUTCOME_TONES: Record<
   IncomingWebhookDeliveryOutcome,
-  "error" | "outline" | "secondary"
+  SquareChipTone
 > = {
-  auth_failed: "error",
-  captured: "secondary",
-  invalid_json: "error",
-  processed: "outline",
-  skipped: "secondary",
+  auth_failed: "danger",
+  captured: "default",
+  invalid_json: "danger",
+  processed: "strong",
+  skipped: "default",
 };
 
 const RecentDeliveriesSection = ({
@@ -2452,7 +2452,7 @@ const RecentDeliveriesSection = ({
 
   if (isError) {
     body = (
-      <div className="p-4">
+      <div className="px-4 py-3">
         <LoadFailed
           onRetry={onRefresh}
           retrying={fetching}
@@ -2486,9 +2486,9 @@ const RecentDeliveriesSection = ({
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={DELIVERY_OUTCOME_VARIANTS[entry.outcome]}>
+                <SquareChip tone={DELIVERY_OUTCOME_TONES[entry.outcome]}>
                   {DELIVERY_OUTCOME_LABELS[entry.outcome]}
-                </Badge>
+                </SquareChip>
                 <span className="mq-inline-mono text-kumo-subtle tabular-nums">
                   HTTP {entry.httpStatus}
                 </span>

@@ -533,7 +533,7 @@ export const ChangePlanDialog = ({
       {
         onSuccess: () => {
           toasts.add({
-            description: `${planDefinition(selectedPlan).name} · ${intervalLabel(selectedInterval)} (${state.nextTotal.formattedTotal})`,
+            description: `${planDefinition(selectedPlan).name}, ${intervalLabel(selectedInterval)} (${state.nextTotal.formattedTotal})`,
             title: "Updated your plan",
           });
           onOpenChange(false);

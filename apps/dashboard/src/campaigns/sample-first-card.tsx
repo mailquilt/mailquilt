@@ -1,4 +1,3 @@
-import { LayerCard } from "@cloudflare/kumo";
 import {
   formatComplaintRate,
   formatHardBounceRate,
@@ -9,12 +8,15 @@ import { DateTime } from "effect";
 import { useEffect, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
+import { CheckIcon } from "../icons/icons.tsx";
 import { bounceDenominatorOf } from "./campaign-report.tsx";
 
 const MINUTE_MS = 60_000;
 const TICK_MS = 30_000;
 const STEP_SHARE = 33.3333;
 const MIN_WAIT_FRACTION = 0.12;
+
+type SampleStepState = "active" | "done" | "queued";
 
 const clockLabel = (at: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, {
@@ -42,45 +44,97 @@ const waitFraction = (at: DateTime.Utc, nowMs: number) => {
   return Math.min(1, Math.max(MIN_WAIT_FRACTION, elapsed / totalMs));
 };
 
-const StepDot = ({ tone }: { readonly tone: "muted" | "ok" | "warn" }) => {
-  const color = {
-    muted: "bg-current opacity-45",
-    ok: "bg-(--mq-ok)",
-    warn: "bg-(--mq-warn)",
-  }[tone];
+const MARKER_BASE =
+  "absolute inset-0 flex items-center justify-center rounded-quilt font-display text-xs font-semibold";
+
+const SampleStepMarker = ({
+  number,
+  state,
+}: {
+  readonly number: number;
+  readonly state: SampleStepState;
+}) => {
+  let mark: React.ReactNode = (
+    <span className={`${MARKER_BASE} bg-kumo-tint text-kumo-subtle`}>
+      {number}
+    </span>
+  );
+
+  if (state === "done") {
+    mark = (
+      <span className={`${MARKER_BASE} bg-(--mq-block-ink) text-kumo-inverse`}>
+        <CheckIcon className="size-3.5" weight="bold" />
+      </span>
+    );
+  } else if (state === "active") {
+    mark = (
+      <>
+        <span className="absolute inset-0 rounded-quilt-slot border border-dashed border-(--mq-logo-slot)" />
+        <span
+          className={`${MARKER_BASE} translate-x-0.5 -translate-y-0.5 bg-(--mq-accent) text-white`}
+        >
+          {number}
+        </span>
+      </>
+    );
+  }
 
   return (
-    <span
-      aria-hidden="true"
-      className={`inline-block size-2 shrink-0 rounded-xs ${color}`}
-    />
+    <span aria-hidden="true" className="relative block size-[22px] shrink-0">
+      {mark}
+    </span>
   );
 };
 
-const SampleStepBox = ({
-  active,
+const SampleStepItem = ({
   detail,
+  isLast = false,
   label,
+  number,
+  state,
   title,
-  tone,
 }: {
-  readonly active: boolean;
   readonly detail: string;
+  readonly isLast?: boolean;
   readonly label: string;
+  readonly number: number;
+  readonly state: SampleStepState;
   readonly title: string;
-  readonly tone: "muted" | "ok" | "warn";
-}) => (
-  <div
-    className={`rounded-lg border px-3 py-2.5 ${active ? "border-kumo-brand bg-kumo-base" : "border-kumo-hairline bg-kumo-canvas"}`}
-  >
-    <div className="mb-0.5 flex items-center gap-1.5 text-xs text-kumo-subtle">
-      <StepDot tone={tone} />
-      <span>{label}</span>
-    </div>
-    <div className="text-sm font-semibold text-kumo-strong">{title}</div>
-    <div className="mt-0.5 text-xs text-kumo-subtle tabular-nums">{detail}</div>
-  </div>
-);
+}) => {
+  const seamClass =
+    state === "done"
+      ? "border-solid border-(--mq-block-ink)"
+      : "border-dashed border-kumo-fill";
+
+  return (
+    <li className="relative flex gap-3 pb-4 last:pb-0 md:flex-col md:gap-2 md:pb-0">
+      <div className="relative flex flex-col items-center md:flex-row md:items-center">
+        <SampleStepMarker number={number} state={state} />
+        {isLast ? null : (
+          <>
+            <span
+              aria-hidden="true"
+              className={`mt-1.5 flex-1 border-l-2 md:hidden ${seamClass}`}
+            />
+            <span
+              aria-hidden="true"
+              className={`ml-2.5 hidden flex-1 border-t-2 md:block ${seamClass}`}
+            />
+          </>
+        )}
+      </div>
+      <div className="min-w-0 md:pr-4">
+        <div className="text-xs font-medium text-kumo-subtle">{label}</div>
+        <div className="mt-0.5 text-sm font-semibold text-kumo-strong">
+          {title}
+        </div>
+        <div className="mt-0.5 text-sm text-kumo-subtle tabular-nums">
+          {detail}
+        </div>
+      </div>
+    </li>
+  );
+};
 
 const sampleMetrics = (
   campaign: Campaign,
@@ -125,7 +179,7 @@ const sampleMetrics = (
 };
 
 /**
- * Live 3-step Sample-first progress card rendered on `/campaigns/$campaignId`
+ * Live 3-step Sample-first progress strip rendered on `/campaigns/$campaignId`
  * while the initial 5% sample sends or waits through its 30-minute health
  * check before dispatching the remaining 95%.
  */
@@ -175,56 +229,58 @@ export const SampleFirstCard = ({
     metrics.remaining === 1 ? "contact sends" : "contacts send";
 
   return (
-    <section aria-label="Sample-first check in progress" className="mb-6">
-      <LayerCard>
-        <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
-          <span className="font-semibold text-kumo-strong">
-            Sample-first check in progress
-          </span>
-          <span className="text-xs text-kumo-subtle tabular-nums">
-            {metrics.headerSub}
-          </span>
-        </LayerCard.Secondary>
-        <LayerCard.Primary className="flex flex-col gap-3 px-4 py-3.5">
-          <div aria-hidden="true" className="mq-sample-track">
-            {metrics.step1Width > 0 ? (
-              <div
-                className={`${metrics.waiting ? "mq-sample-seg-ok" : "mq-sample-seg-warn"} w-(--mq-share)`}
-                style={step1Style}
-              />
-            ) : null}
-            {metrics.step2Width > 0 ? (
-              <div
-                className="mq-sample-seg-warn w-(--mq-share)"
-                style={step2Style}
-              />
-            ) : null}
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
-            <SampleStepBox
-              active={!metrics.waiting}
-              detail={`${formatCount(metrics.sampleSent)} / ${formatCount(sampleSize)} via ${connectionName}`}
-              label={metrics.waiting ? "Step 1: Done" : "Step 1: Sending"}
-              title={metrics.waiting ? "5% sample sent" : "Sending 5% sample"}
-              tone={metrics.waiting ? "ok" : "warn"}
-            />
-            <SampleStepBox
-              active={metrics.waiting}
-              detail={`${formatComplaintRate(metrics.complained, metrics.sent)} complaints, ${formatHardBounceRate(metrics.hardBounced, metrics.bounceDenominator)} hard bounces`}
-              label={metrics.waiting ? "Step 2: Waiting" : "Step 2: Next"}
-              title="30-minute health check"
-              tone={metrics.waiting ? "warn" : "muted"}
-            />
-            <SampleStepBox
-              active={false}
-              detail={`${formatCount(metrics.remaining)} ${remainingWords} automatically if under limits`}
-              label="Step 3: Queued"
-              title="Remaining 95%"
-              tone="muted"
-            />
-          </div>
-        </LayerCard.Primary>
-      </LayerCard>
+    <section
+      aria-label="Sample-first check in progress"
+      className="mb-8 border-b border-kumo-hairline pb-6"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-base font-semibold text-kumo-strong">
+          Sample-first check in progress
+        </h2>
+        <span className="text-sm text-kumo-subtle tabular-nums">
+          {metrics.headerSub}
+        </span>
+      </div>
+
+      <div aria-hidden="true" className="mq-sample-track mt-3">
+        {metrics.step1Width > 0 ? (
+          <div
+            className={`${metrics.waiting ? "mq-sample-seg-ok" : "mq-sample-seg-warn"} w-(--mq-share)`}
+            style={step1Style}
+          />
+        ) : null}
+        {metrics.step2Width > 0 ? (
+          <div
+            className="mq-sample-seg-warn w-(--mq-share)"
+            style={step2Style}
+          />
+        ) : null}
+      </div>
+
+      <ol className="mt-5 grid grid-cols-1 md:grid-cols-3 md:gap-4">
+        <SampleStepItem
+          detail={`${formatCount(metrics.sampleSent)} / ${formatCount(sampleSize)} via ${connectionName}`}
+          label={metrics.waiting ? "Step 1: Done" : "Step 1: Sending"}
+          number={1}
+          state={metrics.waiting ? "done" : "active"}
+          title={metrics.waiting ? "5% sample sent" : "Sending 5% sample"}
+        />
+        <SampleStepItem
+          detail={`${formatComplaintRate(metrics.complained, metrics.sent)} complaints, ${formatHardBounceRate(metrics.hardBounced, metrics.bounceDenominator)} hard bounces`}
+          label={metrics.waiting ? "Step 2: Waiting" : "Step 2: Next"}
+          number={2}
+          state={metrics.waiting ? "active" : "queued"}
+          title="30-minute health check"
+        />
+        <SampleStepItem
+          detail={`${formatCount(metrics.remaining)} ${remainingWords} automatically if under limits`}
+          isLast
+          label="Step 3: Queued"
+          number={3}
+          state="queued"
+          title="Remaining 95%"
+        />
+      </ol>
     </section>
   );
 };

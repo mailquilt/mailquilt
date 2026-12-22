@@ -839,7 +839,9 @@ describe("contacts page", () => {
       </QueryClientProvider>
     );
 
-    await expect(screen.findByText(ADA.email)).resolves.toBeDefined();
+    await expect(
+      screen.findByRole("link", { name: ADA.email })
+    ).resolves.toBeDefined();
 
     expect(
       requests.some(

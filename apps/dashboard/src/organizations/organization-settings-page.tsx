@@ -19,6 +19,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -406,9 +407,8 @@ const TrackingDomainSection = ({
             <Breakable value={trackingDomain} />
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-default">
-            <span
-              aria-hidden="true"
-              className={`size-2 shrink-0 rounded-full ${isWrongTarget ? "bg-kumo-danger" : "bg-(--mq-warn)"}`}
+            <QuiltStatusBlock
+              tone={isWrongTarget ? "slot-danger" : "slot-warn"}
             />
             <span>{isWrongTarget ? "DNS mismatch" : "Awaiting CNAME"}</span>
           </span>
@@ -467,7 +467,9 @@ const TrackingDomainSection = ({
           {actionControl}
         </div>
 
-        <TrackedLinkPreview trackingDomain={trackingDomain ?? ""} />
+        {trackingDomain === null ? null : (
+          <TrackedLinkPreview trackingDomain={trackingDomain} />
+        )}
       </div>
     </SettingsSection>
   );

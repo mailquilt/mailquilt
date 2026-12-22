@@ -91,7 +91,7 @@ export const SetupPage = () => {
         />
         <p className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle">
           <span id={telemetryDescId}>
-            Server-side counts, feature usage, and provider types—no emails,
+            Server-side counts, feature usage, and provider types. No emails,
             domains, or message content. Change anytime in Instance settings.
           </span>{" "}
           <TelemetryDocsLink />

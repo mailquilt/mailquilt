@@ -6,11 +6,13 @@ import { WarningCircleIcon } from "../icons/icons.tsx";
 const DoneBlock = () => <span aria-hidden="true" className="mq-done-block" />;
 
 const ProblemMark = () => (
-  <WarningCircleIcon
-    aria-hidden="true"
-    className="mt-0.5 shrink-0 text-kumo-danger"
-    size={18}
-  />
+  <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
+    <WarningCircleIcon
+      aria-hidden="true"
+      className="text-kumo-danger"
+      size={18}
+    />
+  </span>
 );
 
 const ToastBody = ({

@@ -1,5 +1,6 @@
 import { Banner, Link } from "@cloudflare/kumo";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { CheckIcon } from "../icons/icons.tsx";
 import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
@@ -65,18 +66,31 @@ export const SignInPage = ({
   const { state } = useLocation();
   const navigate = useNavigate();
   const destination = next ?? "/";
+  const [twoFactorActive, setTwoFactorActive] = useState(twoFactorRedirect);
+
+  const [seenTwoFactorRedirect, setSeenTwoFactorRedirect] =
+    useState(twoFactorRedirect);
+
+  if (twoFactorRedirect !== seenTwoFactorRedirect) {
+    setSeenTwoFactorRedirect(twoFactorRedirect);
+    setTwoFactorActive(twoFactorRedirect);
+  }
 
   return (
     <SignedOutOnly redirectTo={destination}>
       <AuthHeading
-        description={signInDescription({
-          forInvitation: next === "/invitations/accept",
-          justSetUp: state.justSetUp === true,
-        })}
+        description={
+          twoFactorActive
+            ? "Confirm it’s you to finish signing in."
+            : signInDescription({
+                forInvitation: next === "/invitations/accept",
+                justSetUp: state.justSetUp === true,
+              })
+        }
       >
-        Sign in
+        {twoFactorActive ? "Two-factor verification" : "Sign in"}
       </AuthHeading>
-      {verified ? (
+      {verified && !twoFactorActive ? (
         <div className="mb-5">
           <Banner
             description="Your email address is confirmed. Sign in to continue."
@@ -91,6 +105,7 @@ export const SignInPage = ({
         initialTwoFactor={twoFactorRedirect}
         magicLinkEnabled={magicLinkEnabled}
         onTwoFactorChange={(active) => {
+          setTwoFactorActive(active);
           void navigate({
             replace: true,
             search: twoFactorSearch(next, active),
@@ -100,8 +115,8 @@ export const SignInPage = ({
         socialProviders={socialProviders}
         turnstileSiteKey={turnstileSiteKey}
       />
-      {signUp === "open" ? (
-        <p className="mt-6 text-center text-sm text-kumo-subtle">
+      {signUp === "open" && !twoFactorActive ? (
+        <p className="mt-6 text-center text-base text-kumo-subtle">
           New to Mailquilt?{" "}
           <Link className="font-medium" href="/sign-up">
             Create an account

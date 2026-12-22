@@ -1,4 +1,4 @@
-import { Banner, Button, LinkButton, Switch } from "@cloudflare/kumo";
+import { Banner, LinkButton, Switch } from "@cloudflare/kumo";
 import {
   ConfirmationEmailBody,
   ConfirmationEmailButtonLabel,
@@ -18,6 +18,7 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -109,7 +110,7 @@ const ProviderConnectionField = ({
   if (loadingFirstTime(connectionsQuery)) {
     return (
       <div className="flex flex-col gap-1">
-        <span className="text-sm font-medium text-kumo-strong">
+        <span className="text-base font-medium text-kumo-strong">
           Send confirmation through
         </span>
         <output className="flex items-center py-2">
@@ -123,10 +124,26 @@ const ProviderConnectionField = ({
   if (connectionsQuery.data === undefined) {
     return (
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-kumo-strong">
+        <span className="text-base font-medium text-kumo-strong">
           Send confirmation through
         </span>
         <Banner
+          action={
+            <BusyButton
+              busy={connectionsQuery.isFetching}
+              busyLabel="Retrying…"
+              onClick={() => {
+                retriedRef.current = true;
+                connectionsQuery.refetch();
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Try again
+            </BusyButton>
+          }
+          className="[&>div]:flex-wrap"
           role="alert"
           title={
             connectionsQuery.isError
@@ -135,24 +152,6 @@ const ProviderConnectionField = ({
           }
           variant="error"
         />
-        <div>
-          <Button
-            aria-busy={connectionsQuery.isFetching}
-            onClick={() => {
-              if (connectionsQuery.isFetching) {
-                return;
-              }
-
-              retriedRef.current = true;
-              connectionsQuery.refetch();
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {connectionsQuery.isFetching ? "Retrying…" : "Try again"}
-          </Button>
-        </div>
       </div>
     );
   }
@@ -180,7 +179,7 @@ const ProviderConnectionField = ({
   return (
     <div className="flex flex-col gap-1" ref={containerRef}>
       <label
-        className="text-sm font-medium text-kumo-strong"
+        className="text-base font-medium text-kumo-strong"
         htmlFor={triggerId}
         id={labelId}
       >
@@ -406,17 +405,18 @@ const DoubleOptInSection = ({
 
   return (
     <SettingsSection
-      about="When double opt-in is on, any new contact added to this list — via signup forms, CSV imports, the dashboard, or the API — stays Pending until they click their 7-day confirmation link."
+      about="When double opt-in is on, any new contact added to this list (via signup forms, CSV imports, the dashboard, or the API) stays Pending until they click their 7-day confirmation link."
       footer={
-        <Button
-          aria-busy={update.isPending}
+        <BusyButton
+          busy={update.isPending}
+          busyLabel="Saving…"
           form={formId}
           ref={saveButtonRef}
           type="submit"
           variant="primary"
         >
-          {update.isPending ? "Saving…" : "Save changes"}
-        </Button>
+          Save changes
+        </BusyButton>
       }
       title="Double opt-in"
     >
@@ -430,7 +430,7 @@ const DoubleOptInSection = ({
           <div className="flex items-start justify-between gap-6">
             <div className="flex flex-col gap-1">
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={doubleOptInId}
                 id={doubleOptInLabelId}
               >
@@ -506,15 +506,15 @@ const DoubleOptInSection = ({
           {(values) => (
             <section
               aria-label="Confirmation email preview"
-              className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed p-4"
+              className="flex flex-col gap-3 rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3"
             >
               <div className="flex flex-col gap-1 border-b border-kumo-hairline pb-3 text-sm">
                 <p className="text-xs font-medium text-kumo-subtle">Preview</p>
-                <p className="text-kumo-subtle">
+                <p className="wrap-anywhere text-kumo-subtle">
                   From:{" "}
                   <span className="text-kumo-strong">{previewSender}</span>
                 </p>
-                <p className="text-kumo-subtle">
+                <p className="break-words text-kumo-subtle">
                   Subject:{" "}
                   <span className="font-medium text-kumo-strong">
                     {values.subject.trim() === ""
@@ -523,7 +523,7 @@ const DoubleOptInSection = ({
                   </span>
                 </p>
               </div>
-              <p className="text-sm whitespace-pre-wrap text-kumo-default">
+              <p className="text-sm break-words whitespace-pre-wrap text-kumo-default">
                 {values.body.trim() === "" ? "(Empty message)" : values.body}
               </p>
               <div>
@@ -575,7 +575,6 @@ export const ListSettingsPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">List settings</h1>
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
@@ -583,6 +582,7 @@ export const ListSettingsPage = ({
               </LinkButton>
             }
             description="It may belong to another organization, or the link is out of date."
+            headingLevel="h1"
             title={`That list isn’t in ${organization.name}`}
           />
         </div>
@@ -594,8 +594,8 @@ export const ListSettingsPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">List settings</h1>
           <LoadFailed
+            headingLevel="h1"
             onRetry={() => listQuery.refetch()}
             retrying={listQuery.isFetching}
             title="This list didn’t load"

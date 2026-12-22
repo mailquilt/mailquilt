@@ -363,12 +363,11 @@ describe(SendTestCampaignDialog, () => {
     fireEvent.change(input, { target: { value: "litmus@test.example" } });
     fireEvent.click(screen.getByRole("button", { name: "Send test" }));
 
-    await expect(
-      screen.findByText("Sent to litmus@test.example")
-    ).resolves.toBeDefined();
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Sent to litmus@test.example");
     expect(payloads).toStrictEqual([{ to: "litmus@test.example" }]);
 
     fireEvent.change(input, { target: { value: "qa@acme.example" } });
-    expect(screen.queryByText("Sent to litmus@test.example")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

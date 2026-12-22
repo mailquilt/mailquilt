@@ -109,10 +109,12 @@ export const AgencyUsageBreakdownSection = ({
 
               const orgContent = (
                 <>
-                  <OrganizationPatch
-                    className="size-4.5"
-                    organizationId={row.organizationId}
-                  />
+                  <span className="flex h-lh shrink-0 items-center">
+                    <OrganizationPatch
+                      className="size-4.5"
+                      organizationId={row.organizationId}
+                    />
+                  </span>
                   <span className="min-w-0 font-medium break-words text-kumo-strong">
                     {row.organizationName}
                   </span>
@@ -134,14 +136,14 @@ export const AgencyUsageBreakdownSection = ({
                     {canSwitch ? (
                       <button
                         aria-label={`Switch to ${row.organizationName}`}
-                        className="flex min-h-6 min-w-0 cursor-pointer items-center gap-2.5 rounded-md py-0.5 text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                        className="flex min-h-6 min-w-0 cursor-pointer items-start gap-2.5 rounded-md py-0.5 text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                         onClick={() => orgState.choose(row.organizationId)}
                         type="button"
                       >
                         {orgContent}
                       </button>
                     ) : (
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex min-w-0 items-start gap-2.5">
                         {orgContent}
                       </div>
                     )}

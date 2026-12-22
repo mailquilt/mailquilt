@@ -268,7 +268,7 @@ const buildConnectionCheck = ({
   }
 
   const feedbackNote = isFeedbackCapableConnection(connection)
-    ? " · bounce & complaint feedback ready"
+    ? ", bounce & complaint feedback ready"
     : "";
 
   return {
@@ -384,7 +384,7 @@ const buildDomainCheck = ({
   return {
     description:
       status === "unchecked"
-        ? `${domain.domain} — DNS records checked when you send.`
+        ? `${domain.domain}: DNS records checked when you send.`
         : `${domain.domain} passed DKIM and DMARC checks.`,
     id: "domain",
     mark: "pass",
@@ -422,7 +422,7 @@ const buildAudienceCheck = ({
   if (counted === undefined) {
     return {
       description: failedToCount(count)
-        ? "Couldn’t count recipients right now — checked again when you send."
+        ? "Couldn’t count recipients right now; checked again when you send."
         : "Counting recipients…",
       id: "audience",
       mark: "warn",
@@ -636,7 +636,7 @@ const PreflightRow = ({ check }: { readonly check: PreflightCheck }) => {
           <PreflightMark mark={check.mark} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-kumo-strong">
+          <p className="text-base font-medium text-kumo-strong">
             <span className="sr-only">{MARK_SR_LABEL[check.mark]}</span>
             {check.title}
           </p>
@@ -675,7 +675,7 @@ const summaryText = (passed: number, warnings: number) => {
     return base;
   }
 
-  return `${base} · ${warnings} ${warnings === 1 ? "note" : "notes"}`;
+  return `${base}, ${warnings} ${warnings === 1 ? "note" : "notes"}`;
 };
 
 /**
@@ -714,11 +714,11 @@ export const CampaignPreflight = ({
     return (
       <section aria-label="Before you send">
         <LayerCard>
-          <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
+          <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-base">
             <span className="font-semibold text-kumo-strong">
               Before you send
             </span>
-            <span className="text-xs text-kumo-danger tabular-nums">
+            <span className="text-sm text-kumo-danger tabular-nums">
               {blockers} {blockers === 1 ? "item" : "items"} to fix
             </span>
           </LayerCard.Secondary>
@@ -742,7 +742,7 @@ export const CampaignPreflight = ({
         <LayerCard.Secondary className="my-0 p-0">
           <button
             aria-expanded={isOpen}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus"
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-base focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus"
             onClick={() => setExpanded(!isOpen)}
             type="button"
           >
@@ -751,7 +751,7 @@ export const CampaignPreflight = ({
               <span className="font-semibold text-kumo-strong">
                 Ready to send
               </span>
-              <span className="text-xs text-kumo-subtle tabular-nums">
+              <span className="text-sm text-kumo-subtle tabular-nums">
                 {summaryText(passed, warnings)}
               </span>
             </span>

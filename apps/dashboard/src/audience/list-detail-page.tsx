@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Checkbox,
   DropdownMenu,
@@ -27,16 +26,10 @@ import {
 } from "@tanstack/react-table";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -46,6 +39,7 @@ import {
   TrashIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -91,18 +85,6 @@ const STATUSES: readonly SubscriptionStatus[] = [
   "pending",
   "unsubscribed",
 ];
-
-const EMAIL_BREAK_POINT = /(?<=[@.])/u;
-
-const emailBreakParts = (email: string) => {
-  const parts = email.split(EMAIL_BREAK_POINT);
-
-  if (parts.length > 1 && parts.at(-2)?.endsWith(".")) {
-    parts.splice(-2, 2, `${parts.at(-2)}${parts.at(-1)}`);
-  }
-
-  return parts;
-};
 
 const totalOf = (list: List) =>
   list.subscriptions.subscribed +
@@ -182,21 +164,16 @@ const SCOPED_COLUMNS = helper.columns([
   helper.accessor((row) => row.contact.email, {
     cell: ({ getValue, row }) => {
       const email = getValue();
-      const parts = emailBreakParts(email);
 
       return (
         <Link
+          aria-label={email}
           className="rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
           params={{ contactId: row.original.contact.id }}
           title={email}
           to="/contacts/$contactId"
         >
-          {parts.map((part, index) => (
-            <Fragment key={`${index}-${part}`}>
-              {part}
-              {index < parts.length - 1 ? <wbr /> : null}
-            </Fragment>
-          ))}
+          <Breakable value={email} />
         </Link>
       );
     },
@@ -284,7 +261,7 @@ const AREAS = {
 } satisfies Record<string, StackedArea>;
 
 const STRIP_LINK_CLASS =
-  "text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
+  "inline-flex min-h-6 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
 const ListIntakeStrip = ({ list }: { list: List }) => {
   const toasts = useConfirmationToast();
@@ -299,9 +276,9 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
             Signup form
-            <Badge variant={isLive ? "outline" : "secondary"}>
+            <SquareChip tone={isLive ? "strong" : "default"}>
               {isLive ? "Live" : "Off"}
-            </Badge>
+            </SquareChip>
           </span>
           <Link
             className={STRIP_LINK_CLASS}
@@ -318,7 +295,7 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
         ) : (
           <div className="min-w-0">
             <InlineCopyText
-              className="-ml-1 max-w-full rounded-sm px-1 py-0.5 text-sm hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus [&_svg]:opacity-75 hover:[&_svg]:opacity-100"
+              className="-ml-1 max-w-full rounded-sm px-1 py-1 text-sm hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus [&_svg]:opacity-75 hover:[&_svg]:opacity-100"
               labels={{
                 copied: "Copied signup link",
                 copyAction: "Copy signup link",
@@ -339,9 +316,9 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
         <div className="flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
             Double opt-in
-            <Badge variant={list.doubleOptIn ? "outline" : "secondary"}>
+            <SquareChip tone={list.doubleOptIn ? "strong" : "default"}>
               {list.doubleOptIn ? "On" : "Off"}
-            </Badge>
+            </SquareChip>
           </span>
           <Link
             className={STRIP_LINK_CLASS}
@@ -417,7 +394,9 @@ const ScrollableStatusTabs = ({
         ref={scrollRef}
       >
         <Tabs
+          className="h-9 ring-inset"
           indicatorClassName="mq-tabs-indicator"
+          listClassName="h-9"
           onValueChange={onValueChange}
           tabs={tabs}
           value={value}
@@ -1076,7 +1055,6 @@ export const ListDetailPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">List</h1>
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
@@ -1084,6 +1062,7 @@ export const ListDetailPage = ({
               </LinkButton>
             }
             description="It may have been deleted, belong to another organization, or the link is out of date."
+            headingLevel="h1"
             title={`That list isn’t in ${organization.name}`}
           />
         </div>
@@ -1108,8 +1087,8 @@ export const ListDetailPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">List</h1>
           <LoadFailed
+            headingLevel="h1"
             onRetry={() => {
               retryErroredQueries(
                 [

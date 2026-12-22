@@ -160,17 +160,17 @@ describe("Account security page", () => {
 
     await expect(screen.findByText("Current session")).resolves.toBeDefined();
     expect({
-      desktop: screen.getByText("macOS · Safari").textContent,
+      desktop: screen.getByText("macOS, Safari").textContent,
       lastActiveCount: screen.getAllByText(/Last active /u).length,
-      mobile: screen.getByText("iOS · Mobile Safari").textContent,
+      mobile: screen.getByText("iOS, Mobile Safari").textContent,
     }).toStrictEqual({
-      desktop: "macOS · Safari",
+      desktop: "macOS, Safari",
       lastActiveCount: 2,
-      mobile: "iOS · Mobile Safari",
+      mobile: "iOS, Mobile Safari",
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Revoke iOS · Mobile Safari" })
+      screen.getByRole("button", { name: "Revoke iOS, Mobile Safari" })
     );
     await screen.findByText("Revoked session");
     expect(revokedToken).toBe("tok_other");
@@ -542,7 +542,7 @@ describe("Account security page", () => {
     renderPage({ activeTab: "sessions" });
 
     const singleRevoke = await screen.findByRole("button", {
-      name: "Revoke iOS · Mobile Safari",
+      name: "Revoke iOS, Mobile Safari",
     });
 
     fireEvent.click(singleRevoke);

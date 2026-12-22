@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, LayerCard, Tabs } from "@cloudflare/kumo";
+import { Banner, Button, LayerCard, Tabs } from "@cloudflare/kumo";
 import {
   Password,
   RECENT_SIGN_IN_REQUIRED,
@@ -11,6 +11,7 @@ import { Schema } from "effect";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -163,7 +164,7 @@ const describeUserAgent = (userAgent: string | null | undefined) => {
     browser = /Mobile/u.test(userAgent) ? "Mobile Safari" : "Safari";
   }
 
-  return `${os} · ${browser}`;
+  return `${os}, ${browser}`;
 };
 
 const formatTimestamp = (value: Date | string) => {
@@ -241,10 +242,11 @@ const BackupCodesPanel = ({
           ref={headingRef}
           tabIndex={-1}
         >
-          Backup codes — save these now, they won’t be shown again
+          Backup codes. Save these now, they won’t be shown again.
         </h2>
         <div className="flex items-center gap-2">
           <Button
+            icon={CopyIcon}
             onClick={() => {
               copyText(
                 codes.join("\n"),
@@ -260,7 +262,6 @@ const BackupCodesPanel = ({
             type="button"
             variant="secondary"
           >
-            <CopyIcon aria-hidden="true" className="size-3.5" />
             Copy codes
           </Button>
           <Button
@@ -401,14 +402,15 @@ const EnableTwoFactorSection = ({
       <SettingsSection
         about="Protect your account with an authenticator app such as 1Password, Apple Passwords, or Google Authenticator."
         footer={
-          <Button
-            aria-busy={start.isPending}
+          <BusyButton
+            busy={start.isPending}
+            busyLabel="Starting setup…"
             form={startFormId}
             type="submit"
             variant="primary"
           >
-            {start.isPending ? "Starting setup…" : "Set up authenticator app"}
-          </Button>
+            Set up authenticator app
+          </BusyButton>
         }
         title="Two-factor authentication"
       >
@@ -418,7 +420,7 @@ const EnableTwoFactorSection = ({
           noValidate
           onSubmit={(event) => submitForm(event, startForm)}
         >
-          <p className="text-sm text-kumo-subtle">
+          <p className="text-base text-kumo-subtle">
             Confirm your current password to generate a QR code and backup
             codes. Setting up two-factor authentication requires an account
             password, so it isn’t available for accounts created only with
@@ -484,14 +486,15 @@ const EnableTwoFactorSection = ({
           >
             Cancel
           </Button>
-          <Button
-            aria-busy={verify.isPending}
+          <BusyButton
+            busy={verify.isPending}
+            busyLabel="Verifying…"
             form={verifyFormId}
             type="submit"
             variant="primary"
           >
-            {verify.isPending ? "Verifying…" : "Verify and enable"}
-          </Button>
+            Verify and enable
+          </BusyButton>
         </>
       }
       title="Authenticator app"
@@ -513,6 +516,7 @@ const EnableTwoFactorSection = ({
                 {secret}
               </code>
               <Button
+                icon={CopyIcon}
                 onClick={() => {
                   copyText(
                     secret.replaceAll(/\s+/gu, ""),
@@ -528,7 +532,6 @@ const EnableTwoFactorSection = ({
                 type="button"
                 variant="secondary"
               >
-                <CopyIcon aria-hidden="true" className="size-3.5" />
                 Copy
               </Button>
             </div>
@@ -820,16 +823,14 @@ const TwoFactorTab = () => {
             about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
             title="Two-factor authentication"
           >
-            <div className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline">Enabled</Badge>
-                  <span className="text-sm font-medium text-kumo-strong">
-                    Authenticator app active
-                  </span>
-                </div>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <SquareChip>Enabled</SquareChip>
+                <span className="text-base font-medium text-kumo-strong">
+                  Authenticator app active
+                </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-3.5 max-sm:flex-col max-sm:items-stretch">
+              <div className="flex flex-wrap items-center gap-2 border-t border-kumo-hairline pt-4 max-sm:flex-col max-sm:items-stretch">
                 <Button
                   className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
                   onClick={() => regenDialog.setOpen(true)}
@@ -1110,7 +1111,7 @@ const SessionsTab = () => {
                 key={session.id}
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium break-words text-kumo-strong">
+                  <span className="text-base font-medium break-words text-kumo-strong">
                     {describeUserAgent(session.userAgent)}
                   </span>
                   <span className="text-xs break-words text-kumo-subtle">
@@ -1120,7 +1121,7 @@ const SessionsTab = () => {
                       lastActive === "" ? null : `Last active ${lastActive}`,
                     ]
                       .filter(Boolean)
-                      .join(" · ")}
+                      .join(", ")}
                   </span>
                 </div>
                 {isCurrent ? (

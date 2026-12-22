@@ -1,10 +1,4 @@
-import {
-  Badge,
-  Banner,
-  DropdownMenu,
-  InlineCopyText,
-  LinkButton,
-} from "@cloudflare/kumo";
+import { Banner, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
   TemplateFormat,
@@ -23,7 +17,9 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
+  CopyIcon,
   DotsThreeIcon,
   PencilSimpleIcon,
   PlusIcon,
@@ -66,6 +62,7 @@ const deleteErrorMessage = (error: Error | null) => {
 };
 
 interface TemplateRow {
+  readonly onCopyId: (template: TemplateSummary) => void;
   readonly onDelete: (
     template: TemplateSummary,
     trigger: HTMLButtonElement
@@ -76,7 +73,7 @@ interface TemplateRow {
 const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, TemplateRow>();
 
-const TemplateActions = ({ onDelete, template }: TemplateRow) => {
+const TemplateActions = ({ onCopyId, onDelete, template }: TemplateRow) => {
   const menuButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -98,12 +95,15 @@ const TemplateActions = ({ onDelete, template }: TemplateRow) => {
         >
           <DotsThreeIcon aria-hidden="true" className="size-5" weight="bold" />
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" className="min-w-40 rounded-xl">
+        <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
           <DropdownMenu.Item
             href={`/templates/${template.id}`}
             icon={PencilSimpleIcon}
           >
             Edit
+          </DropdownMenu.Item>
+          <DropdownMenu.Item icon={CopyIcon} onClick={() => onCopyId(template)}>
+            Copy template ID
           </DropdownMenu.Item>
           <DropdownMenu.Item
             icon={TrashIcon}
@@ -128,41 +128,20 @@ const COLUMNS = helper.columns([
       const { template } = row.original;
 
       return (
-        <div className="flex flex-col gap-0.5">
-          <Link
-            className="font-medium wrap-anywhere text-kumo-strong hover:underline"
-            params={{ templateId: template.id }}
-            to="/templates/$templateId"
-          >
-            {template.name}
-          </Link>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <code className="mq-inline-mono text-xs text-kumo-subtle">
-              {template.id}
-            </code>
-            <InlineCopyText
-              className="rounded bg-kumo-tint px-1.5 py-0.5 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
-              labels={{
-                copied: "Copied",
-                copyAction: `Copy template ID ${template.id}`,
-              }}
-              size="xs"
-              value={template.id}
-              variant="secondary"
-            >
-              Copy
-            </InlineCopyText>
-          </div>
-        </div>
+        <Link
+          className="font-medium wrap-anywhere text-kumo-strong hover:underline"
+          params={{ templateId: template.id }}
+          to="/templates/$templateId"
+        >
+          {template.name}
+        </Link>
       );
     },
     header: "Template",
     id: "name",
   }),
   helper.accessor((row) => row.template.format, {
-    cell: ({ getValue }) => (
-      <Badge variant="outline">{formatLabel(getValue())}</Badge>
-    ),
+    cell: ({ getValue }) => <SquareChip>{formatLabel(getValue())}</SquareChip>,
     header: "Editor",
     id: "editor",
   }),
@@ -319,6 +298,19 @@ export const TemplatesPage = ({
     deleteDialog.setOpen(true);
   };
 
+  const handleCopyId = (template: TemplateSummary) => {
+    const copy = async () => {
+      try {
+        await navigator.clipboard.writeText(template.id);
+        toast.add({ title: "Copied template ID." });
+      } catch {
+        // WARNING: clipboard writes can fail in restricted browser contexts without breaking the table menu.
+      }
+    };
+
+    void copy();
+  };
+
   if (loadingFirstTime(page)) {
     return <PageAreaLoading label="Loading templates" />;
   }
@@ -327,6 +319,7 @@ export const TemplatesPage = ({
   const templates = failed ? undefined : page.data?.templates;
 
   const rows = (templates ?? []).map((template) => ({
+    onCopyId: handleCopyId,
     onDelete: openDelete,
     template,
   }));

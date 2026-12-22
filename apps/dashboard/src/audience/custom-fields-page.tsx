@@ -1,5 +1,5 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
-import { Badge, Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
+import { Banner, Button, DropdownMenu, Input } from "@cloudflare/kumo";
 import {
   collectSegmentReferences,
   ContactFieldKey,
@@ -20,6 +20,7 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -579,6 +580,7 @@ const FieldActions = ({
           >
             Edit
           </DropdownMenu.Item>
+          <DropdownMenu.Separator />
           <DropdownMenu.Item
             icon={TrashIcon}
             onClick={() => {
@@ -628,7 +630,7 @@ const FieldVirtualRow = ({
     </div>
 
     <div className="max-sm:col-start-2 max-sm:row-start-1" role="cell">
-      <Badge variant="outline">{FIELD_TYPE_LABELS[field.type]}</Badge>
+      <SquareChip>{FIELD_TYPE_LABELS[field.type]}</SquareChip>
     </div>
 
     <div
@@ -833,6 +835,12 @@ export const CustomFieldsPage = ({
               )}
             </div>
           </search>
+          {atLimit ? (
+            <p className="text-sm text-kumo-subtle">
+              Limit of {formatCount(MAX_CONTACT_FIELDS)} custom fields reached.
+              Delete a field to add another.
+            </p>
+          ) : null}
         </Toolbar>
         <TableRegion bordered label="Custom fields">
           {filteredFields.length === 0 ? (

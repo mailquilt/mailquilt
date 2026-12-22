@@ -162,7 +162,7 @@ const Passed = ({ record }: { record: DnsRecordRow }) => (
     </span>
     <span className="min-w-0 text-kumo-subtle">
       <span className="font-medium text-kumo-default">{record.type}</span>{" "}
-      <span className="mr-0.5 font-mono text-xs">
+      <span className="mq-inline-mono mr-0.5">
         <Breakable value={record.name} />
       </span>{" "}
       passes.
@@ -231,7 +231,7 @@ const DmarcPolicyPicker = ({
     {isPolicyNone ? (
       <p className="max-w-[42rem] text-sm text-pretty text-kumo-default">
         Update your existing{" "}
-        <span className="mq-inline-mono">_dmarc.{domain}</span> TXT record — do
+        <span className="mq-inline-mono">_dmarc.{domain}</span> TXT record. Do
         not add a second one.
       </p>
     ) : null}
@@ -245,7 +245,7 @@ const DmarcPolicyPicker = ({
       value={policy}
     >
       <Radio.Item
-        description="v=DMARC1; p=none — watches mail without quarantining other senders on your domain."
+        description="v=DMARC1; p=none. Watches mail without quarantining other senders on your domain."
         label={
           isPolicyNone
             ? "Monitor only (current policy)"
@@ -254,7 +254,7 @@ const DmarcPolicyPicker = ({
         value="none"
       />
       <Radio.Item
-        description="v=DMARC1; p=quarantine — asks inboxes to send failing mail to spam."
+        description="v=DMARC1; p=quarantine. Asks inboxes to send failing mail to spam."
         label={
           isPolicyNone
             ? "Quarantine failing mail (recommended next step)"
@@ -311,12 +311,12 @@ const Steps = ({
               <StepBlock number={index + 1} state={state} />
             </span>
             <div className="flex min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0">
-              <div className="flex items-center gap-3">
+              <div className="flex items-start gap-3">
                 <span className="hidden shrink-0 max-sm:inline-flex">
                   <StepBlock number={index + 1} state={state} />
                 </span>
                 <h2
-                  className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
+                  className="rounded-sm font-display text-display-xs font-semibold text-kumo-strong outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                   tabIndex={-1}
                 >
                   <span className="sr-only">

@@ -1,11 +1,4 @@
-import {
-  Badge,
-  Banner,
-  Button,
-  Collapsible,
-  Radio,
-  Switch,
-} from "@cloudflare/kumo";
+import { Banner, Button, Collapsible, Radio, Switch } from "@cloudflare/kumo";
 import {
   DEFAULT_IMAP_FOLDER,
   MailAddress,
@@ -38,6 +31,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -1004,11 +998,11 @@ const BounceMailboxSection = ({
               <Breakable value={mailbox.host} />
             </DoneLine>
           )}
-          <Badge variant="outline">
-            {failing
-              ? `${formatCount(mailbox.consecutiveFailures)} failed ${failureLabel}`
-              : "Every 2 min"}
-          </Badge>
+          {failing ? (
+            <SquareChip tone="danger">
+              {formatCount(mailbox.consecutiveFailures)} failed {failureLabel}
+            </SquareChip>
+          ) : null}
         </div>
 
         {failing && mailbox.lastError !== null ? (
@@ -1101,7 +1095,11 @@ const BounceMailboxSection = ({
       about="Checks a dedicated IMAP folder every 2 minutes for bounce messages and spam complaint reports. Best for self-hosted mail servers where you control the return path; hosted SMTP relays work better through their native provider."
       title="Bounce mailbox"
     >
-      <div className="outline-none" ref={mailboxSectionRef} tabIndex={-1}>
+      <div
+        className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        ref={mailboxSectionRef}
+        tabIndex={-1}
+      >
         {content()}
       </div>
       <ActionDialog
@@ -1476,7 +1474,7 @@ const FeedbackWebhookSection = ({
       <div className="flex flex-col gap-3.5 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DoneLine>Feedback webhook configured</DoneLine>
-          <Badge variant="outline">HMAC-SHA256 verified</Badge>
+          <SquareChip>HMAC-SHA256 verified</SquareChip>
         </div>
         {address}
         {mode === "rotate" ? (
@@ -1529,7 +1527,11 @@ const FeedbackWebhookSection = ({
       about="For mail servers or relay scripts that post signed bounce and complaint JSON directly to Mailquilt."
       title="Feedback webhook"
     >
-      <div className="outline-none" ref={webhookSectionRef} tabIndex={-1}>
+      <div
+        className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        ref={webhookSectionRef}
+        tabIndex={-1}
+      >
         {content()}
       </div>
       <ActionDialog

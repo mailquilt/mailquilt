@@ -661,7 +661,7 @@ describe("Organization Billing tab", () => {
 
     await expect(
       screen.findByText(
-        /Bolt Weekly is read-only — permanent deletion on Jan 19, 2027/u
+        /Bolt Weekly is read-only, permanent deletion on Jan 19, 2027/u
       )
     ).resolves.toBeDefined();
 
@@ -1102,7 +1102,7 @@ describe("Organization Billing tab", () => {
     renderSettingsBilling();
 
     await expect(
-      screen.findByText("Monthly send cap reached — new campaigns are paused")
+      screen.findByText("Monthly send cap reached, new campaigns are paused")
     ).resolves.toBeDefined();
 
     const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
@@ -1250,11 +1250,11 @@ describe("Organization Billing tab", () => {
     );
     await expect(
       screen.findByText(
-        /Pending review for capacity past 10M emails\/month\. Check back under Add-ons once approved — no email is sent on approval\./u
+        /Pending review for capacity past 10M emails\/month\. Check back under Add-ons once approved\. No email is sent on approval\./u
       )
     ).resolves.toBeDefined();
     expect(addOnsRegion.textContent).toMatch(
-      /Verification requested on .+ — pending review\. Check back here to add \+10M blocks once approved; no email is sent on approval\./u
+      /Verification requested on .+, pending review\. Check back here to add \+10M blocks once approved; no email is sent on approval\./u
     );
     expect({
       activeElementIsBody: document.activeElement === document.body,
@@ -1312,7 +1312,7 @@ describe("Organization Billing tab", () => {
 
     await expect(
       screen.findByText(
-        "Bolt Weekly monthly send cap reached — new campaigns are paused"
+        "Bolt Weekly monthly send cap reached, new campaigns are paused"
       )
     ).resolves.toBeDefined();
     expect(screen.queryByRole("button", { name: "Add 10M block" })).toBeNull();
@@ -1409,7 +1409,7 @@ describe("Organization Billing tab", () => {
     renderSettingsBilling();
 
     await expect(
-      screen.findByText("Trial send limit reached — new campaigns are paused")
+      screen.findByText("Trial send limit reached, new campaigns are paused")
     ).resolves.toBeDefined();
 
     const meterRegion = screen.getByRole("region", { name: "Monthly sends" });
@@ -1942,7 +1942,7 @@ describe("Organization Billing tab", () => {
 
     await expect(
       screen.findByText(
-        "This billing account is read-only (3 organizations) — permanent deletion on Jan 19, 2027"
+        "This billing account is read-only (3 organizations), permanent deletion on Jan 19, 2027"
       )
     ).resolves.toBeDefined();
     expect(

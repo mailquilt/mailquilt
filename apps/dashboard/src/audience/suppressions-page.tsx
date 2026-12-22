@@ -707,11 +707,11 @@ export const SuppressionsPage = ({
     <TablePage
       actions={
         failed || completelyEmpty ? undefined : (
-          <div className="flex flex-wrap gap-2 *:whitespace-nowrap max-sm:*:grow max-sm:*:justify-center">
+          <>
             {exportCsv}
             {importCsv}
             {suppress}
-          </div>
+          </>
         )
       }
       description={`Addresses no campaign from ${organization.name} will reach, whatever lists they’re on and whether or not they’re a contact.`}

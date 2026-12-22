@@ -1,4 +1,4 @@
-import { Badge, DropdownMenu, Input, useSidebar } from "@cloudflare/kumo";
+import { DropdownMenu, Input, useSidebar } from "@cloudflare/kumo";
 import type { BillingAccount, Organization } from "@repo/domain";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
@@ -6,6 +6,7 @@ import { useId, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { formatCount } from "../audience/format.ts";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { CaretUpDownIcon, GearSixIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
@@ -185,8 +186,7 @@ const SidebarTriggerContent = ({
         {ROLE_LABELS[active.role]}
         {active.suspendedAt === null ? null : (
           <>
-            {" "}
-            · <span className="font-medium text-kumo-danger">Suspended</span>
+            , <span className="font-medium text-kumo-danger">Suspended</span>
           </>
         )}
         {pendingCount > 0 ? (
@@ -493,24 +493,26 @@ const ActiveOrganizationSwitcher = ({
                       {filteredOrganizations.map((organization) => (
                         <DropdownMenu.RadioItem
                           closeOnClick
-                          className={MENU_ROW}
+                          className={`${MENU_ROW} items-start`}
                           key={organization.id}
                           onClick={() => selectOrganization(organization.id)}
                           value={organization.id}
                         >
-                          <OrganizationPatch
-                            className="size-6"
-                            organizationId={organization.id}
-                          />
+                          <span className="flex h-lh shrink-0 items-center">
+                            <OrganizationPatch
+                              className="size-6"
+                              organizationId={organization.id}
+                            />
+                          </span>
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex flex-wrap items-center gap-1.5">
                               <span className="leading-4.5 font-medium break-words text-kumo-strong">
                                 {organization.name}
                               </span>
                               {organization.suspendedAt === null ? null : (
-                                <Badge className="shrink-0" variant="error">
+                                <SquareChip className="shrink-0" tone="danger">
                                   Suspended
-                                </Badge>
+                                </SquareChip>
                               )}
                             </span>
                             <span className="text-xs leading-4 text-kumo-subtle">
@@ -530,14 +532,14 @@ const ActiveOrganizationSwitcher = ({
                   <DropdownMenu.Group>
                     <DropdownMenu.Label className="flex items-center justify-between pt-1 pb-1 font-medium text-kumo-subtle">
                       <span>Pending invitations</span>
-                      <span className="rounded-full bg-kumo-tint px-1.5 py-0.5 text-xs leading-none font-semibold text-kumo-strong">
+                      <span className="text-xs font-medium text-kumo-subtle tabular-nums">
                         {pendingCount}
                       </span>
                     </DropdownMenu.Label>
                     {pending.map((invitation) => (
                       <DropdownMenu.Item
                         aria-label={`Accept invitation to ${invitation.organizationName}, ${ROLE_LABELS[invitation.role]}`}
-                        className={MENU_ROW}
+                        className={`${MENU_ROW} items-start`}
                         disabled={acceptPending.isPending}
                         key={invitation.id}
                         onClick={() => {
@@ -573,10 +575,12 @@ const ActiveOrganizationSwitcher = ({
                           });
                         }}
                       >
-                        <OrganizationPatch
-                          className="size-6"
-                          organizationId={invitation.organizationId}
-                        />
+                        <span className="flex h-lh shrink-0 items-center">
+                          <OrganizationPatch
+                            className="size-6"
+                            organizationId={invitation.organizationId}
+                          />
+                        </span>
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="leading-4.5 font-medium break-words text-kumo-strong">
                             {invitation.organizationName}

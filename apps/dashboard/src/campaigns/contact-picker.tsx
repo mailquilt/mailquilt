@@ -1,5 +1,6 @@
 import { Combobox } from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
+import { useEffect, useRef, useState } from "react";
 
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SAMPLE_CONTACT_VALUE } from "./campaign-contact-picker.ts";
@@ -38,6 +39,35 @@ export const ContactPickerSelect = ({
   sampleLabel: string;
   searchLabel?: string;
 }) => {
+  const pagerRef = useRef<HTMLDivElement>(null);
+  const pressedRef = useRef(false);
+
+  const [pagingDirection, setPagingDirection] = useState<
+    "next" | "previous" | null
+  >(null);
+
+  const atFirst = !picker.hasPrevious;
+  const atLast = !picker.hasNext;
+
+  // WARNING: reaching the first or last page disables the button just pressed, so move focus to the remaining enabled button before the browser drops it to body.
+  useEffect(() => {
+    const focused = document.activeElement;
+
+    const lostFocus =
+      focused === document.body ||
+      (focused instanceof HTMLButtonElement &&
+        focused.disabled &&
+        pagerRef.current?.contains(focused) === true);
+
+    if (pressedRef.current && (atFirst || atLast) && lostFocus) {
+      pagerRef.current
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        ?.focus();
+    }
+
+    pressedRef.current = false;
+  }, [atFirst, atLast]);
+
   const sampleOption: ContactOption = {
     id: SAMPLE_CONTACT_VALUE,
     isSample: true,
@@ -115,11 +145,21 @@ export const ContactPickerSelect = ({
           </p>
         ) : null}
         {picker.hasPrevious || picker.hasNext ? (
-          <div className="flex items-center justify-between gap-2 border-t border-kumo-hairline px-2 py-1.5">
+          <div
+            className="flex items-center justify-between gap-2 border-t border-kumo-hairline px-2 py-1.5"
+            ref={pagerRef}
+          >
             <BusyButton
               busy={picker.isFetching}
+              busyLabel={
+                pagingDirection === "previous" ? "Loading…" : undefined
+              }
               disabled={!picker.hasPrevious}
-              onClick={picker.handlePreviousPage}
+              onClick={() => {
+                pressedRef.current = true;
+                setPagingDirection("previous");
+                picker.handlePreviousPage();
+              }}
               size="sm"
               type="button"
               variant="secondary"
@@ -128,8 +168,13 @@ export const ContactPickerSelect = ({
             </BusyButton>
             <BusyButton
               busy={picker.isFetching}
+              busyLabel={pagingDirection === "next" ? "Loading…" : undefined}
               disabled={!picker.hasNext}
-              onClick={picker.handleNextPage}
+              onClick={() => {
+                pressedRef.current = true;
+                setPagingDirection("next");
+                picker.handleNextPage();
+              }}
               size="sm"
               type="button"
               variant="secondary"

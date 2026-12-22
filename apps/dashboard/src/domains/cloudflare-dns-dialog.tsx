@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, InputGroup, Radio } from "@cloudflare/kumo";
+import { Banner, Button, InputGroup, Radio } from "@cloudflare/kumo";
 import type {
   CloudflareDnsPreview,
   Organization,
@@ -9,6 +9,8 @@ import { Redacted } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
+import type { SquareChipTone } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, EyeIcon, EyeSlashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -18,10 +20,13 @@ import type { DmarcPolicy } from "./dns-records.ts";
 import { usePublishCloudflareDns } from "./domains-api.ts";
 
 const ACTION_BADGE = {
-  "already-present": { label: "Already set", variant: "outline" as const },
-  create: { label: "Create (DNS only)", variant: "primary" as const },
-  "skip-existing-conflict": { label: "Skip", variant: "secondary" as const },
-} as const;
+  "already-present": { label: "Already set", tone: "default" },
+  create: { label: "Create (DNS only)", tone: "strong" },
+  "skip-existing-conflict": { label: "Skip", tone: "warn" },
+} as const satisfies Record<
+  string,
+  { readonly label: string; readonly tone: SquareChipTone }
+>;
 
 const errorDetailOf = (error: Error) => {
   if (error instanceof SendFailed) {
@@ -229,12 +234,12 @@ export const CloudflareDnsDialog = ({
           value={dmarcPolicy}
         >
           <Radio.Item
-            description="v=DMARC1; p=none — safe start that won’t quarantine existing office mail."
+            description="v=DMARC1; p=none. Safe start that won’t quarantine existing office mail."
             label="Monitor only (recommended safe start)"
             value="none"
           />
           <Radio.Item
-            description="v=DMARC1; p=quarantine — asks inboxes to send failing mail to spam."
+            description="v=DMARC1; p=quarantine. Asks inboxes to send failing mail to spam."
             label="Quarantine failing mail"
             value="quarantine"
           />
@@ -340,7 +345,7 @@ export const CloudflareDnsDialog = ({
                       <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
-                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                      <SquareChip tone={badge.tone}>{badge.label}</SquareChip>
                     </div>
                     <p className="text-sm text-kumo-default">
                       {item.priority === null ? null : (

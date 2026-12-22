@@ -394,7 +394,7 @@ const createWelcomeAutomation = async (page: Page) => {
   const dialog = page.getByRole("dialog", { name: "New automation" });
 
   await dialog.getByLabel("Automation name").fill(WELCOME_AUTOMATION_NAME);
-  await dialog.getByRole("combobox", { name: "List" }).click();
+  await dialog.getByRole("button", { name: "List" }).click();
   await page
     .getByRole("option", { exact: true, name: ONBOARDING_LIST })
     .click();

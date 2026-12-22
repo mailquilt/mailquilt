@@ -1,9 +1,11 @@
-import { Badge } from "@cloudflare/kumo";
 import type {
   Contact,
   SubscriptionStatus,
   SuppressionReason,
 } from "@repo/domain";
+
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 
 /** What each Subscription status is called, wherever it appears. */
 export const STATUS_LABELS: Record<SubscriptionStatus, string> = {
@@ -21,13 +23,14 @@ export const SUPPRESSION_REASON_LABELS: Record<SuppressionReason, string> = {
   unsubscribed: "Unsubscribed",
 };
 
-const FILLED: Record<Exclude<SubscriptionStatus, "pending">, string> = {
-  subscribed: "bg-(--mq-block-ink)",
-  unsubscribed: "bg-(--mq-patch-pale)",
+const STATUS_TONE: Record<SubscriptionStatus, QuiltStatusTone> = {
+  pending: "slot",
+  subscribed: "ink",
+  unsubscribed: "pale",
 };
 
 /**
- * Compact badges for delivery-blocking or hygiene states that qualify a
+ * Compact chips for delivery-blocking or hygiene states that qualify a
  * Contact's List Subscription status (`Suppressed`, `Opted out`, `Flagged`).
  * Renders nothing for active, clean Contacts.
  */
@@ -53,15 +56,15 @@ export const ContactStatusBadges = ({ contact }: { contact: Contact }) => {
         <span
           title={`Suppressed: ${SUPPRESSION_REASON_LABELS[contact.suppression.reason]}`}
         >
-          <Badge variant="error">Suppressed</Badge>
+          <SquareChip tone="danger">Suppressed</SquareChip>
         </span>
       )}
       {contact.optedOutAt === null ? null : (
-        <Badge variant="warning">Opted out</Badge>
+        <SquareChip tone="warn">Opted out</SquareChip>
       )}
       {flagCount === 0 ? null : (
         <span title={flagTitle}>
-          <Badge variant="outline">Flagged</Badge>
+          <SquareChip>Flagged</SquareChip>
         </span>
       )}
     </span>
@@ -71,36 +74,11 @@ export const ContactStatusBadges = ({ contact }: { contact: Contact }) => {
 /**
  * A Subscription's status as one of the logo's blocks: ink when subscribed,
  * the dashed slot of a piece not there yet when pending, pale when
- * unsubscribed. Decorative: the status is always written beside it. The
- * slot is an SVG dash, because at 12px a CSS dashed border draws as a solid
- * outline and reads as an empty checkbox.
+ * unsubscribed. Decorative: the status is always written beside it.
  */
-export const StatusBlock = ({ status }: { status: SubscriptionStatus }) =>
-  status === "pending" ? (
-    <svg
-      aria-hidden="true"
-      className="size-3 shrink-0"
-      focusable="false"
-      viewBox="0 0 12 12"
-    >
-      <rect
-        className="stroke-(--mq-logo-slot)"
-        fill="none"
-        height="10.5"
-        rx="1.5"
-        strokeDasharray="2.25 1.5"
-        strokeWidth="1.5"
-        width="10.5"
-        x="0.75"
-        y="0.75"
-      />
-    </svg>
-  ) : (
-    <span
-      aria-hidden="true"
-      className={`inline-block size-3 shrink-0 rounded-quilt ${FILLED[status]}`}
-    />
-  );
+export const StatusBlock = ({ status }: { status: SubscriptionStatus }) => (
+  <QuiltStatusBlock tone={STATUS_TONE[status]} />
+);
 
 /** A Subscription's status, as a block and its name. */
 export const SubscriptionStatusLabel = ({

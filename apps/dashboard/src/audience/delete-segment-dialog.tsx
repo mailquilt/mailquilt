@@ -167,8 +167,10 @@ export const DeleteSegmentDialog = ({
               key={campaign.id}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-2 font-medium wrap-anywhere text-kumo-strong">
-                  <CampaignBlock status={campaign.status} />
+                <div className="flex items-start gap-2 font-medium wrap-anywhere text-kumo-strong">
+                  <span className="flex h-lh shrink-0 items-center">
+                    <CampaignBlock status={campaign.status} />
+                  </span>
                   <span>{campaign.subject}</span>
                 </div>
                 <p className="mt-0.5 text-xs text-kumo-subtle">
@@ -176,7 +178,7 @@ export const DeleteSegmentDialog = ({
                 </p>
               </div>
               <Link
-                className="shrink-0 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                className="inline-flex min-h-6 shrink-0 items-center px-1 text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
                 onClick={() => onOpenChange(false)}
                 params={{ campaignId: campaign.id }}
                 to="/campaigns/$campaignId"

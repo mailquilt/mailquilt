@@ -341,7 +341,11 @@ export const EditContactDialog = ({
           />
         )}
         <form
-          className="flex flex-col gap-5"
+          className={
+            hasCustomFields || problem !== undefined
+              ? "flex flex-col gap-5"
+              : "hidden"
+          }
           id={formId}
           noValidate
           onSubmit={(event) => {

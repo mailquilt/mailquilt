@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import type {
   BillingAccount,
   BillingInterval,
@@ -15,6 +15,7 @@ import type { RefObject } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   ArrowSquareOutIcon,
   DownloadSimpleIcon,
@@ -141,7 +142,7 @@ const PaymentAndInvoicesSection = ({
     <div className="flex flex-col gap-4">
       {hasProviderCustomer ? (
         <>
-          <p className="text-sm text-pretty text-kumo-subtle">
+          <p className="text-base text-pretty text-kumo-subtle">
             Update your payment method, billing email, tax details, cancel your
             plan, or download past receipts in the Creem billing portal.
           </p>
@@ -167,7 +168,7 @@ const PaymentAndInvoicesSection = ({
           )}
         </>
       ) : (
-        <p className="text-sm text-pretty text-kumo-subtle">
+        <p className="text-base text-pretty text-kumo-subtle">
           Your billing portal and invoice history become available after you
           complete checkout.
         </p>
@@ -426,7 +427,7 @@ const TrialingBillingView = ({
             title="Choose a plan"
           >
             <div
-              className="flex flex-col gap-4 focus:outline-none"
+              className="flex flex-col gap-4 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
               ref={choosePlanRef}
               tabIndex={-1}
             >
@@ -470,7 +471,7 @@ const TrialingBillingView = ({
           about="Nothing is charged automatically when your 14-day trial finishes."
           title="When the trial ends"
         >
-          <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
+          <p className="text-base leading-6 text-pretty text-kumo-subtle">
             {trialEndLabel === null
               ? `If you haven’t chosen a plan when the trial finishes, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`
               : `If you haven’t chosen a plan by ${trialEndLabel}, ${organization.name} enters a 30-day read-only window where sending is paused and campaign reports and CSV exports remain open.`}
@@ -567,7 +568,7 @@ const BetaBillingView = ({
                   <span className="font-medium text-kumo-strong">
                     Beta (comped)
                   </span>
-                  <Badge variant="outline">Beta</Badge>
+                  <SquareChip>Beta</SquareChip>
                 </span>
               </DetailRow>
               <DetailRow label="Send allowance">
@@ -679,7 +680,7 @@ const ReadOnlyExportSection = ({
       title="Export your data"
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
+        <p className="text-base leading-6 text-pretty text-kumo-subtle">
           {deleteLongDate === null
             ? `Once the 30-day read-only window ends, ${deletionTarget} permanently deleted and cannot be recovered.`
             : `After ${deleteLongDate}, ${deletionTarget} permanently deleted and cannot be recovered.`}
@@ -813,11 +814,11 @@ const ReadOnlyReactivateSection = ({
       title="Reactivate"
     >
       <div
-        className="flex flex-col gap-4 focus:outline-none"
+        className="flex flex-col gap-4 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
         ref={sectionRef}
         tabIndex={-1}
       >
-        <p className="text-sm leading-5.5 text-pretty text-kumo-subtle">
+        <p className="text-base leading-6 text-pretty text-kumo-subtle">
           {deleteLongDate === null
             ? "Your contacts, lists, templates, sending domains, and provider connections stay intact during the 30-day export window."
             : `Your contacts, lists, templates, sending domains, and provider connections are intact until ${deleteLongDate}.`}
@@ -972,7 +973,7 @@ const ReadOnlyBillingView = ({
                   <span className="font-medium text-kumo-strong">
                     {def.name} (cancelled)
                   </span>
-                  <Badge variant="error">Read-only</Badge>
+                  <SquareChip tone="danger">Read-only</SquareChip>
                 </span>
               </DetailRow>
               {readOnlyDate === null ? null : (
@@ -1130,7 +1131,7 @@ const AddOnsSection = ({
     volumeStatusLine =
       "Verified for high-volume capacity past 10M emails/month.";
   } else if (isVerificationPending) {
-    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)} — pending review. Check back here to add +10M blocks once approved; no email is sent on approval.`;
+    volumeStatusLine = `Verification requested on ${formatShortBillingDate(verificationRequestedAt)}, pending review. Check back here to add +10M blocks once approved; no email is sent on approval.`;
   }
 
   let volumeAction: React.ReactNode = null;
@@ -1170,12 +1171,12 @@ const AddOnsSection = ({
         {account.plan === "agency" ? (
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm font-medium text-kumo-strong">
+              <p className="text-base font-medium text-kumo-strong">
                 Extra organizations
               </p>
               <p className="text-sm text-pretty text-kumo-subtle">
-                {formatCount(account.extraOrganizations)} active ·{" "}
-                {formatUsd(extraOrgPrice)}/{unit} each ·{" "}
+                {formatCount(account.extraOrganizations)} active,{" "}
+                {formatUsd(extraOrgPrice)}/{unit} each,{" "}
                 {formatCount(account.organizationLimit)} total organizations
               </p>
             </div>
@@ -1198,8 +1199,8 @@ const AddOnsSection = ({
         <div
           className={
             account.plan === "agency"
-              ? "flex flex-col gap-3 pt-4 focus:outline-none"
-              : "flex flex-col gap-3 focus:outline-none"
+              ? "flex flex-col gap-3 rounded-sm pt-4 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              : "flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
           }
           ref={volumeStatusRef}
           tabIndex={-1}
@@ -1207,15 +1208,15 @@ const AddOnsSection = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-medium text-kumo-strong">
+                <p className="text-base font-medium text-kumo-strong">
                   Extra send volume (+10M blocks)
                 </p>
                 {isVerificationPending ? (
-                  <Badge variant="warning">Verification requested</Badge>
+                  <SquareChip tone="warn">Verification requested</SquareChip>
                 ) : null}
               </div>
               <p className="text-sm text-pretty text-kumo-subtle">
-                {formatCount(account.extraVolumeBlocks)} active ·{" "}
+                {formatCount(account.extraVolumeBlocks)} active,{" "}
                 {formatUsd(extraBlockPrice)}/{unit} per 10M emails/month.{" "}
                 {volumeStatusLine}
               </p>
@@ -1281,11 +1282,12 @@ const ActivePlanDetailsSection = ({
               <span>
                 <span className="font-medium text-kumo-strong">{def.name}</span>
                 <span className="text-kumo-subtle">
-                  {" "}
-                  · {intervalLabel(account.billingInterval)}
+                  , {intervalLabel(account.billingInterval)}
                 </span>
               </span>
-              {isPastDue ? <Badge variant="error">Past due</Badge> : null}
+              {isPastDue ? (
+                <SquareChip tone="danger">Past due</SquareChip>
+              ) : null}
             </span>
           </DetailRow>
           <DetailRow label="Total">
@@ -1316,7 +1318,7 @@ const ActivePlanDetailsSection = ({
             </DetailRow>
           ) : null}
         </dl>
-        <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+        <p className="text-base leading-6 text-pretty text-kumo-subtle">
           Cancel anytime in the Creem billing portal. After cancellation,{" "}
           {cancellationScope} a 30-day read-only window where sending stops and
           reports and exports stay open, then {isSharedAccount ? "are" : "is"}{" "}
@@ -1450,7 +1452,7 @@ const ActiveOrPastDueBillingView = ({
       onSuccess: () => {
         toasts.add({
           description:
-            "Pending review for capacity past 10M emails/month. Check back under Add-ons once approved — no email is sent on approval.",
+            "Pending review for capacity past 10M emails/month. Check back under Add-ons once approved. No email is sent on approval.",
           title: "Verification request sent",
         });
       },
@@ -1527,7 +1529,11 @@ const ActiveOrPastDueBillingView = ({
   return (
     <div className="flex flex-col gap-6">
       {topBanner === null ? null : (
-        <div className="focus:outline-none" ref={topBannerRef} tabIndex={-1}>
+        <div
+          className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          ref={topBannerRef}
+          tabIndex={-1}
+        >
           {topBanner}
         </div>
       )}

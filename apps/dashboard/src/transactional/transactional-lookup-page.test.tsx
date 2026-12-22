@@ -195,39 +195,53 @@ describe("Transactional page", () => {
     ).resolves.toBeDefined();
 
     const banner = await screen.findByText(
-      "No default transactional provider set."
+      "No default transactional provider set"
     );
-
-    expect(banner).toBeDefined();
 
     const codeBlock = screen.getByText(/\/transactional\/send/u);
-    expect(codeBlock.textContent).toContain(
-      `/api/organizations/${ORG.id}/transactional/send`
-    );
-    expect(codeBlock.textContent).toContain("orders@yourdomain.com");
-    expect(screen.getByText(/Using a template\?/u)).toBeDefined();
+
+    expect({
+      bannerShown: Boolean(banner),
+      hasEndpoint: codeBlock.textContent?.includes(
+        `/api/organizations/${ORG.id}/transactional/send`
+      ),
+      hasFallbackFrom: codeBlock.textContent?.includes("orders@yourdomain.com"),
+      hasTemplateHint: Boolean(screen.getByText(/Using a template\?/u)),
+      headerQuickstartButton: screen.queryByRole("button", {
+        name: "API quickstart",
+      }),
+    }).toStrictEqual({
+      bannerShown: true,
+      hasEndpoint: true,
+      hasFallbackFrom: true,
+      hasTemplateHint: true,
+      headerQuickstartButton: null,
+    });
   });
 
-  it("prefills default transactional provider email and opens/closes API quickstart dialog", async () => {
+  it("prefills default transactional provider email and opens/closes API quickstart dialog when messages exist", async () => {
     mockSupportEndpoints({ providers: [makeProvider(true)], templates: [] });
     server.use(
       http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
-        HttpResponse.json(emptyPage())
+        HttpResponse.json({
+          messages: [makeMessage()],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
       )
     );
 
     renderWithOrganizations(<StatefulTransactionalPage />);
 
-    await screen.findByRole("heading", {
-      name: "Send your first transactional email",
+    await screen.findByRole("button", {
+      name: /Inspect message to ada@example\.com/u,
     });
 
     expect(
-      screen.queryByText("No default transactional provider set.")
+      screen.queryByText("No default transactional provider set")
     ).toBeNull();
-    expect(screen.getByText(/\/transactional\/send/u).textContent).toContain(
-      "receipts@fernhill.co"
-    );
 
     fireEvent.click(screen.getByRole("button", { name: "API quickstart" }));
 
@@ -235,6 +249,9 @@ describe("Transactional page", () => {
       name: "API quickstart",
     });
 
+    expect(
+      within(dialog).getByText(/\/transactional\/send/u).textContent
+    ).toContain("receipts@fernhill.co");
     expect(
       within(dialog).getByRole("link", { name: "Manage API keys" })
     ).toBeDefined();

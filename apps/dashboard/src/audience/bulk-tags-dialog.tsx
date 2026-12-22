@@ -9,7 +9,7 @@ import type {
   TagId,
 } from "@repo/domain";
 import { Array as Arr } from "effect";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -109,6 +109,7 @@ export const BulkTagsDialog = ({
   const detach = useDetachTagsBulk(organization.id);
   const toasts = useConfirmationToast();
   const formId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<readonly TagId[]>([]);
   const [validationError, setValidationError] = useState<string | undefined>();
   const [displayCount, setDisplayCount] = useState(contactIds.length);
@@ -206,6 +207,7 @@ export const BulkTagsDialog = ({
       description={description}
       finalFocus={finalFocus}
       formId={formId}
+      initialFocus={searchInputRef}
       onExited={onExited}
       onOpenChange={onOpenChange}
       open={open}
@@ -228,8 +230,8 @@ export const BulkTagsDialog = ({
           <Banner role="alert" title={validationError} variant="error" />
         )}
         <SearchablePickerList
-          autoFocusSearch
           emptyMessage="No matching tags"
+          inputRef={searchInputRef}
           itemPlural="tags"
           itemSingular="tag"
           label="Tags"
@@ -246,7 +248,7 @@ export const BulkTagsDialog = ({
               {picked.length} {picked.length === 1 ? "tag" : "tags"} selected
             </span>
             <button
-              className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
               onClick={() => setPicked([])}
               type="button"
             >

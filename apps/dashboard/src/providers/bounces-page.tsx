@@ -1,10 +1,4 @@
-import {
-  Badge,
-  Banner,
-  Button,
-  Collapsible,
-  LinkButton,
-} from "@cloudflare/kumo";
+import { Banner, Button, Collapsible, LinkButton } from "@cloudflare/kumo";
 import {
   InsufficientRole,
   MAX_CREDENTIAL_LENGTH,
@@ -43,7 +37,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
-import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import { SquareChip, StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
   ArrowSquareOutIcon,
@@ -346,7 +340,7 @@ const MaskedCopyAddress = ({ text }: { readonly text: string }) => {
 
   return (
     <div className="flex min-h-9 w-full min-w-0 items-stretch overflow-hidden rounded-lg bg-kumo-base ring ring-(--mq-control-border) max-sm:min-h-11 pointer-coarse:min-h-11">
-      <span className="flex min-w-0 flex-1 items-center truncate px-3 py-1.5 font-mono text-sm text-kumo-strong">
+      <span className="mq-inline-mono flex min-w-0 flex-1 items-center px-3 py-1.5 break-all text-kumo-strong">
         {revealed ? text : "••••••••"}
       </span>
       <button
@@ -408,7 +402,7 @@ const NotificationsAddress = ({
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-2 outline-none"
+      className="flex min-w-0 flex-col gap-2 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
       ref={slot}
       tabIndex={-1}
     >
@@ -501,7 +495,7 @@ const Step = ({
       <StepBlock number={number} state="later" />
     </span>
     <div className="flex max-w-[42rem] min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0">
-      <div className="flex items-center gap-3">
+      <div className="flex items-start gap-3">
         <span className="hidden shrink-0 max-sm:inline-flex">
           <StepBlock number={number} state="later" />
         </span>
@@ -839,7 +833,7 @@ const MailgunBounces = ({
               Webhook configured on {connection.mailgun.domain} (
               {connection.mailgun.region.toUpperCase()})
             </DoneLine>
-            <Badge variant="outline">HMAC-SHA256 verified</Badge>
+            <SquareChip>HMAC-SHA256 verified</SquareChip>
           </div>
           <p className={`max-w-[42rem] ${BODY}`}>
             Mailgun sends permanent failure, temporary failure, and spam
@@ -904,7 +898,7 @@ const MailgunBounces = ({
         >
           Manual webhook setup
         </h2>
-        <Badge variant="outline">Send-only key</Badge>
+        <SquareChip>Send-only key</SquareChip>
       </div>
       <p className={`max-w-[42rem] ${BODY}`}>
         In Mailgun, add this URL to Permanent failure, Temporary failure, and
@@ -1090,7 +1084,7 @@ const PostmarkBounces = ({
               Webhook configured on {connection.postmark.messageStream} (
               {connection.postmark.streamType})
             </DoneLine>
-            <Badge variant="outline">Secret header verified</Badge>
+            <SquareChip>Secret header verified</SquareChip>
           </div>
           <p className={`max-w-[42rem] ${BODY}`}>
             Postmark sends Bounce, SpamComplaint, and SubscriptionChange events
@@ -1168,7 +1162,7 @@ const PostmarkBounces = ({
         >
           Manual webhook setup
         </h2>
-        <Badge variant="outline">Not configured</Badge>
+        <SquareChip>Not configured</SquareChip>
       </div>
       <p className={`max-w-[42rem] ${BODY}`}>
         In Postmark, open stream{" "}
@@ -1345,7 +1339,7 @@ const SendGridBounces = ({
               SendGrid Event Webhook status
             </h2>
             <DoneLine>Signed Event Webhook configured</DoneLine>
-            <Badge variant="outline">ECDSA verified</Badge>
+            <SquareChip>ECDSA verified</SquareChip>
           </div>
           <p className={`max-w-[42rem] ${BODY}`}>
             SendGrid sends bounce, dropped, and spam report events to this
@@ -1411,12 +1405,13 @@ const SendGridBounces = ({
         >
           Manual webhook setup
         </h2>
-        <Badge variant="outline">ECDSA key needed</Badge>
+        <SquareChip tone="warn">ECDSA key needed</SquareChip>
       </div>
       <p className={`max-w-[42rem] ${BODY}`}>
-        In SendGrid Mail Settings → Event Webhook, set the HTTP Post URL below,
-        enable Bounced, Dropped, and Spam Reports, turn on Signed Event Webhook
-        Requests, then paste the ECDSA verification key here.
+        In SendGrid, open Mail Settings, then Event Webhook, and set the HTTP
+        Post URL below, enable Bounced, Dropped, and Spam Reports, turn on
+        Signed Event Webhook Requests, then paste the ECDSA verification key
+        here.
       </p>
       <NotificationsAddress address={address} />
       {renderKeyForm("initial")}

@@ -49,9 +49,12 @@ describe("Update available banner", () => {
     renderBanner();
 
     await expect(
-      screen.findByText("Update available · v0.14.0")
+      screen.findByText("Update available, v0.14.0")
     ).resolves.toBeDefined();
-    const link = screen.getByRole("link", { name: "Release notes" });
+
+    const link = screen.getByRole("link", {
+      name: "Release notes (opens in a new tab)",
+    });
 
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("href")).toBe(
@@ -65,8 +68,45 @@ describe("Update available banner", () => {
     dismissButton.focus();
     fireEvent.click(dismissButton);
 
-    expect(screen.queryByText("Update available · v0.14.0")).toBeNull();
+    expect(screen.queryByText("Update available, v0.14.0")).toBeNull();
     expect(document.activeElement?.id).toBe("main");
+  });
+
+  it("moves focus to the mobile drawer close button when dismissed inside the open mobile nav drawer", async () => {
+    server.use(
+      selfHostedInstance(),
+      http.get("*/api/instance/update", () =>
+        HttpResponse.json({
+          currentVersion: "v0.13.2",
+          latestVersion: "v0.14.0",
+          releaseUrl: "https://github.com/mailquilt/mailquilt/releases/v0.14.0",
+          updateAvailable: true,
+        })
+      )
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <nav data-mobile="" data-sidebar="sidebar">
+          <button data-sidebar="close" type="button">
+            Close navigation
+          </button>
+          <UpdateAvailableBanner />
+        </nav>
+        <main id="main" tabIndex={-1} />
+      </QueryClientProvider>
+    );
+
+    const dismissButton = await screen.findByRole("button", {
+      name: "Dismiss update notice for v0.14.0",
+    });
+
+    dismissButton.focus();
+    fireEvent.click(dismissButton);
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Close navigation" })
+    );
   });
 
   it("hides the update notice on hosted installs", async () => {
@@ -97,7 +137,7 @@ describe("Update available banner", () => {
     renderBanner();
 
     await expect
-      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .poll(() => screen.queryByText("Update available, v0.14.0"))
       .toBeNull();
   });
 
@@ -142,7 +182,7 @@ describe("Update available banner", () => {
     Effect.runSync(Deferred.succeed(releaseStatus, undefined));
 
     await expect
-      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .poll(() => screen.queryByText("Update available, v0.14.0"))
       .toBeNull();
     expect(updateRequested).toBeFalsy();
   });
@@ -176,7 +216,7 @@ describe("Update available banner", () => {
     cleanup();
     renderBanner();
     await expect
-      .poll(() => screen.queryByText("Update available · v0.14.0"))
+      .poll(() => screen.queryByText("Update available, v0.14.0"))
       .toBeNull();
 
     latestVersion = "v0.15.0";

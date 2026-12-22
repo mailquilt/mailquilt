@@ -46,6 +46,8 @@ import {
   XIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { SearchablePicker } from "../layout/searchable-picker.tsx";
+import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   BRANCH_OPERATOR_LABELS,
@@ -346,16 +348,69 @@ const parseEventPropertyScalar = (raw: string) => {
   return raw;
 };
 
+const InspectorSearchableField = ({
+  disabled,
+  emptyMessage,
+  itemPlural,
+  itemSingular,
+  label,
+  onSelect,
+  options,
+  placeholder,
+  searchPlaceholder,
+  value,
+}: {
+  readonly disabled: boolean;
+  readonly emptyMessage: string;
+  readonly itemPlural: string;
+  readonly itemSingular: string;
+  readonly label: string;
+  readonly onSelect: (id: string) => void;
+  readonly options: readonly SearchablePickerOption[];
+  readonly placeholder: string;
+  readonly searchPlaceholder: string;
+  readonly value: string;
+}) => {
+  const labelId = useId();
+  const selected = options.find((item) => item.id === value);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-base font-medium text-kumo-strong" id={labelId}>
+        {label}
+      </span>
+      <SearchablePicker
+        aria-labelledby={labelId}
+        disabled={disabled}
+        emptyMessage={emptyMessage}
+        itemPlural={itemPlural}
+        itemSingular={itemSingular}
+        label={label}
+        mode="single"
+        onSelect={onSelect}
+        options={options}
+        searchPlaceholder={searchPlaceholder}
+        triggerClassName="w-full"
+        triggerDataEmpty={selected === undefined}
+        triggerValue={selected?.label ?? placeholder}
+        value={value}
+      />
+    </div>
+  );
+};
+
 const MppWarningBanner = ({
   kind,
 }: {
   readonly kind: "branch" | "trigger";
 }) => (
   <div
-    className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) p-3 text-sm text-(--mq-warning-text)"
+    className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm text-(--mq-warning-text)"
     role="note"
   >
-    <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+    <span className="flex h-lh shrink-0 items-center">
+      <WarningIcon aria-hidden="true" className="size-4" />
+    </span>
     <div className="flex flex-col gap-1">
       <p className="font-medium">Apple Mail opens emails automatically</p>
       <p className="text-xs leading-relaxed">
@@ -384,7 +439,7 @@ const RadioOptionCard = ({
   readonly onSelect: () => void;
 }) => (
   <label
-    className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-left focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus ${
+    className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus ${
       checked
         ? "border-kumo-brand bg-kumo-tint"
         : "border-kumo-line bg-kumo-base hover:bg-kumo-elevated"
@@ -398,23 +453,29 @@ const RadioOptionCard = ({
       onChange={onSelect}
       type="radio"
     />
-    <span
-      aria-hidden="true"
-      className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border ${
-        checked
-          ? "border-kumo-brand bg-kumo-brand"
-          : "border-(--mq-control-border) bg-kumo-base"
-      }`}
-    >
-      {checked ? (
-        <span className="size-1.5 rounded-full bg-(--text-color-kumo-inverse)" />
-      ) : null}
+    <span className="flex h-lh shrink-0 items-center text-sm">
+      <span
+        aria-hidden="true"
+        className={`flex size-4 items-center justify-center rounded-full border ${
+          checked
+            ? "border-kumo-brand bg-kumo-brand"
+            : "border-(--mq-control-border) bg-kumo-base"
+        }`}
+      >
+        {checked ? (
+          <span className="size-1.5 rounded-full bg-(--text-color-kumo-inverse)" />
+        ) : null}
+      </span>
     </span>
     <span className="min-w-0 flex-1">
       <span className="block text-sm font-medium text-kumo-strong">
         {label}
       </span>
-      <span className="mt-0.5 block text-xs leading-snug text-kumo-subtle">
+      <span
+        className={`mt-0.5 block text-xs leading-snug ${
+          checked ? "text-(--mq-body)" : "text-kumo-subtle"
+        }`}
+      >
         {description}
       </span>
     </span>
@@ -434,13 +495,13 @@ const OpenDetectionRadioGroup = ({
 
   return (
     <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 text-sm font-medium text-kumo-strong">
+      <legend className="mb-1.5 text-base font-medium text-kumo-strong">
         Open detection
       </legend>
       <div className="flex flex-col gap-2">
         <RadioOptionCard
           checked={excludeMachineOpens}
-          description="Default (best-effort). Ignores known image proxies and opens within 2 seconds of delivery."
+          description="Default. Ignores known image proxies and opens within 2 seconds of delivery."
           disabled={disabled}
           groupName={groupName}
           label="Opened, excluding automatic opens"
@@ -481,6 +542,7 @@ const FieldChangedTriggerControls = ({
 }) => {
   const fieldValId = useId();
   const fieldValLabelId = useId();
+  const fieldValErrorId = useId();
 
   const [rawValue, setRawValue] = useState(
     trigger.value === null ? "" : String(trigger.value)
@@ -554,13 +616,16 @@ const FieldChangedTriggerControls = ({
       ) : (
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={fieldValId}
             id={fieldValLabelId}
           >
             Match specific value (optional)
           </label>
           <Input
+            aria-describedby={
+              fieldValError === undefined ? undefined : fieldValErrorId
+            }
             aria-invalid={fieldValError !== undefined || undefined}
             aria-labelledby={fieldValLabelId}
             className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -597,7 +662,11 @@ const FieldChangedTriggerControls = ({
             value={rawValue}
           />
           {fieldValError === undefined ? null : (
-            <p className="text-xs text-kumo-danger" role="alert">
+            <p
+              className="text-xs text-kumo-danger"
+              id={fieldValErrorId}
+              role="alert"
+            >
               {fieldValError}
             </p>
           )}
@@ -663,7 +732,7 @@ const QuickPickSuggestions = ({
           return (
             <button
               aria-pressed={isSelected}
-              className={`min-h-6 cursor-pointer rounded border px-2 py-0.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+              className={`mq-inline-mono min-h-6 cursor-pointer rounded border px-2 py-0.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
                 isSelected
                   ? "border-kumo-brand bg-kumo-tint text-kumo-strong"
                   : "border-kumo-hairline bg-kumo-base text-kumo-subtle hover:border-kumo-line hover:text-kumo-strong"
@@ -701,6 +770,7 @@ const EventRecordedTriggerControl = ({
 }) => {
   const eventId = useId();
   const eventLabelId = useId();
+  const eventErrorId = useId();
   const [eventText, setEventText] = useState(String(trigger.eventName));
 
   const suggestions = useMemo(
@@ -711,13 +781,14 @@ const EventRecordedTriggerControl = ({
   return (
     <div className="flex flex-col gap-1.5">
       <label
-        className="text-sm font-medium text-kumo-strong"
+        className="text-base font-medium text-kumo-strong"
         htmlFor={eventId}
         id={eventLabelId}
       >
         Event name
       </label>
       <Input
+        aria-describedby={eventError === undefined ? undefined : eventErrorId}
         aria-invalid={eventError !== undefined || undefined}
         aria-labelledby={eventLabelId}
         className={`${INPUT_CLASS} font-mono ${eventError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -758,10 +829,12 @@ const EventRecordedTriggerControl = ({
       />
       {eventError === undefined ? (
         <p className="text-xs text-kumo-subtle">
-          Matches events sent via POST /events or an incoming webhook.
+          Matches events sent via{" "}
+          <code className="mq-inline-mono">POST /events</code> or an incoming
+          webhook.
         </p>
       ) : (
-        <p className="text-xs text-kumo-danger" role="alert">
+        <p className="text-xs text-kumo-danger" id={eventErrorId} role="alert">
           {eventError}
         </p>
       )}
@@ -787,18 +860,20 @@ const LinkClickedTriggerControl = ({
 }) => {
   const urlId = useId();
   const urlLabelId = useId();
+  const urlErrorId = useId();
   const [urlText, setUrlText] = useState(trigger.url ?? "");
 
   return (
     <div className="flex flex-col gap-1.5">
       <label
-        className="text-sm font-medium text-kumo-strong"
+        className="text-base font-medium text-kumo-strong"
         htmlFor={urlId}
         id={urlLabelId}
       >
         Link URL filter (optional)
       </label>
       <Input
+        aria-describedby={urlError === undefined ? undefined : urlErrorId}
         aria-invalid={urlError !== undefined || undefined}
         aria-labelledby={urlLabelId}
         className={`${INPUT_CLASS} ${urlError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -834,7 +909,7 @@ const LinkClickedTriggerControl = ({
           Leave blank to trigger on any tracked link click.
         </p>
       ) : (
-        <p className="text-xs text-kumo-danger" role="alert">
+        <p className="text-xs text-kumo-danger" id={urlErrorId} role="alert">
           {urlError}
         </p>
       )}
@@ -867,15 +942,13 @@ const TriggerTargetControls = ({
   readonly trigger: AutomationTrigger;
   readonly urlError: string | undefined;
 }) => {
-  const listItems = useMemo(
-    () =>
-      toSelectRecord(lookup.lists.map((item) => [item.id, item.name] as const)),
+  const listOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lookup.lists.map((item) => ({ id: item.id, label: item.name })),
     [lookup.lists]
   );
 
-  const tagItems = useMemo(
-    () =>
-      toSelectRecord(lookup.tags.map((item) => [item.id, item.name] as const)),
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lookup.tags.map((item) => ({ id: item.id, label: item.name })),
     [lookup.tags]
   );
 
@@ -895,26 +968,24 @@ const TriggerTargetControls = ({
             No lists yet. Create a list under Audience first.
           </p>
         ) : (
-          <LabeledSelect
-            className="w-full"
+          <InspectorSearchableField
             disabled={readOnly}
-            items={listItems}
+            emptyMessage="No lists match."
+            itemPlural="lists"
+            itemSingular="list"
             label="List"
-            onValueChange={(value) => {
+            onSelect={(value) => {
               const found = lookup.lists.find((item) => item.id === value);
 
               if (found !== undefined) {
                 onChange({ ...trigger, listId: found.id });
               }
             }}
+            options={listOptions}
+            placeholder="Choose a list"
+            searchPlaceholder="Filter lists…"
             value={trigger.listId}
-          >
-            {lookup.lists.map((item) => (
-              <LabeledSelect.Option key={item.id} value={item.id}>
-                {item.name}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
+          />
         )}
         <p className="text-xs text-kumo-subtle">
           Contacts already on this list are not enrolled retroactively.
@@ -933,26 +1004,24 @@ const TriggerTargetControls = ({
     }
 
     return (
-      <LabeledSelect
-        className="w-full"
+      <InspectorSearchableField
         disabled={readOnly}
-        items={tagItems}
+        emptyMessage="No tags match."
+        itemPlural="tags"
+        itemSingular="tag"
         label="Tag"
-        onValueChange={(value) => {
+        onSelect={(value) => {
           const found = lookup.tags.find((item) => item.id === value);
 
           if (found !== undefined) {
             onChange({ ...trigger, tagId: found.id });
           }
         }}
+        options={tagOptions}
+        placeholder="Choose a tag"
+        searchPlaceholder="Filter tags…"
         value={trigger.tagId}
-      >
-        {lookup.tags.map((item) => (
-          <LabeledSelect.Option key={item.id} value={item.id}>
-            {item.name}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+      />
     );
   }
 
@@ -1225,15 +1294,17 @@ const TriggerInspectorBody = ({
 const SendingDomainHint = ({
   domainsCount,
   domainStatus,
+  errorId,
   fromEmailValid,
 }: {
   readonly domainsCount: number;
   readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
+  readonly errorId: string;
   readonly fromEmailValid: boolean;
 }) => {
   if (!fromEmailValid) {
     return (
-      <p className="text-xs text-kumo-danger" role="alert">
+      <p className="text-xs text-kumo-danger" id={errorId} role="alert">
         Enter a valid email address.
       </p>
     );
@@ -1380,6 +1451,143 @@ const SendStepProviderAndTracking = ({
   </>
 );
 
+const SendStepSenderFields = ({
+  domainsCount,
+  domainStatus,
+  fromEmailText,
+  fromEmailValid,
+  fromNameText,
+  fromNameValid,
+  onFromEmailChange,
+  onFromNameChange,
+  onReplyToChange,
+  readOnly,
+  replyToText,
+  replyToValid,
+}: {
+  readonly domainsCount: number;
+  readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
+  readonly fromEmailText: string;
+  readonly fromEmailValid: boolean;
+  readonly fromNameText: string;
+  readonly fromNameValid: boolean;
+  readonly onFromEmailChange: (raw: string) => void;
+  readonly onFromNameChange: (raw: string) => void;
+  readonly onReplyToChange: (raw: string) => void;
+  readonly readOnly: boolean;
+  readonly replyToText: string;
+  readonly replyToValid: boolean;
+}) => {
+  const fromNameId = useId();
+  const fromNameLabelId = useId();
+  const fromNameErrorId = useId();
+  const fromEmailId = useId();
+  const fromEmailLabelId = useId();
+  const fromEmailErrorId = useId();
+  const replyToId = useId();
+  const replyToLabelId = useId();
+  const replyToErrorId = useId();
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={fromNameId}
+            id={fromNameLabelId}
+          >
+            From name
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <Input
+          aria-describedby={fromNameValid ? undefined : fromNameErrorId}
+          aria-invalid={!fromNameValid || undefined}
+          aria-labelledby={fromNameLabelId}
+          className={`${INPUT_CLASS} ${fromNameValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fromNameId}
+          onChange={(event) => onFromNameChange(event.target.value)}
+          placeholder="Fernhill Coffee"
+          value={fromNameText}
+        />
+        {fromNameValid ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={fromNameErrorId}
+            role="alert"
+          >
+            Enter a valid sender name before publishing.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={fromEmailId}
+          id={fromEmailLabelId}
+        >
+          From address
+        </label>
+        <Input
+          aria-describedby={fromEmailValid ? undefined : fromEmailErrorId}
+          aria-invalid={!fromEmailValid || undefined}
+          aria-labelledby={fromEmailLabelId}
+          className={`${INPUT_CLASS} ${fromEmailValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fromEmailId}
+          onChange={(event) => onFromEmailChange(event.target.value)}
+          placeholder="hello@example.com"
+          type="email"
+          value={fromEmailText}
+        />
+        <SendingDomainHint
+          domainsCount={domainsCount}
+          domainStatus={domainStatus}
+          errorId={fromEmailErrorId}
+          fromEmailValid={fromEmailValid}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={replyToId}
+            id={replyToLabelId}
+          >
+            Reply-to address
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <Input
+          aria-describedby={replyToValid ? undefined : replyToErrorId}
+          aria-invalid={!replyToValid || undefined}
+          aria-labelledby={replyToLabelId}
+          className={`${INPUT_CLASS} ${replyToValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={replyToId}
+          onChange={(event) => onReplyToChange(event.target.value)}
+          placeholder="replies@example.com"
+          type="email"
+          value={replyToText}
+        />
+        {replyToValid ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={replyToErrorId}
+            role="alert"
+          >
+            Enter a valid reply-to email address.
+          </p>
+        )}
+      </div>
+    </>
+  );
+};
+
 const SendStepInspectorBody = ({
   automationProviderConnectionId,
   copiedTemplateName,
@@ -1412,12 +1620,7 @@ const SendStepInspectorBody = ({
 }) => {
   const subjectId = useId();
   const subjectLabelId = useId();
-  const fromNameId = useId();
-  const fromNameLabelId = useId();
-  const fromEmailId = useId();
-  const fromEmailLabelId = useId();
-  const replyToId = useId();
-  const replyToLabelId = useId();
+  const subjectErrorId = useId();
 
   const editBtnRef = useRef<HTMLButtonElement>(null);
   const templateBtnRef = useRef<HTMLButtonElement>(null);
@@ -1478,13 +1681,14 @@ const SendStepInspectorBody = ({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={subjectId}
           id={subjectLabelId}
         >
           Subject
         </label>
         <Input
+          aria-describedby={subjectValid ? undefined : subjectErrorId}
           aria-invalid={!subjectValid || undefined}
           aria-labelledby={subjectLabelId}
           className={`${INPUT_CLASS} ${subjectValid ? "" : "!ring-kumo-danger"}`}
@@ -1503,127 +1707,65 @@ const SendStepInspectorBody = ({
           value={subjectText}
         />
         {subjectValid ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
+          <p
+            className="text-xs text-kumo-danger"
+            id={subjectErrorId}
+            role="alert"
+          >
             Enter a subject line before publishing.
           </p>
         )}
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={fromNameId}
-            id={fromNameLabelId}
-          >
-            From name
-          </label>
-          <span className="text-xs text-kumo-subtle">Optional</span>
-        </div>
-        <Input
-          aria-invalid={!fromNameValid || undefined}
-          aria-labelledby={fromNameLabelId}
-          className={`${INPUT_CLASS} ${fromNameValid ? "" : "!ring-kumo-danger"}`}
-          disabled={readOnly}
-          id={fromNameId}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setFromNameText(raw);
+      <SendStepSenderFields
+        domainsCount={lookup.domains.length}
+        domainStatus={domainStatus}
+        fromEmailText={fromEmailText}
+        fromEmailValid={fromEmailValid}
+        fromNameText={fromNameText}
+        fromNameValid={fromNameValid}
+        onFromEmailChange={(raw) => {
+          setFromEmailText(raw);
+          const parsed = decodeMail(raw);
 
-            if (raw.trim() === "") {
-              onChange({ ...step, fromName: null });
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, fromEmail: parsed.value });
+          }
+        }}
+        onFromNameChange={(raw) => {
+          setFromNameText(raw);
 
-              return;
-            }
+          if (raw.trim() === "") {
+            onChange({ ...step, fromName: null });
 
-            const parsed = decodeSenderName(raw);
+            return;
+          }
 
-            if (Option.isSome(parsed)) {
-              onChange({ ...step, fromName: parsed.value });
-            }
-          }}
-          placeholder="Fernhill Coffee"
-          value={fromNameText}
-        />
-      </div>
+          const parsed = decodeSenderName(raw);
 
-      <div className="flex flex-col gap-1.5">
-        <label
-          className="text-sm font-medium text-kumo-strong"
-          htmlFor={fromEmailId}
-          id={fromEmailLabelId}
-        >
-          From address
-        </label>
-        <Input
-          aria-invalid={!fromEmailValid || undefined}
-          aria-labelledby={fromEmailLabelId}
-          className={`${INPUT_CLASS} ${fromEmailValid ? "" : "!ring-kumo-danger"}`}
-          disabled={readOnly}
-          id={fromEmailId}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setFromEmailText(raw);
-            const parsed = decodeMail(raw);
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, fromName: parsed.value });
+          }
+        }}
+        onReplyToChange={(raw) => {
+          setReplyToText(raw);
 
-            if (Option.isSome(parsed)) {
-              onChange({ ...step, fromEmail: parsed.value });
-            }
-          }}
-          placeholder="hello@example.com"
-          type="email"
-          value={fromEmailText}
-        />
-        <SendingDomainHint
-          domainsCount={lookup.domains.length}
-          domainStatus={domainStatus}
-          fromEmailValid={fromEmailValid}
-        />
-      </div>
+          if (raw.trim() === "") {
+            onChange({ ...step, replyTo: null });
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={replyToId}
-            id={replyToLabelId}
-          >
-            Reply-to address
-          </label>
-          <span className="text-xs text-kumo-subtle">Optional</span>
-        </div>
-        <Input
-          aria-invalid={!replyToValid || undefined}
-          aria-labelledby={replyToLabelId}
-          className={`${INPUT_CLASS} ${replyToValid ? "" : "!ring-kumo-danger"}`}
-          disabled={readOnly}
-          id={replyToId}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setReplyToText(raw);
+            return;
+          }
 
-            if (raw.trim() === "") {
-              onChange({ ...step, replyTo: null });
+          const parsed = decodeMail(raw);
 
-              return;
-            }
-
-            const parsed = decodeMail(raw);
-
-            if (Option.isSome(parsed)) {
-              onChange({ ...step, replyTo: parsed.value });
-            }
-          }}
-          placeholder="replies@example.com"
-          type="email"
-          value={replyToText}
-        />
-        {replyToValid ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
-            Enter a valid reply-to email address.
-          </p>
-        )}
-      </div>
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, replyTo: parsed.value });
+          }
+        }}
+        readOnly={readOnly}
+        replyToText={replyToText}
+        replyToValid={replyToValid}
+      />
 
       <div className="flex flex-col gap-2.5 border-y border-kumo-hairline py-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -1729,6 +1871,8 @@ const WaitStepInspectorBody = ({
   const dateLabelId = useId();
   const timeId = useId();
   const timeLabelId = useId();
+  const durationErrorId = useId();
+  const untilErrorId = useId();
   const defaultZone = viewerZone();
   const stepZoneStorageKey = `mailquilt-wait-until-tz:${organizationId}:${automationId}:${step.id}`;
 
@@ -1802,11 +1946,14 @@ const WaitStepInspectorBody = ({
     return zonesOn(Number.isNaN(safeDate.getTime()) ? fallbackDate : safeDate);
   }, [fallbackDate, untilDay]);
 
-  const zoneItems = useMemo(
+  const zoneOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
-      toSelectRecord(
-        zones.map((z) => [z.id, `${z.city} (${z.offset})`] as const)
-      ),
+      zones.map((z) => ({
+        detail: z.name,
+        id: z.id,
+        label: `${z.city} (${z.offset})`,
+        searchText: `${z.city} ${z.name} ${z.id} ${z.offset}`,
+      })),
     [zones]
   );
 
@@ -1850,7 +1997,7 @@ const WaitStepInspectorBody = ({
   return (
     <div className="flex flex-col gap-4">
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 text-sm font-medium text-kumo-strong">
+        <legend className="mb-1.5 text-base font-medium text-kumo-strong">
           Wait mode
         </legend>
         <div className="flex flex-col gap-2">
@@ -1898,7 +2045,7 @@ const WaitStepInspectorBody = ({
       {step.schedule.kind === "duration" ? (
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={amountId}
             id={amountLabelId}
           >
@@ -1906,6 +2053,9 @@ const WaitStepInspectorBody = ({
           </label>
           <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-2">
             <Input
+              aria-describedby={
+                durationError === undefined ? undefined : durationErrorId
+              }
               aria-invalid={durationError !== undefined || undefined}
               aria-labelledby={amountLabelId}
               className={`${INPUT_CLASS} tabular-nums ${durationError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -1983,7 +2133,11 @@ const WaitStepInspectorBody = ({
               If the automation is paused, elapsed waits run once resumed.
             </p>
           ) : (
-            <p className="text-xs text-kumo-danger" role="alert">
+            <p
+              className="text-xs text-kumo-danger"
+              id={durationErrorId}
+              role="alert"
+            >
               {durationError}
             </p>
           )}
@@ -1993,13 +2147,16 @@ const WaitStepInspectorBody = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={dateId}
                 id={dateLabelId}
               >
                 Date
               </label>
               <Input
+                aria-describedby={
+                  untilError === undefined ? undefined : untilErrorId
+                }
                 aria-invalid={untilError !== undefined || undefined}
                 aria-labelledby={dateLabelId}
                 className={`${INPUT_CLASS} ${untilError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -2016,13 +2173,16 @@ const WaitStepInspectorBody = ({
             </div>
             <div className="flex flex-col gap-1.5">
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={timeId}
                 id={timeLabelId}
               >
                 Time (24-hour)
               </label>
               <Input
+                aria-describedby={
+                  untilError === undefined ? undefined : untilErrorId
+                }
                 aria-invalid={untilError !== undefined || undefined}
                 aria-labelledby={timeLabelId}
                 className={`${INPUT_CLASS} ${untilError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -2040,31 +2200,31 @@ const WaitStepInspectorBody = ({
           </div>
 
           {untilError === undefined ? null : (
-            <p className="text-xs text-kumo-danger" role="alert">
+            <p
+              className="text-xs text-kumo-danger"
+              id={untilErrorId}
+              role="alert"
+            >
               {untilError}
             </p>
           )}
 
-          <LabeledSelect
-            className="w-full"
+          <InspectorSearchableField
             disabled={readOnly}
-            items={zoneItems}
+            emptyMessage="No time zones match."
+            itemPlural="time zones"
+            itemSingular="time zone"
             label="Time zone"
-            onValueChange={(value) => {
-              if (Predicate.isString(value)) {
-                setUntilZone(value);
-                persistZone(value);
-                updateUntilSchedule(untilDay, untilTime, value);
-              }
+            onSelect={(value) => {
+              setUntilZone(value);
+              persistZone(value);
+              updateUntilSchedule(untilDay, untilTime, value);
             }}
+            options={zoneOptions}
+            placeholder="Choose a time zone"
+            searchPlaceholder="Search city or time zone…"
             value={untilZone}
-          >
-            {zones.map((z) => (
-              <LabeledSelect.Option key={z.id} value={z.id}>
-                {z.city} ({z.offset})
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
+          />
 
           <p className="text-xs text-kumo-subtle">
             If this date and time has already passed when a contact reaches this
@@ -2101,6 +2261,7 @@ const BranchFieldValueConditionControl = ({
 }) => {
   const fieldValId = useId();
   const fieldValLabelId = useId();
+  const fieldValErrorId = useId();
 
   const [fieldValText, setFieldValText] = useState(
     condition.value === null ? "" : String(condition.value)
@@ -2153,13 +2314,16 @@ const BranchFieldValueConditionControl = ({
     return (
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={fieldValId}
           id={fieldValLabelId}
         >
           Value
         </label>
         <Input
+          aria-describedby={
+            fieldValError === undefined ? undefined : fieldValErrorId
+          }
           aria-invalid={fieldValError !== undefined || undefined}
           aria-labelledby={fieldValLabelId}
           className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -2191,7 +2355,11 @@ const BranchFieldValueConditionControl = ({
           value={fieldValText}
         />
         {fieldValError === undefined ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
+          <p
+            className="text-xs text-kumo-danger"
+            id={fieldValErrorId}
+            role="alert"
+          >
             {fieldValError}
           </p>
         )}
@@ -2300,6 +2468,7 @@ const BranchEventPropertyConditionControl = ({
 }) => {
   const propKeyId = useId();
   const propKeyLabelId = useId();
+  const propKeyErrorId = useId();
   const propValId = useId();
   const propValLabelId = useId();
 
@@ -2319,13 +2488,16 @@ const BranchEventPropertyConditionControl = ({
     <>
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={propKeyId}
           id={propKeyLabelId}
         >
           Property name
         </label>
         <Input
+          aria-describedby={
+            propKeyError === undefined ? undefined : propKeyErrorId
+          }
           aria-invalid={propKeyError !== undefined || undefined}
           aria-labelledby={propKeyLabelId}
           className={`${INPUT_CLASS} font-mono ${propKeyError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -2375,7 +2547,11 @@ const BranchEventPropertyConditionControl = ({
           suggestions={propertySuggestions}
         />
         {propKeyError === undefined ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
+          <p
+            className="text-xs text-kumo-danger"
+            id={propKeyErrorId}
+            role="alert"
+          >
             {propKeyError}
           </p>
         )}
@@ -2524,6 +2700,7 @@ const BranchConditionFields = ({
 }) => {
   const urlId = useId();
   const urlLabelId = useId();
+  const urlErrorId = useId();
   const { condition } = step;
 
   const [clickedUrlText, setClickedUrlText] = useState(
@@ -2559,9 +2736,8 @@ const BranchConditionFields = ({
     [earlierSends]
   );
 
-  const tagItems = useMemo(
-    () =>
-      toSelectRecord(lookup.tags.map((item) => [item.id, item.name] as const)),
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lookup.tags.map((item) => ({ id: item.id, label: item.name })),
     [lookup.tags]
   );
 
@@ -2621,13 +2797,16 @@ const BranchConditionFields = ({
         {condition.kind === "clicked_step" ? (
           <div className="flex flex-col gap-1.5">
             <label
-              className="text-sm font-medium text-kumo-strong"
+              className="text-base font-medium text-kumo-strong"
               htmlFor={urlId}
               id={urlLabelId}
             >
               Specific link URL (optional)
             </label>
             <Input
+              aria-describedby={
+                activeError === undefined ? undefined : urlErrorId
+              }
               aria-invalid={activeError !== undefined || undefined}
               aria-labelledby={urlLabelId}
               className={`${INPUT_CLASS} ${activeError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -2659,7 +2838,11 @@ const BranchConditionFields = ({
               value={clickedUrlText}
             />
             {activeError === undefined ? null : (
-              <p className="text-xs text-kumo-danger" role="alert">
+              <p
+                className="text-xs text-kumo-danger"
+                id={urlErrorId}
+                role="alert"
+              >
                 {activeError}
               </p>
             )}
@@ -2690,12 +2873,13 @@ const BranchConditionFields = ({
     }
 
     return (
-      <LabeledSelect
-        className="w-full"
+      <InspectorSearchableField
         disabled={readOnly}
-        items={tagItems}
+        emptyMessage="No tags match."
+        itemPlural="tags"
+        itemSingular="tag"
         label="Tag"
-        onValueChange={(value) => {
+        onSelect={(value) => {
           const found = lookup.tags.find((item) => item.id === value);
 
           if (found !== undefined) {
@@ -2705,14 +2889,11 @@ const BranchConditionFields = ({
             });
           }
         }}
+        options={tagOptions}
+        placeholder="Choose a tag"
+        searchPlaceholder="Filter tags…"
         value={condition.tagId}
-      >
-        {lookup.tags.map((item) => (
-          <LabeledSelect.Option key={item.id} value={item.id}>
-            {item.name}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+      />
     );
   }
 
@@ -2894,9 +3075,8 @@ const TagStepInspectorBody = ({
     { readonly kind: "add_tag" | "remove_tag" }
   >;
 }) => {
-  const tagItems = useMemo(
-    () =>
-      toSelectRecord(lookup.tags.map((item) => [item.id, item.name] as const)),
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lookup.tags.map((item) => ({ id: item.id, label: item.name })),
     [lookup.tags]
   );
 
@@ -2928,26 +3108,24 @@ const TagStepInspectorBody = ({
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          <LabeledSelect
-            className="w-full"
+          <InspectorSearchableField
             disabled={readOnly}
-            items={tagItems}
+            emptyMessage="No tags match."
+            itemPlural="tags"
+            itemSingular="tag"
             label="Tag"
-            onValueChange={(value) => {
+            onSelect={(value) => {
               const found = lookup.tags.find((item) => item.id === value);
 
               if (found !== undefined) {
                 onChange({ ...step, tagId: found.id });
               }
             }}
+            options={tagOptions}
+            placeholder="Choose a tag"
+            searchPlaceholder="Filter tags…"
             value={step.tagId}
-          >
-            {lookup.tags.map((item) => (
-              <LabeledSelect.Option key={item.id} value={item.id}>
-                {item.name}
-              </LabeledSelect.Option>
-            ))}
-          </LabeledSelect>
+          />
 
           {selectedTag === undefined ? null : (
             <div className="flex flex-wrap gap-1.5">
@@ -2999,6 +3177,7 @@ const UpdateFieldStepInspectorBody = ({
   const opGroupName = useId();
   const valueId = useId();
   const valueLabelId = useId();
+  const valueErrorId = useId();
 
   const [rawValue, setRawValue] = useState(
     step.value === null ? "" : String(step.value)
@@ -3049,13 +3228,14 @@ const UpdateFieldStepInspectorBody = ({
     return (
       <div className="flex flex-col gap-1.5">
         <label
-          className="text-sm font-medium text-kumo-strong"
+          className="text-base font-medium text-kumo-strong"
           htmlFor={valueId}
           id={valueLabelId}
         >
           Value
         </label>
         <Input
+          aria-describedby={valError === undefined ? undefined : valueErrorId}
           aria-invalid={valError !== undefined || undefined}
           aria-labelledby={valueLabelId}
           className={`${INPUT_CLASS} ${valError === undefined ? "" : "!ring-kumo-danger"}`}
@@ -3082,7 +3262,11 @@ const UpdateFieldStepInspectorBody = ({
           value={rawValue}
         />
         {valError === undefined ? null : (
-          <p className="text-xs text-kumo-danger" role="alert">
+          <p
+            className="text-xs text-kumo-danger"
+            id={valueErrorId}
+            role="alert"
+          >
             {valError}
           </p>
         )}
@@ -3867,6 +4051,19 @@ export const StepInspector = ({
     }
   }, [onValidationErrorChange, targetKey]);
 
+  useEffect(() => {
+    if (!isMobileSheet) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isMobileSheet]);
+
   const anyModalOpen =
     suppressEscape ||
     templateDialog.open ||
@@ -3921,7 +4118,10 @@ export const StepInspector = ({
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0">
             <p className="text-xs font-medium text-kumo-subtle">{kicker}</p>
-            <h2 className="mt-0.5 truncate font-display text-display-xs font-semibold text-kumo-strong">
+            <h2
+              className="mt-0.5 truncate font-display text-display-xs font-semibold text-kumo-strong"
+              title={heading}
+            >
               {heading}
             </h2>
           </div>
@@ -3937,7 +4137,7 @@ export const StepInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
           <InspectorContent
             automationId={automationId}
             automationProviderConnectionId={automationProviderConnectionId}

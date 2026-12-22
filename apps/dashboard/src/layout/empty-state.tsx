@@ -242,11 +242,23 @@ export const LoadFailed = ({
 };
 
 /**
- * The loader: a patch whose four blocks fill in turn. It shows only after
- * 300ms, so a quick answer never flashes it.
+ * The loader: a patch whose four blocks fill in turn. Page-level loaders
+ * (`size="md"`) wait 300ms so quick answers never flash; inline loaders
+ * (`size="sm"`) render at 14px in `currentColor` for buttons and status rows.
  */
-export const PatchLoader = () => (
-  <span aria-hidden="true" className="mq-loader mq-loader-patch">
+export const PatchLoader = ({
+  size = "md",
+}: {
+  readonly size?: "md" | "sm";
+} = {}) => (
+  <span
+    aria-hidden="true"
+    className={
+      size === "sm"
+        ? "mq-loader-patch mq-loader-sm shrink-0"
+        : "mq-loader mq-loader-patch"
+    }
+  >
     <i />
     <i />
     <i />

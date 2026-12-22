@@ -122,6 +122,7 @@ export const MergeTagInsertPopover = ({
   tags,
   targetLabel,
   targetRef,
+  triggerClassName,
 }: {
   readonly currentValue: string;
   readonly onInsert: (nextValue: string) => void;
@@ -130,6 +131,7 @@ export const MergeTagInsertPopover = ({
   readonly targetRef: React.RefObject<
     HTMLInputElement | HTMLTextAreaElement | null
   >;
+  readonly triggerClassName?: string;
 }) => {
   const [open, setOpen] = useState(false);
   const [returnToTarget, setReturnToTarget] = useState(false);
@@ -225,7 +227,7 @@ export const MergeTagInsertPopover = ({
         render={
           <Button
             aria-label={`Insert merge tag into ${targetLabel}`}
-            className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
+            className={`h-8 shrink-0 whitespace-nowrap ${triggerClassName ?? "max-sm:h-9"}`}
             size="sm"
             variant="secondary"
           >
@@ -239,11 +241,11 @@ export const MergeTagInsertPopover = ({
             className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
             finalFocus={!returnToTarget}
           >
-            <div className="border-b border-kumo-hairline px-3 py-2.5">
-              <Popover.Title className="text-sm font-semibold text-kumo-strong">
+            <div className="border-b border-kumo-hairline px-3.5 py-2.5">
+              <Popover.Title className="text-base font-semibold text-kumo-strong">
                 Insert merge tag
               </Popover.Title>
-              <Popover.Description className="mt-0.5 text-xs leading-snug text-kumo-subtle">
+              <Popover.Description className="mt-0.5 text-sm leading-snug text-kumo-subtle">
                 Insert a Liquid tag at your cursor. Use the fallback option when
                 a contact field may be blank.
               </Popover.Description>
@@ -251,7 +253,7 @@ export const MergeTagInsertPopover = ({
             <div className="max-h-64 overflow-y-auto py-1">
               {grouped.map(([group, groupTags]) => (
                 <div className="py-1" key={group}>
-                  <p className="px-3 pt-1 pb-1 text-xs font-medium text-kumo-subtle">
+                  <p className="px-3.5 pt-1 pb-1 text-sm font-medium text-kumo-subtle">
                     {group}
                   </p>
                   {groupTags.map((tag) => {
@@ -259,20 +261,20 @@ export const MergeTagInsertPopover = ({
                     const fallbackToken = `{{ ${tag.name} | default: 'fallback' }}`;
 
                     return (
-                      <div className="px-3 py-1.5" key={tag.name}>
-                        <p className="text-xs font-medium text-kumo-default">
+                      <div className="px-3.5 py-1.5" key={tag.name}>
+                        <p className="text-sm font-medium text-kumo-default">
                           {tag.label}
                         </p>
                         <div className="mt-1 flex flex-col items-stretch gap-1">
                           <button
-                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
+                            className="mq-press mq-inline-mono cursor-pointer rounded-md bg-kumo-recessed px-2.5 py-1.5 text-left text-sm leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
                             onClick={() => handleInsert(basicToken)}
                             type="button"
                           >
                             {basicToken}
                           </button>
                           <button
-                            className="mq-press cursor-pointer rounded-md bg-kumo-recessed px-2 py-1 text-left font-mono text-xs leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
+                            className="mq-press mq-inline-mono cursor-pointer rounded-md bg-kumo-recessed px-2.5 py-1.5 text-left text-sm leading-snug break-all text-kumo-default ring ring-kumo-hairline hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus max-sm:min-h-10 pointer-coarse:min-h-10"
                             onClick={() => handleInsert(fallbackToken, true)}
                             type="button"
                           >

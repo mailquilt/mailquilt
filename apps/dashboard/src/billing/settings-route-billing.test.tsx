@@ -171,11 +171,8 @@ describe("/billing route and legacy /settings?tab=billing redirect", () => {
     await expect(
       screen.findByRole("region", { name: "Plan" })
     ).resolves.toBeDefined();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "Billing"
-    );
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
-      "Billing account"
     );
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByText("$39/month")).toBeDefined();

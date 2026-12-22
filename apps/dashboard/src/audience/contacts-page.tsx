@@ -21,7 +21,7 @@ import {
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
 import type { DateTime } from "effect";
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
@@ -31,6 +31,7 @@ import {
   XIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -131,18 +132,6 @@ const COLUMN_CLASSES = {
   status: "whitespace-nowrap",
 };
 
-const EMAIL_BREAK_POINT = /(?<=[@.])/u;
-
-const emailBreakParts = (email: string) => {
-  const parts = email.split(EMAIL_BREAK_POINT);
-
-  if (parts.length > 1 && parts.at(-2)?.endsWith(".")) {
-    parts.splice(-2, 2, `${parts.at(-2)}${parts.at(-1)}`);
-  }
-
-  return parts;
-};
-
 const AREAS = {
   actions: "action",
   added: "side",
@@ -189,21 +178,16 @@ const selectColumn = helper.display({
 const emailColumn = helper.accessor((row) => row.contact.email, {
   cell: ({ getValue, row }) => {
     const email = getValue();
-    const parts = emailBreakParts(email);
 
     return (
       <Link
+        aria-label={email}
         className="rounded-xs font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
         params={{ contactId: row.original.contact.id }}
         title={email}
         to="/contacts/$contactId"
       >
-        {parts.map((part, index) => (
-          <Fragment key={`${index}-${part}`}>
-            {part}
-            {index < parts.length - 1 ? <wbr /> : null}
-          </Fragment>
-        ))}
+        <Breakable value={email} />
       </Link>
     );
   },
@@ -724,6 +708,16 @@ const ContactsTable = ({
     (id): id is ContactId => rowSelection[id] === true
   );
 
+  const fieldFilterChipLabel =
+    search.fieldKey === undefined
+      ? undefined
+      : formatFieldFilterChip(
+          customFields,
+          search.fieldKey,
+          search.fieldOp,
+          search.fieldValue
+        );
+
   const filters = (
     <>
       <EmailSearchInput
@@ -778,19 +772,14 @@ const ContactsTable = ({
           status={search.status}
         />
       )}
-      {search.fieldKey === undefined ? null : (
-        <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated pr-1.5 pl-3 text-base text-kumo-strong max-sm:justify-between">
-          <span>
-            {formatFieldFilterChip(
-              customFields,
-              search.fieldKey,
-              search.fieldOp,
-              search.fieldValue
-            )}
+      {fieldFilterChipLabel === undefined ? null : (
+        <span className="inline-flex min-h-9 max-w-full min-w-0 items-center gap-1.5 rounded-lg border border-kumo-line bg-kumo-elevated py-1 pr-1.5 pl-3 text-base text-kumo-strong max-sm:justify-between">
+          <span className="min-w-0 truncate" title={fieldFilterChipLabel}>
+            {fieldFilterChipLabel}
           </span>
           <button
             aria-label="Remove field filter"
-            className="mq-press inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="mq-press inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
             onClick={() => {
               const {
                 fieldKey: _fk,
@@ -817,12 +806,13 @@ const ContactsTable = ({
       )}
       {customFields.length === 0 ? null : (
         <button
-          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-(--mq-logo-slot) px-3 text-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="mq-press inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-(--mq-control-border) px-3 text-base text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
           onClick={onFilterField}
           ref={filterFieldButton}
           type="button"
         >
-          + Filter by field
+          <PlusIcon aria-hidden="true" className="size-4" />
+          Filter by field
         </button>
       )}
     </>

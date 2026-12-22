@@ -1,7 +1,6 @@
 import {
-  Badge,
   Banner,
-  Button,
+  Breadcrumbs,
   InlineCopyText,
   Input,
   LinkButton,
@@ -54,6 +53,7 @@ import {
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useContactFields } from "../audience/audience-api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { useContactPicker } from "../campaigns/campaign-contact-picker.ts";
 import {
   appendPreviewFooter,
@@ -69,7 +69,7 @@ import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
@@ -78,6 +78,7 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   buildMergeTagOptions,
   insertTokenAtCursor,
@@ -489,7 +490,11 @@ const FormatSwitcher = ({
   readonly onChange: (next: TemplateFormat) => void;
 }) => {
   if (locked) {
-    return <Badge variant="outline">{formatLabel(format)}</Badge>;
+    return (
+      <SquareChip className="h-8 px-2.5 max-sm:h-9">
+        {formatLabel(format)}
+      </SquareChip>
+    );
   }
 
   return (
@@ -552,9 +557,11 @@ const MjmlWarningsBanner = ({
               Preview and save still work, though some email clients may render
               unexpectedly.
             </p>
-            <ul className="list-disc pl-4 font-mono text-xs leading-snug">
+            <ul className="list-disc pl-4 text-xs leading-snug">
               {warnings.map((warning, index) => (
-                <li key={`${index}:${warning}`}>{warning}</li>
+                <li className="mq-inline-mono" key={`${index}:${warning}`}>
+                  {warning}
+                </li>
               ))}
             </ul>
           </div>
@@ -750,7 +757,7 @@ const CodeTemplatePane = ({
   const mobile = previewFormat === "html" && viewport === "mobile";
 
   return (
-    <div className="flex flex-1 flex-col p-4 sm:p-6">
+    <div className="flex flex-1 flex-col px-5 py-4">
       {format === "mjml" && mjmlError !== null ? (
         <div className="mb-4">
           <Banner
@@ -778,7 +785,7 @@ const CodeTemplatePane = ({
         <div className="flex min-h-0 flex-col gap-2">
           <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
             <label
-              className="text-xs font-medium text-kumo-subtle"
+              className="text-sm font-medium text-kumo-strong"
               htmlFor="template-code-source"
             >
               {sourceLabel}
@@ -837,7 +844,7 @@ const CodeTemplatePane = ({
         </div>
         <div className="flex min-h-0 flex-col gap-2">
           <div className="flex min-h-8 items-center justify-between gap-2">
-            <span className="text-xs font-medium text-kumo-subtle">
+            <span className="text-sm font-medium text-kumo-strong">
               {previewFormat === "html"
                 ? "Live preview (sandboxed)"
                 : "Live plain text (estimated)"}
@@ -868,7 +875,7 @@ const CodeTemplatePane = ({
             <div
               className={
                 mobile
-                  ? "flex flex-1 flex-col bg-kumo-recessed p-4 sm:p-6"
+                  ? "flex flex-1 flex-col bg-kumo-recessed px-5 py-4"
                   : "flex flex-1 flex-col"
               }
             >
@@ -892,7 +899,7 @@ const CodeTemplatePane = ({
                     html={previewHtml}
                   />
                 ) : (
-                  <pre className="min-h-[320px] flex-1 overflow-auto p-5 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
+                  <pre className="min-h-[320px] flex-1 overflow-auto px-5 py-4 font-sans text-sm leading-6 whitespace-pre-wrap text-inherit lg:min-h-[480px]">
                     {plainText === "" ? "No plain-text content." : plainText}
                   </pre>
                 )}
@@ -919,6 +926,7 @@ const MailquiltEditorSurface = ({
   mergeTags,
   mode,
   onChangeDocument,
+  onClearError,
   onError,
   onMountMeasure,
   organizationName,
@@ -932,6 +940,7 @@ const MailquiltEditorSurface = ({
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
   readonly organizationName: string;
@@ -985,7 +994,6 @@ const MailquiltEditorSurface = ({
         const reason = error instanceof Error ? error.message : String(error);
         const message = `The visual editor couldn’t load: ${reason}`;
         setLoadError(message);
-        onErrorRef.current(message);
       }
     };
 
@@ -1048,10 +1056,13 @@ const MailquiltEditorSurface = ({
 
   if (loadError !== null) {
     return (
-      <div className="flex min-h-[600px] flex-1 items-center justify-center p-6">
+      <div className="flex min-h-[600px] flex-1 items-center justify-center px-5 py-4">
         <LoadFailed
           description={loadError}
-          onRetry={() => setLoadError(null)}
+          onRetry={() => {
+            onClearError();
+            setLoadError(null);
+          }}
           retrying={false}
           title="The visual editor didn’t load"
         />
@@ -1060,7 +1071,15 @@ const MailquiltEditorSurface = ({
   }
 
   if (!loaded || instanceLoading) {
-    return <div className="min-h-[600px] flex-1" />;
+    return (
+      <output
+        aria-label="Loading visual editor"
+        className="flex min-h-[600px] flex-1 flex-col items-center justify-center gap-2 px-5 py-4"
+      >
+        <PatchLoader />
+        <span className="text-sm text-kumo-subtle">Loading visual editor…</span>
+      </output>
+    );
   }
 
   return (
@@ -1089,6 +1108,7 @@ const VisualTemplatePane = ({
   mergeTags,
   mode,
   onChangeDocument,
+  onClearError,
   onError,
   onMountMeasure,
   organizationName,
@@ -1102,6 +1122,7 @@ const VisualTemplatePane = ({
   readonly mergeTags: readonly MergeTagOption[];
   readonly mode: "light" | "dark";
   readonly onChangeDocument: (doc: BlocksDocument) => void;
+  readonly onClearError: () => void;
   readonly onError: (reason: string) => void;
   readonly onMountMeasure: (() => void) | undefined;
   readonly organizationName: string;
@@ -1123,6 +1144,7 @@ const VisualTemplatePane = ({
         mergeTags={mergeTags}
         mode={mode}
         onChangeDocument={onChangeDocument}
+        onClearError={onClearError}
         onError={onError}
         onMountMeasure={onMountMeasure}
         organizationName={organizationName}
@@ -1231,32 +1253,45 @@ const StudioTopBar = ({
   readonly subject: string;
 }) => {
   const subjectInputRef = useRef<HTMLInputElement | null>(null);
+  const isMobile = useMediaQuery("(max-width: 639px)", false);
+
+  const copyIdButton =
+    savedId === null ? null : (
+      <InlineCopyText
+        className="h-8 shrink-0 rounded-md bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong ring-1 ring-kumo-line hover:bg-kumo-tint max-sm:h-9 [&_svg]:opacity-100"
+        labels={{
+          copied: "Copied",
+          copyAction: `Copy template ID ${savedId}`,
+        }}
+        size="xs"
+        title={savedId}
+        value={savedId}
+        variant="secondary"
+      >
+        Copy ID
+      </InlineCopyText>
+    );
 
   return (
     <div className="border-b border-kumo-line bg-kumo-base">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 lg:flex-nowrap">
         <h1 className="sr-only">
           {savedId === null
             ? "New template"
             : `Edit template${name.trim() === "" ? "" : `: ${name.trim()}`}`}
         </h1>
-        <LinkButton
-          className="h-8 shrink-0 max-sm:h-9"
-          href="/templates"
+        <Breadcrumbs
+          className="mq-crumbs order-1 min-w-0 max-sm:flex-1 sm:shrink-0"
           size="sm"
-          variant="ghost"
         >
-          ← Templates
-        </LinkButton>
-        <span
-          aria-hidden="true"
-          className="hidden h-5 w-px shrink-0 bg-kumo-hairline sm:block"
-        />
-        <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:max-w-sm sm:flex-1 sm:flex-row sm:items-center sm:gap-2">
-          <label
-            className="text-xs font-medium text-kumo-subtle sm:shrink-0"
-            htmlFor="template-name"
-          >
+          <Breadcrumbs.Link href="/templates">Templates</Breadcrumbs.Link>
+          <Breadcrumbs.Separator />
+          <Breadcrumbs.Current>
+            {savedId === null ? "New template" : name.trim() || "Template"}
+          </Breadcrumbs.Current>
+        </Breadcrumbs>
+        <div className="order-3 flex w-full min-w-0 items-center sm:order-2 sm:w-auto sm:max-w-sm sm:flex-1">
+          <label className="sr-only" htmlFor="template-name">
             Name
           </label>
           <Input
@@ -1269,41 +1304,26 @@ const StudioTopBar = ({
             value={name}
           />
         </div>
-        <Button
-          aria-busy={saving}
-          aria-disabled={saving}
-          className="ml-auto h-8 shrink-0 max-sm:h-9"
-          onClick={onSave}
-          size="sm"
-          variant="primary"
-        >
-          {saving ? "Saving…" : "Save template"}
-        </Button>
-        {savedId === null ? null : (
-          <div className="flex w-full items-center gap-1.5 sm:w-auto">
-            <code className="mq-inline-mono truncate text-xs text-kumo-subtle">
-              {savedId}
-            </code>
-            <InlineCopyText
-              className="rounded bg-kumo-tint px-1.5 py-0.5 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
-              labels={{
-                copied: "Copied",
-                copyAction: `Copy template ID ${savedId}`,
-              }}
-              size="xs"
-              value={savedId}
-              variant="secondary"
-            >
-              Copy
-            </InlineCopyText>
-          </div>
-        )}
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-2 sm:order-3">
+          {isMobile ? null : copyIdButton}
+          <BusyButton
+            busy={saving}
+            busyLabel="Saving…"
+            className="h-8 shrink-0 max-sm:h-9"
+            onClick={onSave}
+            size="sm"
+            type="button"
+            variant="primary"
+          >
+            Save template
+          </BusyButton>
+        </div>
       </div>
       <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
         <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:gap-3">
-          <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <label
-              className="text-xs font-medium text-kumo-subtle sm:shrink-0"
+              className="sr-only sm:not-sr-only sm:shrink-0 sm:text-sm sm:font-medium sm:text-kumo-strong"
               htmlFor="template-subject"
             >
               Subject
@@ -1325,42 +1345,48 @@ const StudioTopBar = ({
                 tags={mergeTags}
                 targetLabel="subject"
                 targetRef={subjectInputRef}
+                triggerClassName="max-sm:h-11 pointer-coarse:h-11"
               />
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 xl:ml-auto xl:shrink-0">
-            <a
-              className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
-              href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              Read the guide
-              <ArrowSquareOutIcon
-                aria-hidden="true"
-                className="size-3.5 shrink-0"
-              />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            <TemplateBudgetIndicator
-              bytes={contentBytes}
-              format={format}
-              mjmlHasError={mjmlHasError}
-            />
-            <FormatSwitcher
-              format={format}
-              locked={savedId !== null}
-              onChange={onChangeFormat}
-            />
-            {savedId === null ? null : (
-              <LinkButton
-                className="h-8 shrink-0 max-sm:h-9"
-                href={`/campaigns/new?templateId=${savedId}`}
-                size="sm"
-                variant="secondary"
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start sm:gap-2.5 xl:ml-auto xl:shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <a
+                className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
+                href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
+                rel="noopener noreferrer"
+                target="_blank"
               >
-                Use in campaign
-              </LinkButton>
+                Read the guide
+                <ArrowSquareOutIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0"
+                />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <TemplateBudgetIndicator
+                bytes={contentBytes}
+                format={format}
+                mjmlHasError={mjmlHasError}
+              />
+              <FormatSwitcher
+                format={format}
+                locked={savedId !== null}
+                onChange={onChangeFormat}
+              />
+            </div>
+            {savedId === null ? null : (
+              <div className="flex shrink-0 items-center gap-2">
+                {isMobile ? copyIdButton : null}
+                <LinkButton
+                  className="h-8 shrink-0 max-sm:h-9"
+                  href={`/campaigns/new?templateId=${savedId}`}
+                  size="sm"
+                  variant="secondary"
+                >
+                  Use in campaign
+                </LinkButton>
+              </div>
             )}
           </div>
         </div>
@@ -1849,6 +1875,7 @@ const TemplateStudio = ({
             budget.scheduleMeasure();
             clearErrors();
           }}
+          onClearError={clearErrors}
           onError={(reason) => setLocalError(reason)}
           onMountMeasure={initial === null ? budget.measureNow : undefined}
           organizationName={organization.name}

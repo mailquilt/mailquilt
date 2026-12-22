@@ -1,6 +1,6 @@
 import { Button, Collapsible, LinkButton } from "@cloudflare/kumo";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { QuiltSlot } from "../brand/quilt-block.tsx";
 import { CopyIcon } from "../icons/icons.tsx";
@@ -25,19 +25,50 @@ const COPY_LABELS = {
 
 const CopyMessage = ({ message }: { message: string }) => {
   const [result, setResult] = useState<keyof typeof COPY_LABELS>("idle");
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
 
   return (
     <Button
       icon={CopyIcon}
       onClick={async () => {
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+
         try {
           await navigator.clipboard.writeText(message);
+
+          if (!mountedRef.current) {
+            return;
+          }
+
           setResult("copied");
         } catch {
+          if (!mountedRef.current) {
+            return;
+          }
+
           setResult("failed");
         }
 
-        setTimeout(() => setResult("idle"), COPIED_FOR_MS);
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          setResult("idle");
+        }, COPIED_FOR_MS);
       }}
       size="sm"
       variant="secondary"
@@ -62,7 +93,7 @@ const ErrorDetails = ({
     >
       <Collapsible.DefaultTrigger>Error details</Collapsible.DefaultTrigger>
       <Collapsible.DefaultPanel className="w-full max-w-[28rem] text-left">
-        <p className="rounded-lg bg-kumo-elevated px-3 py-2 font-mono text-xs break-words text-kumo-default ring ring-kumo-hairline">
+        <p className="rounded-lg bg-kumo-elevated px-3 py-2 font-mono text-xs wrap-anywhere text-kumo-default ring ring-kumo-hairline">
           {message}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-kumo-subtle">
@@ -76,6 +107,7 @@ const ErrorDetails = ({
               target="_blank"
             >
               report it on GitHub
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>
             .
           </span>

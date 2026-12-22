@@ -36,13 +36,13 @@ export interface PlanDefinition {
 
 const PRO_PLAN: PlanDefinition = {
   annualDescription:
-    "1 organization · Unlimited contacts & members · Up to 1,000,000 emails/month",
+    "1 organization, unlimited contacts & members, up to 1,000,000 emails/month",
   annualPrice: 390,
   id: "pro",
   includedOrganizations: 1,
   includedSends: 1_000_000,
   monthlyDescription:
-    "1 organization · Unlimited contacts & members · Up to 1,000,000 emails/month",
+    "1 organization, unlimited contacts & members, up to 1,000,000 emails/month",
   monthlyPrice: 39,
   name: "Pro",
   perOrganizationSends: null,
@@ -50,13 +50,13 @@ const PRO_PLAN: PlanDefinition = {
 
 const SCALE_PLAN: PlanDefinition = {
   annualDescription:
-    "1 organization · Priority throughput · Up to 10,000,000 emails/month (+$1,500/year per 10M block)",
+    "1 organization, priority throughput, up to 10,000,000 emails/month (+$1,500/year per 10M block)",
   annualPrice: 1490,
   id: "scale",
   includedOrganizations: 1,
   includedSends: 10_000_000,
   monthlyDescription:
-    "1 organization · Priority throughput · Up to 10,000,000 emails/month (+$150/month per 10M block)",
+    "1 organization, priority throughput, up to 10,000,000 emails/month (+$150/month per 10M block)",
   monthlyPrice: 149,
   name: "Scale",
   perOrganizationSends: null,
@@ -64,13 +64,13 @@ const SCALE_PLAN: PlanDefinition = {
 
 const AGENCY_PLAN: PlanDefinition = {
   annualDescription:
-    "Includes 5 isolated organizations (+$150/year each extra) · 1M/org and 10M/month combined pool",
+    "Includes 5 isolated organizations (+$150/year each extra), 1M/org and 10M/month combined pool",
   annualPrice: 990,
   id: "agency",
   includedOrganizations: 5,
   includedSends: 10_000_000,
   monthlyDescription:
-    "Includes 5 isolated organizations (+$15/month each extra) · 1M/org and 10M/month combined pool",
+    "Includes 5 isolated organizations (+$15/month each extra), 1M/org and 10M/month combined pool",
   monthlyPrice: 99,
   name: "Agency",
   perOrganizationSends: 1_000_000,
@@ -109,14 +109,14 @@ export const planDescription = (plan: Plan, interval: BillingInterval) => {
 
 const formatPastDueHeadline = (graceDaysLeft: number | null) => {
   if (graceDaysLeft === null) {
-    return "Payment failed — update your payment method";
+    return "Payment failed, update your payment method";
   }
 
   if (graceDaysLeft === 0) {
-    return "Payment failed — grace period ends today";
+    return "Payment failed, grace period ends today";
   }
 
-  return `Payment failed — ${graceDaysLeft === 1 ? "1 day" : `${formatCount(graceDaysLeft)} days`} left in your grace period`;
+  return `Payment failed, ${graceDaysLeft === 1 ? "1 day" : `${formatCount(graceDaysLeft)} days`} left in your grace period`;
 };
 
 /** Shared plain-English title and description for `past_due` payment-failure banners. */
@@ -160,7 +160,7 @@ export const formatReadOnlyBannerCopy = (input: {
   const title =
     deleteShortDate === null
       ? subject
-      : `${subject} — permanent deletion on ${deleteShortDate}`;
+      : `${subject}, permanent deletion on ${deleteShortDate}`;
 
   const scopePrefix = isSharedAccount
     ? `All ${orgCountLabel} organizations sharing this billing account (including ${organizationName}) are affected. `

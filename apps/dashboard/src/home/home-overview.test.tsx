@@ -695,14 +695,29 @@ describe(HomeOverview, () => {
     await expect(screen.findByText("12")).resolves.toBeDefined();
   });
 
-  it("aligns default provider badges with /providers labels", async () => {
+  it("aligns default provider chips with /providers labels and uses the open hairline ledger strip", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
     renderWithOrganizations(<HomeOverview organization={organization} />);
 
-    await expect(screen.findByText("Campaigns default")).resolves.toBeDefined();
-    expect(screen.getByText("Transactional default")).toBeDefined();
-    expect(screen.queryByText("Default")).toBeNull();
+    const campaignsChip = await screen.findByText("Campaigns default");
+    const transactionalChip = screen.getByText("Transactional default");
+
+    expect({
+      audienceDetail: screen.getByText("2 lists, 3 suppressed").textContent,
+      campaignsChip: campaignsChip.className.includes("mq-chip"),
+      defaultLabel: screen.queryByText("Default"),
+      ledgerCells: document.querySelectorAll(".mq-ledger-cell").length,
+      ledgerOpen: document.querySelector(".mq-ledger-open") !== null,
+      transactionalChip: transactionalChip.className.includes("mq-chip"),
+    }).toStrictEqual({
+      audienceDetail: "2 lists, 3 suppressed",
+      campaignsChip: true,
+      defaultLabel: null,
+      ledgerCells: 4,
+      ledgerOpen: true,
+      transactionalChip: true,
+    });
   });
 
   it("shows alert banners when a mature organization lacks a provider, sending domain, or postal address", async () => {
