@@ -351,7 +351,7 @@ export const authErrorMessage = (error: AuthError) => {
   }
 
   if (error.code === RECENT_SIGN_IN_REQUIRED) {
-    return `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
+    return `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Confirm your sign-in to continue.`;
   }
 
   if (error.code === "INVALID_TWO_FACTOR_COOKIE") {

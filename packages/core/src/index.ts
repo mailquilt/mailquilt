@@ -1,3 +1,10 @@
+export {
+  AccountSessions,
+  confirmAccountStepUp,
+  getAccountStepUpStatus,
+  STEP_UP_USER_LIMIT,
+} from "./account-step-up.ts";
+
 export { AdvanceAutomationRun } from "./advance-automation-run.ts";
 
 export {
@@ -539,7 +546,7 @@ export { currentOrganizationId } from "./current-organization.ts";
 
 export type { CurrentUser } from "./current-user.ts";
 
-export { currentUserId } from "./current-user.ts";
+export { currentUserId, optionalCurrentUserId } from "./current-user.ts";
 
 export { asSignedIn, Sessions } from "./sessions.ts";
 
@@ -766,6 +773,7 @@ export type {
   AppliedBillingWebhookResult,
   BillingUsageAlert,
   DueReadOnlyReminder,
+  HighVolumeVerificationTransition,
   PurgedBillingOrganization,
 } from "./billing.ts";
 

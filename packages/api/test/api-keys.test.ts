@@ -162,6 +162,7 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["campaigns:write"],
   },
+  "GET /api/account/step-up": { access: "session-only" },
   "GET /api/instance": { access: "public" },
   "GET /api/instance/billing-accounts": { access: "session-only" },
   "GET /api/instance/organizations": { access: "session-only" },
@@ -354,6 +355,7 @@ const API_ENDPOINT_AUTH = {
     scopes: ["transactional:read"],
   },
   "GET /health": { access: "public" },
+  "POST /api/account/step-up": { access: "session-only" },
   "POST /api/instance/organizations/:organizationId/suspend": {
     access: "session-only",
   },

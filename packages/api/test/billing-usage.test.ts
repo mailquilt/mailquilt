@@ -609,7 +609,7 @@ layer(
           );
 
           assert.strictEqual(alert80Emails.length, 1);
-          assert.include(alert80Emails[0]?.text ?? "", "/settings?tab=billing");
+          assert.include(alert80Emails[0]?.text ?? "", "/billing");
         }).pipe(Effect.provide(TestClock.layer()))
     );
 
@@ -706,10 +706,7 @@ layer(
           );
 
           assert.strictEqual(alert100Emails.length, 1);
-          assert.include(
-            alert100Emails[0]?.text ?? "",
-            "/settings?tab=billing"
-          );
+          assert.include(alert100Emails[0]?.text ?? "", "/billing");
 
           const blockedCampaign = yield* owner.campaigns.create({
             params,

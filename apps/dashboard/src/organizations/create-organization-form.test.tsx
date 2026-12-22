@@ -1,6 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../test-setup.ts";
 import { CreateOrganizationForm } from "./create-organization-form.tsx";
@@ -15,8 +15,12 @@ const FormOnHome = () => {
 
 const FormInDialog = ({
   billingAction,
+  onSwitchToOwnBillingOrg,
+  ownBillingOrgName,
 }: {
   readonly billingAction: "open" | "switch-org" | "none";
+  readonly onSwitchToOwnBillingOrg?: () => void;
+  readonly ownBillingOrgName?: string;
 }) => {
   const create = useCreateOrganization();
 
@@ -27,6 +31,8 @@ const FormInDialog = ({
         create={create}
         id="dialog-org-form"
         layout="dialog"
+        onSwitchToOwnBillingOrg={onSwitchToOwnBillingOrg}
+        ownBillingOrgName={ownBillingOrgName}
       />
       <button form="dialog-org-form" type="submit">
         Create organization
@@ -213,12 +219,12 @@ describe("create organization form", () => {
 
     await expect(
       screen.findByText(
-        "Your Pro plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations."
+        "Your Pro plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations."
       )
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("shows a read-only billing error and link in dialog layout when billingAction is open", async () => {
@@ -234,11 +240,69 @@ describe("create organization form", () => {
 
     await expect(
       screen.findByText(
-        "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+        "Your billing account is read-only, so you can’t create a new organization right now. Go to Billing to pick or reactivate a plan."
       )
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
+  });
+
+  it("shows a direct switch-and-open-billing button when own billing org callback is provided", async () => {
+    const onSwitch = vi.fn<() => void>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(
+      <FormInDialog
+        billingAction="switch-org"
+        onSwitchToOwnBillingOrg={onSwitch}
+        ownBillingOrgName="Northstar Studio"
+      />
+    );
+    await submitName("Second Org");
+
+    await expect(
+      screen.findByText(
+        "Your Pro plan limit of 1 organization has been reached. Switch to Northstar Studio and open Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Switch to Northstar Studio & open billing",
+      })
+    );
+    expect(onSwitch).toHaveBeenCalledOnce();
+  });
+
+  it("shows fallback switch-org copy without a button when no own billing org callback is provided", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<FormInDialog billingAction="switch-org" />);
+    await submitName("Second Org");
+
+    await expect(
+      screen.findByText(
+        "Your Pro plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: /open billing/iu })).toBeNull();
   });
 });

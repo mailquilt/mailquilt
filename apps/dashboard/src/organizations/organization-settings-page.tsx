@@ -19,7 +19,6 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
-import { OrganizationBillingTab } from "../billing/organization-billing-tab.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CheckIcon, WarningCircleIcon } from "../icons/icons.tsx";
@@ -51,7 +50,6 @@ import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 export type OrganizationSettingsTab =
   | "address-checks"
   | "api-keys"
-  | "billing"
   | "general"
   | "incoming-webhooks"
   | "members"
@@ -69,12 +67,6 @@ const BASE_SETTINGS_TABS: readonly {
   { id: "address-checks", label: "Address checks" },
   { id: "security", label: "Security log", minRole: "owner" },
 ];
-
-const HOSTED_SETTINGS_TABS: readonly {
-  readonly id: OrganizationSettingsTab;
-  readonly label: string;
-  readonly minRole?: "admin" | "owner";
-}[] = [...BASE_SETTINGS_TABS, { id: "billing", label: "Billing" }];
 
 const isOrganizationSettingsTab = (
   value: string,
@@ -517,31 +509,10 @@ const buildSecurityFilter = (
   return { ...cursor, kind } satisfies SecurityEventsFilter;
 };
 
-const settingsHeaderCopy = (
-  currentTab: OrganizationSettingsTab,
-  organizationName: string
-) => {
-  if (currentTab === "billing") {
-    return {
-      description:
-        "Plan, usage, and invoices for the billing account linked to this organization.",
-      titleDetail: "Billing account",
-    };
-  }
-
-  return {
-    description: `These apply to everyone in ${sentenceEnd(organizationName)}`,
-    titleDetail: organizationName,
-  };
-};
-
-const visibleSettingsTabs = (role: Organization["role"], hosted: boolean) => {
-  const allTabs = hosted ? HOSTED_SETTINGS_TABS : BASE_SETTINGS_TABS;
-
-  return allTabs.filter(
+const visibleSettingsTabs = (role: Organization["role"]) =>
+  BASE_SETTINGS_TABS.filter(
     (tab) => tab.minRole === undefined || hasOrgRole(role, tab.minRole)
   );
-};
 
 const DeleteOrganizationDialog = ({
   finalFocus,
@@ -715,22 +686,18 @@ const ReturnToCampaignBanner = ({
 );
 
 const SettingsTabPanel = ({
-  checkoutConfirming,
   currentFilter,
   currentTab,
   hosted,
-  onCheckoutConfirmed,
   onDeleted,
   onSecurityKindChange,
   onSecurityPage,
   organization,
   trackingCnameTarget,
 }: {
-  readonly checkoutConfirming?: boolean;
   readonly currentFilter: SecurityEventsFilter;
   readonly currentTab: OrganizationSettingsTab;
   readonly hosted: boolean;
-  readonly onCheckoutConfirmed?: () => void;
   readonly onDeleted?: () => void;
   readonly onSecurityKindChange: (kind: SecurityEventsFilter["kind"]) => void;
   readonly onSecurityPage: (cursor: PageCursor<SecurityEventId>) => void;
@@ -774,24 +741,14 @@ const SettingsTabPanel = ({
     return <AddressChecksTab organization={organization} />;
   }
 
-  if (currentTab === "security") {
-    return (
-      <SecurityLogTab
-        filter={currentFilter}
-        onKindChange={onSecurityKindChange}
-        onPage={onSecurityPage}
-        organization={organization}
-      />
-    );
-  }
-
-  return hosted ? (
-    <OrganizationBillingTab
-      checkoutConfirming={checkoutConfirming}
-      onCheckoutConfirmed={onCheckoutConfirmed}
+  return (
+    <SecurityLogTab
+      filter={currentFilter}
+      onKindChange={onSecurityKindChange}
+      onPage={onSecurityPage}
       organization={organization}
     />
-  ) : null;
+  );
 };
 
 /**
@@ -801,9 +758,7 @@ const SettingsTabPanel = ({
  */
 export const OrganizationSettingsPage = ({
   activeTab,
-  checkoutConfirming = false,
   hosted = false,
-  onCheckoutConfirmed,
   onDeleted,
   onSecurityFilterChange,
   onSecurityPage,
@@ -815,9 +770,7 @@ export const OrganizationSettingsPage = ({
 }: {
   readonly organization: Organization;
   readonly activeTab?: OrganizationSettingsTab;
-  readonly checkoutConfirming?: boolean;
   readonly hosted?: boolean;
-  readonly onCheckoutConfirmed?: () => void;
   readonly onTabChange?: (tab: OrganizationSettingsTab) => void;
   readonly returnToCampaign?: CampaignId;
   readonly securityFilter?: SecurityEventsFilter;
@@ -831,12 +784,8 @@ export const OrganizationSettingsPage = ({
   const tabsId = useId();
   const tabsContainerRef = useRef<HTMLDivElement>(null);
 
-  const availableTabs = visibleSettingsTabs(organization.role, hosted);
-
-  const requestedTab = activeTab ?? localTab;
-
-  const currentTab: OrganizationSettingsTab =
-    !hosted && requestedTab === "billing" ? "general" : requestedTab;
+  const availableTabs = visibleSettingsTabs(organization.role);
+  const currentTab = activeTab ?? localTab;
 
   const currentTabInList = availableTabs.some((tab) => tab.id === currentTab);
 
@@ -917,9 +866,6 @@ export const OrganizationSettingsPage = ({
     }
   };
 
-  const { description: headerDescription, titleDetail: headerTitleDetail } =
-    settingsHeaderCopy(currentTab, organization.name);
-
   const showReturnBanner =
     currentTab === "general" && returnToCampaign !== undefined;
 
@@ -933,9 +879,9 @@ export const OrganizationSettingsPage = ({
           />
         ) : null}
         <PageHeader
-          description={headerDescription}
+          description={`These apply to everyone in ${sentenceEnd(organization.name)}`}
           title="Settings"
-          titleDetail={headerTitleDetail}
+          titleDetail={organization.name}
         />
         <div className="mt-6" ref={tabsContainerRef}>
           <Tabs
@@ -977,11 +923,9 @@ export const OrganizationSettingsPage = ({
           role="tabpanel"
         >
           <SettingsTabPanel
-            checkoutConfirming={checkoutConfirming}
             currentFilter={currentFilter}
             currentTab={currentTab}
             hosted={hosted}
-            onCheckoutConfirmed={onCheckoutConfirmed}
             onDeleted={onDeleted}
             onSecurityKindChange={handleSecurityKindChange}
             onSecurityPage={handleSecurityPage}

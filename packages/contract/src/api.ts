@@ -1,5 +1,6 @@
 import { HttpApi, OpenApi } from "effect/http-api";
 
+import { AccountApi } from "./account.ts";
 import { ApiKeysApi } from "./api-keys.ts";
 import { AutomationsApi } from "./automations.ts";
 import { BillingApi } from "./billing.ts";
@@ -32,6 +33,7 @@ import { TransactionalApi } from "./transactional.ts";
  * health checks can reach `/health`.
  */
 export class MailquiltApi extends HttpApi.make("mailquilt")
+  .add(AccountApi)
   .add(OrganizationsApi)
   .add(BillingApi)
   .add(ApiKeysApi)

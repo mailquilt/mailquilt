@@ -79,6 +79,21 @@ export const billingUsageAlertEmailSubject = (
   return "Heads up: you've reached 80% of your Mailquilt send volume";
 };
 
+/** The subject of a >10M/month high-volume verification decision email sent to Billing Account owners. */
+export const billingHighVolumeVerificationEmailSubject = (
+  outcome: "approved" | "declined" | "revoked"
+) => {
+  if (outcome === "approved") {
+    return "Your >10M/month sending limit is approved";
+  }
+
+  if (outcome === "revoked") {
+    return "Your >10M/month verification status has changed";
+  }
+
+  return "Update on your >10M/month verification request";
+};
+
 /** Public path where the official dark-background Mailquilt logo PNG is served for app emails. */
 export const EMAIL_LOGO_PATH = "/mailquilt-logo-dark.png";
 
@@ -1002,6 +1017,97 @@ export const billingUsageAlertEmailContent = (input: {
       heading,
       note: "Mailquilt never silently auto-charges overages. Plan upgrades and +10M capacity blocks only apply when confirmed by an owner in Billing settings.",
       preheader: `${sentLabel} of ${allowanceLabel} emails sent in this billing period.`,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const highVolumeVerificationCopy = (
+  outcome: "approved" | "declined" | "revoked"
+) => {
+  if (outcome === "approved") {
+    return {
+      body: "Your Mailquilt billing account is now verified for high-volume sending. You can add +10M/month capacity blocks from Billing whenever you're ready.",
+      heading: "High-volume sending approved",
+      note: "Changes only take effect when an owner confirms them in Billing.",
+      preheader:
+        "Your billing account is verified for >10M/month sending capacity blocks.",
+      status: "Approved",
+    };
+  }
+
+  if (outcome === "revoked") {
+    return {
+      body: "An instance administrator removed >10M/month verification from your billing account. Existing sending continues within your active plan, and adding new +10M volume blocks requires re-verification.",
+      heading: "High-volume verification removed",
+      note: "You can request re-verification from Billing or contact support with questions.",
+      preheader:
+        "Adding new +10M/month volume blocks now requires re-verification.",
+      status: "Removed",
+    };
+  }
+
+  return {
+    body: "Your request for >10M/month high-volume sending wasn't approved at this time. Your current plan and sending allowances remain active, and you can contact support or re-request from Billing if needed.",
+    heading: "High-volume verification update",
+    note: "Your current plan and sending allowances have not changed.",
+    preheader:
+      "Your >10M/month request wasn't approved at this time; your active plan continues.",
+    status: "Not approved",
+  };
+};
+
+/**
+ * Renders the HTML and plain-text parts of the >10M/month high-volume
+ * verification approval, decline, or revocation email sent to a hosted
+ * Billing Account's owner.
+ */
+export const billingHighVolumeVerificationEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly billingUrl?: string | null | undefined;
+  readonly outcome: "approved" | "declined" | "revoked";
+}) => {
+  const subject = billingHighVolumeVerificationEmailSubject(input.outcome);
+  const copy = highVolumeVerificationCopy(input.outcome);
+  const trimmedUrl = input.billingUrl?.trim() ?? "";
+  const safeBillingHref = trimmedUrl === "" ? null : safeActionHref(trimmedUrl);
+
+  const rows: DetailRow[] = [
+    { emphasis: true, label: "Status", value: copy.status },
+    { label: "Limit", value: ">10M emails/month capacity blocks" },
+  ];
+
+  const textLines = [copy.heading, "", copy.body, "", `Status: ${copy.status}`];
+
+  if (safeBillingHref !== null) {
+    textLines.push("", "Open billing:", "", safeBillingHref);
+  }
+
+  textLines.push("", copy.note);
+
+  const actionHtml =
+    safeBillingHref === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Open billing",
+          kind: "action",
+          url: safeBillingHref,
+        });
+
+  const bodyHtml = `${escapeHtml(copy.body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      heading: copy.heading,
+      note: copy.note,
+      preheader: copy.preheader,
       section: {
         kind: "none",
       },

@@ -2,6 +2,7 @@ import {
   currentOrganizationId,
   currentRole,
   currentUserId,
+  optionalCurrentUserId,
   Organizations,
 } from "@repo/core";
 import {
@@ -34,6 +35,7 @@ import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import {
   automations,
+  billingAccounts,
   campaigns,
   members,
   organizations,
@@ -64,6 +66,7 @@ const toNullableUtc = (date: Date | null) =>
 const decodeOrganizationRow = (row: {
   readonly id: string;
   readonly name: string;
+  readonly ownBillingAccount?: boolean | undefined;
   readonly postalAddress: string | null;
   readonly role: string;
   readonly suspendedAt: Date | null;
@@ -78,7 +81,7 @@ const decodeOrganizationRow = (row: {
         ? null
         : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
 
-    return yield* decodeOrganization({
+    const payload = {
       id: row.id,
       name: row.name,
       postalAddress: row.postalAddress,
@@ -88,10 +91,20 @@ const decodeOrganizationRow = (row: {
       trackingDomain: row.trackingDomain,
       trackingDomainLastCheck,
       trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
-    });
+    };
+
+    if (row.ownBillingAccount !== undefined) {
+      return yield* decodeOrganization({
+        ...payload,
+        ownBillingAccount: row.ownBillingAccount,
+      });
+    }
+
+    return yield* decodeOrganization(payload);
   });
 
 const ORGANIZATION_COLUMNS = {
+  billingAccountId: organizations.billingAccountId,
   id: organizations.id,
   name: organizations.name,
   postalAddress: organizations.postalAddress,
@@ -114,6 +127,36 @@ export const OrganizationsLive = Layer.effect(
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
+    const isOwnBillingAccount = (
+      billingAccountId: string | null,
+      userId: string
+    ) => {
+      if (billingAccountId === null) {
+        return Effect.succeed(false);
+      }
+
+      return db
+        .select({ ownerUserId: billingAccounts.ownerUserId })
+        .from(billingAccounts)
+        .where(eq(billingAccounts.id, billingAccountId))
+        .limit(1)
+        .pipe(
+          Effect.map(([account]) => account?.ownerUserId === userId),
+          Effect.orDie
+        );
+    };
+
+    const optionalOwnBillingAccount = (billingAccountId: string | null) =>
+      Effect.gen(function* readOptionalOwnership() {
+        const userId = yield* optionalCurrentUserId;
+
+        if (Option.isNone(userId)) {
+          return;
+        }
+
+        return yield* isOwnBillingAccount(billingAccountId, userId.value);
+      });
+
     return {
       create: (owner, name) =>
         db
@@ -133,6 +176,7 @@ export const OrganizationsLive = Layer.effect(
               return yield* decodeOrganization({
                 id,
                 name,
+                ownBillingAccount: false,
                 postalAddress: null,
                 role: "owner",
                 suspendedAt: null,
@@ -159,15 +203,22 @@ export const OrganizationsLive = Layer.effect(
           return yield* new OrganizationNotFound();
         }
 
-        return yield* decodeOrganizationRow({ ...row, role }).pipe(
-          Effect.orDie
+        const ownBillingAccount = yield* optionalOwnBillingAccount(
+          row.billingAccountId
         );
+
+        return yield* decodeOrganizationRow({
+          ...row,
+          ownBillingAccount,
+          role,
+        }).pipe(Effect.orDie);
       }),
 
       listFor: (user) =>
         db
           .select({
             ...ORGANIZATION_COLUMNS,
+            billingAccountOwnerUserId: billingAccounts.ownerUserId,
             role: members.role,
           })
           .from(members)
@@ -175,10 +226,21 @@ export const OrganizationsLive = Layer.effect(
             organizations,
             eq(organizations.id, members.organizationId)
           )
+          .leftJoin(
+            billingAccounts,
+            eq(billingAccounts.id, organizations.billingAccountId)
+          )
           .where(eq(members.userId, user))
           .orderBy(asc(members.createdAt), asc(members.id))
           .pipe(
-            Effect.flatMap(Effect.forEach((row) => decodeOrganizationRow(row))),
+            Effect.flatMap(
+              Effect.forEach((row) =>
+                decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount: row.billingAccountOwnerUserId === user,
+                })
+              )
+            ),
             Effect.orDie
           ),
 
@@ -210,9 +272,16 @@ export const OrganizationsLive = Layer.effect(
                   return yield* new OrganizationNotFound();
                 }
 
-                return yield* decodeOrganizationRow({ ...row, role }).pipe(
-                  Effect.orDie
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
                 );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -234,9 +303,15 @@ export const OrganizationsLive = Layer.effect(
             return yield* new OrganizationNotFound();
           }
 
-          return yield* decodeOrganizationRow({ ...row, role }).pipe(
-            Effect.orDie
+          const ownBillingAccount = yield* optionalOwnBillingAccount(
+            row.billingAccountId
           );
+
+          return yield* decodeOrganizationRow({
+            ...row,
+            ownBillingAccount,
+            role,
+          }).pipe(Effect.orDie);
         }),
 
       updateTrackingDomain: (trackingDomain) =>
@@ -299,9 +374,16 @@ export const OrganizationsLive = Layer.effect(
                   return yield* new OrganizationNotFound();
                 }
 
-                return yield* decodeOrganizationRow({ ...row, role }).pipe(
-                  Effect.orDie
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
                 );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
@@ -352,8 +434,14 @@ export const OrganizationsLive = Layer.effect(
                   .pipe(Effect.orDie);
 
                 if (updated !== undefined) {
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    updated.billingAccountId,
+                    actorId
+                  );
+
                   return yield* decodeOrganizationRow({
                     ...updated,
+                    ownBillingAccount,
                     role,
                   }).pipe(Effect.orDie);
                 }
@@ -368,9 +456,16 @@ export const OrganizationsLive = Layer.effect(
                   return yield* new OrganizationNotFound();
                 }
 
-                return yield* decodeOrganizationRow({ ...current, role }).pipe(
-                  Effect.orDie
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  current.billingAccountId,
+                  actorId
                 );
+
+                return yield* decodeOrganizationRow({
+                  ...current,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));

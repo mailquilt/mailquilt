@@ -1834,7 +1834,7 @@ const useCheckoutConfirmation = ({
 };
 
 /**
- * Organization Settings → Billing tab (Direction 1 pure `SettingsSection` flow).
+ * Billing page body (Direction 1 pure `SettingsSection` flow).
  * Hosted-only (ADR 0028); renders trial, comped beta, active, past-due, and
  * read-only states cleanly for owners and read-only for members/admins.
  */

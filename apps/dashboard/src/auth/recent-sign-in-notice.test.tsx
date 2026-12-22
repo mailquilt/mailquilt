@@ -1,3 +1,4 @@
+import { Toasty } from "@cloudflare/kumo";
 import { Organization } from "@repo/domain";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -9,7 +10,7 @@ import {
   RouterProvider,
   useLocation,
 } from "@tanstack/react-router";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -83,7 +84,10 @@ const renderNotice = (initialEntry: string) => {
       }),
       createRoute({
         component: () => (
-          <RecentSignInErrorBanner message="Creating an API key requires a sign-in within the last 10 minutes." />
+          <RecentSignInErrorBanner
+            action="Creating an API key"
+            message="Creating an API key requires a sign-in within the last 10 minutes."
+          />
         ),
         getParentRoute: () => root,
         path: "/settings",
@@ -98,7 +102,9 @@ const renderNotice = (initialEntry: string) => {
 
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <RouterProvider router={router} />
+      <Toasty>
+        <RouterProvider router={router} />
+      </Toasty>
     </QueryClientProvider>
   );
 
@@ -106,7 +112,47 @@ const renderNotice = (initialEntry: string) => {
 };
 
 describe("recent sign-in error banner", () => {
-  it("clears remembered org and return path, refreshes session, signs out, and lands on /sign-in?next without bouncing back", async () => {
+  it("confirms sign-in in place from the error banner and switches to a confirmation notice", async () => {
+    let submittedPassword: string | undefined;
+
+    server.use(
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+      ),
+      http.post("*/api/account/step-up", async ({ request }) => {
+        const body = Schema.decodeUnknownSync(
+          Schema.Struct({ password: Schema.String })
+        )(await request.json());
+
+        submittedPassword = body.password;
+
+        return HttpResponse.json({
+          signedInAt: "2026-12-22T08:20:00.000Z",
+        });
+      }),
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json(ACTIVE_SESSION)
+      )
+    );
+
+    renderNotice("/settings?tab=api-keys");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm sign-in" })
+    );
+
+    fireEvent.change(await screen.findByLabelText(/Password/u), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
+
+    await expect(
+      screen.findByText("Sign-in confirmed. You can retry your action now.")
+    ).resolves.toBeDefined();
+    expect(submittedPassword).toBe("correct-password");
+  });
+
+  it("clears remembered org and return path, refreshes session, signs out, and lands on /sign-in?next via dialog fallback", async () => {
     let signedIn = true;
 
     localStorage.setItem("mailquilt.organization", "org_123");
@@ -115,6 +161,9 @@ describe("recent sign-in error banner", () => {
 
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+      ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
       ),
@@ -128,6 +177,9 @@ describe("recent sign-in error banner", () => {
     await authClient.$store.atoms.session?.get().refetch();
     renderNotice("/settings?tab=api-keys");
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm sign-in" })
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Sign out & return here" })
     );
@@ -155,6 +207,9 @@ describe("recent sign-in error banner", () => {
   it("shows an error alert and clears the return path when sign-out fails", async () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+      ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(ACTIVE_SESSION)
       ),
@@ -165,6 +220,9 @@ describe("recent sign-in error banner", () => {
 
     renderNotice("/settings?tab=members");
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm sign-in" })
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Sign out & return here" })
     );
@@ -182,6 +240,9 @@ describe("recent sign-in error banner", () => {
 
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(INSTANCE_STATUS)),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: false, socialProviders: [] })
+      ),
       http.get("*/api/auth/get-session", () =>
         HttpResponse.json(signedIn ? ACTIVE_SESSION : null)
       ),
@@ -243,10 +304,15 @@ describe("recent sign-in error banner", () => {
 
     const first = render(
       <QueryClientProvider client={createTestQueryClient()}>
-        <RouterProvider router={router} />
+        <Toasty>
+          <RouterProvider router={router} />
+        </Toasty>
       </QueryClientProvider>
     );
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm sign-in" })
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Sign out & return here" })
     );
@@ -338,8 +404,56 @@ const renderDisclosure = (signedInAt: Date | string | undefined) => {
 
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <RouterProvider router={router} />
+      <Toasty>
+        <RouterProvider router={router} />
+      </Toasty>
     </QueryClientProvider>
+  );
+};
+
+const LiveFreshnessDisclosure = () => {
+  const { data: session } = authClient.useSession();
+
+  return (
+    <AccountContext
+      value={{
+        email: "ada@example.com",
+        id: "u1",
+        instanceAdmin: false,
+        name: "Ada",
+        signedInAt: session?.session.createdAt,
+      }}
+    >
+      <RecentSignInDisclosure action="Creating an API key" />
+      <div>Disclosure mounted</div>
+    </AccountContext>
+  );
+};
+
+const NestedModalHarness = () => {
+  const { data: session } = authClient.useSession();
+
+  return (
+    <AccountContext
+      value={{
+        email: "ada@example.com",
+        id: "u1",
+        instanceAdmin: false,
+        name: "Ada",
+        signedInAt: session?.session.createdAt,
+      }}
+    >
+      <main id="main" tabIndex={-1}>
+        Background page
+      </main>
+      <div aria-label="Delete organization" role="alertdialog" tabIndex={-1}>
+        <RecentSignInErrorBanner
+          action="Deleting an organization"
+          message="Deleting an organization requires a sign-in within the last 10 minutes."
+        />
+        <input aria-label="Organization name" type="text" />
+      </div>
+    </AccountContext>
   );
 };
 
@@ -353,20 +467,71 @@ describe("recent sign-in disclosure freshness", () => {
       screen.queryByText(/Creating an API key requires a sign-in/u)
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Sign out & return here" })
+      screen.queryByRole("button", { name: "Confirm sign-in" })
     ).toBeNull();
   });
 
-  it("shows an upfront warning with Sign out & return here when the session is stale", async () => {
-    const staleDate = new Date(Date.now() - 15 * 60_000);
-    renderDisclosure(staleDate);
+  it("shows an upfront warning with Confirm sign-in when the session is stale and hides automatically after confirming", async () => {
+    const staleIso = new Date(Date.now() - 15 * 60_000).toISOString();
+    const freshIso = new Date().toISOString();
+    let currentCreatedAt = staleIso;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          ...ACTIVE_SESSION,
+          session: {
+            ...ACTIVE_SESSION.session,
+            createdAt: currentCreatedAt,
+          },
+        })
+      ),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+      ),
+      http.post("*/api/account/step-up", () => {
+        currentCreatedAt = freshIso;
+
+        return HttpResponse.json({ signedInAt: freshIso });
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/settings"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: LiveFreshnessDisclosure,
+          getParentRoute: () => root,
+          path: "/settings",
+        }),
+      ]),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <RouterProvider router={router} />
+        </Toasty>
+      </QueryClientProvider>
+    );
 
     await expect(
       screen.findByText(/Recent sign-in needed\./u)
     ).resolves.toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Sign out & return here" })
-    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
+    fireEvent.change(await screen.findByLabelText(/Password/u), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Recent sign-in needed\./u)).toBeNull();
+    });
   });
 
   it("falls back to passive notice without action when signedInAt is unavailable", async () => {
@@ -378,7 +543,76 @@ describe("recent sign-in disclosure freshness", () => {
       )
     ).resolves.toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "Sign out & return here" })
+      screen.queryByRole("button", { name: "Confirm sign-in" })
     ).toBeNull();
+  });
+
+  it("restores focus inside an enclosing parent dialog after in-place confirmation", async () => {
+    const staleIso = new Date(Date.now() - 15 * 60_000).toISOString();
+    const freshIso = new Date().toISOString();
+    let currentCreatedAt = staleIso;
+
+    server.use(
+      http.get("*/api/auth/get-session", () =>
+        HttpResponse.json({
+          ...ACTIVE_SESSION,
+          session: {
+            ...ACTIVE_SESSION.session,
+            createdAt: currentCreatedAt,
+          },
+        })
+      ),
+      http.get("*/api/account/step-up", () =>
+        HttpResponse.json({ hasPassword: true, socialProviders: [] })
+      ),
+      http.post("*/api/account/step-up", () => {
+        currentCreatedAt = freshIso;
+
+        return HttpResponse.json({ signedInAt: freshIso });
+      })
+    );
+
+    await authClient.$store.atoms.session?.get().refetch();
+
+    const root = createRootRoute({ component: Outlet });
+
+    const router = createRouter({
+      history: createMemoryHistory({ initialEntries: ["/settings"] }),
+      routeTree: root.addChildren([
+        createRoute({
+          component: NestedModalHarness,
+          getParentRoute: () => root,
+          path: "/settings",
+        }),
+      ]),
+    });
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Toasty>
+          <RouterProvider router={router} />
+        </Toasty>
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm sign-in" })
+    );
+    fireEvent.change(await screen.findByLabelText(/Password/u), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm sign-in" }));
+
+    await expect(
+      screen.findByText("Sign-in confirmed. You can retry your action now.")
+    ).resolves.toBeDefined();
+
+    const parentDialog = screen.getByRole("alertdialog", {
+      name: "Delete organization",
+    });
+
+    await waitFor(() => {
+      expect(parentDialog.contains(document.activeElement)).toBeTruthy();
+    });
   });
 });

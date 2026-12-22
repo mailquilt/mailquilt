@@ -601,7 +601,7 @@ describe("connecting and editing an SMTP server", () => {
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("Check your connection");
     expect(
-      screen.getByRole("button", { name: "Sign out & return here" })
+      screen.getByRole("button", { name: "Confirm sign-in" })
     ).toBeDefined();
   });
 
@@ -623,7 +623,7 @@ describe("connecting and editing an SMTP server", () => {
     expect(alert.textContent).toContain("last 10 minutes");
     expect(alert.textContent).not.toContain("Check your connection");
     expect(
-      screen.getByRole("button", { name: "Sign out & return here" })
+      screen.getByRole("button", { name: "Confirm sign-in" })
     ).toBeDefined();
   });
 

@@ -1,142 +1,11 @@
-import { Banner } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { WarningCircleIcon } from "../icons/icons.tsx";
-import { BusyButton } from "../layout/busy-button.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { useOptionalAccount } from "../layout/session-gates.tsx";
-import {
-  clearOrganizationForReauth,
-  clearRemembered,
-  saveOrganizationForReauth,
-  useOptionalActiveOrganizationId,
-} from "../organizations/organizations.tsx";
-import { authClient, authErrorMessage, refreshSession } from "./auth-client.ts";
-import { clearVerificationEmail } from "./check-inbox.tsx";
-import {
-  clearSignInReturnPath,
-  safeNextPath,
-  saveSignInReturnPath,
-} from "./next-path.ts";
-
-class SignOutAndReturnError extends Error {
-  readonly authError: {
-    readonly code?: string | undefined;
-    readonly status?: number | undefined;
-  };
-
-  constructor(
-    message: string,
-    authError: {
-      readonly code?: string | undefined;
-      readonly status?: number | undefined;
-    }
-  ) {
-    super(message);
-    this.name = "SignOutAndReturnError";
-    this.authError = authError;
-  }
-}
-
-const signOutAndReturnErrorMessage = (error: Error) => {
-  if (error instanceof SignOutAndReturnError) {
-    const mapped = authErrorMessage(error.authError);
-
-    if (mapped !== "Something went wrong. Try again.") {
-      return mapped;
-    }
-  }
-
-  return "Couldn’t sign out. Check your connection, then try again.";
-};
-
-const SignOutAndReturnButton = ({
-  size = "sm",
-  variant = "secondary",
-}: {
-  readonly size?: "sm" | "base";
-  readonly variant?: "secondary" | "ghost";
-}) => {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const account = useOptionalAccount();
-  const activeOrganizationId = useOptionalActiveOrganizationId();
-  const returnPath = safeNextPath(location.href) ?? "/";
-
-  const signOut = useMutation({
-    mutationFn: async () => {
-      if (returnPath !== "/") {
-        saveSignInReturnPath(returnPath);
-      }
-
-      if (account !== null && activeOrganizationId !== null) {
-        saveOrganizationForReauth(account.id, activeOrganizationId);
-      }
-
-      let signOutResult: Awaited<ReturnType<typeof authClient.signOut>>;
-
-      try {
-        signOutResult = await authClient.signOut();
-      } catch (error) {
-        clearSignInReturnPath();
-        clearOrganizationForReauth();
-
-        throw error;
-      }
-
-      if (signOutResult.error) {
-        clearSignInReturnPath();
-        clearOrganizationForReauth();
-
-        throw new SignOutAndReturnError(
-          signOutResult.error.message ?? "Sign-out failed",
-          signOutResult.error
-        );
-      }
-
-      await refreshSession();
-    },
-    onSuccess: () => {
-      clearRemembered();
-      clearVerificationEmail();
-      clearSignInReturnPath();
-      queryClient.clear();
-
-      void navigate({
-        replace: true,
-        search: returnPath === "/" ? {} : { next: returnPath },
-        to: "/sign-in",
-      });
-    },
-  });
-
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <BusyButton
-        busy={signOut.isPending}
-        busyLabel="Signing out…"
-        onClick={() => {
-          if (!signOut.isPending) {
-            signOut.mutate();
-          }
-        }}
-        size={size}
-        type="button"
-        variant={variant}
-      >
-        Sign out &amp; return here
-      </BusyButton>
-      {signOut.isError ? (
-        <p className="text-sm text-kumo-danger" role="alert">
-          {signOutAndReturnErrorMessage(signOut.error)}
-        </p>
-      ) : null}
-    </div>
-  );
-};
+import { StepUpReauthDialog } from "./step-up-dialog.tsx";
 
 const FRESH_SESSION_SAFETY_MS = (RECENT_SIGN_IN_WINDOW_MINUTES - 1) * 60_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -185,25 +54,53 @@ const useSessionFreshness = (signedInAt: Date | string | undefined) => {
   return remainingFreshMs > 0 ? ("fresh" as const) : ("stale" as const);
 };
 
+const PARENT_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+
+const FOCUSABLE_IN_DIALOG_SELECTOR =
+  'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+const pickPostConfirmFocusTarget = (
+  parentDialog: HTMLElement | null,
+  excludedTrigger: HTMLElement | null,
+  fallbackTarget: HTMLElement | null = null
+) => {
+  if (parentDialog?.isConnected) {
+    for (const candidate of parentDialog.querySelectorAll<HTMLElement>(
+      FOCUSABLE_IN_DIALOG_SELECTOR
+    )) {
+      if (candidate !== excludedTrigger && !candidate.closest("[inert]")) {
+        return candidate;
+      }
+    }
+
+    return parentDialog;
+  }
+
+  return fallbackTarget?.isConnected ? fallbackTarget : null;
+};
+
 /**
  * Upfront notice explaining that a sensitive action enforces Mailquilt's
  * 10-minute recent sign-in requirement. Hidden while the current session is
- * still fresh, and promoted with `"Sign out & return here"` once stale.
+ * still fresh, and promoted with `"Confirm sign-in"` once stale.
  */
 export const RecentSignInDisclosure = ({
   action,
+  onConfirmed,
   showAction = false,
 }: {
   readonly action?: string;
+  readonly onConfirmed?: () => void;
   readonly showAction?: boolean;
 }) => {
   const account = useOptionalAccount();
   const freshness = useSessionFreshness(account?.signedInAt);
+  const dialog = useDialog();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const finalFocusRef = useRef<HTMLElement | null>(null);
+  const parentDialogRef = useRef<HTMLElement | null>(null);
 
-  if (freshness === "fresh") {
-    return null;
-  }
-
+  const isFresh = freshness === "fresh";
   const isStale = freshness === "stale";
 
   const requirement =
@@ -215,30 +112,149 @@ export const RecentSignInDisclosure = ({
     ? `Recent sign-in needed. ${requirement}`
     : requirement;
 
+  const openStepUp = () => {
+    const trigger = triggerRef.current;
+    parentDialogRef.current =
+      trigger?.closest<HTMLElement>(PARENT_DIALOG_SELECTOR) ?? null;
+    finalFocusRef.current = trigger;
+    dialog.setOpen(true);
+  };
+
   return (
-    <Banner variant={isStale ? "alert" : "secondary"}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5">
-        <p className="text-sm leading-snug">{description}</p>
-        {showAction || isStale ? <SignOutAndReturnButton size="sm" /> : null}
-      </div>
-    </Banner>
+    <>
+      {isFresh ? null : (
+        <Banner variant={isStale ? "alert" : "secondary"}>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5">
+            <p className="text-sm leading-snug">{description}</p>
+            {showAction || isStale ? (
+              <Button
+                onClick={openStepUp}
+                ref={triggerRef}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Confirm sign-in
+              </Button>
+            ) : null}
+          </div>
+        </Banner>
+      )}
+      <StepUpReauthDialog
+        action={action}
+        finalFocus={finalFocusRef}
+        key={dialog.key}
+        onConfirmed={() => {
+          finalFocusRef.current = pickPostConfirmFocusTarget(
+            parentDialogRef.current,
+            triggerRef.current
+          );
+          onConfirmed?.();
+        }}
+        onExited={dialog.handleExited}
+        onOpenChange={dialog.handleOpenChange}
+        open={dialog.open}
+      />
+    </>
   );
 };
 
 /**
  * Error banner rendered when an endpoint returns `RecentSignInRequired`,
- * pairing plain-English guidance with a one-click `"Sign out & return here"`
- * recovery button.
+ * pairing plain-English guidance with an in-place `"Confirm sign-in"` action.
  */
 export const RecentSignInErrorBanner = ({
+  action,
   message,
+  onConfirmed,
 }: {
+  readonly action?: string;
   readonly message: string;
-}) => (
-  <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
-    <div className="flex min-w-0 flex-1 flex-col items-start gap-2.5">
-      <p className="text-sm leading-snug font-medium">{message}</p>
-      <SignOutAndReturnButton size="sm" />
-    </div>
-  </Banner>
-);
+  readonly onConfirmed?: () => void;
+}) => {
+  const account = useOptionalAccount();
+  const freshness = useSessionFreshness(account?.signedInAt);
+  const dialog = useDialog();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const confirmedBannerRef = useRef<HTMLOutputElement>(null);
+  const finalFocusRef = useRef<HTMLElement | null>(null);
+  const parentDialogRef = useRef<HTMLElement | null>(null);
+
+  const [confirmedForMessage, setConfirmedForMessage] = useState<string | null>(
+    null
+  );
+
+  const [previousFreshness, setPreviousFreshness] = useState(freshness);
+
+  if (previousFreshness !== freshness) {
+    setPreviousFreshness(freshness);
+
+    if (previousFreshness === "fresh" && freshness === "stale") {
+      setConfirmedForMessage(null);
+    }
+  }
+
+  const isConfirmed = confirmedForMessage === message;
+
+  useLayoutEffect(() => {
+    if (isConfirmed && parentDialogRef.current === null) {
+      finalFocusRef.current = confirmedBannerRef.current;
+    }
+  }, [isConfirmed]);
+
+  const openStepUp = () => {
+    const trigger = triggerRef.current;
+    parentDialogRef.current =
+      trigger?.closest<HTMLElement>(PARENT_DIALOG_SELECTOR) ?? null;
+    finalFocusRef.current = trigger;
+    dialog.setOpen(true);
+  };
+
+  return (
+    <>
+      {isConfirmed ? (
+        <Banner variant="secondary">
+          <output
+            className="text-sm leading-snug focus:outline-none"
+            ref={confirmedBannerRef}
+            tabIndex={-1}
+          >
+            Sign-in confirmed. You can retry your action now.
+          </output>
+        </Banner>
+      ) : (
+        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5">
+            <p className="text-sm leading-snug font-medium">{message}</p>
+            <Button
+              onClick={openStepUp}
+              ref={triggerRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Confirm sign-in
+            </Button>
+          </div>
+        </Banner>
+      )}
+      <StepUpReauthDialog
+        action={action}
+        finalFocus={finalFocusRef}
+        key={dialog.key}
+        onConfirmed={() => {
+          finalFocusRef.current = pickPostConfirmFocusTarget(
+            parentDialogRef.current,
+            triggerRef.current,
+            confirmedBannerRef.current
+          );
+          setConfirmedForMessage(message);
+          onConfirmed?.();
+        }}
+        onExited={dialog.handleExited}
+        onOpenChange={dialog.handleOpenChange}
+        open={dialog.open}
+      />
+    </>
+  );
+};

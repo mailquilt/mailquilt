@@ -37,6 +37,7 @@ import { scrubLogText } from "./log-scrub.ts";
 import { PublicUrl } from "./public-url.ts";
 import { Storage } from "./storage.ts";
 import {
+  sendBillingHighVolumeVerificationEmail,
   sendBillingPaymentFailedEmail,
   sendBillingReadOnlyReminderEmail,
   sendBillingUsageAlertEmail,
@@ -105,6 +106,19 @@ export interface PurgedBillingOrganization {
   readonly billingAccountId: BillingAccountId;
   readonly imageKeys: readonly string[];
   readonly organizationId: OrganizationId;
+}
+
+/** State transition returned when an instance admin updates high-volume verification. */
+export type HighVolumeVerificationTransition =
+  | "approved"
+  | "declined"
+  | "revoked"
+  | "unchanged";
+
+/** Outcome of updating a Billing Account's high-volume verification flag. */
+export interface SetHighVolumeVerifiedResult {
+  readonly account: InstanceBillingAccount;
+  readonly transition: HighVolumeVerificationTransition;
 }
 
 /** Port: hosted Billing Accounts, send-volume metering, and webhook replay deduplication (ADR 0028). */
@@ -239,7 +253,7 @@ export class BillingAccounts extends Context.Service<
       verified: boolean,
       now: DateTime.Utc
     ) => Effect.Effect<
-      InstanceBillingAccount,
+      SetHighVolumeVerifiedResult,
       BillingAccountNotFound,
       InstanceAdmin
     >;
@@ -564,7 +578,7 @@ export const createBillingCheckout = (input: {
       });
     }
 
-    const successUrl = `${publicUrl.origin}/settings?tab=billing&checkout=success`;
+    const successUrl = `${publicUrl.origin}/billing?checkout=success`;
 
     return yield* provider.createCheckoutSession({
       billingAccountId: account.id,
@@ -772,7 +786,7 @@ export const setBillingAccountBeta = (
     return yield* billingAccounts.setBeta(billingAccountId, input, now);
   });
 
-/** Toggles `high_volume_verified_at` (>10M/mo gate) on a Billing Account. */
+/** Toggles `high_volume_verified_at` (>10M/mo gate) on a Billing Account and emails the owner on transition. */
 export const setBillingAccountHighVolumeVerification = (
   billingAccountId: BillingAccountId,
   verified: boolean
@@ -781,11 +795,25 @@ export const setBillingAccountHighVolumeVerification = (
     const billingAccounts = yield* BillingAccounts;
     const now = yield* DateTime.now;
 
-    return yield* billingAccounts.setHighVolumeVerified(
-      billingAccountId,
-      verified,
-      now
-    );
+    const { account, transition } =
+      yield* billingAccounts.setHighVolumeVerified(
+        billingAccountId,
+        verified,
+        now
+      );
+
+    if (transition !== "unchanged" && account.ownerEmail !== null) {
+      const mailer = yield* Effect.serviceOption(SystemMailer);
+
+      if (Option.isSome(mailer)) {
+        yield* sendBillingHighVolumeVerificationEmail({
+          outcome: transition,
+          to: account.ownerEmail,
+        }).pipe(Effect.provideService(SystemMailer, mailer.value));
+      }
+    }
+
+    return account;
   });
 
 /**

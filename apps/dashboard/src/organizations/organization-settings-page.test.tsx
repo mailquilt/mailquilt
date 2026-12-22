@@ -472,35 +472,7 @@ describe("Organization settings", () => {
     expect(generalTab.getAttribute("tabindex")).toBe("0");
   });
 
-  it("describes Billing account scope in the header on the Billing tab instead of organization-wide scope", async () => {
-    server.use(
-      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
-      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
-        HttpResponse.json({
-          billingAccount: null,
-          billingConfigured: false,
-          hosted: true,
-          usage: null,
-        })
-      )
-    );
-
-    renderWithOrganizations(<Page activeTab="billing" hosted />);
-
-    const heading = await screen.findByRole("heading", { level: 1 });
-
-    expect(heading.textContent).toContain("Billing account");
-    expect(
-      screen.getByText(
-        "Plan, usage, and invoices for the billing account linked to this organization."
-      )
-    ).toBeDefined();
-    expect(
-      screen.queryByText(`These apply to everyone in ${BOLT.name}.`)
-    ).toBeNull();
-  });
-
-  it("wraps Settings tabs without clipping below desktop width while keeping tablist keyboard semantics", async () => {
+  it("omits the Billing tab even on hosted installs because Billing lives at /billing", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
     );
@@ -508,18 +480,17 @@ describe("Organization settings", () => {
     renderWithOrganizations(<Page hosted />);
 
     const tablist = await screen.findByRole("tablist");
-    const billingTab = screen.getByRole("tab", { name: "Billing" });
 
     expect({
+      billingTab: screen.queryByRole("tab", { name: "Billing" }),
       flexWrap: tablist.className.includes("max-xl:flex-wrap"),
       heightAuto: tablist.className.includes("max-xl:h-auto"),
       overflowVisible: tablist.className.includes("max-xl:overflow-x-visible"),
-      billingTabVisible: Boolean(billingTab),
     }).toStrictEqual({
+      billingTab: null,
       flexWrap: true,
       heightAuto: true,
       overflowVisible: true,
-      billingTabVisible: true,
     });
   });
 

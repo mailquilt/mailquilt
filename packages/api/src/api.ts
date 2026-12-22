@@ -10,6 +10,7 @@ import {
 } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { AccountHandlers } from "./account.ts";
 import { ApiKeysHandlers } from "./api-keys.ts";
 import { AuthRoutes } from "./auth/routes.ts";
 import { AutomationsHandlers } from "./automations.ts";
@@ -257,6 +258,7 @@ export const ApiLive = Layer.mergeAll(
     HttpApiBuilder.layer(MailquiltApi).pipe(
       Layer.provide(
         Layer.mergeAll(
+          AccountHandlers,
           ApiKeysHandlers,
           AutomationsHandlers,
           BillingHandlers,

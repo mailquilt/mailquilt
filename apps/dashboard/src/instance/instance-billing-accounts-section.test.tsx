@@ -523,4 +523,136 @@ describe("Instance Settings Billing accounts", () => {
     expect(within(section).queryByText("dev@kestrellabs.io")).toBeNull();
     expect(within(section).queryByText("samira@fernhillcoffee.com")).toBeNull();
   });
+
+  it("confirms revoking active >10M verification via destructive ActionDialog and restores focus on cancel", async () => {
+    const accounts = ACCOUNTS.map((item) =>
+      item.id === ACCOUNTS[0].id
+        ? { ...item, highVolumeVerifiedAt: "2026-12-20T00:00:00.000Z" }
+        : { ...item }
+    );
+
+    const calls: unknown[] = [];
+
+    server.use(
+      ...hostedHandlers(accounts),
+      http.put(
+        "*/api/instance/billing-accounts/:billingAccountId/high-volume-verification",
+        async ({ params, request }) => {
+          const body = Schema.decodeUnknownSync(
+            SetBillingAccountHighVolumeVerificationInput
+          )(await request.json());
+
+          calls.push({ id: params.billingAccountId, ...body });
+
+          return HttpResponse.json({
+            ...accounts[0],
+            highVolumeVerifiedAt: body.verified
+              ? "2026-12-20T00:00:00.000Z"
+              : null,
+          });
+        }
+      )
+    );
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    const toggle = within(section).getByRole("switch", {
+      name: ">10M verified for maya@northstar.studio",
+    });
+
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Remove >10M verification?",
+    });
+
+    expect(calls).toHaveLength(0);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await expect
+      .poll(() =>
+        screen.queryByRole("alertdialog", {
+          name: "Remove >10M verification?",
+        })
+      )
+      .toBeNull();
+    expect(calls).toHaveLength(0);
+    await expect.poll(() => document.activeElement).toBe(toggle);
+
+    fireEvent.click(toggle);
+
+    const reopen = await screen.findByRole("alertdialog", {
+      name: "Remove >10M verification?",
+    });
+
+    fireEvent.click(
+      within(reopen).getByRole("button", { name: "Remove verification" })
+    );
+
+    await expect
+      .poll(() => calls)
+      .toStrictEqual([{ id: ACCOUNTS[0].id, verified: false }]);
+    await expect(
+      screen.findByText("Removed >10M verification for maya@northstar.studio")
+    ).resolves.toBeDefined();
+  });
+
+  it("declines a pending >10M verification request via destructive ActionDialog", async () => {
+    const declined = makeSignal<unknown>();
+
+    server.use(
+      ...hostedHandlers(),
+      http.put(
+        "*/api/instance/billing-accounts/:billingAccountId/high-volume-verification",
+        async ({ params, request }) => {
+          const body = Schema.decodeUnknownSync(
+            SetBillingAccountHighVolumeVerificationInput
+          )(await request.json());
+
+          declined.resolve({ id: params.billingAccountId, ...body });
+
+          return HttpResponse.json({
+            ...ACCOUNTS[0],
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+          });
+        }
+      )
+    );
+
+    renderInstancePage();
+
+    const section = await screen.findByRole("region", {
+      name: "Billing accounts (3)",
+    });
+
+    fireEvent.click(
+      within(section).getByRole("button", {
+        name: "Decline >10M verification request for maya@northstar.studio",
+      })
+    );
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Decline >10M verification request?",
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Decline request" })
+    );
+
+    await expect(declined.promise).resolves.toStrictEqual({
+      id: ACCOUNTS[0].id,
+      verified: false,
+    });
+    await expect(
+      screen.findByText(
+        "Declined >10M verification request for maya@northstar.studio"
+      )
+    ).resolves.toBeDefined();
+  });
 });

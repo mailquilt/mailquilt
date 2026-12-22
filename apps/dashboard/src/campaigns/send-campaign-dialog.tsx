@@ -229,11 +229,7 @@ export const SendCampaignDialog = ({
               <p className="text-sm leading-snug text-pretty">
                 {planVolumeLimitMessage(volumeLimitError)}
               </p>
-              <LinkButton
-                href="/settings?tab=billing"
-                size="sm"
-                variant="secondary"
-              >
+              <LinkButton href="/billing" size="sm" variant="secondary">
                 Go to Billing
               </LinkButton>
             </div>

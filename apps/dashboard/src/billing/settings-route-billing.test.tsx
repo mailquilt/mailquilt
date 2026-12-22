@@ -18,6 +18,7 @@ import {
   BOLT,
   TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
+import { Route as BillingRoute } from "../routes/_app/billing.tsx";
 import { Route as SettingsRoute } from "../routes/_app/settings/index.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
@@ -72,7 +73,7 @@ const BILLING_RESPONSE = {
   usage: null,
 } as const;
 
-const renderSettingsRoute = (initialEntry: string) => {
+const renderBillingRoutes = (initialEntry: string) => {
   const root = createRootRoute({
     component: () => (
       <AccountContext value={TEST_ACCOUNT}>
@@ -84,21 +85,39 @@ const renderSettingsRoute = (initialEntry: string) => {
   });
 
   const settingsComponent = SettingsRoute.options.component;
+  const billingComponent = BillingRoute.options.component;
 
-  if (!settingsComponent) {
-    throw new Error("Expected Settings route component");
+  if (!settingsComponent || !billingComponent) {
+    throw new Error("Expected Settings and Billing route components");
   }
 
-  const route = createRoute({
+  const settingsRoute = createRoute({
+    beforeLoad: ({ search }) =>
+      SettingsRoute.options.beforeLoad?.(
+        // SAFETY: test router mounts SettingsRoute's real beforeLoad without the _app auth shell; beforeLoad only reads search.
+        { search } as never
+      ),
     component: settingsComponent,
     getParentRoute: () => root,
     path: "/settings",
     validateSearch: SettingsRoute.options.validateSearch,
   });
 
+  const billingRoute = createRoute({
+    beforeLoad: ({ search }) =>
+      BillingRoute.options.beforeLoad?.(
+        // SAFETY: test router mounts BillingRoute's real beforeLoad without the _app auth shell; beforeLoad only reads search.
+        { search } as never
+      ),
+    component: billingComponent,
+    getParentRoute: () => root,
+    path: "/billing",
+    validateSearch: BillingRoute.options.validateSearch,
+  });
+
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
-    routeTree: root.addChildren([route]),
+    routeTree: root.addChildren([settingsRoute, billingRoute]),
   });
 
   render(
@@ -114,18 +133,18 @@ const renderSettingsRoute = (initialEntry: string) => {
   return router;
 };
 
-describe("/settings route billing tab gating", () => {
+describe("/billing route and legacy /settings?tab=billing redirect", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("redirects /settings?tab=billing to General on self-hosted installs", async () => {
+  it("redirects /billing to /settings on self-hosted installs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(false)))
     );
 
-    const router = renderSettingsRoute("/settings?tab=billing");
+    const router = renderBillingRoutes("/billing");
 
     await expect(
       screen.findByRole("region", { name: "Postal address" })
@@ -133,11 +152,12 @@ describe("/settings route billing tab gating", () => {
     expect(screen.queryByRole("tab", { name: "Billing" })).toBeNull();
 
     await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/settings");
       expect(router.state.location.searchStr).toBe("");
     });
   });
 
-  it("renders the Billing tab on hosted installs when /settings?tab=billing is opened", async () => {
+  it("renders the top-level /billing page on hosted installs without Settings tabs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
@@ -146,16 +166,43 @@ describe("/settings route billing tab gating", () => {
       )
     );
 
-    renderSettingsRoute("/settings?tab=billing");
+    renderBillingRoutes("/billing");
 
     await expect(
       screen.findByRole("region", { name: "Plan" })
     ).resolves.toBeDefined();
-    expect(screen.getByRole("tab", { name: "Billing" })).toBeDefined();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "Billing"
+    );
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(
+      "Billing account"
+    );
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByText("$39/month")).toBeDefined();
   });
 
-  it("starts checkout confirmation, cleans ?checkout=success from the URL, and clears the banner when billing updates", async () => {
+  it("redirects legacy /settings?tab=billing to /billing", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(`*/api/organizations/${BOLT.id}/billing`, () =>
+        HttpResponse.json(BILLING_RESPONSE)
+      )
+    );
+
+    const router = renderBillingRoutes("/settings?tab=billing");
+
+    await expect(
+      screen.findByRole("region", { name: "Plan" })
+    ).resolves.toBeDefined();
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/billing");
+      expect(router.state.location.searchStr).toBe("");
+    });
+    expect(screen.getByText("$39/month")).toBeDefined();
+  });
+
+  it("redirects legacy /settings?tab=billing&checkout=success to /billing, confirms checkout, and cleans ?checkout=success", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let calls = 0;
 
@@ -180,7 +227,7 @@ describe("/settings route billing tab gating", () => {
       })
     );
 
-    const router = renderSettingsRoute(
+    const router = renderBillingRoutes(
       "/settings?tab=billing&checkout=success"
     );
 
@@ -192,7 +239,8 @@ describe("/settings route billing tab gating", () => {
     ).toBeDefined();
 
     await vi.waitFor(() => {
-      expect(router.state.location.searchStr).toBe("?tab=billing");
+      expect(router.state.location.pathname).toBe("/billing");
+      expect(router.state.location.searchStr).toBe("");
     });
 
     act(() => {
@@ -209,7 +257,7 @@ describe("/settings route billing tab gating", () => {
     expect(screen.getByText("$39/month")).toBeDefined();
   });
 
-  it("shows LoadFailed instead of redirecting when /api/instance fails transiently on ?tab=billing", async () => {
+  it("shows LoadFailed instead of redirecting when /api/instance fails transiently on /billing", async () => {
     let failing = true;
 
     server.use(
@@ -226,13 +274,13 @@ describe("/settings route billing tab gating", () => {
       )
     );
 
-    const router = renderSettingsRoute("/settings?tab=billing");
+    const router = renderBillingRoutes("/billing");
 
     const retryButton = await screen.findByRole("button", {
       name: "Try again",
     });
 
-    expect(router.state.location.searchStr).toBe("?tab=billing");
+    expect(router.state.location.pathname).toBe("/billing");
 
     failing = false;
     fireEvent.click(retryButton);

@@ -16,6 +16,7 @@ import {
 } from "@repo/core/testing";
 import {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
+  billingHighVolumeVerificationEmailSubject,
   billingReadOnlyReminderEmailSubject,
   CampaignIdSchema,
   ContactEmail,
@@ -33,7 +34,9 @@ import {
   Duration,
   Effect,
   Layer,
+  Option,
   Redacted,
+  Schema,
   Stream,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -94,9 +97,25 @@ const PNG_BYTES = new Uint8Array([
 const signCreemBody = (rawBody: string, secret = CREEM_WEBHOOK_SECRET) =>
   createHmac("sha256", secret).update(rawBody, "utf-8").digest("hex");
 
+const decodeCheckoutRequest = Schema.decodeUnknownOption(
+  Schema.Struct({ success_url: Schema.String })
+);
+
+let lastCheckoutSuccessUrl: string | null = null;
+
 const makeFakeCreemProvider = (config: CreemBillingConfig = CREEM_CONFIG) => {
   const http = HttpClient.make((request) => {
     if (request.url.endsWith("/v1/checkouts")) {
+      if (request.body._tag === "Uint8Array") {
+        const parsed = decodeCheckoutRequest(
+          JSON.parse(new TextDecoder().decode(request.body.body))
+        );
+
+        if (Option.isSome(parsed)) {
+          lastCheckoutSuccessUrl = parsed.value.success_url;
+        }
+      }
+
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
@@ -461,6 +480,10 @@ layer(
           checkout.checkoutUrl,
           "https://checkout.creem.io/ch_hosted_test"
         );
+        assert.strictEqual(
+          lastCheckoutSuccessUrl,
+          `${APP_URL}/billing?checkout=success`
+        );
 
         const portalBeforeCheckout = yield* owner.billing
           .createPortal({ params })
@@ -548,6 +571,35 @@ layer(
         assert.strictEqual(betaDisabled.status, "active");
         assert.isNull(betaDisabled.betaMonthlyLimit);
 
+        const ownerOrgs = yield* owner.organizations.list();
+        assert.isTrue(
+          ownerOrgs.find((entry) => entry.id === org.id)?.ownBillingAccount
+        );
+
+        const invited = yield* inviteAndJoin(owner, org.id, "admin");
+        const invitedOrgs = yield* invited.client.organizations.list();
+        assert.isFalse(
+          invitedOrgs.find((entry) => entry.id === org.id)?.ownBillingAccount
+        );
+
+        const outbox = yield* SystemMailerOutbox;
+
+        yield* owner.billing.requestHighVolumeVerification({ params });
+
+        yield* admin.instance.setBillingAccountHighVolumeVerification({
+          params: { billingAccountId },
+          payload: { verified: false },
+        });
+
+        const declinedEmails = (yield* outbox.sent).filter(
+          (email) =>
+            email.to.toLowerCase() === ownerEmail &&
+            email.subject ===
+              billingHighVolumeVerificationEmailSubject("declined")
+        );
+
+        assert.strictEqual(declinedEmails.length, 1);
+
         const highVolOn =
           yield* admin.instance.setBillingAccountHighVolumeVerification({
             params: { billingAccountId },
@@ -556,13 +608,49 @@ layer(
 
         assert.isNotNull(highVolOn.highVolumeVerifiedAt);
 
+        const approvedEmails = (yield* outbox.sent).filter(
+          (email) =>
+            email.to.toLowerCase() === ownerEmail &&
+            email.subject ===
+              billingHighVolumeVerificationEmailSubject("approved")
+        );
+
+        assert.strictEqual(approvedEmails.length, 1);
+        assert.include(approvedEmails[0]?.text ?? "", `${APP_URL}/billing`);
+
+        yield* admin.instance.setBillingAccountHighVolumeVerification({
+          params: { billingAccountId },
+          payload: { verified: true },
+        });
+
+        const approvedEmailsAfterNoOp = (yield* outbox.sent).filter(
+          (email) =>
+            email.to.toLowerCase() === ownerEmail &&
+            email.subject ===
+              billingHighVolumeVerificationEmailSubject("approved")
+        );
+
+        assert.strictEqual(approvedEmailsAfterNoOp.length, 1);
+
+        yield* admin.instance.setBillingAccountHighVolumeVerification({
+          params: { billingAccountId },
+          payload: { verified: false },
+        });
+
+        const revokedEmails = (yield* outbox.sent).filter(
+          (email) =>
+            email.to.toLowerCase() === ownerEmail &&
+            email.subject ===
+              billingHighVolumeVerificationEmailSubject("revoked")
+        );
+
+        assert.strictEqual(revokedEmails.length, 1);
+
         const nonAdminErr = yield* owner.instance
           .listBillingAccounts()
           .pipe(Effect.flip);
 
         assert.strictEqual(nonAdminErr._tag, "InstanceAdminRequired");
-
-        const outbox = yield* SystemMailerOutbox;
 
         const pastDueRes = yield* postCreemWebhook(
           {

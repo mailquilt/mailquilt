@@ -475,7 +475,7 @@ describe("app shell", () => {
       ...quietOrganization
     );
 
-    renderShell({ initialEntries: ["/settings?tab=billing"] });
+    renderShell({ initialEntries: ["/billing"] });
 
     const billingLink = await screen.findByRole(
       "link",
@@ -493,7 +493,7 @@ describe("app shell", () => {
     }).toStrictEqual({
       billingActive: true,
       billingAriaLabel: "Billing (billing account)",
-      billingHref: "/settings?tab=billing",
+      billingHref: "/billing",
       settingsActive: false,
     });
   });

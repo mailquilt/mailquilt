@@ -101,6 +101,9 @@ export const Password = Schema.String.check(
   Schema.isNonEmpty({ message: "Enter your password." })
 );
 
+/** Supported social sign-in providers linked to user accounts. */
+export const SocialAuthProviderSchema = Schema.Literals(["google", "github"]);
+
 /** A password for a new account. */
 export const NewPassword = Schema.String.check(
   Schema.isMinLength(MIN_PASSWORD_LENGTH, {

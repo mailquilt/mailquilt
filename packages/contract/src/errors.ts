@@ -45,6 +45,7 @@ import {
   InvalidCsvFile,
   InvalidImageFile,
   InvalidIntegrationApiKey,
+  InvalidPassword,
   InvalidSegmentDefinition,
   InvalidTemplateContent,
   InvitationAlreadyExists,
@@ -60,6 +61,7 @@ import {
   OrganizationNotFound,
   OrganizationSuspended,
   PasswordCompromised,
+  PasswordNotSet,
   PlanVolumeLimitReached,
   PostalAddressRequired,
   ProviderConnectionNotFound,
@@ -134,6 +136,16 @@ export const ApiKeyNotFoundError = ApiKeyNotFound.pipe(
 /** This sensitive action requires a sign-in within the last 10 minutes. */
 export const RecentSignInRequiredError = RecentSignInRequired.pipe(
   HttpApiSchema.status(403)
+);
+
+/** The password submitted for step-up re-authentication did not match. */
+export const InvalidPasswordError = InvalidPassword.pipe(
+  HttpApiSchema.status(403)
+);
+
+/** Password step-up cannot be used because this account has no password set. */
+export const PasswordNotSetError = PasswordNotSet.pipe(
+  HttpApiSchema.status(400)
 );
 
 export const MemberNotFoundError = MemberNotFound.pipe(

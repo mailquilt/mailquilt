@@ -162,6 +162,8 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
 ]);
 
 const SESSION_ONLY_OPERATIONS = new Set([
+  "account.confirmStepUp",
+  "account.stepUpStatus",
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",
@@ -262,6 +264,22 @@ interface OperationMetadata {
 }
 
 const OPERATION_METADATA = new Map<string, OperationMetadata>([
+  [
+    "account.stepUpStatus",
+    {
+      description:
+        "Returns which re-authentication methods (`hasPassword` and linked `socialProviders`) the signed-in user can use to refresh their recent sign-in window.",
+      summary: "Get step-up re-authentication methods",
+    },
+  ],
+  [
+    "account.confirmStepUp",
+    {
+      description:
+        "Verifies the signed-in user's current password and refreshes the active session's `created_at` timestamp so sensitive actions can proceed without leaving the page. Rate-limited to 10 attempts per 15 minutes per user and 20 per IP.",
+      summary: "Confirm step-up re-authentication",
+    },
+  ],
   [
     "billing.get",
     {
@@ -1783,6 +1801,10 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
 ]);
 
 const TAG_DESCRIPTIONS = new Map<string, string>([
+  [
+    "account",
+    "Signed-in account self-service endpoints for in-place step-up re-authentication.",
+  ],
   [
     "organizations",
     "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings.",
