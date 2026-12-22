@@ -72,6 +72,7 @@ export {
   deleteCampaign,
   duplicateCampaign,
   getCampaign,
+  getCampaignDeliveryIssues,
   getCampaignOverview,
   getCampaignReport,
   handleQueueMessage,
@@ -199,6 +200,7 @@ export {
   CONTACT_IMPORT_BATCH_SIZE,
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
+  discardContactImport,
   estimateContactImportVerification,
   getContactImport,
   listContactImports,
@@ -268,6 +270,7 @@ export {
   getList,
   Lists,
   listLists,
+  resendListConfirmation,
   updateList,
 } from "./lists.ts";
 

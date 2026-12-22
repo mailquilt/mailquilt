@@ -499,6 +499,13 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "DELETE /api/organizations/:organizationId/contact-imports/:importId": {
+    call: (client, { contactImportId, organizationId }) =>
+      client.contactImports.discard({
+        params: { importId: contactImportId, organizationId },
+      }),
+    role: "member",
+  },
   "POST /api/organizations/:organizationId/contact-imports/:importId/start": {
     call: (client, { contactImportId, listId, organizationId }) =>
       client.contactImports.start({
@@ -838,6 +845,14 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation":
+    {
+      call: (client, { contactId, listId, organizationId }) =>
+        client.lists.resendConfirmation({
+          params: { contactId, listId, organizationId },
+        }),
+      role: "member",
+    },
   "GET /api/organizations/:organizationId/lists/:listId/signup-form": {
     call: (client, { listId, organizationId }) =>
       client.lists.getSignupForm({ params: { listId, organizationId } }),
@@ -1364,6 +1379,14 @@ const TENANT_ENDPOINT_ROLES = {
   "GET /api/organizations/:organizationId/campaigns/:campaignId": {
     call: (client, { campaignId, organizationId }) =>
       client.campaigns.get({ params: { campaignId, organizationId } }),
+    role: "member",
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": {
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.issues({
+        params: { campaignId, organizationId },
+        query: { type: "hard-bounce" },
+      }),
     role: "member",
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {

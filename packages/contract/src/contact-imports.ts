@@ -120,6 +120,25 @@ export class ContactImportsApi extends HttpApiGroup.make("contactImports")
     )
   )
   .add(
+    HttpApiEndpoint.delete(
+      "discard",
+      "/organizations/:organizationId/contact-imports/:importId",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          ContactImportNotFoundError,
+          ContactImportNotStartableError,
+        ],
+        params: importParams,
+        success: HttpApiSchema.NoContent,
+      }
+    )
+  )
+  .add(
     HttpApiEndpoint.get(
       "verificationEstimate",
       "/organizations/:organizationId/contact-imports/:importId/verification-estimate",

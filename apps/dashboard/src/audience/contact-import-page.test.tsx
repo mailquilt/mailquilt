@@ -75,6 +75,7 @@ const UPLOADED_CSV_JOB = {
   mapping: null,
   optedOutCount: 0,
   optOutUnsubscribed: false,
+  pendingCount: 0,
   previewSummary: EMPTY_PREVIEW,
   processedRows: 0,
   sampleRows: [
@@ -2372,6 +2373,251 @@ describe("Contact import page", () => {
     await expect(
       screen.findByText(
         /Double opt-in is on for VIP Double Opt-in: eligible new contacts will stay Pending and receive confirmation emails\./u
+      )
+    ).resolves.toBeDefined();
+  });
+
+  it("shows pending confirmation counts on completed imports and hides the row when zero", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () =>
+          HttpResponse.json({
+            ...COMPLETED_CSV_JOB,
+            pendingCount: 12,
+            skippedCount: 0,
+            totalRows: 14,
+            processedRows: 14,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByText("Pending confirmation");
+
+    expect(
+      screen.queryByText("Waiting for double opt-in confirmation")
+    ).not.toBeNull();
+    expect(screen.queryByText("12")).not.toBeNull();
+  });
+
+  it("hides pending confirmation when pendingCount is zero", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () =>
+          HttpResponse.json({
+            ...COMPLETED_CSV_JOB,
+            pendingCount: 0,
+            skippedCount: 0,
+          })
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByRole("heading", { name: "Import complete" });
+
+    expect(screen.queryByText("Pending confirmation")).toBeNull();
+  });
+
+  it("discards a pending_mapping import from the mapping step after confirmation", async () => {
+    let deletedId: string | undefined;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(UPLOADED_CSV_JOB)
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        ({ params }) => {
+          deletedId = String(params.importId);
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    const ControlledImport = () => {
+      const [currentImportId, setCurrentImportId] = useState<
+        ContactImportId | undefined
+      >(() => ContactImportIdSchema.make(IMPORT_ID));
+
+      return (
+        <ContactImportPage
+          importId={currentImportId}
+          onImportIdChange={setCurrentImportId}
+          organization={organization}
+        />
+      );
+    };
+
+    renderWithOrganizations(<ControlledImport />);
+
+    const discardButton = await screen.findByRole("button", {
+      name: "Discard import",
+    });
+
+    fireEvent.click(discardButton);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Discard import?",
+    });
+
+    expect(dialog.textContent).toContain(
+      "Discard this uploaded file? The staged rows will be permanently removed and nothing will be imported."
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Discard import" }));
+
+    await screen.findByRole("heading", { name: "1. Choose export source" });
+    await expect(screen.findByText("Import discarded")).resolves.toBeDefined();
+    expect(deletedId).toBe(IMPORT_ID);
+  });
+
+  it("shows Discard only for pending_mapping rows in Recent imports, displays pending confirmation counts, and removes confirmed discards", async () => {
+    const pendingId = "imp_01h455vb4pex5vsknk084sn02r";
+    let pendingDiscarded = false;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-imports", () => {
+        const imports = [
+          {
+            ...COMPLETED_CSV_JOB,
+            pendingCount: 5,
+          },
+          ...(pendingDiscarded
+            ? []
+            : [
+                {
+                  ...UPLOADED_CSV_JOB,
+                  filename: "draft-upload.csv",
+                  id: pendingId,
+                  totalRows: 7,
+                },
+              ]),
+        ];
+
+        return HttpResponse.json({
+          imports,
+          next: null,
+          previous: null,
+          start: 0,
+          total: imports.length,
+        });
+      }),
+      http.delete(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        ({ params }) => {
+          if (params.importId === pendingId) {
+            pendingDiscarded = true;
+          }
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    await screen.findByText("draft-upload.csv");
+
+    expect(screen.getByText(/5 pending confirmation/u)).toBeDefined();
+    expect(screen.getAllByRole("button", { name: /^Discard /u })).toHaveLength(
+      1
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard draft-upload.csv" })
+    );
+    await screen.findByRole("alertdialog", { name: "Discard import?" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard import" }));
+
+    await waitFor(() => {
+      expect(screen.queryByText("draft-upload.csv")).toBeNull();
+    });
+    expect(pendingDiscarded).toBeTruthy();
+  });
+
+  it("shows a clear message when discarding an import that was already started", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([PLAN_FIELD])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () => HttpResponse.json(UPLOADED_CSV_JOB)
+      ),
+      http.delete(
+        "*/api/organizations/:organizationId/contact-imports/:importId",
+        () =>
+          HttpResponse.json(
+            { _tag: "ContactImportNotStartable" },
+            { status: 409 }
+          )
+      )
+    );
+
+    renderWithOrganizations(
+      <ContactImportPage
+        importId={ContactImportIdSchema.make(IMPORT_ID)}
+        organization={organization}
+      />
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Discard import" })
+    );
+    await screen.findByRole("alertdialog", { name: "Discard import?" });
+    fireEvent.click(screen.getByRole("button", { name: "Discard import" }));
+
+    await expect(
+      screen.findByText(
+        "This import has already been started and can’t be discarded."
       )
     ).resolves.toBeDefined();
   });

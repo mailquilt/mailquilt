@@ -24,6 +24,7 @@ import {
   newSubscriptionId,
   ProviderConnectionNotFound,
   SignupFormSlug,
+  SubscriptionNotPending,
 } from "@repo/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
@@ -573,6 +574,66 @@ export const ListsLive = Layer.effect(
 
           return yield* decodeSavedList(toSavedList(row)).pipe(Effect.orDie);
         }),
+
+      resendConfirmation: (listId, contactId, onPending) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* resendListConfirmation() {
+              const organization = yield* currentOrganizationId;
+
+              const [list] = yield* db
+                .select({ id: lists.id })
+                .from(lists)
+                .where(
+                  and(
+                    eq(lists.organizationId, organization),
+                    eq(lists.id, listId)
+                  )
+                )
+                .for("key share")
+                .pipe(Effect.orDie);
+
+              if (list === undefined) {
+                return yield* new ListNotFound();
+              }
+
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("key share")
+                .pipe(Effect.orDie);
+
+              if (contact === undefined) {
+                return yield* new ContactNotFound();
+              }
+
+              const [subscription] = yield* db
+                .select({ status: subscriptions.status })
+                .from(subscriptions)
+                .where(
+                  and(
+                    eq(subscriptions.organizationId, organization),
+                    eq(subscriptions.listId, listId),
+                    eq(subscriptions.contactId, contactId)
+                  )
+                )
+                .for("key share")
+                .pipe(Effect.orDie);
+
+              if (subscription?.status !== "pending") {
+                return yield* new SubscriptionNotPending();
+              }
+
+              yield* onPending();
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         db

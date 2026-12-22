@@ -778,4 +778,156 @@ describe("suppressions page", () => {
       "This suppression came from a bounce, spam complaint, or unsubscribed contact and can’t be removed."
     );
   });
+
+  it("exports filtered suppressions across multiple cursor pages with formula-safe CSV output", async () => {
+    const requestedSearches: string[] = [];
+    let capturedFilename: string | undefined;
+
+    const formulaEmail = suppression("2k", "=cmd@example.com", "manual");
+
+    const preventAndCaptureDownload = (event: MouseEvent) => {
+      if (event.target instanceof HTMLAnchorElement && event.target.download) {
+        capturedFilename = event.target.download;
+        event.preventDefault();
+      }
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(SUPPRESSIONS, ({ request }) => {
+        const url = new URL(request.url);
+        requestedSearches.push(url.search);
+        const after = url.searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            next: ADA.id,
+            previous: null,
+            start: 0,
+            suppressions: [ADA],
+            total: 2,
+          });
+        }
+
+        return HttpResponse.json({
+          next: null,
+          previous: formulaEmail.id,
+          start: 1,
+          suppressions: [formulaEmail],
+          total: 2,
+        });
+      })
+    );
+
+    document.addEventListener("click", preventAndCaptureDownload);
+
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL");
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL");
+
+    try {
+      renderWithOrganizations(
+        <SuppressionsPage
+          onSearch={() => {}}
+          organization={organization}
+          search={{ reason: "manual", search: "example.com" }}
+        />
+      );
+
+      const exportButton = await screen.findByRole("button", {
+        name: "Export CSV",
+      });
+
+      fireEvent.click(exportButton);
+
+      await expect(
+        screen.findByText("Exported 2 suppressed addresses")
+      ).resolves.toBeTruthy();
+
+      const firstArg = createObjectUrl.mock.calls[0]?.[0];
+      const createdUrl: unknown = createObjectUrl.mock.results[0]?.value;
+      const csvText = firstArg instanceof Blob ? await firstArg.text() : "";
+
+      expect({
+        csvText,
+        filename: capturedFilename,
+        requestedSearches,
+        revoked: revokeObjectUrl.mock.calls,
+      }).toStrictEqual({
+        csvText:
+          "email,reason,created_at\r\n" +
+          "ada@example.com,manual,2026-11-21T09:00:00.000Z\r\n" +
+          "'=cmd@example.com,manual,2026-11-21T09:00:00.000Z\r\n",
+        filename: "suppressions-manual.csv",
+        requestedSearches: [
+          "?reason=manual&search=example.com",
+          "?reason=manual&search=example.com",
+          `?after=${ADA.id}&reason=manual&search=example.com`,
+        ],
+        revoked: [[createdUrl]],
+      });
+    } finally {
+      document.removeEventListener("click", preventAndCaptureDownload);
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+    }
+  });
+
+  it("shows a problem toast without downloading when a page fetch fails mid-export", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL");
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(SUPPRESSIONS, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("after");
+
+        if (after === null) {
+          return HttpResponse.json({
+            next: ADA.id,
+            previous: null,
+            start: 0,
+            suppressions: [ADA],
+            total: 2,
+          });
+        }
+
+        return new HttpResponse(null, { status: 500 });
+      })
+    );
+
+    try {
+      renderPage();
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Export CSV" })
+      );
+
+      await expect(
+        screen.findByText(
+          "Mailquilt couldn’t export suppressions. Check your connection, then try again."
+        )
+      ).resolves.toBeTruthy();
+
+      expect(createObjectUrl).not.toHaveBeenCalled();
+    } finally {
+      createObjectUrl.mockRestore();
+    }
+  });
+
+  it("disables Export CSV when no suppressions match the active filter", async () => {
+    withSuppressions(() => []);
+
+    renderWithOrganizations(
+      <SuppressionsPage
+        onSearch={() => {}}
+        organization={organization}
+        search={{ reason: "complaint" }}
+      />
+    );
+
+    const exportButton = await screen.findByRole("button", {
+      name: "Export CSV",
+    });
+
+    expect(exportButton.hasAttribute("disabled")).toBeTruthy();
+  });
 });

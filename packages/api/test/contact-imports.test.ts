@@ -858,4 +858,83 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         assert.strictEqual(remainingRows?.count, 0);
       })
   );
+
+  it.effect(
+    "tracks pendingCount for double opt-in imports, discards pending_mapping imports, and rejects discarding completed imports",
+    () =>
+      Effect.gen(function* pendingCountAndDiscard() {
+        const { client, organizationId, params } = yield* organizationFor;
+        const inbox = yield* QueueInbox;
+        const worker = yield* QueueWorker;
+        const sql = yield* SqlClient.SqlClient;
+
+        const discardable = yield* client.contactImports.upload({
+          params,
+          payload: encodeCsv("email\ndiscard1@example.com\n"),
+          query: { filename: "discard.csv" },
+        });
+
+        assert.strictEqual(discardable.pendingCount, 0);
+
+        yield* client.contactImports.discard({
+          params: { ...params, importId: discardable.id },
+        });
+
+        const afterDiscard = yield* client.contactImports
+          .get({ params: { ...params, importId: discardable.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(afterDiscard._tag, "ContactImportNotFound");
+
+        const [discardedRows] = yield* sql<{ readonly count: number }>`
+          select count(*)::int as count
+          from contact_import_rows
+          where organization_id = ${organizationId}
+            and import_id = ${discardable.id}
+        `;
+
+        assert.strictEqual(discardedRows?.count, 0);
+
+        const doiList = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Double opt-in import" },
+        });
+
+        const uploaded = yield* client.contactImports.upload({
+          params,
+          payload: encodeCsv("email\ndoi1@example.com\ndoi2@example.com\n"),
+          query: { filename: "doi.csv" },
+        });
+
+        yield* client.contactImports.start({
+          params: { ...params, importId: uploaded.id },
+          payload: {
+            listIds: [doiList.id],
+            mapping: { emailColumn: 0, fields: {} },
+          },
+        });
+
+        const messages = yield* inbox.takeAll;
+
+        for (const message of messages) {
+          if (message._tag === "ProcessContactImport") {
+            yield* worker.deliver(message);
+          }
+        }
+
+        const completed = yield* client.contactImports.get({
+          params: { ...params, importId: uploaded.id },
+        });
+
+        assert.strictEqual(completed.status, "completed");
+        assert.strictEqual(completed.createdCount, 2);
+        assert.strictEqual(completed.pendingCount, 2);
+
+        const rejectCompleted = yield* client.contactImports
+          .discard({ params: { ...params, importId: uploaded.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(rejectCompleted._tag, "ContactImportNotStartable");
+      })
+  );
 });

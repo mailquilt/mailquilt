@@ -777,5 +777,196 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.deepStrictEqual(otherOrgReport.links, []);
         })
     );
+
+    test.effect(
+      "lists per-campaign delivery issues by type with email fallback, suppression state, cursor paging, and CampaignNotFound",
+      () =>
+        Effect.gen(function* deliveryIssuesDrillDown() {
+          const owner = yield* sesSetup;
+          const { client, params } = owner;
+          const sql = yield* SqlClient.SqlClient;
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: "<p>Issue drill-down</p>",
+              listIds: [owner.listId],
+              providerConnectionId: owner.connectionId,
+              subject: "Issues campaign",
+            },
+          });
+
+          const missing = yield* client.campaigns
+            .issues({
+              params: { ...params, campaignId: NO_SUCH_CAMPAIGN },
+              query: { type: "hard-bounce" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(missing._tag, "CampaignNotFound");
+
+          const hardContact = yield* client.contacts.create({
+            params,
+            payload: { email: "hard@example.com" },
+          });
+
+          const softContact = yield* client.contacts.create({
+            params,
+            payload: { email: "soft@example.com" },
+          });
+
+          const complaintContact = yield* client.contacts.create({
+            params,
+            payload: { email: "complaint@example.com" },
+          });
+
+          const failedContact = yield* client.contacts.create({
+            params,
+            payload: { email: "failed@example.com" },
+          });
+
+          yield* client.suppressions.add({
+            params,
+            payload: { emails: ["hard@example.com"] },
+          });
+
+          const hardAt = new Date("2026-12-01T10:00:00.000Z");
+          const softAt = new Date("2026-12-01T11:00:00.000Z");
+          const complainedAt = new Date("2026-12-01T12:00:00.000Z");
+          const failedAt = new Date("2026-12-01T13:00:00.000Z");
+
+          yield* sql`
+            insert into campaign_recipients (
+              organization_id,
+              campaign_id,
+              contact_id,
+              email,
+              batch,
+              status,
+              hard_bounced_at,
+              soft_bounced_at,
+              complained_at,
+              failure_reason,
+              failure_detail,
+              processed_at
+            ) values
+              (${params.organizationId}, ${campaign.id}, ${hardContact.id}, null, 0, 'sent', ${hardAt}, null, null, null, null, null),
+              (${params.organizationId}, ${campaign.id}, ${softContact.id}, 'soft@example.com', 0, 'sent', null, ${softAt}, null, 'rejected', 'Mailbox full', null),
+              (${params.organizationId}, ${campaign.id}, ${complaintContact.id}, 'complaint@example.com', 0, 'sent', null, null, ${complainedAt}, null, null, null),
+              (${params.organizationId}, ${campaign.id}, ${failedContact.id}, 'failed@example.com', 0, 'failed', null, null, null, 'rejected', '550 Recipient rejected', ${failedAt})
+          `;
+
+          const hardPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: { type: "hard-bounce" },
+          });
+
+          assert.strictEqual(hardPage.total, 1);
+          assert.strictEqual(hardPage.start, 0);
+          assert.isNull(hardPage.previous);
+          assert.isNull(hardPage.next);
+          assert.strictEqual(hardPage.issues[0]?.contactId, hardContact.id);
+          assert.strictEqual(hardPage.issues[0]?.email, "hard@example.com");
+          assert.strictEqual(hardPage.issues[0]?.type, "hard-bounce");
+          assert.isNull(hardPage.issues[0]?.reason);
+          assert.isTrue(hardPage.issues[0]?.suppressed);
+          assert.strictEqual(
+            hardPage.issues[0]?.recordedAt === null ||
+              hardPage.issues[0]?.recordedAt === undefined
+              ? null
+              : DateTime.toEpochMillis(hardPage.issues[0].recordedAt),
+            hardAt.getTime()
+          );
+
+          const softPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: { type: "soft-bounce" },
+          });
+
+          assert.strictEqual(softPage.total, 1);
+          assert.strictEqual(softPage.issues[0]?.contactId, softContact.id);
+          assert.strictEqual(softPage.issues[0]?.reason, "Mailbox full");
+          assert.isFalse(softPage.issues[0]?.suppressed);
+
+          const complaintPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: { type: "complaint" },
+          });
+
+          assert.strictEqual(complaintPage.total, 1);
+          assert.strictEqual(
+            complaintPage.issues[0]?.contactId,
+            complaintContact.id
+          );
+          assert.isNull(complaintPage.issues[0]?.reason);
+
+          const failedPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: { type: "failed" },
+          });
+
+          assert.strictEqual(failedPage.total, 1);
+          assert.strictEqual(failedPage.issues[0]?.contactId, failedContact.id);
+          assert.strictEqual(
+            failedPage.issues[0]?.reason,
+            "550 Recipient rejected"
+          );
+
+          for (let index = 0; index < 51; index += 1) {
+            const suffix = String(index).padStart(4, "0");
+            const contactId = `cnt_7zzzzzzzzzzzzzzzzzzzzz${suffix}`;
+
+            yield* sql`
+              insert into campaign_recipients (
+                organization_id,
+                campaign_id,
+                contact_id,
+                email,
+                batch,
+                status,
+                failure_reason,
+                failure_detail,
+                processed_at
+              ) values (
+                ${params.organizationId},
+                ${campaign.id},
+                ${contactId},
+                ${`paged-${suffix}@example.com`},
+                0,
+                'failed',
+                'rejected',
+                'Temporary limit',
+                ${failedAt}
+              )
+            `;
+          }
+
+          const firstFailedPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: { type: "failed" },
+          });
+
+          assert.strictEqual(firstFailedPage.total, 52);
+          assert.strictEqual(firstFailedPage.start, 0);
+          assert.lengthOf(firstFailedPage.issues, 50);
+          assert.isNotNull(firstFailedPage.next);
+
+          const secondFailedPage = yield* client.campaigns.issues({
+            params: { ...params, campaignId: campaign.id },
+            query: {
+              after: firstFailedPage.next ?? undefined,
+              type: "failed",
+            },
+          });
+
+          assert.strictEqual(secondFailedPage.total, 52);
+          assert.strictEqual(secondFailedPage.start, 50);
+          assert.lengthOf(secondFailedPage.issues, 2);
+          assert.isNotNull(secondFailedPage.previous);
+          assert.isNull(secondFailedPage.next);
+        })
+    );
   }
 );

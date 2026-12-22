@@ -1,0 +1,561 @@
+/* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: on phones the rows restack with display: grid, which drops table semantics in Safari, so each tr and td keeps its role explicitly. */
+import { Table } from "@cloudflare/kumo";
+import { CampaignDeliveryIssueTypeSchema } from "@repo/domain";
+import type {
+  CampaignDeliveryIssue,
+  CampaignDeliveryIssueType,
+  CampaignId,
+  CampaignReport,
+  ContactId,
+  OrganizationId,
+} from "@repo/domain";
+import { Link } from "@tanstack/react-router";
+import { DateTime, Schema } from "effect";
+import { useEffect, useRef, useState } from "react";
+
+import { matchApiError } from "../api-errors.ts";
+import { callApi, loadingFirstTime } from "../api.ts";
+import { downloadCsvFile } from "../audience/csv-download.ts";
+import { formatCount } from "../audience/format.ts";
+import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { DownloadSimpleIcon } from "../icons/icons.tsx";
+import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
+import { CursorPager } from "../layout/cursor-pager.tsx";
+import type { PageCursor } from "../layout/cursor-pager.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { TableRegion } from "../layout/table-region.tsx";
+import { useProblemToast } from "../layout/toast.tsx";
+import { formatMoment } from "./campaign-dates.ts";
+import { useCampaignDeliveryIssues } from "./campaigns-api.ts";
+
+interface IssueTabMeta {
+  readonly emptyDescription: string;
+  readonly emptyTitle: string;
+  readonly fallbackReason: string;
+  readonly label: string;
+  readonly type: CampaignDeliveryIssueType;
+}
+
+const ISSUE_TAB_BY_TYPE: Readonly<
+  Record<CampaignDeliveryIssueType, IssueTabMeta>
+> = {
+  complaint: {
+    emptyDescription:
+      "Spam complaints appear here if a recipient marks this campaign as spam.",
+    emptyTitle: "No complaints recorded",
+    fallbackReason: "Recipient reported this campaign as spam.",
+    label: "Complaints",
+    type: "complaint",
+  },
+  failed: {
+    emptyDescription:
+      "Send failures appear here when a message could not be accepted for delivery.",
+    emptyTitle: "No send failures recorded",
+    fallbackReason:
+      "Rejected or unreachable before the mail server accepted it.",
+    label: "Couldn’t be sent",
+    type: "failed",
+  },
+  "hard-bounce": {
+    emptyDescription:
+      "Hard bounces appear here when a recipient mail server permanently rejects this campaign.",
+    emptyTitle: "No hard bounces recorded",
+    fallbackReason: "Permanent delivery failure reported by the mail server.",
+    label: "Hard bounces",
+    type: "hard-bounce",
+  },
+  "soft-bounce": {
+    emptyDescription:
+      "Soft bounces appear here when a recipient mail server temporarily rejects this campaign.",
+    emptyTitle: "No soft bounces recorded",
+    fallbackReason: "Temporary delivery failure reported by the mail server.",
+    label: "Soft bounces",
+    type: "soft-bounce",
+  },
+};
+
+const ISSUE_TABS: readonly IssueTabMeta[] = [
+  ISSUE_TAB_BY_TYPE["hard-bounce"],
+  ISSUE_TAB_BY_TYPE["soft-bounce"],
+  ISSUE_TAB_BY_TYPE.complaint,
+  ISSUE_TAB_BY_TYPE.failed,
+];
+
+const isIssueType = Schema.is(CampaignDeliveryIssueTypeSchema);
+
+const countForType = (
+  report: CampaignReport,
+  type: CampaignDeliveryIssueType
+) =>
+  ({
+    complaint: report.complained,
+    failed: report.failed,
+    "hard-bounce": report.hardBounced,
+    "soft-bounce": report.softBounced,
+  })[type];
+
+const defaultIssueType = (report: CampaignReport) => {
+  for (const tab of ISSUE_TABS) {
+    if (countForType(report, tab.type) > 0) {
+      return tab.type;
+    }
+  }
+
+  return "hard-bounce" as const;
+};
+
+const CSV_HEADERS = ["Email", "Type", "Reason", "Suppressed", "Recorded"];
+
+const collectAllIssues = async (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  type: CampaignDeliveryIssueType,
+  signal: AbortSignal,
+  after?: ContactId,
+  seenCursors = new Set<ContactId>(),
+  collected: CampaignDeliveryIssue[] = []
+) => {
+  if (signal.aborted) {
+    return collected;
+  }
+
+  const query = after === undefined ? { type } : { after, type };
+
+  const page = await callApi(
+    (client) =>
+      client.campaigns.issues({
+        params: { campaignId, organizationId },
+        query,
+      }),
+    signal
+  );
+
+  collected.push(...page.issues);
+
+  if (
+    signal.aborted ||
+    page.next === null ||
+    page.issues.length === 0 ||
+    seenCursors.has(page.next)
+  ) {
+    return collected;
+  }
+
+  seenCursors.add(page.next);
+
+  await collectAllIssues(
+    organizationId,
+    campaignId,
+    type,
+    signal,
+    page.next,
+    seenCursors,
+    collected
+  );
+
+  return collected;
+};
+
+const EXPORT_FALLBACK_MESSAGE =
+  "Mailquilt couldn’t reach the server to download all rows. Try again in a moment.";
+
+const exportIssuesErrorMessage = (failure: Error) =>
+  matchApiError(failure, {
+    fallback: EXPORT_FALLBACK_MESSAGE,
+    overrides: {
+      RateLimited:
+        "Too many requests while exporting delivery issues. Wait a moment and try again.",
+    },
+  });
+
+const SuppressionIndicator = ({
+  suppressed,
+}: {
+  readonly suppressed: boolean;
+}) => {
+  if (suppressed) {
+    return (
+      <span className="inline-flex items-center gap-2 text-sm text-kumo-strong">
+        <span
+          aria-hidden="true"
+          className="inline-block size-2.5 shrink-0 rounded-xs bg-kumo-danger"
+        />
+        <span>Suppressed</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
+      <svg
+        aria-hidden="true"
+        className="size-2.5 shrink-0"
+        focusable="false"
+        viewBox="0 0 12 12"
+      >
+        <rect
+          className="stroke-(--mq-logo-slot)"
+          fill="none"
+          height="10.5"
+          rx="1.5"
+          strokeDasharray="2.25 1.5"
+          strokeWidth="1.5"
+          width="10.5"
+          x="0.75"
+          y="0.75"
+        />
+      </svg>
+      <span>Not suppressed</span>
+    </span>
+  );
+};
+
+const IssueContactCell = ({
+  issue,
+}: {
+  readonly issue: CampaignDeliveryIssue;
+}) => {
+  if (issue.email === null) {
+    return <span className="text-sm text-kumo-subtle">Deleted contact</span>;
+  }
+
+  return (
+    <Link
+      aria-label={issue.email}
+      className="rounded-xs text-sm font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+      params={{ contactId: issue.contactId }}
+      to="/contacts/$contactId"
+    >
+      <Breakable value={issue.email} />
+    </Link>
+  );
+};
+
+const IssueRowsTable = ({
+  fallbackReason,
+  issues,
+}: {
+  readonly fallbackReason: string;
+  readonly issues: readonly CampaignDeliveryIssue[];
+}) => (
+  <Table
+    aria-label="Campaign delivery issues"
+    className="mq-table mq-stack mq-no-check"
+  >
+    <Table.Header>
+      <Table.Row>
+        <Table.Head data-area="main">Contact</Table.Head>
+        <Table.Head data-area="sub">Reason</Table.Head>
+        <Table.Head className="whitespace-nowrap" data-area="hide">
+          Suppression
+        </Table.Head>
+        <Table.Head className="text-right whitespace-nowrap" data-area="side">
+          Recorded
+        </Table.Head>
+      </Table.Row>
+    </Table.Header>
+    <Table.Body>
+      {issues.map((issue) => (
+        <Table.Row key={issue.contactId} role="row">
+          <Table.Cell data-area="main" role="cell">
+            <IssueContactCell issue={issue} />
+          </Table.Cell>
+          <Table.Cell
+            className="text-sm text-kumo-default"
+            data-area="sub"
+            role="cell"
+          >
+            {issue.reason ?? fallbackReason}
+          </Table.Cell>
+          <Table.Cell
+            className="whitespace-nowrap"
+            data-area="hide"
+            role="cell"
+          >
+            <SuppressionIndicator suppressed={issue.suppressed} />
+          </Table.Cell>
+          <Table.Cell
+            className="text-right text-sm whitespace-nowrap text-kumo-subtle tabular-nums"
+            data-area="side"
+            role="cell"
+          >
+            {issue.recordedAt === null ? "—" : formatMoment(issue.recordedAt)}
+          </Table.Cell>
+        </Table.Row>
+      ))}
+    </Table.Body>
+  </Table>
+);
+
+/**
+ * Per-recipient delivery issue drill-down rendered below the Campaign report
+ * ledger, with tabs for each failure category, cursor pagination, and
+ * formula-safe CSV export.
+ */
+export const CampaignDeliveryIssues = ({
+  campaignId,
+  organizationId,
+  report,
+}: {
+  readonly campaignId: CampaignId;
+  readonly organizationId: OrganizationId;
+  readonly report: CampaignReport;
+}) => {
+  const sectionRef = useRef<HTMLElement>(null);
+
+  const [activeType, setActiveType] = useState<CampaignDeliveryIssueType>(() =>
+    defaultIssueType(report)
+  );
+
+  const [cursor, setCursor] = useState<PageCursor<ContactId> | undefined>(
+    undefined
+  );
+
+  const [exporting, setExporting] = useState(false);
+  const exportControllerRef = useRef<AbortController | null>(null);
+
+  const exportToast = useProblemToast(
+    "campaign-issues-export",
+    `${campaignId}:${activeType}`
+  );
+
+  useEffect(
+    () => () => {
+      exportControllerRef.current?.abort();
+      exportControllerRef.current = null;
+    },
+    []
+  );
+
+  const activeTab = ISSUE_TAB_BY_TYPE[activeType];
+  const activeCount = countForType(report, activeType);
+
+  const query =
+    cursor === undefined
+      ? { type: activeType }
+      : { ...cursor, type: activeType };
+
+  const issuesQuery = useCampaignDeliveryIssues(
+    organizationId,
+    campaignId,
+    query
+  );
+
+  const selectType = (nextType: CampaignDeliveryIssueType) => {
+    exportControllerRef.current?.abort();
+    exportControllerRef.current = null;
+    setExporting(false);
+    setActiveType(nextType);
+    setCursor(undefined);
+  };
+
+  const handleExport = async () => {
+    if (exporting || activeCount === 0) {
+      return;
+    }
+
+    exportControllerRef.current?.abort();
+    const controller = new AbortController();
+    exportControllerRef.current = controller;
+
+    exportToast.clear();
+    setExporting(true);
+
+    try {
+      const issues = await collectAllIssues(
+        organizationId,
+        campaignId,
+        activeType,
+        controller.signal
+      );
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      downloadCsvFile(
+        `campaign-${campaignId}-${activeType}.csv`,
+        CSV_HEADERS,
+        issues.map((issue) => [
+          issue.email ?? "",
+          issue.type,
+          issue.reason ?? ISSUE_TAB_BY_TYPE[issue.type].fallbackReason,
+          issue.suppressed ? "Suppressed" : "Not suppressed",
+          issue.recordedAt === null ? "" : DateTime.formatIso(issue.recordedAt),
+        ])
+      );
+
+      if (exportControllerRef.current === controller) {
+        exportControllerRef.current = null;
+        setExporting(false);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      if (exportControllerRef.current === controller) {
+        exportControllerRef.current = null;
+        setExporting(false);
+      }
+
+      exportToast.show({
+        description:
+          error instanceof Error
+            ? exportIssuesErrorMessage(error)
+            : EXPORT_FALLBACK_MESSAGE,
+        title: "Couldn’t export delivery issues",
+      });
+    }
+  };
+
+  const selectItems: Record<CampaignDeliveryIssueType, string> = {
+    complaint: `Complaints (${formatCount(report.complained)})`,
+    failed: `Couldn’t be sent (${formatCount(report.failed)})`,
+    "hard-bounce": `Hard bounces (${formatCount(report.hardBounced)})`,
+    "soft-bounce": `Soft bounces (${formatCount(report.softBounced)})`,
+  };
+
+  const page = issuesQuery.data;
+
+  let body: React.ReactNode;
+  let footer: React.ReactNode;
+
+  if (loadingFirstTime(issuesQuery)) {
+    body = (
+      <output
+        aria-label="Loading delivery issues"
+        className="flex min-h-36 items-center justify-center"
+      >
+        <PatchLoader />
+      </output>
+    );
+  } else if (page === undefined || issuesQuery.isError) {
+    body = (
+      <LoadFailed
+        description="Mailquilt couldn’t load the contacts affected by this delivery issue. Try again."
+        onRetry={() => {
+          void issuesQuery.refetch();
+        }}
+        restoreFocusTo={sectionRef}
+        retrying={issuesQuery.isFetching}
+        title="Couldn’t load delivery issues"
+      />
+    );
+  } else if (page.issues.length === 0) {
+    body = (
+      <EmptyState
+        description={activeTab.emptyDescription}
+        icon="slot"
+        title={activeTab.emptyTitle}
+      />
+    );
+  } else {
+    body = (
+      <IssueRowsTable
+        fallbackReason={activeTab.fallbackReason}
+        issues={page.issues}
+      />
+    );
+    footer = (
+      <CursorPager
+        label={`Pages of ${activeTab.label.toLowerCase()}`}
+        loading={issuesQuery.isFetching}
+        next={page.next}
+        onPage={setCursor}
+        previous={page.previous}
+        shown={page.issues.length}
+        start={page.start}
+        total={page.total}
+      />
+    );
+  }
+
+  return (
+    <section
+      aria-label="Delivery issues"
+      className="mb-8 flex flex-col gap-3 outline-none"
+      ref={sectionRef}
+      tabIndex={-1}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-kumo-strong">
+          Delivery issues
+        </h2>
+        <BusyButton
+          busy={exporting}
+          busyLabel="Exporting…"
+          disabled={activeCount === 0}
+          onClick={() => {
+            void handleExport();
+          }}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          <DownloadSimpleIcon aria-hidden="true" className="size-3.5" />
+          Export CSV
+        </BusyButton>
+      </div>
+
+      <div className="hidden sm:block">
+        <div
+          aria-label="Delivery issue type"
+          className="mq-auto-tabs"
+          role="tablist"
+        >
+          {ISSUE_TABS.map((tab) => {
+            const count = countForType(report, tab.type);
+            const selected = activeType === tab.type;
+
+            return (
+              <button
+                aria-selected={selected}
+                className="mq-auto-tab"
+                key={tab.type}
+                onClick={() => selectType(tab.type)}
+                role="tab"
+                type="button"
+              >
+                <span>{tab.label}</span>
+                <span className="text-xs font-normal text-kumo-subtle tabular-nums">
+                  {formatCount(count)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="sm:hidden">
+        <LabeledSelect
+          aria-label="Delivery issue type"
+          className="w-full"
+          items={selectItems}
+          onValueChange={(value) => {
+            if (isIssueType(value)) {
+              selectType(value);
+            }
+          }}
+          value={activeType}
+        >
+          {ISSUE_TABS.map((tab) => (
+            <LabeledSelect.Option key={tab.type} value={tab.type}>
+              {selectItems[tab.type]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+      </div>
+
+      <TableRegion
+        bordered
+        busy={issuesQuery.isPlaceholderData}
+        footer={footer}
+        label={activeTab.label}
+      >
+        {body}
+      </TableRegion>
+    </section>
+  );
+};

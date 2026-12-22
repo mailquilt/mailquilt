@@ -109,6 +109,10 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["contacts:write"],
   },
+  "DELETE /api/organizations/:organizationId/contact-imports/:importId": {
+    access: "api-key",
+    scopes: ["contacts:write"],
+  },
   "DELETE /api/organizations/:organizationId/contacts/:contactId": {
     access: "api-key",
     scopes: ["contacts:write"],
@@ -197,6 +201,10 @@ const API_ENDPOINT_AUTH = {
     scopes: ["campaigns:read"],
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId": {
+    access: "api-key",
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": {
     access: "api-key",
     scopes: ["campaigns:read"],
   },
@@ -478,6 +486,11 @@ const API_ENDPOINT_AUTH = {
     access: "api-key",
     scopes: ["lists:write"],
   },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation":
+    {
+      access: "api-key",
+      scopes: ["lists:write"],
+    },
   "POST /api/organizations/:organizationId/provider-connections": {
     access: "session-only",
   },

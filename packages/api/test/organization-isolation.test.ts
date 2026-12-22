@@ -191,6 +191,14 @@ const TENANT_ENDPOINTS = {
     client: Client,
     { campaignId, organizationId }: Target
   ) => client.campaigns.get({ params: { campaignId, organizationId } }),
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": (
+    client: Client,
+    { campaignId, organizationId }: Target
+  ) =>
+    client.campaigns.issues({
+      params: { campaignId, organizationId },
+      query: { type: "hard-bounce" },
+    }),
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": (
     client: Client,
     { campaignId, organizationId }: Target
@@ -509,6 +517,13 @@ const TENANT_ENDPOINTS = {
     client.contactImports.get({
       params: { importId: contactImportId, organizationId },
     }),
+  "DELETE /api/organizations/:organizationId/contact-imports/:importId": (
+    client: Client,
+    { contactImportId, organizationId }: Target
+  ) =>
+    client.contactImports.discard({
+      params: { importId: contactImportId, organizationId },
+    }),
   "POST /api/organizations/:organizationId/contact-imports/:importId/start": (
     client: Client,
     { contactImportId, listId, organizationId }: Target
@@ -752,6 +767,11 @@ const TENANT_ENDPOINTS = {
       params: { listId, organizationId },
       payload: { contactIds: [contactId] },
     }),
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation":
+    (client: Client, { contactId, listId, organizationId }: Target) =>
+      client.lists.resendConfirmation({
+        params: { contactId, listId, organizationId },
+      }),
   "GET /api/organizations/:organizationId/lists/:listId/signup-form": (
     client: Client,
     { listId, organizationId }: Target
@@ -4167,6 +4187,111 @@ layer(TestApp, { timeout: "2 minutes" })(
           );
 
           assert.strictEqual(validStatus, 200);
+        })
+    );
+
+    test.effect(
+      "rejects foreign campaignId, listId/contactId, and importId on delivery issues, resend confirmation, and discard import",
+      () =>
+        Effect.gen(function* foreignUxWave3Ids() {
+          const owner = yield* signedInClient;
+          const outsider = yield* signedInClient;
+
+          const ownerOrg = yield* owner.organizations.create({
+            payload: { name: "Owner Org Wave 3" },
+          });
+
+          const outsiderOrg = yield* outsider.organizations.create({
+            payload: { name: "Outsider Org Wave 3" },
+          });
+
+          const ownerParams = { organizationId: ownerOrg.id };
+          const outsiderParams = { organizationId: outsiderOrg.id };
+
+          const list = yield* owner.lists.create({
+            params: ownerParams,
+            payload: { doubleOptIn: true, name: "Owner List" },
+          });
+
+          const contact = yield* owner.contacts.create({
+            params: ownerParams,
+            payload: { email: "owner-doi@example.com", listIds: [list.id] },
+          });
+
+          const conn = yield* owner.providerConnections.create({
+            params: ownerParams,
+            payload: intruderConnection,
+          });
+
+          const campaign = yield* owner.campaigns.create({
+            params: ownerParams,
+            payload: {
+              ...intruderCampaign,
+              excludedListIds: [],
+              listIds: [list.id],
+              providerConnectionId: conn.id,
+            },
+          });
+
+          const imported = yield* owner.contactImports.upload({
+            params: ownerParams,
+            payload: Stream.make(
+              new TextEncoder().encode("email\nstage@example.com\n")
+            ),
+            query: { filename: "owner.csv" },
+          });
+
+          const foreignIssues = yield* outsider.campaigns
+            .issues({
+              params: { ...outsiderParams, campaignId: campaign.id },
+              query: { type: "hard-bounce" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignIssues._tag, "CampaignNotFound");
+
+          const foreignResend = yield* outsider.lists
+            .resendConfirmation({
+              params: {
+                ...outsiderParams,
+                contactId: contact.id,
+                listId: list.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignResend._tag, "ListNotFound");
+
+          const outsiderList = yield* outsider.lists.create({
+            params: outsiderParams,
+            payload: { doubleOptIn: true, name: "Outsider DOI" },
+          });
+
+          const foreignContactResend = yield* outsider.lists
+            .resendConfirmation({
+              params: {
+                ...outsiderParams,
+                contactId: contact.id,
+                listId: outsiderList.id,
+              },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignContactResend._tag, "ContactNotFound");
+
+          const foreignDiscard = yield* outsider.contactImports
+            .discard({
+              params: { ...outsiderParams, importId: imported.id },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(foreignDiscard._tag, "ContactImportNotFound");
+
+          const stillExists = yield* owner.contactImports.get({
+            params: { ...ownerParams, importId: imported.id },
+          });
+
+          assert.strictEqual(stillExists.id, imported.id);
         })
     );
   }

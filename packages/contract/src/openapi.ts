@@ -61,6 +61,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["campaigns.delete", requireScope("campaigns:write")],
   ["campaigns.duplicate", requireScope("campaigns:write")],
   ["campaigns.get", requireScope("campaigns:read")],
+  ["campaigns.issues", requireScope("campaigns:read")],
   ["campaigns.list", requireScope("campaigns:read")],
   ["campaigns.overview", requireScope("campaigns:read")],
   ["campaigns.pause", requireScope("campaigns:write")],
@@ -80,6 +81,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contactFields.list", requireScope("contacts:read")],
   ["contactFields.remove", requireScope("contacts:write")],
   ["contactFields.update", requireScope("contacts:write")],
+  ["contactImports.discard", requireScope("contacts:write")],
   ["contactImports.get", requireScope("contacts:read")],
   ["contactImports.list", requireScope("contacts:read")],
   ["contactImports.skippedRows", requireScope("contacts:read")],
@@ -125,6 +127,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["lists.getSignupForm", requireScope("lists:read")],
   ["lists.list", requireScope("lists:read")],
   ["lists.remove", requireScope("lists:write")],
+  ["lists.resendConfirmation", requireScope("lists:write")],
   ["lists.update", requireScope("lists:write")],
   ["lists.updateSignupForm", requireScope("lists:write")],
   ["segments.contacts", requireAllScopes("segments:read", "contacts:read")],
@@ -646,8 +649,16 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "contactImports.get",
     {
       description:
-        "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `optedOut`, and `suppressed`).",
+        "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `pending`, `optedOut`, and `suppressed`).",
       summary: "Get a Contact import",
+    },
+  ],
+  [
+    "contactImports.discard",
+    {
+      description:
+        "Discards a `pending_mapping` Contact import and deletes its staged rows. Refuses with `409 ContactImportNotStartable` if the import has already started or finished.",
+      summary: "Discard a pending Contact import",
     },
   ],
   [
@@ -999,6 +1010,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Subscribes up to 50 Contacts to a List (`pending` when double opt-in is enabled, `subscribed` otherwise) without overwriting existing Subscriptions.",
       summary: "Add Contacts to a List",
+    },
+  ],
+  [
+    "lists.resendConfirmation",
+    {
+      description:
+        "Queues a fresh double opt-in confirmation email for a Contact whose Subscription to the List is still `pending`. Refuses with `409 SubscriptionNotPending` otherwise.",
+      summary: "Resend double opt-in confirmation",
     },
   ],
   [
@@ -1451,6 +1470,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).",
       summary: "Get Campaign report",
+    },
+  ],
+  [
+    "campaigns.issues",
+    {
+      description:
+        "Returns a cursor-paged list of recipients affected by a delivery issue (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) for a Campaign, ordered by `contactId` descending, including any recorded reason, current Suppression state, and timestamp.",
+      summary: "List Campaign delivery issues",
     },
   ],
   [

@@ -6,6 +6,7 @@ import {
   getList,
   getSignupForm,
   listLists,
+  resendListConfirmation,
   updateList,
   updateSignupForm,
 } from "@repo/core";
@@ -64,6 +65,14 @@ export const ListsHandlers = HttpApiBuilder.group(
       )
       .handle("addContacts", ({ params, payload }) =>
         addToList(params.listId, payload.contactIds).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "lists:write",
+          })
+        )
+      )
+      .handle("resendConfirmation", ({ params }) =>
+        resendListConfirmation(params.listId, params.contactId).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "lists:write",

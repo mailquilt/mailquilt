@@ -123,6 +123,17 @@ export class ContactImports extends Context.Service<
       ContactImportNotFound,
       CurrentOrganization
     >;
+    /**
+     * Deletes a `pending_mapping` Contact CSV import and cascades its staged
+     * rows. Refuses imports that have already started or finished.
+     */
+    readonly discard: (
+      id: ContactImportId
+    ) => Effect.Effect<
+      void,
+      ContactImportNotFound | ContactImportNotStartable,
+      CurrentOrganization
+    >;
     /** One page of the Organization's Contact CSV imports, newest first. */
     readonly page: (
       filter: ContactImportFilter
@@ -238,6 +249,14 @@ export const getContactImport = (id: ContactImportId) =>
     const contactImports = yield* ContactImports;
 
     return yield* contactImports.get(id);
+  });
+
+/** Discards a `pending_mapping` Contact CSV import and deletes its staged rows. */
+export const discardContactImport = (id: ContactImportId) =>
+  Effect.gen(function* discardImport() {
+    const contactImports = yield* ContactImports;
+
+    return yield* contactImports.discard(id);
   });
 
 /** One page of the Organization's Contact CSV imports, newest first. */

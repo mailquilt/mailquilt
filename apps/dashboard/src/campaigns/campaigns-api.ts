@@ -1,10 +1,12 @@
 import { MAX_CAMPAIGN_LISTS, MAX_CAMPAIGN_SEGMENTS } from "@repo/domain";
 import type {
   Campaign,
+  CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
   CampaignPreviewRequest,
   CampaignTestSendRequest,
+  ContactId,
   ListId,
   OrganizationId,
   ScheduleRequest,
@@ -491,6 +493,35 @@ export const useCampaignReport = (
     },
   });
 };
+
+/**
+ * One page of Contacts affected by a Campaign delivery issue category, keeping
+ * the previous page visible while loading the next.
+ */
+export const useCampaignDeliveryIssues = (
+  organizationId: OrganizationId,
+  campaignId: CampaignId,
+  query: {
+    readonly after?: ContactId;
+    readonly before?: ContactId;
+    readonly type: CampaignDeliveryIssueType;
+  },
+  enabled = true
+) =>
+  useQuery({
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) =>
+          client.campaigns.issues({
+            params: { campaignId, organizationId },
+            query,
+          }),
+        signal
+      ),
+    queryKey: [...campaignKey(organizationId, campaignId), "issues", query],
+  });
 
 /**
  * Rendered preview of a saved Campaign with merge tags substituted for a

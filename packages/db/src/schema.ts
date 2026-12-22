@@ -1771,6 +1771,7 @@ export const contactImports = pgTable(
     skippedCount: integer("skipped_count").notNull().default(0),
     taggedCount: integer("tagged_count").notNull().default(0),
     unsubscribedCount: integer("unsubscribed_count").notNull().default(0),
+    pendingCount: integer("pending_count").notNull().default(0),
     optedOutCount: integer("opted_out_count").notNull().default(0),
     suppressedCount: integer("suppressed_count").notNull().default(0),
     errorMessage: text("error_message"),
@@ -1808,6 +1809,10 @@ export const contactImports = pgTable(
     check(
       "contact_imports_platform_counts_check",
       sql`${table.taggedCount} >= 0 and ${table.unsubscribedCount} >= 0 and ${table.optedOutCount} >= 0 and ${table.suppressedCount} >= 0`
+    ),
+    check(
+      "contact_imports_pending_count_check",
+      sql`${table.pendingCount} >= 0`
     ),
     check(
       "contact_imports_started_pair_check",

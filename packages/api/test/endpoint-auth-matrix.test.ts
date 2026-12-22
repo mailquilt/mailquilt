@@ -185,6 +185,15 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["contacts:write"],
   },
+  "DELETE /api/organizations/:organizationId/contact-imports/:importId": {
+    access: "api-key",
+    call: (client, { contactImportId, organizationId }) =>
+      client.contactImports.discard({
+        params: { importId: contactImportId, organizationId },
+      }),
+    destructive: true,
+    scopes: ["contacts:write"],
+  },
   "DELETE /api/organizations/:organizationId/contacts/:contactId": {
     access: "api-key",
     call: (client, { contactId, organizationId }) =>
@@ -378,6 +387,15 @@ const ENDPOINT_AUTH_MATRIX = {
     access: "api-key",
     call: (client, { campaignId, organizationId }) =>
       client.campaigns.get({ params: { campaignId, organizationId } }),
+    scopes: ["campaigns:read"],
+  },
+  "GET /api/organizations/:organizationId/campaigns/:campaignId/issues": {
+    access: "api-key",
+    call: (client, { campaignId, organizationId }) =>
+      client.campaigns.issues({
+        params: { campaignId, organizationId },
+        query: { type: "hard-bounce" },
+      }),
     scopes: ["campaigns:read"],
   },
   "GET /api/organizations/:organizationId/campaigns/:campaignId/report": {
@@ -936,6 +954,15 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["lists:write"],
   },
+  "POST /api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation":
+    {
+      access: "api-key",
+      call: (client, { contactId, listId, organizationId }) =>
+        client.lists.resendConfirmation({
+          params: { contactId, listId, organizationId },
+        }),
+      scopes: ["lists:write"],
+    },
   "POST /api/organizations/:organizationId/provider-connections": {
     access: "session-only",
     call: (client, { organizationId }) =>

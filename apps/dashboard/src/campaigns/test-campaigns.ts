@@ -182,4 +182,13 @@ export const campaignPageDefaults = [
       unsubscribed: 0,
     })
   ),
+  http.get(`${ORGANIZATION}/campaigns/:campaignId/issues`, () =>
+    HttpResponse.json({
+      issues: [],
+      next: null,
+      previous: null,
+      start: 0,
+      total: 0,
+    })
+  ),
 ];

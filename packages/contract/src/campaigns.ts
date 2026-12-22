@@ -1,5 +1,7 @@
 import {
   Campaign,
+  CampaignDeliveryIssuePage,
+  CampaignDeliveryIssueTypeSchema,
   CampaignDraft,
   CampaignIdSchema,
   CampaignLists,
@@ -9,6 +11,7 @@ import {
   CampaignPreviewRequest,
   CampaignReport,
   CampaignTestSendRequest,
+  ContactIdSchema,
   Count,
   ScheduleRequest,
   TestEmailSent,
@@ -40,11 +43,21 @@ import {
   SignInRequiredError,
   TrackingDomainRequiredError,
 } from "./errors.ts";
-import { cursorPageQuery, organizationParams } from "./params.ts";
+import {
+  cursorPageQuery,
+  organizationParams,
+  singleCursorFilter,
+} from "./params.ts";
 
 const campaignParams = { ...organizationParams, campaignId: CampaignIdSchema };
 
 const CampaignQuery = cursorPageQuery(CampaignIdSchema);
+
+const CampaignDeliveryIssueQuery = Schema.Struct({
+  after: Schema.optionalKey(ContactIdSchema),
+  before: Schema.optionalKey(ContactIdSchema),
+  type: CampaignDeliveryIssueTypeSchema,
+}).check(singleCursorFilter);
 
 const RecipientCount = Schema.Struct({ recipients: Count });
 
@@ -179,6 +192,24 @@ export class CampaignsApi extends HttpApiGroup.make("campaigns")
         ],
         params: campaignParams,
         success: CampaignReport,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "issues",
+      "/organizations/:organizationId/campaigns/:campaignId/issues",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          CampaignNotFoundError,
+        ],
+        params: campaignParams,
+        query: CampaignDeliveryIssueQuery,
+        success: CampaignDeliveryIssuePage,
       }
     )
   )

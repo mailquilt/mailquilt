@@ -1,0 +1,67 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f280f653-5094-4cd4-898d-0879329331be",
+  "prevIds": ["60e959f7-9dd8-4e8d-9d16-0afbeea4e878"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "pending_count"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.pending_count",
+        "n|col|public.contact_imports.pending_count",
+        "e|col|public.contact_imports.pending_count"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_pending_count_check",
+        "n|ck|public.contact_imports.contact_imports_pending_count_check",
+        "e|ck|public.contact_imports.contact_imports_pending_count_check",
+        "n|con|public.contact_imports.contact_imports_pending_count_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.pending_count"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "pending_count",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_pending_count_check",
+        "value": "\"pending_count\" >= 0",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

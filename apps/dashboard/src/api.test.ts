@@ -20,6 +20,7 @@ const UPLOADED_JOB = {
   mapping: null,
   optedOutCount: 0,
   optOutUnsubscribed: false,
+  pendingCount: 0,
   previewSummary: {
     complaint: 0,
     detectedTagCount: 0,

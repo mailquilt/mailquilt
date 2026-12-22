@@ -278,6 +278,7 @@ interface ContactImportSummaryRow {
   readonly skippedCount: number;
   readonly taggedCount: number;
   readonly unsubscribedCount: number;
+  readonly pendingCount: number;
   readonly optedOutCount: number;
   readonly suppressedCount: number;
   readonly errorMessage: string | null;
@@ -333,6 +334,7 @@ const importSummaryColumns = {
   mapping: contactImports.mapping,
   optedOutCount: contactImports.optedOutCount,
   optOutUnsubscribed: contactImports.optOutUnsubscribed,
+  pendingCount: contactImports.pendingCount,
   processedRows: contactImports.processedRows,
   skippedCount: contactImports.skippedCount,
   sourcePlatform: contactImports.sourcePlatform,
@@ -367,6 +369,7 @@ const toContactImportSummary = (row: ContactImportSummaryRow) => ({
   mapping: normalizeStoredMapping(row),
   optedOutCount: row.optedOutCount,
   optOutUnsubscribed: row.optOutUnsubscribed,
+  pendingCount: row.pendingCount,
   processedRows: row.processedRows,
   skippedCount: row.skippedCount,
   sourcePlatform: row.sourcePlatform,
@@ -2003,7 +2006,7 @@ export const ContactImportsLive = Layer.effect(
     ) =>
       Effect.gen(function* insertBatchSubscriptions() {
         if (targetLists.length === 0) {
-          return;
+          return 0;
         }
 
         // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
@@ -2025,7 +2028,7 @@ export const ContactImportsLive = Layer.effect(
         }
 
         if (eligibleContactIds.length === 0) {
-          return;
+          return 0;
         }
 
         const doubleOptInListIds = new Set<string>();
@@ -2126,6 +2129,14 @@ export const ContactImportsLive = Layer.effect(
         if (pendingToEnqueue.length > 0) {
           yield* onPending(pendingToEnqueue);
         }
+
+        const pendingContactIds = new Set<string>();
+
+        for (const item of pendingToEnqueue) {
+          pendingContactIds.add(item.contactId);
+        }
+
+        return pendingContactIds.size;
       });
 
     const deleteStagedRowsForImports = (importIds: readonly string[]) =>
@@ -3028,6 +3039,7 @@ export const ContactImportsLive = Layer.effect(
                   let batchTagged = 0;
                   let batchOptedOut = 0;
                   let batchUnsubscribed = 0;
+                  let batchPending = 0;
 
                   if (mergedByLowerEmail.size > 0) {
                     const tagIdByLowerName = yield* resolveBatchTags(
@@ -3072,7 +3084,7 @@ export const ContactImportsLive = Layer.effect(
                       contactByLowerEmail
                     );
 
-                    yield* subscribeBatchContacts(
+                    batchPending = yield* subscribeBatchContacts(
                       organization,
                       targetLists,
                       mergedByLowerEmail,
@@ -3116,6 +3128,7 @@ export const ContactImportsLive = Layer.effect(
                       completedAt: isFinalBatch ? sql`now()` : null,
                       createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
                       optedOutCount: sql`${contactImports.optedOutCount} + ${batchOptedOut}`,
+                      pendingCount: sql`${contactImports.pendingCount} + ${batchPending}`,
                       processedRows: lastRowNumber,
                       skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
                       status: isFinalBatch ? "completed" : "processing",
@@ -3289,6 +3302,49 @@ export const ContactImportsLive = Layer.effect(
                 }).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      discard: (id) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* discardImport() {
+              const organization = yield* currentOrganizationId;
+
+              const [importRow] = yield* db
+                .select({
+                  id: contactImports.id,
+                  status: contactImports.status,
+                })
+                .from(contactImports)
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id),
+                    isNotNull(contactImports.stagedAt)
+                  )
+                )
+                .for("update")
+                .pipe(Effect.orDie);
+
+              if (importRow === undefined) {
+                return yield* new ContactImportNotFound();
+              }
+
+              if (importRow.status !== "pending_mapping") {
+                return yield* new ContactImportNotStartable();
+              }
+
+              yield* db
+                .delete(contactImports)
+                .where(
+                  and(
+                    eq(contactImports.organizationId, organization),
+                    eq(contactImports.id, id)
+                  )
+                )
+                .pipe(Effect.orDie);
+            })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
