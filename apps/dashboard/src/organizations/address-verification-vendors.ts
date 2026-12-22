@@ -8,7 +8,7 @@ export interface AddressVerificationVendorInfo {
   readonly radioDescription: string;
 }
 
-/** Ordered list of supported BYO address verification vendors for UI pickers. */
+/** Ordered list of supported third-party address verification vendors for UI pickers. */
 export const ADDRESS_VERIFICATION_VENDOR_ORDER = [
   "zerobounce",
   "millionverifier",

@@ -349,6 +349,7 @@ const RenameDialog = ({
   const formId = useId();
   const inputId = useId();
   const labelId = useId();
+  const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
@@ -410,13 +411,14 @@ const RenameDialog = ({
         )}
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={inputId}
             id={labelId}
           >
             Automation name
           </label>
           <Input
+            aria-describedby={error === undefined ? undefined : errorId}
             aria-invalid={error !== undefined || undefined}
             aria-labelledby={labelId}
             className={`w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${error === undefined ? "" : "!ring-kumo-danger"}`}
@@ -429,7 +431,7 @@ const RenameDialog = ({
             value={name}
           />
           {error === undefined ? null : (
-            <p className="text-sm text-kumo-danger" role="alert">
+            <p className="text-sm text-kumo-danger" id={errorId} role="alert">
               {error}
             </p>
           )}
@@ -511,12 +513,12 @@ const DraftChangesBar = ({
       <div className="flex flex-wrap items-center gap-2.5">
         <div
           aria-label="Automation version"
-          className="mq-auto-tabs"
+          className="mq-auto-tabs h-8"
           role="tablist"
         >
           <button
             aria-selected={!viewingLive}
-            className="mq-auto-tab"
+            className="mq-auto-tab h-full!"
             onClick={() => onVersionViewChange("draft")}
             onKeyDown={(event) =>
               handleBinaryTabKeyDown({
@@ -538,7 +540,7 @@ const DraftChangesBar = ({
           </button>
           <button
             aria-selected={viewingLive}
-            className="mq-auto-tab"
+            className="mq-auto-tab h-full!"
             onClick={() => onVersionViewChange("live")}
             onKeyDown={(event) =>
               handleBinaryTabKeyDown({
@@ -577,6 +579,7 @@ const DraftChangesBar = ({
       </div>
       {viewingLive ? (
         <Button
+          className="h-8"
           onClick={() => {
             onVersionViewChange("draft");
             draftTabRef.current?.focus();
@@ -591,6 +594,7 @@ const DraftChangesBar = ({
         <BusyButton
           busy={discarding}
           busyLabel="Discarding…"
+          className="h-8"
           onClick={onDiscardDraft}
           ref={discardBtnRef}
           size="sm"
@@ -670,10 +674,9 @@ const DetailSubbar = ({
           role="alert"
         >
           <div className="flex items-start gap-2.5">
-            <WarningIcon
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0"
-            />
+            <span className="flex h-lh shrink-0 items-center">
+              <WarningIcon aria-hidden="true" className="size-4" />
+            </span>
             <div className="min-w-0 flex-1">
               <p className="font-medium">
                 {issueCount === 1
@@ -729,7 +732,9 @@ const DetailSubbar = ({
   if (status === "archived") {
     return (
       <output className="flex items-start gap-2 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm text-kumo-subtle sm:px-6">
-        <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span className="flex h-lh shrink-0 items-center">
+          <InfoIcon aria-hidden="true" className="size-4" />
+        </span>
         <p>
           This automation is archived and read-only. Duplicate it to edit or
           publish a new version.
@@ -742,7 +747,9 @@ const DetailSubbar = ({
     return (
       <>
         <output className="flex items-start gap-2 border-b border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-2.5 text-sm text-(--mq-warning-text) sm:px-6">
-          <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span className="flex h-lh shrink-0 items-center">
+            <WarningIcon aria-hidden="true" className="size-4" />
+          </span>
           <p>
             New contacts won’t enter, and waiting contacts stay paused until you
             resume. Any elapsed waits run once resumed.
@@ -765,6 +772,7 @@ const DetailSubbar = ({
 };
 
 const DetailHeaderActions = ({
+  canPublish,
   duplicating,
   hasUnpublishedChanges,
   isDirty,
@@ -786,6 +794,7 @@ const DetailHeaderActions = ({
   simulateBtnRef,
   status,
 }: {
+  readonly canPublish: boolean;
   readonly duplicating: boolean;
   readonly hasUnpublishedChanges: boolean;
   readonly isDirty: boolean;
@@ -813,6 +822,7 @@ const DetailHeaderActions = ({
     <div className="flex flex-wrap items-center gap-2">
       {readOnly ? null : (
         <Button
+          className="h-8"
           icon={PlayIcon}
           onClick={onSimulateOpen}
           ref={simulateBtnRef}
@@ -828,6 +838,7 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={saving}
           busyLabel="Saving…"
+          className="h-8"
           onClick={onSaveDraft}
           size="sm"
           type="button"
@@ -842,7 +853,7 @@ const DetailHeaderActions = ({
           <BusyButton
             busy={pausing}
             busyLabel="Pausing…"
-            className="hidden sm:inline-flex"
+            className="hidden h-8 sm:inline-flex"
             onClick={onPause}
             size="sm"
             type="button"
@@ -854,10 +865,11 @@ const DetailHeaderActions = ({
             <BusyButton
               busy={publishing || saving}
               busyLabel="Publishing…"
+              className="h-8"
               onClick={onPublish}
               size="sm"
               type="button"
-              variant="primary"
+              variant={canPublish ? "primary" : "secondary"}
             >
               Publish v{nextVersionNumber}
             </BusyButton>
@@ -871,6 +883,7 @@ const DetailHeaderActions = ({
             <BusyButton
               busy={publishing || saving}
               busyLabel="Publishing…"
+              className="h-8"
               onClick={onPublish}
               size="sm"
               type="button"
@@ -882,6 +895,7 @@ const DetailHeaderActions = ({
           <BusyButton
             busy={resuming}
             busyLabel="Resuming…"
+            className="h-8"
             onClick={onResume}
             size="sm"
             type="button"
@@ -896,10 +910,11 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={publishing || saving}
           busyLabel="Publishing…"
+          className="h-8"
           onClick={onPublish}
           size="sm"
           type="button"
-          variant="primary"
+          variant={canPublish ? "primary" : "secondary"}
         >
           Publish
         </BusyButton>
@@ -909,6 +924,7 @@ const DetailHeaderActions = ({
         <BusyButton
           busy={duplicating}
           busyLabel="Duplicating…"
+          className="h-8"
           onClick={onDuplicate}
           size="sm"
           type="button"
@@ -922,7 +938,7 @@ const DetailHeaderActions = ({
       {readOnly ? null : (
         <DropdownMenu>
           <DropdownMenu.Trigger
-            className="mq-press inline-flex size-8.5 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+            className="mq-press inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
             ref={moreMenuRef}
             render={
               <button aria-label="More automation actions" type="button" />
@@ -1153,8 +1169,9 @@ const AutomationLifecycleDialogs = ({
     <ActionDialog
       actionLabel="Archive automation"
       busy={archive.isPending}
-      description={`Archiving stops new contacts from entering "${draftName}" and exits waiting runs. Completed run history stays available, and the flow becomes read-only.`}
+      description={`Archiving stops new contacts from entering “${draftName}” and exits waiting runs. Completed run history stays available, and the flow becomes read-only.`}
       destructive
+      dismissLabel="Keep automation"
       finalFocus={moreMenuRef}
       formId={archiveFormId}
       key={archiveDialog.key}
@@ -1188,8 +1205,9 @@ const AutomationLifecycleDialogs = ({
     <ActionDialog
       actionLabel="Delete draft"
       busy={remove.isPending}
-      description={`Delete draft "${draftName}" permanently? This cannot be undone.`}
+      description={`Delete draft “${draftName}” permanently? This cannot be undone.`}
       destructive
+      dismissLabel="Keep automation"
       finalFocus={moreMenuRef}
       formId={deleteFormId}
       key={deleteDialog.key}
@@ -1308,10 +1326,14 @@ const AutomationViewTabs = ({
   };
 
   return (
-    <div aria-label="Automation views" className="mq-auto-tabs" role="tablist">
+    <div
+      aria-label="Automation views"
+      className="mq-auto-tabs h-8"
+      role="tablist"
+    >
       <button
         aria-selected={activeTab === "flow"}
-        className="mq-auto-tab"
+        className="mq-auto-tab h-full!"
         onClick={onSelectFlow}
         onKeyDown={(event) =>
           handleBinaryTabKeyDown({
@@ -1330,7 +1352,7 @@ const AutomationViewTabs = ({
       </button>
       <button
         aria-selected={activeTab === "runs"}
-        className="mq-auto-tab"
+        className="mq-auto-tab h-full!"
         onClick={() => onSelectRuns()}
         onKeyDown={(event) =>
           handleBinaryTabKeyDown({
@@ -1521,6 +1543,14 @@ const AutomationDetailWorkspace = ({
   const hasUnpublishedChanges = useMemo(
     () => isDirty || hasUnpublishedVersionChanges(automation, draftDefinition),
     [automation, draftDefinition, isDirty]
+  );
+
+  const canPublish = useMemo(
+    () =>
+      inspectorError === null &&
+      validateDraftDefinition(draftDefinition, lookup, { forPublish: true })
+        .length === 0,
+    [draftDefinition, inspectorError, lookup]
   );
 
   const {
@@ -2197,6 +2227,7 @@ const AutomationDetailWorkspace = ({
           />
 
           <DetailHeaderActions
+            canPublish={canPublish}
             duplicating={duplicate.isPending}
             hasUnpublishedChanges={hasUnpublishedChanges}
             isDirty={isDirty}

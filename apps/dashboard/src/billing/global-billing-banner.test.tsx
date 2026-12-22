@@ -247,7 +247,7 @@ describe(GlobalBillingBanner, () => {
 
     await expect(
       screen.findByText(
-        "Bolt Weekly is read-only — permanent deletion on Jan 19, 2027"
+        "Bolt Weekly is read-only, permanent deletion on Jan 19, 2027"
       )
     ).resolves.toBeDefined();
     expect(
@@ -285,7 +285,7 @@ describe(GlobalBillingBanner, () => {
 
     await expect(
       screen.findByText(
-        "This billing account is read-only (3 organizations) — permanent deletion on Jan 19, 2027"
+        "This billing account is read-only (3 organizations), permanent deletion on Jan 19, 2027"
       )
     ).resolves.toBeDefined();
     expect(
@@ -388,7 +388,7 @@ describe(GlobalBillingBanner, () => {
     renderBannerAt("/campaigns");
 
     await expect(
-      screen.findByText("Monthly send cap reached — new campaigns are paused")
+      screen.findByText("Monthly send cap reached, new campaigns are paused")
     ).resolves.toBeDefined();
     expect(
       screen
@@ -419,7 +419,7 @@ describe(GlobalBillingBanner, () => {
     renderBannerAt("/campaigns", BOLT_MEMBER_ORG);
 
     await expect(
-      screen.findByText("Monthly send cap reached — new campaigns are paused")
+      screen.findByText("Monthly send cap reached, new campaigns are paused")
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
@@ -545,7 +545,7 @@ describe(GlobalBillingBanner, () => {
     renderBannerAt("/campaigns");
 
     const capHeading = await screen.findByText(
-      "Monthly send cap reached — new campaigns are paused"
+      "Monthly send cap reached, new campaigns are paused"
     );
 
     expect(capHeading.parentElement?.textContent).toContain(
@@ -583,7 +583,7 @@ describe(GlobalBillingBanner, () => {
 
     await expect(
       screen.findByText(
-        "Bolt Weekly monthly send cap reached — new campaigns are paused"
+        "Bolt Weekly monthly send cap reached, new campaigns are paused"
       )
     ).resolves.toBeDefined();
     expect(
@@ -618,7 +618,7 @@ describe(GlobalBillingBanner, () => {
     renderBannerAt("/campaigns");
 
     await expect(
-      screen.findByText("Monthly send cap reached — new campaigns are paused")
+      screen.findByText("Monthly send cap reached, new campaigns are paused")
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Review billing" }).getAttribute("href")

@@ -84,7 +84,7 @@ describe("List double opt-in and signup form pages", () => {
 
     expect(
       screen.getByText(
-        "When double opt-in is on, any new contact added to this list — via signup forms, CSV imports, the dashboard, or the API — stays Pending until they click their 7-day confirmation link."
+        "When double opt-in is on, any new contact added to this list (via signup forms, CSV imports, the dashboard, or the API) stays Pending until they click their 7-day confirmation link."
       )
     ).toBeTruthy();
 
@@ -362,7 +362,10 @@ describe("List double opt-in and signup form pages", () => {
     );
 
     await expect(
-      screen.findByRole("heading", { level: 1, name: "List settings" })
+      screen.findByRole("heading", {
+        level: 1,
+        name: "That list isn’t in Acme Newsletter",
+      })
     ).resolves.toBeTruthy();
   });
 

@@ -1,4 +1,4 @@
-import { Badge, Banner, LayerCard } from "@cloudflare/kumo";
+import { Banner, Radio } from "@cloudflare/kumo";
 import type {
   AddressCheckAction,
   AddressCheckSettings,
@@ -8,13 +8,16 @@ import { useId, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   useAddressCheckSettings,
+  useAddressVerificationIntegration,
   useUpdateAddressCheckSettings,
 } from "./address-checks-api.ts";
 import { AddressVerificationIntegrationCard } from "./address-verification-integration-card.tsx";
@@ -59,18 +62,6 @@ const ACTION_LABELS: Record<AddressCheckAction, string> = {
   off: "Off",
 };
 
-const activeToneClass = (action: AddressCheckAction) => {
-  if (action === "block") {
-    return "text-kumo-danger";
-  }
-
-  if (action === "flag") {
-    return "text-(--mq-warn)";
-  }
-
-  return "text-kumo-strong";
-};
-
 const saveErrorMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -95,40 +86,25 @@ const PolicySegmentedControl = ({
   const groupName = useId();
 
   return (
-    <fieldset
-      className="m-0 inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-kumo-hairline bg-kumo-recessed p-0.5"
+    <Radio.Group
+      appearance="segmented"
+      className="shrink-0"
       disabled={disabled}
-    >
-      <legend className="sr-only">{label}</legend>
-      {ACTION_OPTIONS.map((option) => {
-        const selected = value === option;
+      name={groupName}
+      onValueChange={(next) => {
+        const parsed = ACTION_OPTIONS.find((option) => option === next);
 
-        return (
-          <label
-            className={
-              selected
-                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus has-disabled:cursor-not-allowed max-sm:min-h-9 ${activeToneClass(option)}`
-                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong has-disabled:cursor-not-allowed has-disabled:hover:text-kumo-subtle max-sm:min-h-9"
-            }
-            key={option}
-          >
-            <input
-              checked={selected}
-              className="sr-only"
-              name={groupName}
-              onChange={() => {
-                if (!selected) {
-                  onChange(option);
-                }
-              }}
-              type="radio"
-              value={option}
-            />
-            {ACTION_LABELS[option]}
-          </label>
-        );
-      })}
-    </fieldset>
+        if (parsed !== undefined && parsed !== value) {
+          onChange(parsed);
+        }
+      }}
+      value={value}
+    >
+      <Radio.Legend className="sr-only">{label}</Radio.Legend>
+      {ACTION_OPTIONS.map((option) => (
+        <Radio.Item key={option} label={ACTION_LABELS[option]} value={option} />
+      ))}
+    </Radio.Group>
   );
 };
 
@@ -144,6 +120,7 @@ export const AddressChecksTab = ({
 }) => {
   const canManage = hasOrgRole(organization.role, "admin");
   const settingsQuery = useAddressCheckSettings(organization.id);
+  const integrationQuery = useAddressVerificationIntegration(organization.id);
   const update = useUpdateAddressCheckSettings(organization.id);
   const toasts = useConfirmationToast();
 
@@ -151,7 +128,7 @@ export const AddressChecksTab = ({
     Partial<Record<CheckKey, AddressCheckAction>>
   >({});
 
-  if (loadingFirstTime(settingsQuery)) {
+  if (loadingFirstTime(settingsQuery) || loadingFirstTime(integrationQuery)) {
     return (
       <div className="mt-8 flex justify-center py-12">
         <output aria-label="Loading address checks">
@@ -225,74 +202,73 @@ export const AddressChecksTab = ({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      {update.isError ? (
-        <Banner
-          icon={<WarningCircleIcon />}
-          role="alert"
-          title={saveErrorMessage(update.error)}
-          variant="error"
-        />
-      ) : null}
-      <LayerCard>
-        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-          <span className="text-sm font-semibold text-kumo-strong">
-            Built-in address checks
-          </span>
-          <span className="text-sm font-normal text-kumo-subtle">
-            Syntax is always on. Never probes recipient SMTP servers on port 25.
-          </span>
-        </LayerCard.Secondary>
-        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-          <div className="divide-y divide-kumo-hairline">
-            {POLICY_ROWS.map((row) => {
-              const value = current[row.key];
-
-              return (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3.5"
-                  key={row.key}
-                >
-                  <div className="min-w-48 flex-1">
-                    <p className="text-sm font-semibold text-kumo-strong">
-                      {row.name}
-                    </p>
-                    <p className="mt-0.5 text-sm text-kumo-subtle">
-                      {row.desc}
-                    </p>
-                  </div>
-                  {canManage ? (
-                    <PolicySegmentedControl
-                      disabled={update.isPending}
-                      label={row.name}
-                      onChange={(next) => setPolicy(row.key, next)}
-                      value={value}
-                    />
-                  ) : (
-                    <Badge variant="outline">{ACTION_LABELS[value]}</Badge>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-canvas px-4 py-3">
-            <span className="text-sm text-kumo-subtle">{footerMessage}</span>
-            {canManage ? (
+    <div>
+      <SettingsSection
+        about="Syntax is always on. Never probes recipient SMTP servers on port 25."
+        footer={
+          canManage ? (
+            <>
+              <p className="mr-auto text-sm text-kumo-subtle">
+                {footerMessage}
+              </p>
               <BusyButton
                 busy={update.isPending}
                 busyLabel="Saving…"
                 disabled={!isDirty}
                 onClick={handleSave}
-                size="sm"
                 type="button"
                 variant="primary"
               >
                 Save changes
               </BusyButton>
-            ) : null}
-          </div>
-        </LayerCard.Primary>
-      </LayerCard>
+            </>
+          ) : undefined
+        }
+        title="Built-in address checks"
+      >
+        {update.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={saveErrorMessage(update.error)}
+            variant="error"
+          />
+        ) : null}
+        <div className="divide-y divide-kumo-hairline">
+          {POLICY_ROWS.map((row) => {
+            const value = current[row.key];
+
+            return (
+              <div
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-3.5 first:pt-0 last:pb-0"
+                key={row.key}
+              >
+                <div className="min-w-48 flex-1">
+                  <p className="text-base font-medium text-kumo-strong">
+                    {row.name}
+                  </p>
+                  <p className="mt-0.5 text-sm text-pretty text-kumo-subtle">
+                    {row.desc}
+                  </p>
+                </div>
+                {canManage ? (
+                  <PolicySegmentedControl
+                    disabled={update.isPending}
+                    label={row.name}
+                    onChange={(next) => setPolicy(row.key, next)}
+                    value={value}
+                  />
+                ) : (
+                  <SquareChip>{ACTION_LABELS[value]}</SquareChip>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {canManage ? null : (
+          <p className="text-sm text-kumo-subtle">{footerMessage}</p>
+        )}
+      </SettingsSection>
       <AddressVerificationIntegrationCard organization={organization} />
     </div>
   );

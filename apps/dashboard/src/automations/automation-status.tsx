@@ -4,6 +4,8 @@ import type {
   AutomationSummary,
 } from "@repo/domain";
 
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+
 export type AutomationStatus = AutomationSummary["status"];
 
 const AUTOMATION_STATUS_LABELS: Record<AutomationStatus, string> = {
@@ -111,7 +113,7 @@ const AutomationStatusBlock = ({
   readonly status: AutomationStatus;
 }) => {
   if (status === "draft") {
-    return <DashedSlot />;
+    return <QuiltStatusBlock tone="slot" />;
   }
 
   if (status === "paused") {
@@ -119,14 +121,10 @@ const AutomationStatusBlock = ({
   }
 
   if (status === "archived") {
-    return (
-      <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-patch-pale)" />
-    );
+    return <QuiltStatusBlock tone="pale" />;
   }
 
-  return (
-    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
-  );
+  return <QuiltStatusBlock tone="ink" />;
 };
 
 /** Automation status label paired with its 12x12 status block. */
@@ -142,7 +140,7 @@ export const AutomationStatusLabel = ({
 
   const suffix =
     versionNumber !== undefined && versionNumber !== null && status !== "draft"
-      ? ` · v${versionNumber}`
+      ? `, v${versionNumber}`
       : "";
 
   return (
@@ -180,17 +178,10 @@ const RunStatusBlock = ({
   }
 
   if (status === "failed") {
-    return (
-      <span
-        aria-hidden="true"
-        className="mq-qblock-dot bg-(--mq-danger-button)"
-      />
-    );
+    return <QuiltStatusBlock tone="danger" />;
   }
 
-  return (
-    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
-  );
+  return <QuiltStatusBlock tone="ink" />;
 };
 
 /** Automation Run status label paired with its 12x12 status block. */
@@ -222,12 +213,7 @@ export const RunStepStatusBlock = ({
   }
 
   if (status === "failed") {
-    return (
-      <span
-        aria-hidden="true"
-        className="mq-qblock-dot bg-(--mq-danger-button)"
-      />
-    );
+    return <QuiltStatusBlock tone="danger" />;
   }
 
   return <ExitedBlock />;

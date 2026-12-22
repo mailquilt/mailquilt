@@ -116,7 +116,7 @@ describe(SegmentsPage, () => {
     ).toBeDefined();
     expect(screen.getByText("EU Pro customers")).toBeDefined();
 
-    fireEvent.change(screen.getByLabelText("Filter segments"), {
+    fireEvent.change(screen.getByLabelText("Search segments"), {
       target: { value: "EU Pro" },
     });
 

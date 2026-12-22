@@ -1,11 +1,4 @@
-import {
-  Badge,
-  Banner,
-  Button,
-  Input,
-  LayerCard,
-  Switch,
-} from "@cloudflare/kumo";
+import { Banner, Button, Input, LayerCard, Switch } from "@cloudflare/kumo";
 import { SetBillingAccountBetaInput } from "@repo/domain";
 import type {
   BillingAccountId,
@@ -25,6 +18,7 @@ import {
   planDefinition,
   statusLabel,
 } from "../billing/billing-plans.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -34,6 +28,7 @@ import {
   WarningCircleIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
@@ -151,20 +146,20 @@ const accountMetadataSummary = (account: InstanceBillingAccount) => {
     parts.push(`Trial ends ${formatShortBillingDate(account.trialEndsAt)}`);
   }
 
-  return parts.join(" · ");
+  return parts.join(", ");
 };
 
 const ExceptionBadge = ({ status }: { readonly status: BillingStatus }) => {
   if (status === "beta") {
-    return <Badge variant="outline">Beta</Badge>;
+    return <SquareChip>Beta</SquareChip>;
   }
 
   if (status === "past_due") {
-    return <Badge variant="error">Past due</Badge>;
+    return <SquareChip tone="danger">Past due</SquareChip>;
   }
 
   if (status === "read_only") {
-    return <Badge variant="error">Read-only</Badge>;
+    return <SquareChip tone="danger">Read-only</SquareChip>;
   }
 
   return null;
@@ -173,12 +168,14 @@ const ExceptionBadge = ({ status }: { readonly status: BillingStatus }) => {
 const RevokeHighVolumeVerificationDialog = ({
   account,
   finalFocus,
+  onCompleted,
   onExited,
   onOpenChange,
   open,
 }: {
   readonly account: InstanceBillingAccount | null;
   readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onCompleted?: () => void;
   readonly onExited: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -246,6 +243,7 @@ const RevokeHighVolumeVerificationDialog = ({
             },
             {
               onSuccess: () => {
+                onCompleted?.();
                 toasts.add({
                   title: isRevokingApproved
                     ? `Removed >10M verification for ${label}`
@@ -533,6 +531,7 @@ export const InstanceBillingAccountsSection = () => {
   const revokeDialog = useDialog();
   const endBetaTriggerRef = useRef<HTMLElement | null>(null);
   const revokeTriggerRef = useRef<HTMLElement | null>(null);
+  const focusSearchWhenBelowRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const manageButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const switchRefs = useRef(new Map<string, HTMLElement | null>());
@@ -598,6 +597,24 @@ export const InstanceBillingAccountsSection = () => {
 
     pagerPressedRef.current = false;
   }, [atFirstPage, atLastPage]);
+
+  useEffect(() => {
+    if (
+      focusSearchWhenBelowRef.current === null ||
+      filtered.length >= focusSearchWhenBelowRef.current
+    ) {
+      return;
+    }
+
+    focusSearchWhenBelowRef.current = null;
+
+    if (
+      document.activeElement === null ||
+      document.activeElement === document.body
+    ) {
+      searchInputRef.current?.focus();
+    }
+  }, [filtered.length]);
 
   const closeEditor = (accountId: BillingAccountId, restoreFocus = true) => {
     setExpandedId((current) => (current === accountId ? null : current));
@@ -703,7 +720,7 @@ export const InstanceBillingAccountsSection = () => {
         ) : null}
 
         {filtered.length === 0 ? (
-          <LayerCard className="px-4 py-6">
+          <TableRegion bordered label="Billing accounts">
             <EmptyState
               actions={
                 <Button
@@ -723,7 +740,7 @@ export const InstanceBillingAccountsSection = () => {
               description="No billing accounts match your search or status filter."
               title="No matching billing accounts"
             />
-          </LayerCard>
+          </TableRegion>
         ) : (
           <LayerCard className="overflow-hidden">
             <div className="divide-y divide-kumo-hairline">
@@ -744,18 +761,18 @@ export const InstanceBillingAccountsSection = () => {
                     <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium break-words text-kumo-strong">
-                            {label}
+                          <span className="text-base font-medium break-words text-kumo-strong">
+                            <Breakable value={label} />
                           </span>
                           <ExceptionBadge status={account.status} />
                           {hasPendingHighVolumeVerification(account) ? (
-                            <Badge variant="warning">
+                            <SquareChip tone="warn">
                               Verification requested
-                            </Badge>
+                            </SquareChip>
                           ) : null}
                         </div>
                         <span className="text-xs break-words text-kumo-subtle tabular-nums">
-                          <span className="mq-inline-mono">{account.id}</span> ·{" "}
+                          <span className="mq-inline-mono">{account.id}</span>,{" "}
                           {accountMetadataSummary(account)}
                         </span>
                       </div>
@@ -763,7 +780,7 @@ export const InstanceBillingAccountsSection = () => {
                       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
                         <div className="flex items-center gap-2">
                           <label
-                            className="cursor-pointer text-base text-kumo-subtle select-none"
+                            className="cursor-pointer text-sm text-kumo-subtle select-none"
                             htmlFor={switchId}
                           >
                             &gt;10M verified
@@ -792,6 +809,12 @@ export const InstanceBillingAccountsSection = () => {
                                 setHighVolume.reset();
                               }
 
+                              focusSearchWhenBelowRef.current =
+                                statusFilter === "verification_requested" ||
+                                normalizedQuery !== ""
+                                  ? filtered.length
+                                  : null;
+
                               setPendingVerifyIds((current) => {
                                 const updated = new Map(current);
                                 updated.set(account.id, true);
@@ -805,6 +828,9 @@ export const InstanceBillingAccountsSection = () => {
                                   verified: true,
                                 },
                                 {
+                                  onError: () => {
+                                    focusSearchWhenBelowRef.current = null;
+                                  },
                                   onSettled: () => {
                                     setPendingVerifyIds((current) => {
                                       const updated = new Map(current);
@@ -938,13 +964,27 @@ export const InstanceBillingAccountsSection = () => {
   return (
     <SettingsSection
       about="Hosted billing accounts on this install. Grant comped beta access, set beta send limits, or approve volume past 10M emails/month."
-      title={`Billing accounts${accountsQuery.data ? ` (${accounts.length})` : ""}`}
+      title={
+        accountsQuery.data ? (
+          <>
+            Billing accounts{" "}
+            <span className="mq-tone">{formatCount(accounts.length)}</span>
+          </>
+        ) : (
+          "Billing accounts"
+        )
+      }
     >
       {body}
       <RevokeHighVolumeVerificationDialog
         account={revokeTarget}
         finalFocus={revokeTriggerRef}
         key={revokeDialog.key}
+        onCompleted={() => {
+          if (statusFilter === "verification_requested") {
+            revokeTriggerRef.current = searchInputRef.current;
+          }
+        }}
         onExited={() => {
           setRevokeTarget(null);
           revokeDialog.handleExited();
@@ -959,8 +999,10 @@ export const InstanceBillingAccountsSection = () => {
         onCompleted={() => {
           if (endBetaTarget !== null) {
             endBetaTriggerRef.current =
-              manageButtonRefs.current.get(endBetaTarget.id) ?? null;
-            closeEditor(endBetaTarget.id, true);
+              statusFilter === "beta"
+                ? searchInputRef.current
+                : (manageButtonRefs.current.get(endBetaTarget.id) ?? null);
+            closeEditor(endBetaTarget.id, statusFilter !== "beta");
           }
         }}
         onExited={() => {

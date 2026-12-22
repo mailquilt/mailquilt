@@ -154,7 +154,7 @@ describe("Organization settings", () => {
         .getByRole("link", { name: "Set up tracking domain" })
         .getAttribute("href")
     ).toBe("/settings/tracking-domain");
-    expect(region.textContent).toContain("Your tracking domain goes here");
+    expect(region.textContent).not.toContain("Your tracking domain goes here");
   });
 
   it("shows awaiting CNAME and Verify DNS when a tracking domain is saved but unverified", async () => {
@@ -249,7 +249,7 @@ describe("Organization settings", () => {
 
     expect(within(region).getByText("Verified")).toBeDefined();
     expect(region.textContent).toContain(
-      "CNAME verified — configure TLS in your reverse proxy for HTTPS."
+      "CNAME verified. Configure TLS in your reverse proxy for HTTPS."
     );
     expect(region.textContent).not.toContain("HTTPS is ready for");
     expect(
@@ -283,7 +283,7 @@ describe("Organization settings", () => {
     });
 
     expect(region.textContent).toContain(
-      "CNAME verified — HTTPS certificates issue on first request."
+      "CNAME verified. HTTPS certificates issue on first request."
     );
   });
 

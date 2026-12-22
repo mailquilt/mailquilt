@@ -129,7 +129,6 @@ const Billing = () => {
           <PageHeader
             description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
             title="Billing"
-            titleDetail="Billing account"
           />
           <div className="mt-6">
             <TableRegion label="Billing">
@@ -153,7 +152,6 @@ const Billing = () => {
         <PageHeader
           description="Plan, monthly send allowance, and invoices for the billing account linked to this organization."
           title="Billing"
-          titleDetail="Billing account"
         />
         <div className="mt-6">
           <OrganizationBillingTab

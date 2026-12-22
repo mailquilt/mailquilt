@@ -489,8 +489,8 @@ const SubjectField = ({
   const invalid = message !== undefined;
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="flex flex-col gap-2">
+      <div className="mb-0.5 flex flex-wrap items-center justify-between gap-2">
         <label
           className="text-base font-medium text-kumo-default"
           htmlFor={id}
@@ -605,14 +605,14 @@ const ContentField = ({
     );
   } else if (html.trim() === "") {
     content = (
-      <div className="flex h-[22rem] items-center justify-center rounded-xl bg-kumo-recessed p-6 text-center text-sm text-pretty text-kumo-subtle ring ring-kumo-hairline max-sm:h-[18rem]">
+      <div className="flex h-[22rem] items-center justify-center rounded-xl bg-kumo-recessed px-5 py-4 text-center text-sm text-pretty text-kumo-subtle ring ring-kumo-hairline max-sm:h-[18rem]">
         Start from a template or paste HTML on the HTML tab to preview it here.
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {tab === "html" ? (
           <label
@@ -648,7 +648,9 @@ const ContentField = ({
             Start from template
           </Button>
           <Tabs
+            className="[&>div]:h-8 max-sm:[&>div]:h-9"
             indicatorClassName="mq-tabs-indicator"
+            listClassName="h-8 max-sm:h-9"
             onValueChange={(value) =>
               onTab(value === "preview" ? "preview" : "html")
             }
@@ -1223,7 +1225,7 @@ export const CampaignForm = ({
               className={FIELD}
               field={field}
               label="From name (optional)"
-              placeholder="Acme News"
+              placeholder="Fernhill Coffee"
               size="base"
             />
           )}
@@ -1280,7 +1282,7 @@ export const CampaignForm = ({
             />
           ) : null}
 
-          <div className="divide-y divide-kumo-hairline rounded-xl border border-kumo-hairline bg-kumo-base px-4">
+          <div className="divide-y divide-kumo-hairline">
             <form.Field name="sampleFirst">
               {(field) => {
                 const effectiveChecked =

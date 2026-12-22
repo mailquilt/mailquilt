@@ -1,4 +1,4 @@
-import { Badge, Banner, LinkButton } from "@cloudflare/kumo";
+import { Banner, LinkButton } from "@cloudflare/kumo";
 import type {
   CampaignOverview,
   CampaignSummary,
@@ -19,6 +19,7 @@ import {
 import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import type { SuppressionSearch } from "../audience/suppression-search.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { formatSince, formatTime } from "../campaigns/campaign-dates.ts";
 import type { CampaignSearch } from "../campaigns/campaign-search.ts";
 import { CampaignBlock } from "../campaigns/campaign-status.tsx";
@@ -35,6 +36,7 @@ import {
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { PlusIcon, WarningIcon } from "../icons/icons.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -55,7 +57,7 @@ const HOME_DESCRIPTION = "Audience, recent sends, and sending setup.";
 const LIST_STATUSES = ["subscribed", "pending", "unsubscribed"] as const;
 
 const SECTION_LINK =
-  "shrink-0 rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
+  "inline-flex min-h-7 shrink-0 items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
 
 const listTotalOf = (list: List) =>
   list.subscriptions.subscribed +
@@ -77,10 +79,19 @@ const isDeliveredCampaign = (campaign: CampaignSummary) =>
   campaign.status === "paused" ||
   campaign.status === "cancelled";
 
-const rateSummary = (connection: ProviderConnection) =>
-  connection.emailsPerMinute === null
-    ? connection.from.email
-    : `${formatCount(connection.emailsPerMinute)} / min · ${connection.from.email}`;
+const RateSummary = ({
+  connection,
+}: {
+  readonly connection: ProviderConnection;
+}) =>
+  connection.emailsPerMinute === null ? (
+    <Breakable value={connection.from.email} />
+  ) : (
+    <>
+      {formatCount(connection.emailsPerMinute)} / min,{" "}
+      <Breakable value={connection.from.email} />
+    </>
+  );
 
 const listTailOf = (
   campaign: CampaignSummary,
@@ -129,22 +140,22 @@ const campaignSubline = (
     const when = `${formatDay(campaign.schedule.at)} at ${formatTime(campaign.schedule.at)}`;
 
     return listTail === undefined
-      ? `Scheduled · ${when}`
-      : `Scheduled · ${when} · ${listTail}`;
+      ? `Scheduled, ${when}`
+      : `Scheduled, ${when}, ${listTail}`;
   }
 
   if (campaign.status === "draft") {
     const created = formatDay(campaign.createdAt);
 
     return listTail === undefined
-      ? `Draft · ${created}`
-      : `Draft · ${created} · ${listTail}`;
+      ? `Draft, ${created}`
+      : `Draft, ${created}, ${listTail}`;
   }
 
   if (campaign.status === "sent" && campaign.sentAt !== null) {
     const sent = `Sent ${formatDay(campaign.sentAt)}`;
 
-    return providerName === undefined ? sent : `${sent} · ${providerName}`;
+    return providerName === undefined ? sent : `${sent}, ${providerName}`;
   }
 
   const label = activeStatusLabel(campaign.status);
@@ -155,8 +166,8 @@ const campaignSubline = (
       : formatSince(campaign.sendingStartedAt);
 
   return providerName === undefined
-    ? `${label} · ${when}`
-    : `${label} · ${when} · ${providerName}`;
+    ? `${label}, ${when}`
+    : `${label}, ${when}, ${providerName}`;
 };
 
 const scheduleSummary = (
@@ -165,7 +176,7 @@ const scheduleSummary = (
 ) => {
   if (nextScheduled !== null) {
     return {
-      detail: `${formatTime(nextScheduled.schedule.at)} · ${nextScheduled.subject}`,
+      detail: `${formatTime(nextScheduled.schedule.at)}, ${nextScheduled.subject}`,
       label: "Next scheduled",
       value: formatDay(nextScheduled.schedule.at),
     };
@@ -280,20 +291,29 @@ const DomainAlertBanner = ({
   const single = blocked.length === 1;
   const failing = single ? blockedBy(recordsOf(first, connections)) : "";
 
-  const title = single
-    ? `${first.domain} needs DNS fixes`
-    : `${formatCount(blocked.length)} sending domains need DNS fixes`;
+  const title = single ? (
+    <>
+      <Breakable value={first.domain} /> needs DNS fixes
+    </>
+  ) : (
+    `${formatCount(blocked.length)} sending domains need DNS fixes`
+  );
 
-  const description = single
-    ? `Fix ${failing === "" ? "its DKIM and DMARC records" : failing} so campaigns from ${first.domain} can send.`
-    : "Campaigns from domains failing DKIM or DMARC checks are held until their DNS records pass.";
+  const description = single ? (
+    <>
+      Fix {failing === "" ? "its DKIM and DMARC records" : failing} so campaigns
+      from <Breakable value={first.domain} /> can send.
+    </>
+  ) : (
+    "Campaigns from domains failing DKIM or DMARC checks are held until their DNS records pass."
+  );
 
   return (
     <Banner icon={<WarningIcon />} variant="alert">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="leading-snug font-medium">{title}</p>
-          <p className="text-sm leading-snug">{description}</p>
+          <p className="leading-snug font-medium wrap-anywhere">{title}</p>
+          <p className="text-sm leading-snug wrap-anywhere">{description}</p>
         </div>
         <LinkButton
           href={single ? `/domains/${first.id}` : "/domains"}
@@ -318,7 +338,7 @@ const KpiCell = ({
   readonly label: string;
   readonly value: string;
 }) => (
-  <div className="flex min-w-0 flex-col gap-1 px-5 py-4 max-sm:px-4 max-sm:py-3.5">
+  <div className="mq-ledger-cell">
     <span className="text-sm font-medium text-kumo-subtle">{label}</span>
     <span className="font-display text-display font-semibold break-words text-kumo-strong tabular-nums max-sm:text-2xl max-sm:leading-tight">
       {value}
@@ -391,7 +411,7 @@ const RecentCampaignRow = ({
   const subline = campaignSubline(campaign, providerNames, listNames);
 
   return (
-    <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 max-sm:flex-wrap max-sm:gap-2.5">
+    <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <span className="flex h-lh shrink-0 items-center">
           <CampaignBlock status={campaign.status} />
@@ -475,7 +495,7 @@ const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
         <ul className="border-t border-kumo-hairline">
           {sorted.map((list) => (
             <li
-              className="flex flex-col gap-2 border-b border-kumo-hairline py-3.5"
+              className="flex flex-col gap-2 border-b border-kumo-hairline py-3.5 last:border-b-0"
               key={list.id}
             >
               <div className="flex items-baseline justify-between gap-3">
@@ -532,7 +552,7 @@ const SendingSetupSection = ({
       ) : (
         <ul className="border-t border-kumo-hairline">
           {defaultProvider === undefined ? null : (
-            <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kumo-hairline py-3.5">
+            <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kumo-hairline py-3.5 last:border-b-0">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <Link
                   className="min-w-0 rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -541,17 +561,17 @@ const SendingSetupSection = ({
                   {defaultProvider.name}
                 </Link>
                 <span className="text-sm break-words text-kumo-subtle">
-                  {rateSummary(defaultProvider)}
+                  <RateSummary connection={defaultProvider} />
                 </span>
               </div>
               {defaultProvider.defaultForCampaigns ||
               defaultProvider.defaultForTransactional ? (
-                <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
                   {defaultProvider.defaultForCampaigns ? (
-                    <Badge variant="secondary">Campaigns default</Badge>
+                    <SquareChip tone="strong">Campaigns default</SquareChip>
                   ) : null}
                   {defaultProvider.defaultForTransactional ? (
-                    <Badge variant="outline">Transactional default</Badge>
+                    <SquareChip>Transactional default</SquareChip>
                   ) : null}
                 </div>
               ) : null}
@@ -564,7 +584,7 @@ const SendingSetupSection = ({
 
             return (
               <li
-                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-kumo-hairline py-3.5"
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-kumo-hairline py-3.5 last:border-b-0"
                 key={domain.id}
               >
                 <Link
@@ -572,7 +592,7 @@ const SendingSetupSection = ({
                   params={{ sendingDomainId: domain.id }}
                   to="/domains/$sendingDomainId"
                 >
-                  {domain.domain}
+                  <Breakable value={domain.domain} />
                 </Link>
                 <span className="shrink-0">
                   <DomainStatusLabel status={status} warnings={warnings} />
@@ -599,7 +619,7 @@ const deliveredDetailOf = (delivered: CampaignOverview["delivered"]) =>
 
 const audienceDetailOf = (listCount: number, suppressedTotal: number) =>
   suppressedTotal > 0
-    ? `${plural(listCount, "list", "lists")} · ${formatCount(suppressedTotal)} suppressed`
+    ? `${plural(listCount, "list", "lists")}, ${formatCount(suppressedTotal)} suppressed`
     : plural(listCount, "list", "lists");
 
 const domainHealthOf = (domains: readonly SendingDomain[]) => {
@@ -695,7 +715,7 @@ const overviewDataOf = ({
 
 /**
  * Post-onboarding Home dashboard shown once all five setup steps are complete:
- * bordered 4-cell metric grid, conditional alert banners, and open editorial
+ * open hairline ledger strip, conditional alert banners, and open editorial
  * sections for recent campaigns, lists, and sending setup, all backed by the
  * Organization's existing API endpoints.
  */
@@ -811,38 +831,28 @@ export const HomeOverview = ({
           domainCount={domains.length}
         />
 
-        <div className="overflow-hidden rounded-lg bg-kumo-base ring ring-kumo-hairline">
-          <div className="grid grid-cols-2 divide-kumo-hairline lg:grid-cols-4 lg:divide-x">
-            <div className="min-w-0 border-b border-kumo-hairline lg:border-b-0">
-              <KpiCell
-                detail={audienceDetail}
-                label="Audience"
-                value={formatCount(contactTotal)}
-              />
-            </div>
-            <div className="min-w-0 border-b border-l border-kumo-hairline lg:border-b-0 lg:border-l-0">
-              <KpiCell
-                detail={deliveredDetail}
-                label="Emails sent"
-                value={formatCount(delivered.sent)}
-              />
-            </div>
-            <div className="min-w-0">
-              <KpiCell
-                detail={schedule.detail}
-                label={schedule.label}
-                value={schedule.value}
-              />
-            </div>
-            <div className="min-w-0 border-l border-kumo-hairline lg:border-l-0">
-              <KpiCell
-                detail={domainDetail}
-                detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
-                label="Sending domains"
-                value={`${formatCount(readyCount)} / ${formatCount(domains.length)}`}
-              />
-            </div>
-          </div>
+        <div className="mq-ledger-open">
+          <KpiCell
+            detail={audienceDetail}
+            label="Audience"
+            value={formatCount(contactTotal)}
+          />
+          <KpiCell
+            detail={deliveredDetail}
+            label="Emails sent"
+            value={formatCount(delivered.sent)}
+          />
+          <KpiCell
+            detail={schedule.detail}
+            label={schedule.label}
+            value={schedule.value}
+          />
+          <KpiCell
+            detail={domainDetail}
+            detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
+            label="Sending domains"
+            value={`${formatCount(readyCount)} / ${formatCount(domains.length)}`}
+          />
         </div>
 
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-11">

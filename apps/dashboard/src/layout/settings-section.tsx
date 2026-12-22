@@ -15,7 +15,7 @@ export const SettingsSection = ({
   about: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  title: string;
+  title: React.ReactNode;
 }) => {
   const headingId = useId();
 

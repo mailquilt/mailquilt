@@ -217,7 +217,7 @@ describe(TrackingDomainPage, () => {
     ).resolves.toBeDefined();
     expect(screen.getByText("Verified")).toBeDefined();
     expect(document.body.textContent).toContain(
-      "CNAME verified — HTTPS certificates issue on first request."
+      "CNAME verified. HTTPS certificates issue on first request."
     );
     expect(document.body.textContent).not.toContain("proxied: false");
     expect(document.body.textContent).not.toContain("on-demand TLS");
@@ -1119,7 +1119,7 @@ describe(TrackingDomainPage, () => {
 
     await screen.findByText("Verified");
     expect(document.body.textContent).toContain(
-      "CNAME verified — configure TLS in your reverse proxy for HTTPS."
+      "CNAME verified. Configure TLS in your reverse proxy for HTTPS."
     );
     expect(document.body.textContent).not.toContain(
       "HTTPS certificates issue on first request."

@@ -1,10 +1,12 @@
-import { Badge, Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, InputGroup } from "@cloudflare/kumo";
 import type { CloudflareDnsPreview, Organization } from "@repo/domain";
 import { SendFailed } from "@repo/domain";
 import { Redacted } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
+import { SquareChip } from "../brand/quilt-block.tsx";
+import type { SquareChipTone } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon, EyeIcon, EyeSlashIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -14,10 +16,13 @@ import { usePublishTrackingDomainCloudflareDns } from "./organizations.tsx";
 import { verifiedHttpsCopy } from "./tracking-domain-copy.ts";
 
 const ACTION_BADGE = {
-  "already-present": { label: "Already set", variant: "outline" as const },
-  create: { label: "Create, DNS only", variant: "primary" as const },
-  "skip-existing-conflict": { label: "Skip", variant: "secondary" as const },
-} as const;
+  "already-present": { label: "Already set", tone: "default" },
+  create: { label: "Create, DNS only", tone: "strong" },
+  "skip-existing-conflict": { label: "Skip", tone: "warn" },
+} as const satisfies Record<
+  string,
+  { readonly label: string; readonly tone: SquareChipTone }
+>;
 
 const errorDetailOf = (error: Error) => {
   if (error instanceof SendFailed) {
@@ -198,65 +203,58 @@ export const TrackingDomainCloudflareDialog = ({
           </p>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={`${formId}-token`}
-          >
-            One-time Cloudflare API token
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              aria-describedby={
-                tokenError === undefined ? undefined : `${formId}-token-error`
+        <InputGroup
+          className="w-full max-sm:h-11 pointer-coarse:h-11"
+          error={
+            tokenError === undefined
+              ? undefined
+              : {
+                  match: true,
+                  message: (
+                    <span key={submitCount} role="alert">
+                      {tokenError}
+                    </span>
+                  ),
+                }
+          }
+          label="One-time Cloudflare API token"
+          size="base"
+        >
+          <InputGroup.Input
+            autoComplete="off"
+            className="max-sm:text-lg pointer-coarse:text-lg"
+            id={`${formId}-token`}
+            onChange={(event) => {
+              setToken(event.target.value);
+              setTokenError(undefined);
+
+              if (!publish.isPending && publish.error !== null) {
+                publish.reset();
               }
-              aria-invalid={tokenError !== undefined}
-              autoComplete="off"
-              className={`h-9 min-w-0 flex-1 rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${tokenError === undefined ? "" : "!ring-kumo-danger"}`}
-              id={`${formId}-token`}
-              onChange={(event) => {
-                setToken(event.target.value);
-                setTokenError(undefined);
 
-                if (!publish.isPending && publish.error !== null) {
-                  publish.reset();
-                }
-
-                if (preview !== undefined) {
-                  setPreview(undefined);
-                }
-              }}
-              placeholder="Paste token"
-              ref={tokenInput}
-              type={tokenVisible ? "text" : "password"}
-              value={token}
-            />
-            <Button
+              if (preview !== undefined) {
+                setPreview(undefined);
+              }
+            }}
+            placeholder="Paste token"
+            ref={tokenInput}
+            type={tokenVisible ? "text" : "password"}
+            value={token}
+          />
+          <InputGroup.Addon align="end">
+            <InputGroup.Button
               aria-label={tokenVisible ? "Hide token" : "Show token"}
-              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
               onClick={() => setTokenVisible((shown) => !shown)}
-              type="button"
-              variant="secondary"
+              variant="ghost"
             >
               {tokenVisible ? (
                 <EyeSlashIcon aria-hidden="true" className="size-4" />
               ) : (
                 <EyeIcon aria-hidden="true" className="size-4" />
               )}
-              <span>{tokenVisible ? "Hide" : "Show"}</span>
-            </Button>
-          </div>
-          {tokenError === undefined ? null : (
-            <p
-              className="text-sm text-kumo-danger"
-              id={`${formId}-token-error`}
-              key={submitCount}
-              role="alert"
-            >
-              {tokenError}
-            </p>
-          )}
-        </div>
+            </InputGroup.Button>
+          </InputGroup.Addon>
+        </InputGroup>
 
         {publish.error === null ? null : (
           <Banner
@@ -304,7 +302,7 @@ export const TrackingDomainCloudflareDialog = ({
                       <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
-                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                      <SquareChip tone={badge.tone}>{badge.label}</SquareChip>
                     </div>
                     <p className="text-sm text-kumo-default">
                       Target:{" "}

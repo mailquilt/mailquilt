@@ -329,10 +329,10 @@ export const MonthlySendsSection = ({
       <div className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-kumo-subtle">
           <span className="tabular-nums">
-            {periodRange} · {countdown}
+            {periodRange}, {countdown}
           </span>
           {metrics.bufferSize > 0 ? (
-            <span>100% cap · +10% soft buffer</span>
+            <span>100% cap, +10% soft buffer</span>
           ) : null}
         </div>
 

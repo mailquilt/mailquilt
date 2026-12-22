@@ -6,9 +6,11 @@ import { Breakable } from "../layout/breakable.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import type { DnsRecordRow, DomainStatus, Mark } from "./dns-records.ts";
 
+const ICON_BUTTON_BASE =
+  "mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus";
+
 /** A small square button with only an icon, as a row's ⋯ menu is drawn. */
-export const ICON_BUTTON =
-  "mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus";
+export const ICON_BUTTON = `${ICON_BUTTON_BASE} rounded-lg`;
 
 const COPY_CONFIRM_MS = 1500;
 
@@ -176,7 +178,7 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
       </span>
       <button
         aria-label={`Copy the ${label}`}
-        className={ICON_BUTTON}
+        className={`${ICON_BUTTON_BASE} rounded-sm`}
         data-copied={copied ? "" : undefined}
         onClick={async () => {
           // WARNING: a page served over plain http, as a self-hosted install reached by its LAN address can be, has no clipboard, so a copy can fail.

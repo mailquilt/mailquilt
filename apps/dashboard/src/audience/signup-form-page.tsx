@@ -16,6 +16,7 @@ import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ArrowSquareOutIcon, CopyIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
@@ -169,7 +170,7 @@ const HostedSignupUrlCard = ({
 }) => (
   <>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2">
-      <span className="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-kumo-subtle">
+      <span className="mq-inline-mono min-w-0 flex-1 overflow-x-auto text-xs whitespace-nowrap text-kumo-subtle">
         {hostedUrl}
       </span>
       <div className="flex flex-wrap items-center gap-2">
@@ -239,7 +240,7 @@ const EmbedSignupSection = ({
         {embedStatusNote === undefined ? null : (
           <p className="text-sm text-kumo-subtle">{embedStatusNote}</p>
         )}
-        <pre className="overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed p-4 font-mono text-xs whitespace-pre text-kumo-strong">
+        <pre className="mq-inline-mono overflow-x-auto rounded-lg border border-kumo-hairline bg-kumo-recessed px-4 py-3 text-xs whitespace-pre text-kumo-strong">
           {embedHtml}
         </pre>
         <div className="flex justify-end">
@@ -385,14 +386,15 @@ const SignupFormEditor = ({
             : `Turn on the signup form to accept subscriptions at this link. ${botProtectionNote}`
         }
         footer={
-          <Button
-            aria-busy={update.isPending}
+          <BusyButton
+            busy={update.isPending}
+            busyLabel="Saving…"
             form={formId}
             type="submit"
             variant="primary"
           >
-            {update.isPending ? "Saving…" : "Save form"}
-          </Button>
+            Save form
+          </BusyButton>
         }
         title="Hosted signup page"
       >
@@ -405,7 +407,7 @@ const SignupFormEditor = ({
           <div className="flex items-start justify-between gap-6 border-b border-kumo-hairline pb-4">
             <div className="flex flex-col gap-1">
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={enableSwitchId}
                 id={enableSwitchLabelId}
               >
@@ -559,7 +561,6 @@ export const SignupFormPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">Signup form</h1>
           <EmptyState
             actions={
               <LinkButton href="/lists" variant="secondary">
@@ -567,6 +568,7 @@ export const SignupFormPage = ({
               </LinkButton>
             }
             description="It may belong to another organization, or the link is out of date."
+            headingLevel="h1"
             title={`That list isn’t in ${organization.name}`}
           />
         </div>
@@ -578,8 +580,8 @@ export const SignupFormPage = ({
     return (
       <PageFrame>
         <div className="mq-capped">
-          <h1 className="sr-only">Signup form</h1>
           <LoadFailed
+            headingLevel="h1"
             onRetry={() => {
               listQuery.refetch();
               formQuery.refetch();

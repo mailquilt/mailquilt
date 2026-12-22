@@ -219,7 +219,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     await expect(
-      screen.findByRole("region", { name: "Organizations (0)" })
+      screen.findByRole("region", { name: "Organizations 0" })
     ).resolves.toBeDefined();
     expect(
       screen.queryByRole("region", { name: /Billing accounts/u })
@@ -257,7 +257,7 @@ describe("Instance Settings Billing accounts", () => {
     fireEvent.click(retryButton);
 
     await expect(
-      screen.findByRole("region", { name: "Billing accounts (3)" })
+      screen.findByRole("region", { name: "Billing accounts 3" })
     ).resolves.toBeDefined();
   });
 
@@ -297,7 +297,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     fireEvent.click(
@@ -321,7 +321,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     const searchInput = within(section).getByRole("searchbox", {
@@ -329,8 +329,8 @@ describe("Instance Settings Billing accounts", () => {
     });
 
     fireEvent.change(searchInput, { target: { value: "kestrel" } });
-    expect(within(section).queryByText("maya@northstar.studio")).toBeNull();
-    expect(within(section).getByText("dev@kestrellabs.io")).toBeDefined();
+    expect(section.textContent).not.toContain("maya@northstar.studio");
+    expect(section.textContent).toContain("dev@kestrellabs.io");
 
     fireEvent.change(searchInput, { target: { value: "nonexistent" } });
     fireEvent.click(
@@ -338,7 +338,7 @@ describe("Instance Settings Billing accounts", () => {
     );
 
     expect(document.activeElement).toBe(searchInput);
-    expect(within(section).getByText("maya@northstar.studio")).toBeDefined();
+    expect(section.textContent).toContain("maya@northstar.studio");
   });
 
   it("moves focus to the beta limit input and announces an error on invalid submission", async () => {
@@ -347,7 +347,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     fireEvent.click(
@@ -378,7 +378,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (11)",
+      name: "Billing accounts 11",
     });
 
     const nextButton = within(section).getByRole("button", {
@@ -446,7 +446,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     fireEvent.click(
@@ -499,7 +499,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     expect(section.textContent).toContain("8,420,000 / 10,000,000 sent");
@@ -519,9 +519,9 @@ describe("Instance Settings Billing accounts", () => {
     fireEvent.mouseUp(option);
     fireEvent.click(option);
 
-    expect(within(section).getByText("maya@northstar.studio")).toBeDefined();
-    expect(within(section).queryByText("dev@kestrellabs.io")).toBeNull();
-    expect(within(section).queryByText("samira@fernhillcoffee.com")).toBeNull();
+    expect(section.textContent).toContain("maya@northstar.studio");
+    expect(section.textContent).not.toContain("dev@kestrellabs.io");
+    expect(section.textContent).not.toContain("samira@fernhillcoffee.com");
   });
 
   it("confirms revoking active >10M verification via destructive ActionDialog and restores focus on cancel", async () => {
@@ -557,7 +557,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     const toggle = within(section).getByRole("switch", {
@@ -628,7 +628,7 @@ describe("Instance Settings Billing accounts", () => {
     renderInstancePage();
 
     const section = await screen.findByRole("region", {
-      name: "Billing accounts (3)",
+      name: "Billing accounts 3",
     });
 
     fireEvent.click(

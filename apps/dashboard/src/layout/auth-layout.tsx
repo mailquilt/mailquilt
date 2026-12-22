@@ -54,7 +54,7 @@ export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
             <CrashPlaceContext value="auth">{children}</CrashPlaceContext>
           </div>
         </main>
-        <footer className="text-base text-kumo-subtle">
+        <footer className="border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
           Mailquilt is open source.{" "}
           <a
             className="underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
@@ -63,6 +63,7 @@ export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
             target="_blank"
           >
             Read the code on GitHub
+            <span className="sr-only"> (opens in a new tab)</span>
           </a>
         </footer>
       </div>

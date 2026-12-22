@@ -1477,7 +1477,7 @@ describe("Sending Domains in the dashboard", () => {
 
     await screen.findByText("Quarantine failing mail (recommended next step)");
     expect(document.body.textContent).toContain(
-      "Update your existing _dmarc.acme.example TXT record — do not add a second one."
+      "Update your existing _dmarc.acme.example TXT record. Do not add a second one."
     );
     expect(document.body.textContent).toContain("v=DMARC1; p=quarantine");
   });

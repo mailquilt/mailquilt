@@ -255,7 +255,7 @@ describe("Accept invitation page", () => {
     );
 
     await expect(
-      screen.findByText("An account already exists for this email address.")
+      screen.findByText("An account already exists for this email address")
     ).resolves.toBeDefined();
 
     const signInButton = screen.getByRole("button", {

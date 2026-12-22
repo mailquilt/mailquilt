@@ -151,7 +151,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     const filterBtn = await screen.findByRole("button", {
-      name: "+ Filter by field",
+      name: "Filter by field",
     });
 
     fireEvent.click(filterBtn);
@@ -317,7 +317,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     expect(document.activeElement).toBe(searchInput);
 
     const filterButton = screen.getByRole("button", {
-      name: "+ Filter by field",
+      name: "Filter by field",
     });
 
     fireEvent.click(
@@ -366,7 +366,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     renderWithOrganizations(<NavigatedContacts />);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "+ Filter by field" })
+      await screen.findByRole("button", { name: "Filter by field" })
     );
 
     const valueInput = await screen.findByLabelText("Value");
@@ -388,7 +388,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     fireEvent.click(
       screen.getByRole("button", { hidden: true, name: "Change filter URL" })
     );
-    fireEvent.click(screen.getByRole("button", { name: "+ Filter by field" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filter by field" }));
 
     const refreshedInput = await screen.findByLabelText("Value");
 
@@ -440,7 +440,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await expect(
-      screen.findByRole("button", { name: "+ Filter by field" })
+      screen.findByRole("button", { name: "Filter by field" })
     ).resolves.toBeTruthy();
   });
 
@@ -456,7 +456,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "+ Filter by field" })
+      await screen.findByRole("button", { name: "Filter by field" })
     );
 
     const fieldTrigger = await screen.findByRole("button", {
@@ -494,7 +494,7 @@ describe("Contacts search, custom-field filters, and CSV export", () => {
     );
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "+ Filter by field" })
+      await screen.findByRole("button", { name: "Filter by field" })
     );
 
     fireEvent.click(

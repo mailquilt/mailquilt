@@ -1,5 +1,4 @@
 import {
-  Badge,
   Banner,
   Button,
   DropdownMenu,
@@ -28,6 +27,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists } from "../audience/audience-api.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { StatusBlock } from "../audience/subscription-status.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   DotsThreeIcon,
   EyeIcon,
@@ -204,7 +204,7 @@ export const RotateSecretDialog = ({
             />
             <Button
               aria-label={revealed ? "Hide secret" : "Show secret"}
-              className="shrink-0"
+              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
               onClick={() => setRevealed((prev) => !prev)}
               type="button"
               variant="secondary"
@@ -510,7 +510,7 @@ const CreateIncomingWebhookDialog = ({
             />
             <Button
               aria-label={revealed ? "Hide secret" : "Show secret"}
-              className="shrink-0"
+              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
               onClick={() => setRevealed((prev) => !prev)}
               type="button"
               variant="secondary"
@@ -699,9 +699,9 @@ const IncomingWebhookRow = ({
           >
             {webhook.name}
           </Link>
-          <Badge variant="outline">
+          <SquareChip>
             {WEBHOOK_AUTH_MODE_SHORT_LABELS[webhook.authMode]}
-          </Badge>
+          </SquareChip>
           <WebhookStatusIndicator webhook={webhook} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-kumo-subtle">

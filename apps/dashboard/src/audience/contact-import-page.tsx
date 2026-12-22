@@ -4,7 +4,6 @@ import {
   Checkbox,
   LayerCard,
   LinkButton,
-  Loader,
   Switch,
 } from "@cloudflare/kumo";
 import {
@@ -40,6 +39,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -48,6 +48,7 @@ import {
   PlusIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -483,6 +484,13 @@ const DiscardImportDialog = ({
   );
 };
 
+const FIELD_TYPE_LABELS: Record<ContactField["type"], string> = {
+  boolean: "Boolean",
+  date: "Date",
+  number: "Number",
+  text: "Text",
+};
+
 const recentImportRowSummary = (item: {
   readonly createdCount: number;
   readonly pendingCount: number;
@@ -493,17 +501,21 @@ const recentImportRowSummary = (item: {
   readonly updatedCount: number;
 }) => {
   if (item.status === "completed" || item.status === "failed") {
-    const pendingSuffix =
-      item.pendingCount > 0
-        ? ` · ${formatCount(item.pendingCount)} pending confirmation`
-        : "";
+    const parts = [
+      formatRows(item.totalRows),
+      `${formatCount(item.createdCount)} created`,
+      `${formatCount(item.updatedCount)} updated`,
+    ];
 
-    const skippedSuffix =
-      item.skippedCount > 0
-        ? ` · ${formatCount(item.skippedCount)} skipped`
-        : "";
+    if (item.pendingCount > 0) {
+      parts.push(`${formatCount(item.pendingCount)} pending confirmation`);
+    }
 
-    return `${formatRows(item.totalRows)} · ${formatCount(item.createdCount)} created · ${formatCount(item.updatedCount)} updated${pendingSuffix}${skippedSuffix}`;
+    if (item.skippedCount > 0) {
+      parts.push(`${formatCount(item.skippedCount)} skipped`);
+    }
+
+    return parts.join(", ");
   }
 
   if (item.status === "pending_mapping") {
@@ -1086,7 +1098,7 @@ const StepUpload = ({
           >
             {upload.isPending ? (
               <>
-                <Loader size={14} />
+                <PatchLoader size="sm" />
                 Uploading…
               </>
             ) : (
@@ -1142,47 +1154,33 @@ const RecentImportsCard = ({
     ContactImportId | undefined
   >();
 
+  const failed = failedWithoutRealData(importsQuery);
+  const { data } = importsQuery;
+
+  if (!failed && (data === undefined || data.imports.length === 0)) {
+    return null;
+  }
+
   const countBadge =
-    importsQuery.data === undefined || importsQuery.data.total === 0 ? null : (
+    data === undefined || data.total === 0 ? null : (
       <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-        {formatCount(importsQuery.data.total)}
+        {formatCount(data.total)}
       </span>
     );
 
-  const body = () => {
-    if (failedWithoutRealData(importsQuery)) {
-      return (
-        <LoadFailed
-          onRetry={() => importsQuery.refetch()}
-          retrying={importsQuery.isFetching}
-          title="Recent imports didn’t load"
-        />
-      );
-    }
-
-    if (importsQuery.data === undefined) {
-      return (
-        <output className="flex items-center justify-center px-4 py-6">
-          <PatchLoader />
-          <span className="sr-only">Loading recent imports…</span>
-        </output>
-      );
-    }
-
-    if (importsQuery.data.imports.length === 0) {
-      return (
-        <p className="px-4 py-4 text-sm text-kumo-subtle">
-          No imports yet. Completed, active, and draft imports will appear here.
-        </p>
-      );
-    }
-
-    return (
+  const body =
+    failed || data === undefined ? (
+      <LoadFailed
+        onRetry={() => importsQuery.refetch()}
+        retrying={importsQuery.isFetching}
+        title="Recent imports didn’t load"
+      />
+    ) : (
       <>
         <ul
           className={`divide-y divide-kumo-hairline ${importsQuery.isPlaceholderData ? "opacity-60" : ""}`}
         >
-          {importsQuery.data.imports.map((item) => {
+          {data.imports.map((item) => {
             const chip = importStatusChipFor(item.status);
             const platform = platformOptionFor(item.sourcePlatform);
             const name = item.filename ?? "Uploaded file";
@@ -1194,14 +1192,14 @@ const RecentImportsCard = ({
                 key={item.id}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="mq-inline-mono truncate font-semibold text-kumo-strong">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="mq-inline-mono max-w-full min-w-0 truncate font-semibold text-kumo-strong">
                       {name}
                     </span>
                     <StatusChip label={chip.label} tone={chip.tone} />
                   </div>
                   <p className="mt-0.5 text-xs text-kumo-subtle tabular-nums">
-                    {platform.name} · {formatDay(item.createdAt)} · {rowSummary}
+                    {platform.name}, {formatDay(item.createdAt)}, {rowSummary}
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1233,24 +1231,22 @@ const RecentImportsCard = ({
             );
           })}
         </ul>
-        {importsQuery.data.next !== null ||
-        importsQuery.data.previous !== null ? (
+        {data.next !== null || data.previous !== null ? (
           <div className="border-t border-kumo-hairline px-4 py-2">
             <CursorPager
               label="Pages of recent imports"
               loading={importsQuery.isPlaceholderData}
-              next={importsQuery.data.next}
+              next={data.next}
               onPage={setCursor}
-              previous={importsQuery.data.previous}
-              shown={importsQuery.data.imports.length}
-              start={importsQuery.data.start}
-              total={importsQuery.data.total}
+              previous={data.previous}
+              shown={data.imports.length}
+              start={data.start}
+              total={data.total}
             />
           </div>
         ) : null}
       </>
     );
-  };
 
   return (
     <>
@@ -1262,7 +1258,7 @@ const RecentImportsCard = ({
           {countBadge}
         </LayerCard.Secondary>
         <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-          {body()}
+          {body}
         </LayerCard.Primary>
       </LayerCard>
       <DiscardImportDialog
@@ -1840,7 +1836,7 @@ const VerificationEstimateCard = ({
 
   return (
     <SettingsSection
-      about="BYO integration connected."
+      about="Third-party verification connected."
       title={`${vendor.name} verification estimate`}
     >
       <div className="flex flex-col gap-3">
@@ -1892,26 +1888,26 @@ const VerificationEstimateSection = ({
         title="Address verification estimate"
       >
         <Banner
+          action={
+            <BusyButton
+              busy={verificationEstimate.isFetching}
+              busyLabel="Retrying…"
+              onClick={() => {
+                verificationEstimate.refetch();
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Try again
+            </BusyButton>
+          }
+          className="[&>div]:flex-wrap"
           description="Mailquilt couldn’t check whether an address verification integration will bill credits for this import. Retry before starting so you don’t spend credits unexpectedly."
           role="alert"
           title="Couldn’t load verification estimate"
           variant="error"
         />
-        <div>
-          <Button
-            aria-busy={verificationEstimate.isFetching}
-            onClick={() => {
-              if (!verificationEstimate.isFetching) {
-                verificationEstimate.refetch();
-              }
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {verificationEstimate.isFetching ? "Retrying…" : "Try again"}
-          </Button>
-        </div>
       </SettingsSection>
     );
   }
@@ -2237,10 +2233,10 @@ const StepMapping = ({
     return [
       ...specialOptions,
       ...allCustomFields.map((field) => ({
-        detail: field.type,
+        detail: FIELD_TYPE_LABELS[field.type],
         id: field.key,
-        label: `${field.name} (${field.type})`,
-        searchText: `${field.name} ${field.key} ${field.type}`,
+        label: field.name,
+        searchText: `${field.name} ${field.key} ${FIELD_TYPE_LABELS[field.type]}`,
       })),
       ...createOption,
       {
@@ -2561,7 +2557,7 @@ const StepMapping = ({
             </p>
           ) : (
             <div className="mq-pick">
-              <div className="p-2.5">
+              <div className="p-3">
                 <SearchablePickerList
                   emptyMessage="No matching lists"
                   itemPlural="lists"
@@ -2582,7 +2578,7 @@ const StepMapping = ({
                     {selectedLists.length === 1 ? "list" : "lists"} selected
                   </span>
                   <button
-                    className="cursor-pointer font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    className="inline-flex min-h-6 cursor-pointer items-center rounded px-1.5 font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
                     onClick={() => {
                       clearStartError();
                       setSelectedLists([]);
@@ -2643,17 +2639,16 @@ const StepMapping = ({
                 type="button"
                 variant="secondary"
               >
-                Cancel
+                Finish later
               </Button>
-              <Button
-                aria-busy={start.isPending}
+              <BusyButton
+                busy={start.isPending}
+                busyLabel="Starting import…"
                 type="submit"
                 variant="primary"
               >
-                {start.isPending
-                  ? "Starting import…"
-                  : `Start import (${formatRows(job.totalRows)})`}
-              </Button>
+                Start import ({formatRows(job.totalRows)})
+              </BusyButton>
             </div>
           </div>
         </div>
@@ -2761,11 +2756,6 @@ const consentSubnoteFor = ({
 
   return "Consent preserved";
 };
-
-const progressFooterSummary = (skippedCount: number) =>
-  skippedCount === 0
-    ? "No rows skipped."
-    : `${formatCount(skippedCount)} ${skippedCount === 1 ? "row" : "rows"} skipped.`;
 
 const SkippedRowsCard = ({
   job,
@@ -2921,9 +2911,9 @@ const SkippedRowsCard = ({
         <h3 className="text-sm font-semibold text-kumo-strong">
           Skipped rows ({formatCount(job.skippedCount)})
         </h3>
-        <Button
-          aria-busy={exporting}
-          icon={DownloadSimpleIcon}
+        <BusyButton
+          busy={exporting}
+          busyLabel="Preparing CSV…"
           onClick={() => {
             void handleDownloadCsv();
           }}
@@ -2931,12 +2921,13 @@ const SkippedRowsCard = ({
           type="button"
           variant="secondary"
         >
-          {exporting ? "Preparing CSV…" : "Download skipped rows CSV"}
-        </Button>
+          <DownloadSimpleIcon aria-hidden="true" className="size-4" />
+          Download skipped rows CSV
+        </BusyButton>
       </LayerCard.Secondary>
       <LayerCard.Primary className="gap-0 overflow-hidden p-0">
         {exportError === undefined ? null : (
-          <div className="border-b border-kumo-hairline p-3">
+          <div className="border-b border-kumo-hairline px-3.5 py-2.5">
             <Banner role="alert" title={exportError} variant="error" />
           </div>
         )}
@@ -3081,16 +3072,16 @@ const StepProgress = ({
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
-            className="flex items-center gap-2 font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className="flex items-start gap-2 font-display text-display-xs font-semibold text-kumo-strong focus:outline-none focus-visible:outline-2 focus-visible:outline-kumo-focus"
             ref={headingRef}
             tabIndex={-1}
           >
             <span
-              aria-hidden="true"
-              className="mq-import-sq"
+              className="flex h-lh shrink-0 items-center"
               data-done-mark={isDone ? "" : undefined}
-              data-tone={progressTone}
-            />
+            >
+              <QuiltStatusBlock tone={progressTone} />
+            </span>
             <span className="tabular-nums">
               {formatCount(job.processedRows)} of {formatCount(job.totalRows)}{" "}
               rows processed
@@ -3103,8 +3094,8 @@ const StepProgress = ({
           </span>
         </div>
 
-        <div className="overflow-hidden rounded-xl bg-kumo-base ring-1 ring-kumo-hairline">
-          <div className="px-4 pt-3.5 pb-3">
+        <div className="flex flex-col gap-3">
+          <div>
             <progress
               aria-label="Import progress"
               className="sr-only"
@@ -3130,48 +3121,43 @@ const StepProgress = ({
             </div>
           </div>
 
-          <div className="mq-import-stat-strip">
-            <div className="mq-import-stat-cell">
-              <span className="text-xs text-kumo-subtle">Created</span>
-              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+          <dl className="mq-meta-row">
+            <div className="mq-meta-item">
+              <dt className="text-sm text-kumo-subtle">Created</dt>
+              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
                 {formatCount(job.createdCount)}
-              </span>
+              </dd>
             </div>
-            <div className="mq-import-stat-cell">
-              <span className="text-xs text-kumo-subtle">Updated</span>
-              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+            <div className="mq-meta-item">
+              <dt className="text-sm text-kumo-subtle">Updated</dt>
+              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
                 {formatCount(job.updatedCount)}
-              </span>
-              {job.taggedCount > 0 ? (
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {formatCount(job.taggedCount)} tagged
-                </span>
-              ) : null}
+              </dd>
             </div>
-            <div className="mq-import-stat-cell">
-              <span className="text-xs text-kumo-subtle">
+            <div className="mq-meta-item">
+              <dt className="text-sm text-kumo-subtle">
                 Unsubscribed / Opted out
-              </span>
-              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+              </dt>
+              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
                 {formatCount(consentPreservedTotal)}
-              </span>
-              <span className="text-xs text-kumo-subtle">{consentSubnote}</span>
+              </dd>
+              <dd className="text-sm text-kumo-subtle">{consentSubnote}</dd>
             </div>
-            <div className="mq-import-stat-cell">
-              <span className="text-xs text-kumo-subtle">Suppressed</span>
-              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+            <div className="mq-meta-item">
+              <dt className="text-sm text-kumo-subtle">Suppressed</dt>
+              <dd className="text-base font-semibold text-kumo-strong tabular-nums">
                 {formatCount(job.suppressedCount)}
-              </span>
-              <span className="text-xs text-kumo-subtle">
+              </dd>
+              <dd className="text-sm text-kumo-subtle">
                 {job.suppressedCount > 0 ? "Hard-bounce and complaint" : "None"}
-              </span>
+              </dd>
             </div>
-          </div>
+          </dl>
 
           {job.pendingCount > 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-kumo-hairline bg-kumo-base px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-kumo-hairline pb-3">
               <div className="flex flex-col gap-0.5">
-                <span className="text-xs text-kumo-subtle">
+                <span className="text-sm text-kumo-subtle">
                   Pending confirmation
                 </span>
                 <span className="text-xs text-kumo-subtle">
@@ -3184,11 +3170,9 @@ const StepProgress = ({
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
-            <span className="tabular-nums">
-              {progressFooterSummary(job.skippedCount)}
-            </span>
-          </div>
+          {job.skippedCount === 0 ? (
+            <p className="text-sm text-kumo-subtle">No rows skipped.</p>
+          ) : null}
         </div>
       </div>
 
@@ -3204,26 +3188,26 @@ const StepProgress = ({
       ) : null}
 
       {jobQuery.isError ? (
-        <div className="flex flex-col items-start gap-2">
-          <Banner
-            role="alert"
-            title={progressErrorMessage(jobQuery.error)}
-            variant="error"
-          />
-          <Button
-            aria-busy={jobQuery.isFetching}
-            onClick={() => {
-              if (!jobQuery.isFetching) {
+        <Banner
+          action={
+            <BusyButton
+              busy={jobQuery.isFetching}
+              busyLabel="Retrying…"
+              onClick={() => {
                 jobQuery.refetch();
-              }
-            }}
-            size="sm"
-            type="button"
-            variant="secondary"
-          >
-            {jobQuery.isFetching ? "Retrying…" : "Try again"}
-          </Button>
-        </div>
+              }}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Try again
+            </BusyButton>
+          }
+          className="[&>div]:flex-wrap"
+          role="alert"
+          title={progressErrorMessage(jobQuery.error)}
+          variant="error"
+        />
       ) : null}
 
       <SkippedRowsCard
@@ -3237,7 +3221,93 @@ const StepProgress = ({
   );
 };
 
-type RenderedImportStep = "upload" | "mapping" | "progress";
+const shouldSubscribeImport = (
+  activeImportId: ContactImportId | undefined,
+  localJob: ContactImport | undefined
+) =>
+  activeImportId !== undefined &&
+  (localJob?.id !== activeImportId ||
+    localJob.status === "queued" ||
+    localJob.status === "processing");
+
+const resolveImportJob = (
+  activeImportId: ContactImportId | undefined,
+  queriedJob: ContactImport | undefined,
+  localJob: ContactImport | undefined
+) => {
+  if (activeImportId === undefined) {
+    return;
+  }
+
+  return queriedJob ?? (localJob?.id === activeImportId ? localJob : undefined);
+};
+
+const findSingleTargetList = (
+  job: ContactImport | undefined,
+  lists: readonly List[] | undefined
+) =>
+  job !== undefined && job.listIds.length === 1
+    ? lists?.find((item) => item.id === job.listIds[0])
+    : undefined;
+
+const resolveImportStep = (
+  activeImportId: ContactImportId | undefined,
+  job: ContactImport | undefined
+) => {
+  if (activeImportId === undefined) {
+    return "upload" as const;
+  }
+
+  if (job === undefined) {
+    return "loading" as const;
+  }
+
+  if (job.status === "pending_mapping") {
+    return "mapping" as const;
+  }
+
+  return "progress" as const;
+};
+
+const resolveVisibleImportStep = (
+  currentStep: ReturnType<typeof resolveImportStep>,
+  mappingReady: boolean
+) => {
+  if (currentStep === "upload") {
+    return "upload" as const;
+  }
+
+  if (currentStep === "mapping") {
+    return mappingReady ? ("mapping" as const) : undefined;
+  }
+
+  if (currentStep === "progress") {
+    return "progress" as const;
+  }
+};
+
+const useFocusHeadingOnStepChange = (
+  visibleStep: ReturnType<typeof resolveVisibleImportStep>,
+  headingRef: React.RefObject<HTMLHeadingElement | null>
+) => {
+  const previousStepRef = useRef<{
+    value: ReturnType<typeof resolveVisibleImportStep>;
+  }>({ value: undefined });
+
+  useEffect(() => {
+    if (visibleStep === undefined) {
+      return;
+    }
+
+    const previous = previousStepRef.current.value;
+
+    if (previous !== undefined && previous !== visibleStep) {
+      headingRef.current?.focus();
+    }
+
+    previousStepRef.current.value = visibleStep;
+  }, [headingRef, visibleStep]);
+};
 
 /**
  * Stepped 3-step guided platform contact importer (Design Pack C):
@@ -3267,16 +3337,14 @@ export const ContactImportPage = ({
   const [localJob, setLocalJob] = useState<ContactImport | undefined>();
   const [startingImport, setStartingImport] = useState(false);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
-  const previousStepRef = useRef<RenderedImportStep | undefined>(undefined);
 
   const activeImportId =
     onImportIdChange === undefined ? localImportId : routeImportId;
 
-  const shouldSubscribeToImport =
-    activeImportId !== undefined &&
-    (localJob?.id !== activeImportId ||
-      localJob.status === "queued" ||
-      localJob.status === "processing");
+  const shouldSubscribeToImport = shouldSubscribeImport(
+    activeImportId,
+    localJob
+  );
 
   const activeImportQuery = useContactImport(
     organization.id,
@@ -3303,72 +3371,26 @@ export const ContactImportPage = ({
     setActiveImportId(undefined);
   };
 
-  const job =
-    activeImportId === undefined
-      ? undefined
-      : (activeImportQuery.data ??
-        (localJob?.id === activeImportId ? localJob : undefined));
+  const job = resolveImportJob(
+    activeImportId,
+    activeImportQuery.data,
+    localJob
+  );
 
-  const stepKind = () => {
-    if (activeImportId === undefined) {
-      return "upload" as const;
-    }
-
-    if (job === undefined) {
-      return "loading" as const;
-    }
-
-    if (job.status === "pending_mapping") {
-      return "mapping" as const;
-    }
-
-    return "progress" as const;
-  };
-
-  const currentStep = stepKind();
+  const currentStep = resolveImportStep(activeImportId, job);
 
   const mappingReady =
     listsQuery.data !== undefined && customFieldsQuery.data !== undefined;
 
-  const renderedStep = () => {
-    if (currentStep === "upload") {
-      return "upload" as const;
-    }
+  const visibleStep = resolveVisibleImportStep(currentStep, mappingReady);
 
-    if (currentStep === "mapping") {
-      return mappingReady ? ("mapping" as const) : undefined;
-    }
-
-    if (currentStep === "progress") {
-      return "progress" as const;
-    }
-  };
-
-  const visibleStep = renderedStep();
-
-  useEffect(() => {
-    if (visibleStep === undefined) {
-      return;
-    }
-
-    if (
-      previousStepRef.current !== undefined &&
-      previousStepRef.current !== visibleStep
-    ) {
-      stepHeadingRef.current?.focus();
-    }
-
-    previousStepRef.current = visibleStep;
-  }, [visibleStep]);
+  useFocusHeadingOnStepChange(visibleStep, stepHeadingRef);
 
   const activePlatform = platformOptionFor(
     job?.sourcePlatform ?? selectedPlatform
   );
 
-  const singleTargetList =
-    job !== undefined && job.listIds.length === 1
-      ? listsQuery.data?.find((item) => item.id === job.listIds[0])
-      : undefined;
+  const singleTargetList = findSingleTargetList(job, listsQuery.data);
 
   const titleFor = () => {
     if (currentStep === "mapping" && job !== undefined) {
@@ -3513,10 +3535,6 @@ export const ContactImportPage = ({
     }
 
     if (job === undefined) {
-      if (loadingFirstTime(activeImportQuery)) {
-        return <PageAreaLoading label="Loading import" />;
-      }
-
       if (
         activeImportQuery.isError &&
         isApiErrorTag(activeImportQuery.error, "ContactImportNotFound")
@@ -3586,6 +3604,14 @@ export const ContactImportPage = ({
       />
     );
   };
+
+  if (
+    activeImportId !== undefined &&
+    job === undefined &&
+    loadingFirstTime(activeImportQuery)
+  ) {
+    return <PageAreaLoading label="Loading import" />;
+  }
 
   return (
     <PageFrame>

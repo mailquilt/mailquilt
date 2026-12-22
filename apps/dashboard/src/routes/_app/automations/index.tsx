@@ -40,6 +40,6 @@ export const Route = createFileRoute("/_app/automations/")({
     }
   },
   component: Automations,
-  head: () => ({ meta: [{ title: "Automations - Mailquilt" }] }),
+  head: () => ({ meta: [{ title: "Automations – Mailquilt" }] }),
   validateSearch: readAutomationsIndexSearch,
 });

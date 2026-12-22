@@ -22,6 +22,13 @@ const FILTER_INPUT_TYPES = {
   text: "text",
 } as const;
 
+const FIELD_TYPE_LABELS: Record<ContactField["type"], string> = {
+  boolean: "Boolean",
+  date: "Date",
+  number: "Number",
+  text: "Text",
+};
+
 const OPERATOR_LABELS: Record<ContactFieldFilterOperator, string> = {
   contains: "Contains",
   eq: "Equals",
@@ -110,7 +117,10 @@ const FilterValueField = ({
 
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-sm font-medium text-kumo-strong" htmlFor={inputId}>
+      <label
+        className="text-base font-medium text-kumo-strong"
+        htmlFor={inputId}
+      >
         Value
       </label>
       {field.type === "boolean" ? (
@@ -244,10 +254,10 @@ export const FieldFilterDialog = ({
   const fieldOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
       fields.map((field) => ({
-        detail: field.type,
+        detail: FIELD_TYPE_LABELS[field.type],
         id: field.key,
         label: field.name,
-        searchText: `${field.name} ${field.key} ${field.type}`,
+        searchText: `${field.name} ${field.key} ${FIELD_TYPE_LABELS[field.type]}`,
       })),
     [fields]
   );
@@ -374,7 +384,7 @@ export const FieldFilterDialog = ({
       >
         <div className="flex flex-col gap-1">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={fieldTriggerId}
             id={fieldLabelId}
           >

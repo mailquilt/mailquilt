@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner } from "@cloudflare/kumo";
 import {
   EmailAddress,
   MAX_PASSWORD_LENGTH,
@@ -12,6 +12,7 @@ import { Schema } from "effect";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { PasswordField } from "./password-field.tsx";
 
 export const NewAccount = Schema.Struct({
@@ -96,14 +97,15 @@ export const NewAccountForm = ({
         )}
       </form.Field>
       {afterFields}
-      <Button
-        aria-busy={busy}
+      <BusyButton
+        busy={busy}
+        busyLabel={busyLabel}
         className="mt-1 w-full justify-center max-sm:h-11"
         type="submit"
         variant="primary"
       >
-        {busy ? busyLabel : submitLabel}
-      </Button>
+        {submitLabel}
+      </BusyButton>
     </form>
   );
 };

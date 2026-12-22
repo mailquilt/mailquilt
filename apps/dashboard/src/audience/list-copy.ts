@@ -12,7 +12,7 @@ const formatListNames = (names: readonly string[]) =>
  * members always know whether choosing a List triggers confirmation emails.
  */
 export const listPickerDetail = (list: List) =>
-  `${formatCount(list.subscriptions.subscribed)} subscribed · ${list.doubleOptIn ? "Double opt-in" : "Single opt-in"}`;
+  `${formatCount(list.subscriptions.subscribed)} subscribed, ${list.doubleOptIn ? "Double opt-in" : "Single opt-in"}`;
 
 /**
  * Summary notice shown above "Start import" when one or more selected target

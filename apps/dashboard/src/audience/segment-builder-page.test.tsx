@@ -171,14 +171,14 @@ describe("Segment builder pages", () => {
         "1 emailable (subscribed to at least one list; excludes suppressed and opted-out)"
       )
     ).toBeDefined();
-    expect(screen.getByText("1 of 25 rules (max depth 2)")).toBeDefined();
+    expect(screen.getByText("1 of 25 rules")).toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Weekly subscribers" },
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add group" }));
-    expect(screen.getByText("2 of 25 rules (max depth 2)")).toBeDefined();
+    expect(screen.getByText("2 of 25 rules")).toBeDefined();
 
     const valueInput = screen.getByLabelText("Value");
     fireEvent.change(valueInput, { target: { value: "@example.com" } });
@@ -248,7 +248,7 @@ describe("Segment builder pages", () => {
     await expect(
       screen.findByDisplayValue("Active wholesale readers")
     ).resolves.toBeDefined();
-    expect(screen.getByText("3 of 25 rules (max depth 2)")).toBeDefined();
+    expect(screen.getByText("3 of 25 rules")).toBeDefined();
     await expect(
       screen.findByRole("link", { name: "ada@lovelace.example" })
     ).resolves.toBeDefined();

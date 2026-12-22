@@ -420,7 +420,7 @@ const ForgotPasswordForm = ({
           Send reset link
         </BusyButton>
       </form>
-      <p className="mt-6 text-center text-sm text-kumo-subtle">
+      <p className="mt-6 text-center text-base text-kumo-subtle">
         <Link
           className="inline-flex min-h-6 items-center font-medium transition-none"
           href="/sign-in"

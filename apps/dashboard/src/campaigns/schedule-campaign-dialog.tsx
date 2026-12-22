@@ -175,22 +175,30 @@ const WhenItGoes = ({
         <p className="mq-when-line">{forYou(moment.at, zone)}</p>
         {moment.skipped ? (
           <p className="mq-when-note">
-            <InfoIcon
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-kumo-subtle"
-              size={16}
-            />
-            {`There’s no ${shownTime(moment.time)}${inZone(zone)} that night: the clocks go forward. It goes at ${clockIn(moment.at, zone)} instead.`}
+            <span className="flex h-lh shrink-0 items-center">
+              <InfoIcon
+                aria-hidden="true"
+                className="text-kumo-subtle"
+                size={16}
+              />
+            </span>
+            <span>
+              {`There’s no ${shownTime(moment.time)}${inZone(zone)} that night: the clocks go forward. It goes at ${clockIn(moment.at, zone)} instead.`}
+            </span>
           </p>
         ) : null}
         {moment.repeated ? (
           <p className="mq-when-note">
-            <InfoIcon
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-kumo-subtle"
-              size={16}
-            />
-            {`The clocks go back${inZone(zone)} that night, so ${shownTime(moment.time)} happens twice. It goes on the first one (${offset}).`}
+            <span className="flex h-lh shrink-0 items-center">
+              <InfoIcon
+                aria-hidden="true"
+                className="text-kumo-subtle"
+                size={16}
+              />
+            </span>
+            <span>
+              {`The clocks go back${inZone(zone)} that night, so ${shownTime(moment.time)} happens twice. It goes on the first one (${offset}).`}
+            </span>
           </p>
         ) : null}
         {moved ? (
@@ -389,7 +397,7 @@ const DayField = ({
         </Popover.Trigger>
         <Popover.Content
           align="start"
-          className="max-w-[calc(100vw-2rem)] p-3 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+          className="max-w-[calc(100vw-2rem)] px-3.5 py-2.5 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
           side="bottom"
         >
           <DatePicker

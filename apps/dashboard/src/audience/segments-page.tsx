@@ -1,7 +1,7 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: virtualized rows use CSS grid positioning inside VirtualList, so ARIA table, rowgroup, row, columnheader, and cell roles preserve table semantics. */
 import { Button, DropdownMenu, Input, LinkButton } from "@cloudflare/kumo";
 import type { Organization, Segment } from "@repo/domain";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 
 import { loadingFirstTime } from "../api.ts";
@@ -51,7 +51,6 @@ const SegmentRow = ({
   row: SegmentRowData;
 }) => {
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
-  const navigate = useNavigate();
   const { segment, summary } = row;
 
   return (
@@ -100,24 +99,14 @@ const SegmentRow = ({
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" className="min-w-44 rounded-xl">
             <DropdownMenu.Item
+              href={`/campaigns/new?segmentId=${segment.id}`}
               icon={PaperPlaneTiltIcon}
-              onClick={() =>
-                navigate({
-                  search: { segmentId: segment.id },
-                  to: "/campaigns/new",
-                })
-              }
             >
               Use in campaign
             </DropdownMenu.Item>
             <DropdownMenu.Item
+              href={`/segments/${segment.id}`}
               icon={PencilSimpleIcon}
-              onClick={() =>
-                navigate({
-                  params: { segmentId: segment.id },
-                  to: "/segments/$segmentId",
-                })
-              }
             >
               Edit rules
             </DropdownMenu.Item>
@@ -236,7 +225,12 @@ export const SegmentsPage = ({
     );
   }, [normalizedSearch, rows]);
 
-  if (loadingFirstTime(segments)) {
+  if (
+    loadingFirstTime(segments) ||
+    loadingFirstTime(lists) ||
+    loadingFirstTime(tags) ||
+    loadingFirstTime(fields)
+  ) {
     return <PageAreaLoading label="Loading segments" />;
   }
 
@@ -287,10 +281,10 @@ export const SegmentsPage = ({
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-kumo-subtle"
               />
               <Input
-                aria-label="Filter segments"
+                aria-label="Search segments"
                 className="w-full pr-8 pl-9 max-sm:text-lg pointer-coarse:text-lg"
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Filter segments"
+                placeholder="Search segments"
                 ref={searchInputRef}
                 type="search"
                 value={search}

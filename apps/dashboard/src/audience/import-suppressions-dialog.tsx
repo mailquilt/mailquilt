@@ -1,4 +1,4 @@
-import { Banner, Button, Loader } from "@cloudflare/kumo";
+import { Banner, Button } from "@cloudflare/kumo";
 import { MAX_SUPPRESSIONS_ADDED_AT_ONCE } from "@repo/domain";
 import type { Organization } from "@repo/domain";
 import { useBlocker } from "@tanstack/react-router";
@@ -12,7 +12,7 @@ import {
   FileCsvIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
-import { SlotArt } from "../layout/empty-state.tsx";
+import { PatchLoader, SlotArt } from "../layout/empty-state.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
@@ -193,7 +193,7 @@ const SkippedRows = ({
       <ul className="mt-2 border-t border-kumo-hairline text-sm">
         {skipped.slice(0, SKIPPED_SHOWN).map(({ row, value }) => (
           <li
-            className="flex gap-4 border-b border-kumo-hairline py-1.5"
+            className="flex gap-4 border-b border-kumo-hairline py-1.5 last:border-b-0"
             key={row}
           >
             <span className="w-20 shrink-0 text-kumo-subtle tabular-nums">
@@ -573,7 +573,7 @@ export const ImportSuppressionsDialog = ({
           <FileRow
             detail={
               <span className="inline-flex items-center gap-2">
-                <Loader size="sm" />
+                <PatchLoader size="sm" />
                 Reading the file…
               </span>
             }
@@ -625,7 +625,7 @@ export const ImportSuppressionsDialog = ({
             />
             <div className="flex flex-col gap-1">
               <label
-                className="text-sm font-medium text-kumo-strong"
+                className="text-base font-medium text-kumo-strong"
                 htmlFor={columnTriggerId}
                 id={columnLabelId}
               >

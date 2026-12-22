@@ -33,6 +33,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { PlusIcon, XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -47,7 +48,6 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { useIncomingWebhooks } from "../organizations/incoming-webhooks-api.ts";
 import { hasOrgRole } from "../organizations/roles.ts";
 import {
@@ -88,8 +88,6 @@ import type {
 } from "./segment-summary.ts";
 
 const CRUMBS = [{ href: "/segments", label: "Segments" }] as const;
-
-const DESKTOP = "(min-width: 640px)";
 
 const BUILDER_SUBTITLE =
   "Evaluated live whenever you browse this segment or start a campaign.";
@@ -351,11 +349,13 @@ const PickerRuleValueControl = ({
 
 const RuleValueControl = ({
   context,
+  errorId,
   invalid,
   onChange,
   rule,
 }: {
   context: SegmentContextData;
+  errorId?: string;
   invalid: boolean;
   onChange: (value: string) => void;
   rule: DraftRule;
@@ -385,12 +385,14 @@ const RuleValueControl = ({
   }
 
   const ariaInvalid = invalid || undefined;
+  const ariaDescribedBy = invalid ? errorId : undefined;
   const invalidRing = invalid ? " !ring-kumo-danger" : "";
 
   if (kind === "days") {
     return (
       <div className="flex items-center gap-2">
         <Input
+          aria-describedby={ariaDescribedBy}
           aria-invalid={ariaInvalid}
           aria-label="Days"
           className={`h-9 w-24 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
@@ -411,6 +413,7 @@ const RuleValueControl = ({
   if (kind === "count" || kind === "number") {
     return (
       <Input
+        aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         aria-label="Value"
         className={`h-9 w-28 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
@@ -427,6 +430,7 @@ const RuleValueControl = ({
   if (kind === "date") {
     return (
       <Input
+        aria-describedby={ariaDescribedBy}
         aria-invalid={ariaInvalid}
         aria-label="Date"
         className={`h-9 w-40 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
@@ -439,6 +443,7 @@ const RuleValueControl = ({
 
   return (
     <Input
+      aria-describedby={ariaDescribedBy}
       aria-invalid={ariaInvalid}
       aria-label="Value"
       className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
@@ -535,7 +540,7 @@ const EventPropertyFilterRow = ({
     if (propertyType === "null" || propertyType === "empty") {
       return (
         <span className="inline-flex h-9 items-center rounded-md border border-kumo-hairline bg-kumo-elevated px-3 text-sm text-kumo-subtle">
-          {propertyType === "null" ? "null" : "Empty string"}
+          {EVENT_PROPERTY_TYPE_LABELS[propertyType]}
         </span>
       );
     }
@@ -950,7 +955,7 @@ const EventRuleRow = ({
   };
 
   return (
-    <div className="relative flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5">
+    <div className="relative flex flex-col gap-2 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
           <SearchablePicker
@@ -1046,6 +1051,8 @@ const RuleRow = ({
   rule: DraftRule;
   showValidation: boolean;
 }) => {
+  const ruleErrorId = useId();
+
   const attributeOptions = useMemo(
     () => buildAttributeOptions(context.fields, rule.attribute),
     [context.fields, rule.attribute]
@@ -1131,7 +1138,16 @@ const RuleRow = ({
     );
   }
 
-  const ruleInvalid = showValidation && !compileDraftRule(rule, context).ok;
+  const compiledRule = showValidation
+    ? compileDraftRule(rule, context)
+    : undefined;
+
+  const ruleInvalid = compiledRule !== undefined && !compiledRule.ok;
+
+  const ruleError =
+    compiledRule !== undefined && !compiledRule.ok
+      ? compiledRule.error
+      : undefined;
 
   const isUnknownAttribute = rule.attribute.startsWith("field:")
     ? !context.fields.some((field) => `field:${field.key}` === rule.attribute)
@@ -1144,56 +1160,64 @@ const RuleRow = ({
     ruleInvalid && (isUnknownAttribute || !hasValueControl);
 
   return (
-    <div className="relative flex flex-col items-stretch gap-2 rounded-lg border border-kumo-hairline bg-kumo-base p-2.5 max-sm:pr-11 sm:flex-row sm:flex-wrap sm:items-center">
-      <SearchablePicker
-        emptyMessage="No matching attributes"
-        invalid={attributeInvalid}
-        itemPlural="attributes"
-        itemSingular="attribute"
-        label="Attribute"
-        mode="single"
-        onSelect={handleAttributeChange}
-        options={attributeOptions}
-        searchPlaceholder="Search attributes…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
-        triggerValue={labelForAttribute(rule.attribute, context.fields)}
-        value={rule.attribute}
-      />
+    <div className="relative flex flex-col gap-1.5 rounded-md bg-kumo-elevated/45 px-2.5 py-2">
+      <div className="flex flex-col items-stretch gap-2 max-sm:pr-10 sm:flex-row sm:flex-wrap sm:items-center">
+        <SearchablePicker
+          emptyMessage="No matching attributes"
+          invalid={attributeInvalid}
+          itemPlural="attributes"
+          itemSingular="attribute"
+          label="Attribute"
+          mode="single"
+          onSelect={handleAttributeChange}
+          options={attributeOptions}
+          searchPlaceholder="Search attributes…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
+          triggerValue={labelForAttribute(rule.attribute, context.fields)}
+          value={rule.attribute}
+        />
 
-      <SearchablePicker
-        emptyMessage="No matching operators"
-        itemPlural="operators"
-        itemSingular="operator"
-        label="Operator"
-        mode="single"
-        onSelect={handleOperatorChange}
-        options={operatorOptions}
-        searchPlaceholder="Search operators…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
-        triggerValue={labelForOperator(
-          rule.attribute,
-          rule.operator,
-          context.fields
-        )}
-        value={rule.operator}
-      />
+        <SearchablePicker
+          emptyMessage="No matching operators"
+          itemPlural="operators"
+          itemSingular="operator"
+          label="Operator"
+          mode="single"
+          onSelect={handleOperatorChange}
+          options={operatorOptions}
+          searchPlaceholder="Search operators…"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
+          triggerValue={labelForOperator(
+            rule.attribute,
+            rule.operator,
+            context.fields
+          )}
+          value={rule.operator}
+        />
 
-      <RuleValueControl
-        context={context}
-        invalid={ruleInvalid && !isUnknownAttribute}
-        onChange={(value) => onChange({ ...rule, value })}
-        rule={rule}
-      />
+        <RuleValueControl
+          context={context}
+          errorId={ruleError === undefined ? undefined : ruleErrorId}
+          invalid={ruleInvalid && !isUnknownAttribute}
+          onChange={(value) => onChange({ ...rule, value })}
+          rule={rule}
+        />
 
-      <button
-        aria-label="Remove condition"
-        className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2.5 max-sm:right-2 sm:ml-auto"
-        disabled={!canRemove}
-        onClick={onRemove}
-        type="button"
-      >
-        <XIcon aria-hidden="true" className="size-4" />
-      </button>
+        <button
+          aria-label="Remove condition"
+          className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-40 max-sm:absolute max-sm:top-2 max-sm:right-2 sm:ml-auto"
+          disabled={!canRemove}
+          onClick={onRemove}
+          type="button"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      {ruleError === undefined ? null : (
+        <p className="text-xs text-kumo-danger" id={ruleErrorId} role="alert">
+          {ruleError}
+        </p>
+      )}
     </div>
   );
 };
@@ -1225,7 +1249,7 @@ const SubGroupCard = ({
   rootMatch: SegmentMatchMode;
   showValidation: boolean;
 }) => (
-  <div className="flex flex-col gap-2.5 rounded-lg border border-l-2 border-kumo-hairline border-l-kumo-line bg-kumo-elevated/50 p-3">
+  <div className="flex flex-col gap-2.5 rounded-md border-l-2 border-l-kumo-line bg-kumo-elevated/35 px-3 py-2.5">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
         <span className="text-xs font-medium text-kumo-subtle">
@@ -1399,18 +1423,16 @@ const MatchingContactsCard = ({
       return (
         <EmptyState
           description="Adjust or broaden the rules above to match contacts."
-          title="No contacts match these rules right now."
+          title="No contacts match these rules right now"
         />
       );
     }
 
     return (
       <>
-        <div
-          className={`overflow-x-auto ${preview.isPlaceholderData ? "opacity-60" : ""}`}
-        >
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
+        <div className={preview.isPlaceholderData ? "opacity-60" : undefined}>
+          <table className="w-full border-collapse text-left text-sm max-sm:block">
+            <thead className="max-sm:hidden">
               <tr className="border-b border-kumo-hairline bg-kumo-elevated text-xs font-medium text-kumo-subtle">
                 <th className="px-4 py-2.5 font-medium" scope="col">
                   Email
@@ -1426,29 +1448,37 @@ const MatchingContactsCard = ({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-kumo-hairline">
-              {preview.data.contacts.map((contact) => (
-                <tr className="hover:bg-kumo-elevated" key={contact.id}>
-                  <td className="min-w-0 px-4 py-2.5 font-medium text-kumo-strong">
-                    <Link
-                      aria-label={contact.email}
-                      className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                      params={{ contactId: contact.id }}
-                      to="/contacts/$contactId"
-                    >
-                      <Breakable value={contact.email} />
-                    </Link>
-                  </td>
-                  <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
-                    {contactListSummary(contact, listMap)}
-                  </td>
-                  <td className="px-4 py-2.5 text-right whitespace-nowrap text-kumo-subtle tabular-nums">
-                    {contact.engagement.lastOpenedAt === null
-                      ? "Never"
-                      : formatDay(contact.engagement.lastOpenedAt)}
-                  </td>
-                </tr>
-              ))}
+            <tbody className="divide-y divide-kumo-hairline max-sm:block">
+              {preview.data.contacts.map((contact) => {
+                const listsText = contactListSummary(contact, listMap);
+
+                return (
+                  <tr
+                    className="hover:bg-kumo-elevated max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:px-4 max-sm:py-3"
+                    key={contact.id}
+                  >
+                    <td className="min-w-0 px-4 py-2.5 font-medium text-kumo-strong max-sm:block max-sm:p-0">
+                      <Link
+                        aria-label={contact.email}
+                        className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                        params={{ contactId: contact.id }}
+                        to="/contacts/$contactId"
+                      >
+                        <Breakable value={contact.email} />
+                      </Link>
+                    </td>
+                    <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
+                      {listsText}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap text-kumo-subtle tabular-nums max-sm:block max-sm:p-0 max-sm:text-left max-sm:text-xs max-sm:whitespace-normal">
+                      <span className="sm:hidden">Last opened </span>
+                      {contact.engagement.lastOpenedAt === null
+                        ? "Never"
+                        : formatDay(contact.engagement.lastOpenedAt)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1536,7 +1566,6 @@ const SegmentBuilderView = ({
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const create = useCreateSegment(organization.id);
-  const isDesktop = useMediaQuery(DESKTOP);
 
   const update = useUpdateSegment(
     organization.id,
@@ -1548,6 +1577,7 @@ const SegmentBuilderView = ({
   const formRef = useRef<HTMLFormElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const nameInputId = useId();
+  const errorBannerId = useId();
   const formId = useId();
 
   const [name, setName] = useState(segment?.name ?? "");
@@ -1816,33 +1846,34 @@ const SegmentBuilderView = ({
     (apiError === null ? undefined : saveSegmentFailureMessage(apiError));
 
   const saveButton = (
-    <Button aria-busy={busy} form={formId} type="submit" variant="primary">
-      {busy ? "Saving…" : "Save segment"}
-    </Button>
+    <BusyButton
+      busy={busy}
+      busyLabel="Saving…"
+      form={formId}
+      type="submit"
+      variant="primary"
+    >
+      Save segment
+    </BusyButton>
   );
 
   const headerActions =
-    segment === undefined && !isDesktop ? undefined : (
+    segment === undefined ? undefined : (
       <>
-        {segment === undefined ? null : (
-          <>
-            <LinkButton
-              href={`/campaigns/new?segmentId=${segment.id}`}
-              variant="secondary"
-            >
-              Use in campaign
-            </LinkButton>
-            <Button
-              onClick={() => deleting.setOpen(true)}
-              ref={deleteButtonRef}
-              type="button"
-              variant="secondary"
-            >
-              Delete
-            </Button>
-          </>
-        )}
-        {isDesktop ? saveButton : null}
+        <LinkButton
+          href={`/campaigns/new?segmentId=${segment.id}`}
+          variant="secondary"
+        >
+          Use in campaign
+        </LinkButton>
+        <Button
+          onClick={() => deleting.setOpen(true)}
+          ref={deleteButtonRef}
+          type="button"
+          variant="secondary"
+        >
+          Delete
+        </Button>
       </>
     );
 
@@ -1858,14 +1889,16 @@ const SegmentBuilderView = ({
         />
 
         <form
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-3.5"
           id={formId}
           noValidate
           onSubmit={handleSave}
           ref={formRef}
         >
           {errorBanner === undefined ? null : (
-            <Banner role="alert" title={errorBanner} variant="error" />
+            <div id={errorBannerId}>
+              <Banner role="alert" title={errorBanner} variant="error" />
+            </div>
           )}
 
           <LayerCard>
@@ -1879,6 +1912,11 @@ const SegmentBuilderView = ({
                   Name
                 </label>
                 <Input
+                  aria-describedby={
+                    nameInvalid && errorBanner !== undefined
+                      ? errorBannerId
+                      : undefined
+                  }
                   aria-invalid={nameInvalid || undefined}
                   aria-labelledby={`${nameInputId}-label`}
                   autoComplete="off"
@@ -1906,7 +1944,6 @@ const SegmentBuilderView = ({
                       match: value === "any" ? "any" : "all",
                     }))
                   }
-                  size="sm"
                   tabs={[
                     { label: "All rules", value: "all" },
                     { label: "Any rule", value: "any" },
@@ -1917,7 +1954,7 @@ const SegmentBuilderView = ({
               </div>
             </LayerCard.Secondary>
 
-            <LayerCard.Primary className="flex flex-col gap-2.5 px-4 py-3.5">
+            <LayerCard.Primary className="flex flex-col gap-2 p-2.5 sm:p-3">
               {draft.rules.map((item) => {
                 if (item.kind === "group") {
                   return (
@@ -1959,7 +1996,7 @@ const SegmentBuilderView = ({
                 );
               })}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     disabled={!canAddMore}
@@ -1983,12 +2020,12 @@ const SegmentBuilderView = ({
                   </Button>
                 </div>
                 <span className="text-xs text-kumo-subtle tabular-nums">
-                  {totalRules} of {MAX_SEGMENT_PREDICATES} rules (max depth 2)
+                  {totalRules} of {MAX_SEGMENT_PREDICATES} rules
                 </span>
               </div>
             </LayerCard.Primary>
           </LayerCard>
-          {isDesktop ? null : <div className="mq-form-end">{saveButton}</div>}
+          <div className="mq-form-end">{saveButton}</div>
         </form>
 
         <MatchingContactsCard

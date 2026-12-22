@@ -1224,9 +1224,8 @@ describe("campaign report, preview toolbar, test send, and tracking toggles", ()
 
     fireEvent.submit(dialog.querySelector("form") ?? document.body);
 
-    await expect(
-      within(dialog).findByText("Sent to teammate@example.com")
-    ).resolves.toBeDefined();
+    const status = await within(dialog).findByRole("status");
+    expect(status.textContent).toContain("Sent to teammate@example.com");
     expect(dialog.textContent).toContain("01020193f4c9a21b-9a4e1f08-000000");
     expect(payloads).toStrictEqual([{ to: "teammate@example.com" }]);
   });

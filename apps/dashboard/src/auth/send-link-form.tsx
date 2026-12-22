@@ -1,9 +1,11 @@
+import { Banner } from "@cloudflare/kumo";
 import { EmailAddress } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
 
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import {
   LINK_NOT_SENT_MESSAGE,
@@ -60,9 +62,12 @@ export const SendLinkForm = ({
         )}
       </form.Field>
       {send.isError ? (
-        <p className="text-base text-kumo-danger" role="alert">
-          {LINK_NOT_SENT_MESSAGE}
-        </p>
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={LINK_NOT_SENT_MESSAGE}
+          variant="error"
+        />
       ) : null}
       <BusyButton
         busy={send.isPending}

@@ -742,7 +742,7 @@ describe("Contact import page", () => {
     expect(uploadCalls).toBe(1);
   });
 
-  it("enforces the 20-list limit in StepMapping, guards Cancel while starting, and maps RateLimited errors", async () => {
+  it("enforces the 20-list limit in StepMapping, guards Finish later while starting, and maps RateLimited errors", async () => {
     const manyLists = Array.from({ length: 21 }, (_, index) => ({
       ...NEWS,
       id: `lst_01h455vb4pex5vsknk084sn${String(index).padStart(3, "a")}`,
@@ -812,11 +812,14 @@ describe("Contact import page", () => {
       screen.getByRole("button", { name: "Start import (3 rows)" })
     );
 
-    const cancelButton = screen.getByRole("button", { name: "Cancel" });
+    const finishLaterButton = screen.getByRole("button", {
+      name: "Finish later",
+    });
 
     await waitFor(() => {
       expect(
-        cancelButton instanceof HTMLButtonElement && cancelButton.disabled
+        finishLaterButton instanceof HTMLButtonElement &&
+          finishLaterButton.disabled
       ).toBeTruthy();
     });
 
@@ -1068,7 +1071,7 @@ describe("Contact import page", () => {
 
     expect(
       screen.getByRole("button", { name: "Map plan" }).textContent
-    ).toContain("Custom field 094 (text)");
+    ).toContain("Custom field 094");
   });
 
   it("shows ZeroBounce verification estimate in Step 2 and sends skipAddressVerification when toggled", async () => {
@@ -1759,7 +1762,7 @@ describe("Contact import page", () => {
 
     const statePicker = screen.getByRole("button", { name: "Map state" });
     fireEvent.click(statePicker);
-    fireEvent.click(await screen.findByText("Plan (text)"));
+    fireEvent.click(await screen.findByRole("option", { name: /Plan/u }));
 
     const labelAfterMappingToField = screen.getByRole("button", {
       name: "Map state",
@@ -1776,7 +1779,7 @@ describe("Contact import page", () => {
       hasWarningAfterList,
       hasWarningBeforeList,
       labelAfterMappingToField:
-        labelAfterMappingToField?.includes("Plan (text)") ?? false,
+        labelAfterMappingToField?.includes("Plan") ?? false,
       labelAfterReturningToStatus:
         labelAfterReturningToStatus?.includes("Mapped as status") ?? false,
       optOutAfterList,

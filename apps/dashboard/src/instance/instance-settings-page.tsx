@@ -1,5 +1,4 @@
 import {
-  Badge,
   Banner,
   Button,
   ClipboardText,
@@ -45,7 +44,11 @@ import { isApiErrorTag, matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
-import { QuiltSlot } from "../brand/quilt-block.tsx";
+import {
+  QuiltSlot,
+  QuiltStatusBlock,
+  SquareChip,
+} from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -499,8 +502,9 @@ const SystemMailerTestEmailDialog = ({
                     Account-email provider accepted the email
                   </strong>
                   <span className="text-pretty text-kumo-subtle">
-                    It should reach {outcome.to} within a minute, titled “
-                    {TEST_EMAIL_SUBJECT}”. If it doesn’t, check the spam folder.
+                    It should reach <Breakable value={outcome.to} /> within a
+                    minute, titled “{TEST_EMAIL_SUBJECT}”. If it doesn’t, check
+                    the spam folder.
                   </span>
                 </output>
                 <Collapsible className="mt-1">
@@ -528,7 +532,12 @@ const SystemMailerTestEmailDialog = ({
               role="alert"
               tabIndex={-1}
             >
-              <QuiltSlot className="mt-0.5 size-4.5 shrink-0" />
+              <span
+                aria-hidden="true"
+                className="flex h-lh shrink-0 items-center"
+              >
+                <QuiltSlot className="size-4.5" />
+              </span>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <h3 className="text-base font-semibold text-kumo-strong">
                   {failure.title}
@@ -715,6 +724,7 @@ const SuspendOrganizationDialog = ({
   finalFocus,
   onExited,
   onOpenChange,
+  onSuspended,
   open,
   organization,
 }: {
@@ -722,6 +732,7 @@ const SuspendOrganizationDialog = ({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onExited: () => void;
+  readonly onSuspended?: () => void;
   readonly organization: InstanceOrganization | null;
 }) => {
   const suspend = useSuspendOrganization();
@@ -742,6 +753,7 @@ const SuspendOrganizationDialog = ({
         { organizationId: organization.id, reason },
         {
           onSuccess: () => {
+            onSuspended?.();
             toasts.add({ title: `Suspended ${organization.name}` });
             onOpenChange(false);
           },
@@ -801,17 +813,49 @@ const SuspendOrganizationDialog = ({
   );
 };
 
-const organizationStatusDetail = (org: InstanceOrganization) => {
-  if (org.suspendedAt !== null) {
-    const reason = (org.suspendedReason ?? "Suspended by admin").replace(
-      /\.+$/u,
-      ""
-    );
+const organizationSuspendedDetail = (org: InstanceOrganization) => {
+  const reason = (org.suspendedReason ?? "Suspended by admin").replace(
+    /\.+$/u,
+    ""
+  );
 
-    return `Reason: ${reason} · Sending blocked`;
+  return `Reason: ${reason}, sending blocked`;
+};
+
+const OrganizationMetaDetail = ({
+  org,
+}: {
+  readonly org: InstanceOrganization;
+}) => {
+  if (org.suspendedAt !== null) {
+    return <>, {organizationSuspendedDetail(org)}</>;
   }
 
-  return org.trackingDomain;
+  if (org.trackingDomain === null) {
+    return null;
+  }
+
+  return (
+    <>
+      , <Breakable value={org.trackingDomain} />
+    </>
+  );
+};
+
+const organizationActionLabel = ({
+  name,
+  suspended,
+  unsuspending,
+}: {
+  readonly name: string;
+  readonly suspended: boolean;
+  readonly unsuspending: boolean;
+}) => {
+  if (!suspended) {
+    return `Suspend ${name}`;
+  }
+
+  return unsuspending ? `Unsuspending ${name}` : `Unsuspend ${name}`;
 };
 
 const ORGANIZATIONS_PAGE_SIZE = 5;
@@ -849,6 +893,7 @@ const InstanceOrganizationsSection = () => {
   const [target, setTarget] = useState<InstanceOrganization | null>(null);
   const suspendDialog = useDialog();
   const suspendTriggerRef = useRef<HTMLElement | null>(null);
+  const focusSearchWhenBelowRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerPressedRef = useRef(false);
@@ -919,6 +964,24 @@ const InstanceOrganizationsSection = () => {
 
     pagerPressedRef.current = false;
   }, [atFirstPage, atLastPage]);
+
+  useEffect(() => {
+    if (
+      focusSearchWhenBelowRef.current === null ||
+      filtered.length >= focusSearchWhenBelowRef.current
+    ) {
+      return;
+    }
+
+    focusSearchWhenBelowRef.current = null;
+
+    if (
+      document.activeElement === null ||
+      document.activeElement === document.body
+    ) {
+      searchInputRef.current?.focus();
+    }
+  }, [filtered.length]);
 
   const body = (() => {
     if (loadingFirstTime(orgsQuery)) {
@@ -1006,7 +1069,7 @@ const InstanceOrganizationsSection = () => {
           />
         ) : null}
         {filtered.length === 0 ? (
-          <LayerCard className="px-4 py-6">
+          <TableRegion bordered label="Organizations">
             <EmptyState
               actions={
                 <Button
@@ -1026,7 +1089,7 @@ const InstanceOrganizationsSection = () => {
               description="No organizations match your search or status filter."
               title="No matching organizations"
             />
-          </LayerCard>
+          </TableRegion>
         ) : (
           <LayerCard className="overflow-hidden">
             <div className="divide-y divide-kumo-hairline">
@@ -1036,6 +1099,12 @@ const InstanceOrganizationsSection = () => {
                 const unsuspending =
                   unsuspend.isPending && unsuspend.variables === org.id;
 
+                const actionLabel = organizationActionLabel({
+                  name: org.name,
+                  suspended,
+                  unsuspending,
+                });
+
                 return (
                   <div
                     className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
@@ -1043,62 +1112,55 @@ const InstanceOrganizationsSection = () => {
                   >
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium break-words text-kumo-strong">
+                        <span className="text-base font-medium break-words text-kumo-strong">
                           {org.name}
                         </span>
                         {suspended ? (
-                          <Badge variant="error">Suspended</Badge>
+                          <SquareChip tone="danger">Suspended</SquareChip>
                         ) : null}
                       </div>
                       <span className="text-xs break-words text-kumo-subtle">
                         <span className="mq-inline-mono">{org.id}</span>
-                        {organizationStatusDetail(org) === null
-                          ? null
-                          : ` · ${organizationStatusDetail(org)}`}
+                        <OrganizationMetaDetail org={org} />
                       </span>
                     </div>
-                    {suspended ? (
-                      <BusyButton
-                        aria-label={
-                          unsuspending
-                            ? `Unsuspending ${org.name}`
-                            : `Unsuspend ${org.name}`
-                        }
-                        busy={unsuspending}
-                        busyLabel="Unsuspending…"
-                        className="max-sm:h-9 max-sm:px-3"
-                        onClick={() => {
+                    <BusyButton
+                      aria-label={actionLabel}
+                      busy={suspended && unsuspending}
+                      busyLabel="Unsuspending…"
+                      className="max-sm:h-9 max-sm:px-3"
+                      onClick={(event) => {
+                        if (suspended) {
                           if (!unsuspend.isPending) {
+                            focusSearchWhenBelowRef.current =
+                              statusFilter === "suspended" ||
+                              normalizedQuery !== ""
+                                ? filtered.length
+                                : null;
                             unsuspend.mutate(org.id, {
+                              onError: () => {
+                                focusSearchWhenBelowRef.current = null;
+                              },
                               onSuccess: () =>
                                 toasts.add({
                                   title: `Unsuspended ${org.name}`,
                                 }),
                             });
                           }
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="primary"
-                      >
-                        Unsuspend
-                      </BusyButton>
-                    ) : (
-                      <Button
-                        aria-label={`Suspend ${org.name}`}
-                        className="max-sm:h-9 max-sm:px-3"
-                        onClick={(event) => {
-                          suspendTriggerRef.current = event.currentTarget;
-                          setTarget(org);
-                          suspendDialog.setOpen(true);
-                        }}
-                        size="sm"
-                        type="button"
-                        variant="secondary"
-                      >
-                        Suspend
-                      </Button>
-                    )}
+
+                          return;
+                        }
+
+                        suspendTriggerRef.current = event.currentTarget;
+                        setTarget(org);
+                        suspendDialog.setOpen(true);
+                      }}
+                      size="sm"
+                      type="button"
+                      variant={suspended ? "primary" : "secondary"}
+                    >
+                      {suspended ? "Unsuspend" : "Suspend"}
+                    </BusyButton>
                   </div>
                 );
               })}
@@ -1153,7 +1215,16 @@ const InstanceOrganizationsSection = () => {
   return (
     <SettingsSection
       about="Every organization on this install. Suspending an organization immediately blocks its campaign sends."
-      title={`Organizations${orgsQuery.data ? ` (${organizations.length})` : ""}`}
+      title={
+        orgsQuery.data ? (
+          <>
+            Organizations{" "}
+            <span className="mq-tone">{formatCount(organizations.length)}</span>
+          </>
+        ) : (
+          "Organizations"
+        )
+      }
     >
       {body}
       <SuspendOrganizationDialog
@@ -1164,6 +1235,11 @@ const InstanceOrganizationsSection = () => {
           suspendDialog.handleExited();
         }}
         onOpenChange={suspendDialog.handleOpenChange}
+        onSuspended={() => {
+          if (statusFilter === "active") {
+            suspendTriggerRef.current = searchInputRef.current;
+          }
+        }}
         open={suspendDialog.open}
         organization={target}
       />
@@ -1202,16 +1278,18 @@ const TelemetrySection = ({
   if (telemetry.source === "environment") {
     return (
       <SettingsSection about={about} title="Usage telemetry">
-        <div className="rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
-          <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-base sm:grid-cols-[6.5rem_minmax(0,1fr)]">
-            <Setting label="Status">Disabled</Setting>
-          </dl>
+        <div className="flex flex-col gap-1.5">
+          <p className="inline-flex items-center gap-2 text-base font-medium text-kumo-strong">
+            <QuiltStatusBlock tone="grey" />
+            <span>Disabled</span>
+          </p>
+          <p className="text-sm leading-5 text-pretty text-kumo-subtle">
+            Disabled by{" "}
+            <code className="mq-inline-mono">DISABLE_TELEMETRY</code> or{" "}
+            <code className="mq-inline-mono">DO_NOT_TRACK</code> environment
+            variables on the server. Change them there and restart Mailquilt.
+          </p>
         </div>
-        <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
-          Disabled by <code className="mq-inline-mono">DISABLE_TELEMETRY</code>{" "}
-          or <code className="mq-inline-mono">DO_NOT_TRACK</code> environment
-          variables on the server. Change them there and restart Mailquilt.
-        </p>
       </SettingsSection>
     );
   }

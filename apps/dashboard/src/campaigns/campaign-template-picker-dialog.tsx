@@ -109,7 +109,7 @@ const TemplateListBody = ({
                   {item.name}
                 </p>
                 <p className="truncate text-xs text-kumo-subtle">
-                  {item.subject ?? "No default subject"} · Updated{" "}
+                  {item.subject ?? "No default subject"}, updated{" "}
                   {formatDay(item.updatedAt)}
                 </p>
               </div>

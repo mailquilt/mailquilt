@@ -186,7 +186,7 @@ const RunStepHistoryList = ({
               key={`${entry.stepId}:${timestamp}`}
             >
               <div className="flex flex-col items-center">
-                <div className="mt-1">
+                <div className="flex h-lh items-center text-sm">
                   <RunStepStatusBlock status={entry.status} />
                 </div>
                 {isLast ? null : <div className="mq-history-seam" />}
@@ -258,7 +258,7 @@ const RunInspectorHeader = ({
         <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
           Run details
         </h2>
-        <p className="mt-1 font-mono text-xs break-all text-kumo-subtle">
+        <p className="mq-inline-mono mt-1 text-xs break-all text-kumo-subtle">
           {runId}
         </p>
       </div>
@@ -278,7 +278,7 @@ const RunInspectorHeader = ({
         <span>View contact profile</span>
         <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
       </Link>
-      <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-kumo-subtle">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-kumo-subtle">
         <RunStatusLabel status={run.status} />
         <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
           v{run.versionNumber}
@@ -288,14 +288,14 @@ const RunInspectorHeader = ({
             Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
           </span>
         ) : null}
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-kumo-subtle tabular-nums">
         <span>Started {formatDay(run.startedAt)}</span>
         {run.status === "waiting" && run.wakeAt !== null ? (
-          <span className="tabular-nums">
-            Resumes {formatDateTime(run.wakeAt)}
-          </span>
+          <span>Resumes {formatDateTime(run.wakeAt)}</span>
         ) : null}
         {run.completedAt === null ? null : (
-          <span className="tabular-nums">
+          <span>
             {RUN_STATUS_ITEMS[run.status]} {formatDateTime(run.completedAt)}
           </span>
         )}
@@ -382,6 +382,19 @@ const RunHistoryInspector = ({
   }, []);
 
   useEffect(() => {
+    if (!isMobileSheet) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isMobileSheet]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (suppressEscape || event.defaultPrevented) {
         return;
@@ -453,7 +466,7 @@ const RunHistoryInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
           <RunStepHistoryList
             allSteps={allSteps}
             history={stepsQuery.data ?? []}
@@ -627,116 +640,134 @@ const RunsFiltersForm = ({
       onSubmitEmail();
     }}
   >
-    <Input
-      aria-label="Search by contact email"
-      className="w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
-      onChange={(event) => {
-        const nextValue = event.target.value;
-        onEmailInputChange(nextValue);
+    <div className="flex w-full items-center gap-1.5 sm:w-auto">
+      <Input
+        aria-label="Search by contact email"
+        className="min-w-0 flex-1 max-sm:h-11 max-sm:text-lg sm:w-56 pointer-coarse:h-11 pointer-coarse:text-lg"
+        onChange={(event) => {
+          const nextValue = event.target.value;
+          onEmailInputChange(nextValue);
 
-        if (nextValue === "" && search.email !== undefined) {
-          onSearchChange({
-            ...search,
-            after: undefined,
-            before: undefined,
-            email: undefined,
-            runId: undefined,
-          });
-        }
-      }}
-      placeholder="Search by contact email"
-      type="search"
-      value={emailInput}
-    />
-
-    <div className="w-full sm:w-40">
-      <LabeledSelect
-        aria-label="Filter by status"
-        className="w-full"
-        items={RUN_STATUS_ITEMS}
-        onValueChange={(value) => {
-          if (!Predicate.isString(value)) {
-            return;
+          if (nextValue === "" && search.email !== undefined) {
+            onSearchChange({
+              ...search,
+              after: undefined,
+              before: undefined,
+              email: undefined,
+              runId: undefined,
+            });
           }
-
-          const nextStatus =
-            value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
-
-          onSearchChange({
-            ...search,
-            after: undefined,
-            before: undefined,
-            runId: undefined,
-            status: nextStatus,
-          });
         }}
-        value={search.status ?? ALL_STATUS}
+        placeholder="Search by contact email"
+        type="search"
+        value={emailInput}
+      />
+
+      <Button
+        className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+        type="submit"
+        variant="secondary"
       >
-        <LabeledSelect.Option value={ALL_STATUS}>
-          All statuses
-        </LabeledSelect.Option>
-        {RUN_STATUSES.map((status) => (
-          <LabeledSelect.Option key={status} value={status}>
-            {RUN_STATUS_ITEMS[status]}
-          </LabeledSelect.Option>
-        ))}
-      </LabeledSelect>
+        Search
+      </Button>
     </div>
 
-    {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
-      <div className="w-full sm:w-40">
+    <div
+      className={
+        versionOptions.length > 0 || hasUnknownSelectedVersion
+          ? "grid w-full grid-cols-2 gap-2 sm:contents"
+          : "w-full sm:contents"
+      }
+    >
+      <div className="w-full sm:w-36">
         <LabeledSelect
-          aria-label="Filter by version"
+          aria-label="Filter by status"
           className="w-full"
-          items={versionItems}
+          items={RUN_STATUS_ITEMS}
           onValueChange={(value) => {
             if (!Predicate.isString(value)) {
               return;
             }
 
-            if (value === ALL_VERSIONS) {
-              onSearchChange({
-                ...search,
-                after: undefined,
-                before: undefined,
-                runId: undefined,
-                versionId: undefined,
-              });
-
-              return;
-            }
-
-            const matched = versionOptions.find(([id]) => id === value);
+            const nextStatus =
+              value !== ALL_STATUS && isRunStatus(value) ? value : undefined;
 
             onSearchChange({
               ...search,
               after: undefined,
               before: undefined,
               runId: undefined,
-              versionId: matched?.[0] ?? search.versionId,
+              status: nextStatus,
             });
           }}
-          value={search.versionId ?? ALL_VERSIONS}
+          value={search.status ?? ALL_STATUS}
         >
-          <LabeledSelect.Option value={ALL_VERSIONS}>
-            All versions
+          <LabeledSelect.Option value={ALL_STATUS}>
+            All statuses
           </LabeledSelect.Option>
-          {versionOptions.map(([id, num]) => (
-            <LabeledSelect.Option key={id} value={id}>
-              Version {num}
+          {RUN_STATUSES.map((status) => (
+            <LabeledSelect.Option key={status} value={status}>
+              {RUN_STATUS_ITEMS[status]}
             </LabeledSelect.Option>
           ))}
-          {hasUnknownSelectedVersion && search.versionId !== undefined ? (
-            <LabeledSelect.Option value={search.versionId}>
-              Selected version
-            </LabeledSelect.Option>
-          ) : null}
         </LabeledSelect>
       </div>
-    ) : null}
+
+      {versionOptions.length > 0 || hasUnknownSelectedVersion ? (
+        <div className="w-full sm:w-36">
+          <LabeledSelect
+            aria-label="Filter by version"
+            className="w-full"
+            items={versionItems}
+            onValueChange={(value) => {
+              if (!Predicate.isString(value)) {
+                return;
+              }
+
+              if (value === ALL_VERSIONS) {
+                onSearchChange({
+                  ...search,
+                  after: undefined,
+                  before: undefined,
+                  runId: undefined,
+                  versionId: undefined,
+                });
+
+                return;
+              }
+
+              const matched = versionOptions.find(([id]) => id === value);
+
+              onSearchChange({
+                ...search,
+                after: undefined,
+                before: undefined,
+                runId: undefined,
+                versionId: matched?.[0] ?? search.versionId,
+              });
+            }}
+            value={search.versionId ?? ALL_VERSIONS}
+          >
+            <LabeledSelect.Option value={ALL_VERSIONS}>
+              All versions
+            </LabeledSelect.Option>
+            {versionOptions.map(([id, num]) => (
+              <LabeledSelect.Option key={id} value={id}>
+                Version {num}
+              </LabeledSelect.Option>
+            ))}
+            {hasUnknownSelectedVersion && search.versionId !== undefined ? (
+              <LabeledSelect.Option value={search.versionId}>
+                Selected version
+              </LabeledSelect.Option>
+            ) : null}
+          </LabeledSelect>
+        </div>
+      ) : null}
+    </div>
 
     {allSteps.length > 0 || hasUnknownSelectedStep ? (
-      <div className="w-full sm:w-48">
+      <div className="w-full sm:w-44">
         <LabeledSelect
           aria-label="Filter by step"
           className="w-full"
@@ -787,19 +818,11 @@ const RunsFiltersForm = ({
       </div>
     ) : null}
 
-    <Button
-      className="max-sm:h-11 pointer-coarse:h-11"
-      type="submit"
-      variant="secondary"
-    >
-      Search
-    </Button>
-
     <BusyButton
       aria-label="Refresh runs"
       busy={isRefreshing}
       busyLabel="Refreshing…"
-      className="max-sm:h-11 sm:ml-auto pointer-coarse:h-11"
+      className="max-sm:h-11 max-sm:w-full max-sm:justify-center sm:ml-auto pointer-coarse:h-11"
       onClick={onRefresh}
       type="button"
       variant="secondary"
@@ -838,7 +861,7 @@ const RunsEmptyView = ({
   readonly onBackToFlow: () => void;
   readonly onRefresh: () => void;
 }) => (
-  <div className="p-5 sm:p-6">
+  <div className="px-5 py-4 sm:px-6 sm:py-5">
     <TableRegion bordered label="Automation runs">
       <EmptyState
         actions={
@@ -980,7 +1003,7 @@ export const AutomationRunsView = ({
 
   if (loadingFirstTime(runsQuery)) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-12">
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-12">
         <PatchLoader />
         <span className="sr-only">Loading automation runs</span>
       </div>
@@ -989,7 +1012,7 @@ export const AutomationRunsView = ({
 
   if (failedWithoutRealData(runsQuery) || runsQuery.data === undefined) {
     return (
-      <div className="p-6">
+      <div className="px-5 py-4 sm:px-6 sm:py-5">
         <TableRegion bordered label="Automation runs">
           <LoadFailed
             onRetry={() => {
@@ -1035,7 +1058,7 @@ export const AutomationRunsView = ({
       className="mq-runs-workspace"
       data-inspector={search.runId === undefined ? "closed" : "open"}
     >
-      <div className="min-w-0 p-4 pb-12 sm:px-6 sm:py-5">
+      <div className="min-w-0 px-4 py-3 pb-12 sm:px-6 sm:py-5">
         <RunsFiltersForm
           allSteps={allSteps}
           emailInput={emailInput}
@@ -1146,7 +1169,6 @@ export const AutomationRunsView = ({
 
                   return (
                     <div
-                      aria-selected={isSelected}
                       className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.35fr)_6.25rem_minmax(0,1.1fr)_5.5rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.4fr)_6.75rem_4.25rem_minmax(0,1.2fr)_6rem_1.25rem]"
                       data-selected={isSelected ? "true" : undefined}
                       key={run.id}
@@ -1154,6 +1176,7 @@ export const AutomationRunsView = ({
                     >
                       <div className="min-w-0" role="cell">
                         <button
+                          aria-current={isSelected ? "true" : undefined}
                           aria-label={`Inspect run for ${run.contactEmail}, ${RUN_STATUS_ITEMS[run.status]}`}
                           className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                           onClick={(event) => {
@@ -1168,21 +1191,29 @@ export const AutomationRunsView = ({
                           <span className="mt-0.5 block truncate text-xs text-kumo-subtle sm:hidden">
                             v{run.versionNumber}
                             {run.hopDepth > 0
-                              ? ` · Hop ${run.hopDepth}/${MAX_AUTOMATION_HOP_DEPTH}`
+                              ? `, Hop ${run.hopDepth}/${MAX_AUTOMATION_HOP_DEPTH}`
                               : ""}
                             , {currentStepText}
                             {runTimingDetail === null
                               ? `, ${updatedText}`
-                              : ` · ${runTimingDetail}`}
+                              : `, ${runTimingDetail}`}
                           </span>
                         </button>
                       </div>
 
                       <div
-                        className="flex justify-end sm:justify-start"
+                        className="flex flex-col items-end sm:items-start"
                         role="cell"
                       >
                         <RunStatusLabel status={run.status} />
+                        <span className="mt-0.5 hidden flex-wrap items-center gap-x-1.5 text-xs text-kumo-subtle tabular-nums sm:inline-flex 2xl:hidden">
+                          <span>v{run.versionNumber}</span>
+                          {run.hopDepth > 0 ? (
+                            <span>
+                              Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
+                            </span>
+                          ) : null}
+                        </span>
                       </div>
 
                       <div className="hidden 2xl:block" role="cell">

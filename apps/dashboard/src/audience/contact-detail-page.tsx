@@ -1,11 +1,9 @@
 import {
-  Badge,
   Banner,
   Breadcrumbs,
   Button,
   DropdownMenu,
   InlineCopyText,
-  LayerCard,
   LinkButton,
   Tabs,
 } from "@cloudflare/kumo";
@@ -32,10 +30,11 @@ import {
 } from "@repo/domain";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { DateTime, Predicate } from "effect";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import {
   DotsThreeIcon,
   DownloadSimpleIcon,
@@ -51,6 +50,10 @@ import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import {
+  UnsavedChangesDialog,
+  useUnsavedChangesGuard,
+} from "../layout/unsaved-changes-guard.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
@@ -119,6 +122,7 @@ const ContactEventsPanel = ({
   readonly contactId: ContactId;
   readonly organization: Organization;
 }) => {
+  const headingId = useId();
   const [cursor, setCursor] = useState<PageCursor<EventId> | null>(null);
 
   const eventsQuery = useContactEvents(
@@ -170,31 +174,29 @@ const ContactEventsPanel = ({
           return (
             <li className="px-4 py-3.5 sm:px-5" key={event.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <code className="font-mono text-sm font-medium text-kumo-strong">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <code className="mq-inline-mono font-medium text-kumo-strong">
                     {event.name}
                   </code>
-                  <Badge variant="outline">
-                    {EVENT_SOURCE_LABELS[event.source]}
-                  </Badge>
+                  <SquareChip>{EVENT_SOURCE_LABELS[event.source]}</SquareChip>
                 </div>
                 <time
-                  className="text-xs text-kumo-subtle tabular-nums"
+                  className="text-sm text-kumo-subtle tabular-nums"
                   dateTime={DateTime.formatIso(event.occurredAt)}
                 >
                   {formatEventTimestamp(event.occurredAt)}
                 </time>
               </div>
               {propEntries.length === 0 ? (
-                <p className="mt-1.5 text-xs text-kumo-subtle">No properties</p>
+                <p className="mt-1.5 text-sm text-kumo-subtle">No properties</p>
               ) : (
-                <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
                   {propEntries.map(([key, value]) => (
                     <div
-                      className="flex max-w-full items-baseline gap-1.5 rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1 font-mono"
+                      className="mq-inline-mono flex max-w-full items-baseline gap-1.5 rounded border border-kumo-hairline bg-kumo-recessed px-2 py-1"
                       key={key}
                     >
-                      <dt className="text-kumo-subtle">{key}:</dt>
+                      <dt className="break-words text-kumo-subtle">{key}:</dt>
                       <dd className="break-all text-kumo-strong">
                         {JSON.stringify(value)}
                       </dd>
@@ -210,19 +212,15 @@ const ContactEventsPanel = ({
   }
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap items-center justify-between gap-2">
-        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-kumo-strong">
-          Events
-          {page === undefined ? null : (
-            <span className="font-normal text-kumo-subtle tabular-nums">
-              {formatCount(page.total)}
-            </span>
-          )}
-        </h2>
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h2 className="sr-only" id={headingId}>
+        Events
+      </h2>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <BusyButton
           busy={eventsQuery.isFetching}
           busyLabel="Refreshing…"
+          className="h-8 rounded-lg px-3 text-sm"
           onClick={() => {
             void eventsQuery.refetch();
           }}
@@ -232,8 +230,8 @@ const ContactEventsPanel = ({
         >
           Refresh
         </BusyButton>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+      </div>
+      <div className="overflow-hidden rounded-xl border border-kumo-hairline bg-kumo-base">
         {body}
         {showPager ? (
           <div className="border-t border-kumo-hairline px-4 py-2.5 sm:px-5">
@@ -249,8 +247,8 @@ const ContactEventsPanel = ({
             />
           </div>
         ) : null}
-      </LayerCard.Primary>
-    </LayerCard>
+      </div>
+    </section>
   );
 };
 
@@ -336,7 +334,7 @@ const deliverabilitySubline = (contact: Contact) => {
     );
   }
 
-  return parts.length === 0 ? null : parts.join(" · ");
+  return parts.length === 0 ? null : parts.join(", ");
 };
 
 const subscriptionsSummary = (subscriptions: readonly Subscription[]) => {
@@ -391,14 +389,14 @@ const engagementDetail = (contact: Contact) => {
   const openLabel = opened === 1 ? "open" : "opens";
   const clickLabel = clicked === 1 ? "click" : "clicks";
 
-  return `${formatCount(opened)} ${openLabel} · ${formatCount(clicked)} ${clickLabel}`;
+  return `${formatCount(opened)} ${openLabel}, ${formatCount(clicked)} ${clickLabel}`;
 };
 
 const issuesSummary = (contact: Contact) => {
   const { bounced, complained, unsubscribed } = contact.engagement;
 
   if (bounced === 0 && complained === 0 && unsubscribed === 0) {
-    return "0 bounces · 0 complaints";
+    return "0 bounces, 0 complaints";
   }
 
   const parts: string[] = [];
@@ -419,7 +417,7 @@ const issuesSummary = (contact: Contact) => {
     parts.push(`${formatCount(unsubscribed)} unsubscribed`);
   }
 
-  return parts.join(" · ");
+  return parts.join(", ");
 };
 
 const subscriptionSubtitle = (subscription: Subscription) => {
@@ -466,20 +464,20 @@ const saveFieldsFailureMessage = (error: Error) =>
     },
   });
 
-const deliverabilityIndicatorClass = (contact: Contact) => {
+const deliverabilityTone = (contact: Contact) => {
   if (contact.suppression !== null) {
-    return "bg-(--mq-danger-button)";
+    return "danger" as const;
   }
 
   if (contact.optedOutAt !== null || contact.addressFlags.length > 0) {
-    return "bg-(--mq-warn)";
+    return "warn" as const;
   }
 
   if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
-    return "bg-(--mq-ok)";
+    return "ok" as const;
   }
 
-  return "bg-(--mq-patch-grey)";
+  return "grey" as const;
 };
 
 const addressFlagDetails = (flag: AddressFlag, email: string) => {
@@ -600,23 +598,22 @@ const AddressFlagsSection = ({
 
           return (
             <li
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-kumo-hairline py-3"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-kumo-hairline py-3 last:border-b-0"
               key={flag}
             >
-              <div className="min-w-48 flex-1">
-                <div className="flex items-center gap-2 text-base font-semibold text-kumo-strong">
-                  <span
-                    aria-hidden="true"
-                    className={`inline-block size-2 shrink-0 rounded-xs ${detail.tone === "danger" ? "bg-(--mq-danger-button)" : "bg-(--mq-warn)"}`}
-                  />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start gap-2 text-base font-semibold text-kumo-strong">
+                  <span className="flex h-lh shrink-0 items-center">
+                    <QuiltStatusBlock tone={detail.tone} />
+                  </span>
                   <span>{detail.title}</span>
                 </div>
-                <p className="mt-0.5 text-sm text-kumo-subtle">
+                <p className="mt-0.5 text-sm break-words text-kumo-subtle">
                   {detail.description}
                 </p>
               </div>
               {detail.isVendor && contact.addressVerifiedAt !== null ? (
-                <span className="shrink-0 text-xs text-kumo-subtle">
+                <span className="shrink-0 text-sm text-kumo-subtle">
                   Verified {formatDay(contact.addressVerifiedAt)}
                 </span>
               ) : null}
@@ -624,7 +621,7 @@ const AddressFlagsSection = ({
           );
         })}
       </ul>
-      <p className="text-xs text-kumo-subtle">
+      <p className="text-sm text-kumo-subtle">
         This contact stays subscribed. Exclude flagged addresses from campaigns
         using a Segment rule.
       </p>
@@ -756,12 +753,12 @@ const SubscriptionsSection = ({
         <ul className="border-t border-kumo-hairline">
           {contact.subscriptions.map((subscription) => (
             <li
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-kumo-hairline py-3.5"
+              className="flex flex-col gap-2.5 border-b border-kumo-hairline py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-x-4"
               key={subscription.listId}
             >
               <div className="min-w-0 flex-1">
                 <Link
-                  className="rounded-xs text-base font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                  className="rounded-xs text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                   params={{ listId: subscription.listId }}
                   to="/lists/$listId"
                 >
@@ -771,7 +768,7 @@ const SubscriptionsSection = ({
                   {subscriptionSubtitle(subscription)}
                 </p>
               </div>
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end sm:gap-3">
                 <SubscriptionStatusLabel status={subscription.status} />
                 {subscription.status === "pending" &&
                 contact.optedOutAt === null &&
@@ -839,8 +836,8 @@ const OverviewActivityNote = ({ contact }: { contact: Contact }) => {
   );
 
   return (
-    <p className="border-t border-kumo-hairline pt-4 text-xs text-kumo-subtle tabular-nums">
-      {parts.join(" · ")}
+    <p className="border-t border-kumo-hairline pt-4 text-sm text-kumo-subtle tabular-nums">
+      {parts.join(", ")}
     </p>
   );
 };
@@ -947,37 +944,23 @@ const CustomFieldsTabPanel = ({
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <div className="flex items-baseline gap-2">
-          <h2
-            className="font-display text-display-xs font-semibold text-kumo-strong"
-            id={headingId}
-          >
-            Custom fields
-          </h2>
-          {customFields.length > 0 ? (
-            <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-              {formatCount(customFields.length)}
-            </span>
-          ) : null}
-        </div>
-      </div>
+      <h2 className="sr-only" id={headingId}>
+        Custom fields
+      </h2>
       {customFields.length === 0 ? (
-        <div className="border-t border-kumo-hairline pt-2">
-          <EmptyState
-            actions={
-              <LinkButton href="/contacts/fields" size="sm" variant="secondary">
-                Manage custom fields
-              </LinkButton>
-            }
-            description={`No custom fields defined in ${organization.name} yet.`}
-            icon="slot"
-            title="No custom fields yet"
-          />
-        </div>
+        <EmptyState
+          actions={
+            <LinkButton href="/contacts/fields" size="sm" variant="secondary">
+              Manage custom fields
+            </LinkButton>
+          }
+          description={`No custom fields defined in ${organization.name} yet.`}
+          icon="slot"
+          title="No custom fields yet"
+        />
       ) : (
         <form
-          className="flex flex-col gap-5 border-t border-kumo-hairline pt-5"
+          className="flex flex-col gap-5"
           noValidate
           onSubmit={handleSubmit}
         >
@@ -1082,6 +1065,54 @@ const ContactDetailContent = ({
   const moreActionsButton = useRef<HTMLButtonElement>(null);
   const unsubscribeTriggerRef = useRef<HTMLButtonElement | null>(null);
 
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
+
+  const [scrollOverflow, setScrollOverflow] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  useEffect(() => {
+    const container = tabsContainerRef.current;
+
+    if (container === null) {
+      return;
+    }
+
+    const tablist = container.querySelector<HTMLElement>('[role="tablist"]');
+
+    if (tablist === null) {
+      return;
+    }
+
+    const updateScrollFade = () => {
+      const maxScroll = Math.max(0, tablist.scrollWidth - tablist.clientWidth);
+      const nextLeft = tablist.scrollLeft > 1;
+      const nextRight = maxScroll - tablist.scrollLeft > 1;
+
+      setScrollOverflow((prev) =>
+        prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
+          ? prev
+          : { canScrollLeft: nextLeft, canScrollRight: nextRight }
+      );
+    };
+
+    updateScrollFade();
+    tablist.addEventListener("scroll", updateScrollFade, { passive: true });
+
+    const observer =
+      "ResizeObserver" in globalThis
+        ? new ResizeObserver(updateScrollFade)
+        : null;
+
+    observer?.observe(tablist);
+
+    return () => {
+      tablist.removeEventListener("scroll", updateScrollFade);
+      observer?.disconnect();
+    };
+  }, []);
+
   const hasSubscriptions = contact.subscriptions.length > 0;
   const hasLists = lists.length > 0;
   const savedDrafts = draftsFromFields(customFields, contact.fields);
@@ -1089,6 +1120,8 @@ const ContactDetailContent = ({
   const hasUnsavedFields = Object.entries(fieldEdits).some(
     ([key, value]) => value !== (savedDrafts[key] ?? "")
   );
+
+  const unsavedGuard = useUnsavedChangesGuard(hasUnsavedFields);
 
   const openAddToList = (trigger: HTMLButtonElement | null) => {
     addToListFocusRef.current = trigger;
@@ -1127,7 +1160,7 @@ const ContactDetailContent = ({
             {formatCount(customFields.length)}
           </span>
           {hasUnsavedFields ? (
-            <span className="text-xs text-kumo-subtle">· Unsaved</span>
+            <SquareChip tone="warn">Unsaved</SquareChip>
           ) : null}
         </span>
       ),
@@ -1248,10 +1281,17 @@ const ContactDetailContent = ({
             <Breadcrumbs.Current>{contact.email}</Breadcrumbs.Current>
           </Breadcrumbs>
           <div className="flex min-w-0 flex-1 basis-[20rem] flex-col gap-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-display font-semibold break-words text-kumo-strong max-sm:text-2xl max-sm:leading-7.5">
-                <Breakable value={contact.email} />
-              </h1>
+            <h1 className="font-display text-display font-semibold break-words text-kumo-strong max-sm:text-2xl max-sm:leading-7.5">
+              <Breakable value={contact.email} />
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <p className="text-base text-pretty text-(--mq-body)">
+                {headerStatusSentence(contact)} Added{" "}
+                {formatDay(contact.createdAt)}.
+                {contact.addressVerifiedAt === null
+                  ? ""
+                  : ` Verified ${formatDay(contact.addressVerifiedAt)} via address verifier.`}
+              </p>
               <InlineCopyText
                 className="flex-row-reverse gap-1.5 rounded-md bg-kumo-tint px-2 py-1 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
                 labels={{
@@ -1265,13 +1305,6 @@ const ContactDetailContent = ({
                 Copy
               </InlineCopyText>
             </div>
-            <p className="text-base text-pretty text-(--mq-body)">
-              {headerStatusSentence(contact)} Added{" "}
-              {formatDay(contact.createdAt)}.
-              {contact.addressVerifiedAt === null
-                ? ""
-                : ` Verified ${formatDay(contact.addressVerifiedAt)} via address verifier.`}
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:flex-none">
             <Button
@@ -1369,74 +1402,92 @@ const ContactDetailContent = ({
           </div>
         ) : null}
 
-        <dl className="mq-contact-summary mb-5">
-          <div className="mq-contact-summary-cell">
-            <dt className="text-xs text-kumo-subtle">Deliverability</dt>
-            <dd className="flex items-center gap-1.5 text-sm font-semibold text-kumo-strong tabular-nums">
-              <span
-                aria-hidden="true"
-                className={`inline-block size-2 shrink-0 rounded-xs ${deliverabilityIndicatorClass(contact)}`}
-              />
+        <dl className="mq-meta-row mb-5">
+          <div className="mq-meta-item">
+            <dt className="text-sm text-kumo-subtle">Deliverability</dt>
+            <dd className="flex items-start gap-2 text-base font-semibold text-kumo-strong tabular-nums">
+              <span className="flex h-lh shrink-0 items-center">
+                <QuiltStatusBlock tone={deliverabilityTone(contact)} />
+              </span>
               <span>{deliverabilityValue(contact)}</span>
             </dd>
             {deliverabilityNote === null ? null : (
-              <dd className="text-xs text-kumo-subtle tabular-nums">
+              <dd className="text-sm text-kumo-subtle tabular-nums">
                 {deliverabilityNote}
               </dd>
             )}
           </div>
-          <div className="mq-contact-summary-cell">
-            <dt className="text-xs text-kumo-subtle">Subscriptions</dt>
-            <dd className="text-sm font-semibold text-kumo-strong tabular-nums">
+          <div className="mq-meta-item">
+            <dt className="text-sm text-kumo-subtle">Subscriptions</dt>
+            <dd className="text-base font-semibold text-kumo-strong tabular-nums">
               {subscriptionsSummary(contact.subscriptions)}
             </dd>
           </div>
-          <div className="mq-contact-summary-cell">
-            <dt className="text-xs text-kumo-subtle">Engagement</dt>
-            <dd className="text-sm font-semibold text-kumo-strong tabular-nums">
+          <div className="mq-meta-item">
+            <dt className="text-sm text-kumo-subtle">Engagement</dt>
+            <dd className="text-base font-semibold text-kumo-strong tabular-nums">
               {engagementSummary(contact)}
             </dd>
             {engagementNote === null ? null : (
-              <dd className="text-xs text-kumo-subtle tabular-nums">
+              <dd className="text-sm text-kumo-subtle tabular-nums">
                 {engagementNote}
               </dd>
             )}
           </div>
-          <div className="mq-contact-summary-cell">
-            <dt className="text-xs text-kumo-subtle">Suppression</dt>
+          <div className="mq-meta-item">
+            <dt className="text-sm text-kumo-subtle">Suppression</dt>
             <dd
               className={
                 contact.suppression === null
-                  ? "text-sm font-semibold text-kumo-strong"
-                  : "text-sm font-semibold text-(--mq-danger-text)"
+                  ? "text-base font-semibold text-kumo-strong"
+                  : "text-base font-semibold text-(--mq-danger-text)"
               }
             >
               {contact.suppression === null
                 ? "None"
                 : SUPPRESSION_REASON_LABELS[contact.suppression.reason]}
             </dd>
-            <dd className="text-xs text-kumo-subtle tabular-nums">
+            <dd className="text-sm text-kumo-subtle tabular-nums">
               {issuesSummary(contact)}
             </dd>
           </div>
         </dl>
 
-        <Tabs
-          indicatorClassName="mq-tabs-indicator"
-          listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
-          onValueChange={(value) => {
-            if (isContactDetailTab(value)) {
-              setActiveTab(value);
-            }
-          }}
-          tabs={tabs.map((tab) => ({
-            ...tab,
-            className:
-              "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
-          }))}
-          value={activeTab}
-          variant="underline"
-        />
+        <div
+          className="mq-settings-tabs relative isolate"
+          ref={tabsContainerRef}
+        >
+          <Tabs
+            indicatorClassName="mq-tabs-indicator"
+            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
+            onValueChange={(value) => {
+              if (isContactDetailTab(value)) {
+                setActiveTab(value);
+              }
+            }}
+            tabs={tabs.map((tab) => ({
+              ...tab,
+              className:
+                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
+            }))}
+            value={activeTab}
+            variant="underline"
+          />
+          {scrollOverflow.canScrollLeft ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-[1px] left-0 z-10 w-8 bg-linear-to-r from-kumo-base to-transparent"
+              data-scroll-fade="left"
+            />
+          ) : null}
+          {scrollOverflow.canScrollRight ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 right-0 bottom-[1px] z-10 w-8 bg-linear-to-r from-transparent to-kumo-base"
+              data-scroll-fade="right"
+            />
+          ) : null}
+        </div>
 
         <div
           aria-labelledby={`${tabsId}-tab-${activeTab}`}
@@ -1488,6 +1539,7 @@ const ContactDetailContent = ({
         finalFocus={moreActionsButton}
         key={deleting.key}
         onDeleted={() => {
+          unsavedGuard.allowNextNavigation();
           void navigate({ replace: true, to: "/contacts" });
           requestAnimationFrame(() => {
             document.querySelector<HTMLElement>("#main")?.focus();
@@ -1498,6 +1550,8 @@ const ContactDetailContent = ({
         open={deleting.open}
         organization={organization}
       />
+
+      <UnsavedChangesDialog guard={unsavedGuard} />
     </PageFrame>
   );
 };
@@ -1529,11 +1583,7 @@ export const ContactDetailPage = ({
   ] as const;
 
   if (queries.some(loadingFirstTime)) {
-    return (
-      <PageFrame>
-        <PageAreaLoading label="Loading contact" />
-      </PageFrame>
-    );
+    return <PageAreaLoading label="Loading contact" />;
   }
 
   if (contactQuery.data === undefined) {

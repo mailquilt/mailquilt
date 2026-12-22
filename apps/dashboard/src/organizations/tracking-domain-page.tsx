@@ -14,7 +14,11 @@ import {
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { isTerminalClientError, loadingFirstTime } from "../api.ts";
-import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
+import {
+  QuiltStatusBlock,
+  StepBlock,
+  StepSeam,
+} from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { checkedWhen } from "../domains/dns-records.ts";
 import { CopyValue, MarkBlock } from "../domains/domain-status.tsx";
@@ -380,7 +384,7 @@ const DomainEntryForm = ({
             <FormField
               autoCapitalize="none"
               autoComplete="off"
-              className="w-full font-mono max-sm:h-11 pointer-coarse:h-11"
+              className="w-full font-mono max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
               description={fieldDescription}
               field={field}
               label="Tracking domain"
@@ -567,10 +571,7 @@ const VerifiedTrackingDomainCard = ({
         <div className="flex flex-col gap-1.5">
           <p className="flex items-start gap-2 text-sm text-kumo-default">
             <span className="flex h-lh shrink-0 items-center">
-              <span
-                aria-hidden="true"
-                className="size-2 rounded-full bg-(--mq-ok)"
-              />
+              <QuiltStatusBlock tone="ink" />
             </span>
             <span className="min-w-0">{verifiedHttpsCopy(hosted)}</span>
           </p>
@@ -639,7 +640,7 @@ const MemberTrackingDomainView = ({
 }) => {
   if (trackingDomain === null) {
     return (
-      <div className="mt-8 flex flex-col gap-5">
+      <div className="mt-8">
         <div className="rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
           <p className="text-sm font-medium text-kumo-strong">
             No tracking domain configured
@@ -648,7 +649,6 @@ const MemberTrackingDomainView = ({
             Only an organization owner or admin can set up a tracking domain.
           </p>
         </div>
-        <TrackedLinkPreview trackingDomain="" />
       </div>
     );
   }

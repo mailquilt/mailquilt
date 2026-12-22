@@ -952,7 +952,7 @@ describe("sample-first sending and auto-pause UI", () => {
     renderCampaign();
 
     await expect(
-      screen.findByText("Partial report — 120 sent before cancellation")
+      screen.findByText("Partial report: 120 sent before cancellation")
     ).resolves.toBeDefined();
     cleanup();
 

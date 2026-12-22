@@ -59,6 +59,6 @@ export const Route = createFileRoute("/_app/automations/$automationId")({
     }
   },
   component: AutomationDetail,
-  head: () => ({ meta: [{ title: "Automation - Mailquilt" }] }),
+  head: () => ({ meta: [{ title: "Automation – Mailquilt" }] }),
   validateSearch: readAutomationDetailSearch,
 });

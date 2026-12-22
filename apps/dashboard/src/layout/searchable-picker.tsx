@@ -184,6 +184,7 @@ const PickerOptionRow = ({
   onActivate,
   onHover,
   row,
+  rowHeight,
 }: {
   domId: string;
   isActive: boolean;
@@ -192,12 +193,15 @@ const PickerOptionRow = ({
   onActivate: () => void;
   onHover: () => void;
   row: PickerRow;
+  rowHeight: number;
 }) => {
   if (row.kind === "group") {
     return (
       <div
-        className="flex h-9 items-end px-2.5 pb-1 text-xs font-medium text-kumo-subtle select-none"
+        className="flex h-(--mq-picker-row-h) items-end px-2.5 pb-1 text-xs font-medium text-kumo-subtle select-none"
         role="presentation"
+        // SAFETY: CSS custom property for dynamic picker row height.
+        style={{ "--mq-picker-row-h": `${rowHeight}px` } as React.CSSProperties}
       >
         {row.label}
       </div>
@@ -205,7 +209,7 @@ const PickerOptionRow = ({
   }
 
   const rowClasses = [
-    "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm",
+    "flex h-(--mq-picker-row-h) w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-base",
     row.kind === "create"
       ? "border-t border-kumo-hairline font-medium text-kumo-strong"
       : "text-kumo-default",
@@ -225,6 +229,8 @@ const PickerOptionRow = ({
       onMouseDown={(event) => event.preventDefault()}
       onMouseEnter={onHover}
       role="option"
+      // SAFETY: CSS custom property for dynamic picker row height.
+      style={{ "--mq-picker-row-h": `${rowHeight}px` } as React.CSSProperties}
       tabIndex={-1}
       type="button"
     >
@@ -561,6 +567,7 @@ export const SearchablePickerList = ({
                   }
                 }}
                 row={row}
+                rowHeight={rowHeight}
               />
             );
           }}
@@ -725,7 +732,7 @@ export const SearchablePicker = ({
       <Popover.Trigger render={trigger ?? defaultTrigger} />
       <Popover.Content
         align={align}
-        className={`w-72 max-w-[calc(100vw-2rem)] p-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
+        className={`w-72 max-w-[calc(100vw-2rem)] px-2.5 py-2 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100 ${contentClassName ?? ""}`}
         side={side}
         sideOffset={6}
       >

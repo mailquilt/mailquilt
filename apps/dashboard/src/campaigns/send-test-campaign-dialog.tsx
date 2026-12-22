@@ -11,8 +11,10 @@ import { Option, Schema } from "effect";
 import { useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { domainOf } from "../domains/dns-records.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { useAccount } from "../layout/session-gates.tsx";
 import { useContactPicker } from "./campaign-contact-picker.ts";
 import { useSendCampaignTest } from "./campaigns-api.ts";
@@ -202,7 +204,7 @@ export const SendTestCampaignDialog = ({
       >
         <div className="flex flex-col gap-1.5">
           <label
-            className="text-sm font-medium text-kumo-strong"
+            className="text-base font-medium text-kumo-strong"
             htmlFor={recipientId}
             id={recipientLabelId}
           >
@@ -265,16 +267,15 @@ export const SendTestCampaignDialog = ({
             ref={successRef}
             tabIndex={-1}
           >
-            <div className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="inline-block size-2.5 shrink-0 rounded-xs bg-(--mq-block-ink)"
-              />
-              <span className="text-sm font-medium text-kumo-strong">
-                Sent to {outcome.to}
+            <div className="flex items-start gap-2">
+              <span className="flex h-lh shrink-0 items-center text-sm">
+                <QuiltStatusBlock tone="ink" />
+              </span>
+              <span className="min-w-0 text-sm font-medium text-kumo-strong">
+                Sent to <Breakable value={outcome.to} />
               </span>
             </div>
-            <p className="pl-4.5 text-xs text-kumo-subtle">
+            <p className="pl-5 text-xs text-kumo-subtle">
               Message ID:{" "}
               <span className="mq-inline-mono break-all">
                 {outcome.sent.messageId}

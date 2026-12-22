@@ -12,6 +12,8 @@ import { useLayoutEffect, useRef } from "react";
 
 import { loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
+import type { QuiltStatusTone } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import { CampaignDeliveryIssues } from "./campaign-delivery-issues.tsx";
@@ -42,46 +44,10 @@ export const bounceDenominatorOf = (
   return report.sent + syncBounced;
 };
 
-type BlockTone = "danger" | "grey" | "ink" | "pale" | "slot";
-
-const StatusBlock = ({ tone }: { tone: BlockTone }) => {
-  if (tone === "slot") {
-    return (
-      <svg
-        aria-hidden="true"
-        className="size-2.5 shrink-0"
-        focusable="false"
-        viewBox="0 0 12 12"
-      >
-        <rect
-          className="stroke-(--mq-logo-slot)"
-          fill="none"
-          height="10.5"
-          rx="1.5"
-          strokeDasharray="2.25 1.5"
-          strokeWidth="1.5"
-          width="10.5"
-          x="0.75"
-          y="0.75"
-        />
-      </svg>
-    );
-  }
-
-  const bg = {
-    danger: "bg-kumo-danger",
-    grey: "bg-(--mq-patch-grey)",
-    ink: "bg-(--mq-block-ink)",
-    pale: "bg-(--mq-patch-pale)",
-  }[tone];
-
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block size-2.5 shrink-0 rounded-xs ${bg}`}
-    />
-  );
-};
+type BlockTone = Extract<
+  QuiltStatusTone,
+  "danger" | "grey" | "ink" | "pale" | "slot"
+>;
 
 const ProportionalBar = ({ report }: { report: CampaignReport }) => {
   const attempted = report.sent + report.failed;
@@ -178,7 +144,7 @@ const LedgerRow = ({
   <div className="flex items-start gap-2 border-b border-kumo-hairline py-2.5 last:border-b-0">
     {tone === undefined ? null : (
       <span className="flex h-lh shrink-0 items-center text-base">
-        <StatusBlock tone={tone} />
+        <QuiltStatusBlock tone={tone} />
       </span>
     )}
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -321,7 +287,7 @@ const LinkClicksLedger = ({
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between pb-1.5 sm:grid sm:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem] sm:gap-4">
         <div className="inline-flex items-baseline gap-2">
-          <h2 className="text-sm font-semibold text-kumo-strong">
+          <h2 className="text-base font-semibold text-kumo-strong">
             Link clicks
           </h2>
           {hasLinks ? (
@@ -399,7 +365,7 @@ const LinkClicksLedger = ({
         <div className="flex flex-col gap-1.5 border-t border-kumo-hairline py-5">
           <div className="flex items-start gap-2">
             <span className="inline-flex h-lh shrink-0 items-center">
-              <StatusBlock tone="slot" />
+              <QuiltStatusBlock tone="slot" />
             </span>
             <p className="text-sm font-medium text-kumo-strong">
               No link clicks recorded yet
@@ -440,12 +406,14 @@ const ReportLoadFailed = ({
 
   return (
     <div
-      className="flex flex-col items-start gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-5 py-4"
+      className="flex flex-col items-start gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-3"
       ref={container}
       role="alert"
     >
-      <div className="flex items-center gap-2.5">
-        <StatusBlock tone="slot" />
+      <div className="flex items-start gap-2.5">
+        <span className="flex h-lh shrink-0 items-center text-sm">
+          <QuiltStatusBlock tone="slot" />
+        </span>
         <p className="text-sm font-medium text-kumo-strong">
           Couldn’t load the campaign report
         </p>
@@ -525,11 +493,11 @@ const UntrackedFeedbackNotice = ({
 
 const reportScopeNote = (campaign: Campaign) => {
   if (campaign.status === "cancelled") {
-    return `Partial report — ${formatCount(campaign.recipients.sent)} sent before cancellation`;
+    return `Partial report: ${formatCount(campaign.recipients.sent)} sent before cancellation`;
   }
 
   if (campaign.status === "sending" || campaign.status === "paused") {
-    return "Live report — updates as delivery feedback arrives";
+    return "Live report: updates as delivery feedback arrives";
   }
 
   return "Totals are kept after raw events expire";
@@ -719,7 +687,7 @@ const ReportLedger = ({
               )}
             </>
           ) : (
-            <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-4">
+            <div className="flex flex-col gap-1.5 rounded-xl border border-dashed border-(--mq-logo-slot) px-4 py-3">
               <p className="text-sm font-medium text-kumo-strong">
                 Open and click tracking were off
               </p>

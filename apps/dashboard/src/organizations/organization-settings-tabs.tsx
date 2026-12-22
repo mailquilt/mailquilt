@@ -1,5 +1,4 @@
 import {
-  Badge,
   Banner,
   Button,
   Checkbox,
@@ -40,6 +39,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
@@ -341,7 +341,7 @@ const AccountEmailsUnconfiguredBanner = ({
       )
     }
     icon={<WarningIcon />}
-    title="Account emails aren’t configured, so invitation emails can’t be delivered yet."
+    title="Account emails aren’t configured, so invitation emails can’t be delivered yet"
     variant="alert"
   />
 );
@@ -661,7 +661,7 @@ const PendingInvitationsSection = ({
                     {invitation.email}
                   </span>
                   <span className="text-xs break-words text-kumo-subtle">
-                    Invited as {ROLE_LABELS[invitation.role]} · expires{" "}
+                    Invited as {ROLE_LABELS[invitation.role]}, expires{" "}
                     {formatDate(invitation.expiresAt)}
                   </span>
                 </div>
@@ -929,7 +929,7 @@ const MembersListCard = ({
                   </LabeledSelect.Option>
                 </LabeledSelect>
               ) : (
-                <Badge variant="outline">{ROLE_LABELS[member.role]}</Badge>
+                <SquareChip>{ROLE_LABELS[member.role]}</SquareChip>
               )}
               {isOwner ? (
                 <Button
@@ -1359,7 +1359,7 @@ const CreateApiKeyDialog = ({
               </Button>
             ))}
           </div>
-          <div className="flex max-h-72 flex-col gap-4 overflow-y-auto rounded-lg border border-kumo-hairline p-3">
+          <div className="flex max-h-72 flex-col gap-4 overflow-y-auto rounded-lg border border-kumo-hairline px-3.5 py-2.5">
             {API_KEY_SCOPE_GROUPS.map((group) => (
               <div className="flex flex-col gap-2" key={group.label}>
                 <span className="text-xs font-semibold text-kumo-subtle">
@@ -1494,9 +1494,9 @@ const ApiKeyScopeBadges = ({
   if (scopes.length === API_KEY_SCOPES.length && !expanded) {
     return (
       <>
-        <Badge variant="outline">
+        <SquareChip className="mq-inline-mono">
           Full access ({API_KEY_SCOPES.length} scopes)
-        </Badge>
+        </SquareChip>
         <button
           aria-expanded={false}
           className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
@@ -1515,9 +1515,9 @@ const ApiKeyScopeBadges = ({
     return (
       <>
         {scopes.slice(0, PREVIEW_SCOPE_BADGES).map((scope) => (
-          <Badge key={scope} variant="outline">
+          <SquareChip className="mq-inline-mono" key={scope}>
             {scope}
-          </Badge>
+          </SquareChip>
         ))}
         <button
           aria-expanded={false}
@@ -1534,9 +1534,9 @@ const ApiKeyScopeBadges = ({
   return (
     <>
       {scopes.map((scope) => (
-        <Badge key={scope} variant="outline">
+        <SquareChip className="mq-inline-mono" key={scope}>
           {scope}
-        </Badge>
+        </SquareChip>
       ))}
       {scopes.length > MAX_INLINE_SCOPE_BADGES ? (
         <button
@@ -1568,9 +1568,7 @@ const ApiKeyRow = ({
         <span className="mq-inline-mono text-kumo-subtle">
           {apiKey.prefix}…
         </span>
-        {apiKey.revokedAt === null ? null : (
-          <Badge variant="secondary">Revoked</Badge>
-        )}
+        {apiKey.revokedAt === null ? null : <SquareChip>Revoked</SquareChip>}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <ApiKeyScopeBadges scopes={apiKey.scopes} />
@@ -1578,17 +1576,16 @@ const ApiKeyRow = ({
       <span className="text-xs text-kumo-subtle">
         {apiKey.lastUsedAt
           ? `Last used ${formatDateTime(apiKey.lastUsedAt)}`
-          : "Never used"}{" "}
-        ·{" "}
+          : "Never used"}
+        ,{" "}
         <span className="whitespace-nowrap">
-          Created {formatDate(apiKey.createdAt)}
+          created {formatDate(apiKey.createdAt)}
         </span>
         {apiKey.revokedAt === null ? null : (
           <>
-            {" "}
-            ·{" "}
+            ,{" "}
             <span className="whitespace-nowrap">
-              Revoked {formatDate(apiKey.revokedAt)}
+              revoked {formatDate(apiKey.revokedAt)}
             </span>
           </>
         )}
@@ -1709,7 +1706,7 @@ export const ApiKeysTab = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-kumo-strong">
-                Copy your new API key now — it won’t be shown again
+                Copy your new API key now. It won’t be shown again.
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -2092,7 +2089,7 @@ export const SecurityLogTab = ({
                 <span className="text-xs break-words text-kumo-subtle">
                   {[event.actorEmail ?? "System", event.ipAddress]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                 </span>
               </div>
               <span className="text-xs text-kumo-subtle tabular-nums">

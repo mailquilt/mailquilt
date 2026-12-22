@@ -11,13 +11,20 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { DateTime, Schema } from "effect";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { callApi, loadingFirstTime } from "../api.ts";
 import { downloadCsvFile } from "../audience/csv-download.ts";
 import { formatCount } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { DownloadSimpleIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -169,6 +176,17 @@ const exportIssuesErrorMessage = (failure: Error) =>
     },
   });
 
+const PHONE_MEDIA_QUERY = "(max-width: 639px)";
+
+const subscribePhoneMedia = (onChange: () => void) => {
+  const media = window.matchMedia(PHONE_MEDIA_QUERY);
+  media.addEventListener("change", onChange);
+
+  return () => media.removeEventListener("change", onChange);
+};
+
+const getIsPhone = () => window.matchMedia(PHONE_MEDIA_QUERY).matches;
+
 const SuppressionIndicator = ({
   suppressed,
 }: {
@@ -177,10 +195,7 @@ const SuppressionIndicator = ({
   if (suppressed) {
     return (
       <span className="inline-flex items-center gap-2 text-sm text-kumo-strong">
-        <span
-          aria-hidden="true"
-          className="inline-block size-2.5 shrink-0 rounded-xs bg-kumo-danger"
-        />
+        <QuiltStatusBlock tone="danger" />
         <span>Suppressed</span>
       </span>
     );
@@ -188,24 +203,7 @@ const SuppressionIndicator = ({
 
   return (
     <span className="inline-flex items-center gap-2 text-sm text-kumo-subtle">
-      <svg
-        aria-hidden="true"
-        className="size-2.5 shrink-0"
-        focusable="false"
-        viewBox="0 0 12 12"
-      >
-        <rect
-          className="stroke-(--mq-logo-slot)"
-          fill="none"
-          height="10.5"
-          rx="1.5"
-          strokeDasharray="2.25 1.5"
-          strokeWidth="1.5"
-          width="10.5"
-          x="0.75"
-          y="0.75"
-        />
-      </svg>
+      <QuiltStatusBlock tone="slot" />
       <span>Not suppressed</span>
     </span>
   );
@@ -262,7 +260,7 @@ const IssueRowsTable = ({
             <IssueContactCell issue={issue} />
           </Table.Cell>
           <Table.Cell
-            className="text-sm text-kumo-default"
+            className="text-sm wrap-anywhere text-kumo-default"
             data-area="sub"
             role="cell"
           >
@@ -304,6 +302,12 @@ export const CampaignDeliveryIssues = ({
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
   const tabsId = useId();
+
+  const isPhone = useSyncExternalStore(
+    subscribePhoneMedia,
+    getIsPhone,
+    () => false
+  );
 
   const tabRefs = useRef<
     Partial<Record<CampaignDeliveryIssueType, HTMLButtonElement | null>>
@@ -516,12 +520,13 @@ export const CampaignDeliveryIssues = ({
       tabIndex={-1}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-kumo-strong">
+        <h2 className="text-base leading-none font-semibold text-kumo-strong">
           Delivery issues
         </h2>
         <BusyButton
           busy={exporting}
           busyLabel="Exporting…"
+          className="h-8 max-sm:h-9"
           disabled={activeCount === 0}
           onClick={() => {
             void handleExport();
@@ -535,66 +540,68 @@ export const CampaignDeliveryIssues = ({
         </BusyButton>
       </div>
 
-      <div className="hidden sm:block">
-        <div
-          aria-label="Delivery issue type"
-          className="mq-auto-tabs"
-          role="tablist"
-        >
-          {ISSUE_TABS.map((tab, index) => {
-            const count = countForType(report, tab.type);
-            const selected = activeType === tab.type;
-
-            return (
-              <button
-                aria-controls={`${tabsId}-panel`}
-                aria-selected={selected}
-                className="mq-auto-tab"
-                id={`${tabsId}-tab-${tab.type}`}
-                key={tab.type}
-                onClick={() => selectType(tab.type)}
-                onKeyDown={(event) => handleTabKeyDown(event, index)}
-                ref={(node) => {
-                  tabRefs.current[tab.type] = node;
-                }}
-                role="tab"
-                tabIndex={selected ? 0 : -1}
-                type="button"
-              >
-                <span>{tab.label}</span>
-                <span className="text-xs font-normal text-kumo-subtle tabular-nums">
-                  {formatCount(count)}
-                </span>
-              </button>
-            );
-          })}
+      {isPhone ? (
+        <div className="sm:hidden">
+          <LabeledSelect
+            aria-label="Delivery issue type"
+            className="w-full"
+            items={selectItems}
+            onValueChange={(value) => {
+              if (isIssueType(value)) {
+                selectType(value);
+              }
+            }}
+            value={activeType}
+          >
+            {ISSUE_TABS.map((tab) => (
+              <LabeledSelect.Option key={tab.type} value={tab.type}>
+                {selectItems[tab.type]}
+              </LabeledSelect.Option>
+            ))}
+          </LabeledSelect>
         </div>
-      </div>
+      ) : (
+        <div className="hidden sm:block">
+          <div
+            aria-label="Delivery issue type"
+            className="mq-auto-tabs h-8"
+            role="tablist"
+          >
+            {ISSUE_TABS.map((tab, index) => {
+              const count = countForType(report, tab.type);
+              const selected = activeType === tab.type;
 
-      <div className="sm:hidden">
-        <LabeledSelect
-          aria-label="Delivery issue type"
-          className="w-full"
-          items={selectItems}
-          onValueChange={(value) => {
-            if (isIssueType(value)) {
-              selectType(value);
-            }
-          }}
-          value={activeType}
-        >
-          {ISSUE_TABS.map((tab) => (
-            <LabeledSelect.Option key={tab.type} value={tab.type}>
-              {selectItems[tab.type]}
-            </LabeledSelect.Option>
-          ))}
-        </LabeledSelect>
-      </div>
+              return (
+                <button
+                  aria-controls={`${tabsId}-panel`}
+                  aria-selected={selected}
+                  className="mq-auto-tab h-full!"
+                  id={`${tabsId}-tab-${tab.type}`}
+                  key={tab.type}
+                  onClick={() => selectType(tab.type)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  ref={(node) => {
+                    tabRefs.current[tab.type] = node;
+                  }}
+                  role="tab"
+                  tabIndex={selected ? 0 : -1}
+                  type="button"
+                >
+                  <span>{tab.label}</span>
+                  <span className="text-xs font-normal text-kumo-subtle tabular-nums">
+                    {formatCount(count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div
-        aria-labelledby={`${tabsId}-tab-${activeType}`}
+        aria-labelledby={isPhone ? undefined : `${tabsId}-tab-${activeType}`}
         id={`${tabsId}-panel`}
-        role="tabpanel"
+        role={isPhone ? undefined : "tabpanel"}
       >
         <TableRegion
           bordered

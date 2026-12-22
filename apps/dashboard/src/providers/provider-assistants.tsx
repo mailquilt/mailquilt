@@ -414,7 +414,7 @@ const SesInspectionSummary = ({
 }) => (
   <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3 ring ring-kumo-hairline">
     <DoneLine>
-      AWS credentials verified — up to {inspection.maxSendRate}{" "}
+      AWS credentials verified. Up to {inspection.maxSendRate}{" "}
       {inspection.maxSendRate === 1 ? "email" : "emails"} a second (
       {Math.round(inspection.max24HourSend).toLocaleString("en")}/day)
     </DoneLine>
@@ -528,8 +528,8 @@ const SesGuidedSetupBody = ({
           Wait until the stack reaches{" "}
           <span className="mq-inline-mono text-kumo-strong">
             CREATE_COMPLETE
-          </span>{" "}
-          — Mailquilt confirms the SNS subscription automatically.
+          </span>
+          . Mailquilt confirms the SNS subscription automatically.
         </li>
         <li>
           Open the stack’s{" "}
@@ -1652,7 +1652,7 @@ const sendGridScopeSummary = (
 
   return capabilities.length === 0
     ? "SendGrid API key verified"
-    : `SendGrid API key verified — ${capabilities.join(", ")}`;
+    : `SendGrid API key verified: ${capabilities.join(", ")}`;
 };
 
 const SendGridDiscoveredDomainsList = ({

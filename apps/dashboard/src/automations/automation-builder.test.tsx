@@ -2030,7 +2030,7 @@ describe("automation flowchart builder", () => {
       fireEvent.click(sendTestBtn);
 
       const testDialog = await screen.findByRole("dialog", {
-        name: "Send test email",
+        name: "Send a test email",
       });
 
       fireEvent.click(
@@ -2061,13 +2061,11 @@ describe("automation flowchart builder", () => {
       const secondMessage = await within(testDialog).findByText(/msg_test_2/u);
       const secondStatus = secondMessage.closest("output");
 
-      fireEvent.click(
-        within(testDialog).getByRole("button", { name: "Close" })
-      );
+      fireEvent.click(within(testDialog).getByRole("button", { name: "Done" }));
 
       await waitFor(() => {
         expect(
-          screen.queryByRole("dialog", { name: "Send test email" })
+          screen.queryByRole("dialog", { name: "Send a test email" })
         ).toBeNull();
         expect(document.activeElement).toBe(sendTestBtn);
       });

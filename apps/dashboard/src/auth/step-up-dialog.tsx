@@ -6,7 +6,7 @@ import {
 import type { Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Schema } from "effect";
-import { useContext, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -123,9 +123,12 @@ const AccountContextRow = ({
 
 const SignOutErrorAlert = ({ error }: { readonly error: Error | null }) =>
   error === null ? null : (
-    <p className="text-sm text-kumo-danger" role="alert">
-      {signOutAndReturnErrorMessage(error)}
-    </p>
+    <Banner
+      icon={<WarningCircleIcon />}
+      role="alert"
+      title={signOutAndReturnErrorMessage(error)}
+      variant="error"
+    />
   );
 
 const StatusErrorContent = ({
@@ -171,6 +174,7 @@ const PasswordlessContent = ({
   accountRow,
   formId,
   onSignOutSubmit,
+  open,
   signOutError,
   socialProviders,
   targetName,
@@ -178,18 +182,49 @@ const PasswordlessContent = ({
   readonly accountRow: React.ReactNode;
   readonly formId: string;
   readonly onSignOutSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  readonly open: boolean;
   readonly signOutError: Error | null;
   readonly socialProviders: readonly ("google" | "github")[];
   readonly targetName: string;
-}) => (
-  <form className="flex flex-col gap-4" id={formId} onSubmit={onSignOutSubmit}>
-    {accountRow}
-    <p className="text-sm leading-relaxed text-kumo-subtle">
-      {resolvePasswordlessCopy(socialProviders, targetName)}
-    </p>
-    <SignOutErrorAlert error={signOutError} />
-  </form>
-);
+}) => {
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const dialog = formRef.current?.closest<HTMLElement>(
+      '[role="dialog"], [role="alertdialog"]'
+    );
+
+    const focused = document.activeElement;
+
+    if (
+      dialog &&
+      (focused === null ||
+        focused === document.body ||
+        !dialog.contains(focused))
+    ) {
+      dialog.focus();
+    }
+  }, [open]);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      id={formId}
+      onSubmit={onSignOutSubmit}
+      ref={formRef}
+    >
+      {accountRow}
+      <p className="text-sm leading-relaxed text-kumo-subtle">
+        {resolvePasswordlessCopy(socialProviders, targetName)}
+      </p>
+      <SignOutErrorAlert error={signOutError} />
+    </form>
+  );
+};
 
 const PasswordContent = ({
   accountRow,
@@ -198,6 +233,7 @@ const PasswordContent = ({
   isBusy,
   onConfirm,
   onSignOut,
+  open,
   passwordRef,
   signOutError,
 }: {
@@ -207,9 +243,16 @@ const PasswordContent = ({
   readonly isBusy: boolean;
   readonly onConfirm: (password: string) => void;
   readonly onSignOut: () => void;
+  readonly open: boolean;
   readonly passwordRef: React.RefObject<HTMLInputElement | null>;
   readonly signOutError: Error | null;
 }) => {
+  useEffect(() => {
+    if (open) {
+      passwordRef.current?.focus();
+    }
+  }, [open, passwordRef]);
+
   const form = useForm({
     defaultValues: { password: "" },
     onSubmit: ({ value }) => {
@@ -279,6 +322,7 @@ const renderDialogBody = ({
   onRetry,
   onSignOut,
   onSignOutSubmit,
+  open,
   passwordRef,
   retrying,
   signOutError,
@@ -296,6 +340,7 @@ const renderDialogBody = ({
   readonly onRetry: () => void;
   readonly onSignOut: () => void;
   readonly onSignOutSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  readonly open: boolean;
   readonly passwordRef: React.RefObject<HTMLInputElement | null>;
   readonly retrying: boolean;
   readonly signOutError: Error | null;
@@ -336,6 +381,7 @@ const renderDialogBody = ({
         isBusy={isBusy}
         onConfirm={onConfirm}
         onSignOut={onSignOut}
+        open={open}
         passwordRef={passwordRef}
         signOutError={signOutError}
       />
@@ -347,6 +393,7 @@ const renderDialogBody = ({
       accountRow={accountRow}
       formId={formId}
       onSignOutSubmit={onSignOutSubmit}
+      open={open}
       signOutError={signOutError}
       socialProviders={socialProviders}
       targetName={targetName}
@@ -539,6 +586,7 @@ export const StepUpReauthDialog = ({
         onRetry: handleRetry,
         onSignOut: triggerSignOut,
         onSignOutSubmit: handleSignOutSubmit,
+        open,
         passwordRef,
         retrying: statusQuery.isFetching,
         signOutError: signOut.error,

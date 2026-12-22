@@ -212,13 +212,13 @@ export const ContactTagsCard = ({
 
   const header = (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <span className="text-sm font-medium text-kumo-strong">
+      <span className="text-base font-medium text-kumo-strong">
         Tags{" "}
         <span className="font-normal text-kumo-subtle tabular-nums">
           {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
         </span>
       </span>
-      <span className="text-xs text-kumo-subtle">
+      <span className="text-sm text-kumo-subtle">
         Labels only, no consent meaning
       </span>
     </div>
@@ -304,7 +304,7 @@ export const ContactTagsCard = ({
     return (
       <section
         aria-label="Contact tags"
-        className="flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base p-3.5"
+        className="flex flex-col gap-2.5 rounded-lg border border-kumo-hairline bg-kumo-base px-4 py-3"
       >
         {header}
         {chips}
@@ -326,7 +326,7 @@ export const ContactTagsCard = ({
             {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
           </span>
         </div>
-        <span className="text-xs text-kumo-subtle">
+        <span className="text-sm text-kumo-subtle">
           Labels only, no consent meaning
         </span>
       </div>

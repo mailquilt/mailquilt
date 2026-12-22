@@ -12,6 +12,7 @@ import { DateTime } from "effect";
 import { useEffect, useRef } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import { QuiltStatusBlock } from "../brand/quilt-block.tsx";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -34,49 +35,18 @@ const TransactionalStatusBlock = ({
   readonly status: TransactionalMessageStatus;
 }) => {
   if (status === "queued") {
-    return (
-      <svg
-        aria-hidden="true"
-        className="size-3 shrink-0"
-        focusable="false"
-        viewBox="0 0 12 12"
-      >
-        <rect
-          className="stroke-(--mq-logo-slot)"
-          fill="none"
-          height="10.5"
-          rx="2"
-          strokeDasharray="2.25 1.5"
-          strokeWidth="1.5"
-          width="10.5"
-          x="0.75"
-          y="0.75"
-        />
-      </svg>
-    );
+    return <QuiltStatusBlock tone="slot" />;
   }
 
   if (status === "sending") {
-    return (
-      <span
-        aria-hidden="true"
-        className="mq-qblock-dot bg-(--mq-accent) motion-safe:animate-pulse"
-      />
-    );
+    return <QuiltStatusBlock pulse tone="accent" />;
   }
 
   if (status === "failed") {
-    return (
-      <span
-        aria-hidden="true"
-        className="mq-qblock-dot bg-(--mq-danger-button)"
-      />
-    );
+    return <QuiltStatusBlock tone="danger" />;
   }
 
-  return (
-    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
-  );
+  return <QuiltStatusBlock tone="ink" />;
 };
 
 const formatDateTime = (value: DateTime.Utc | null) =>
@@ -218,9 +188,7 @@ const CopyableId = ({
   readonly value: string;
 }) => (
   <div className="mt-1 flex flex-wrap items-center gap-2">
-    <code className="font-mono text-xs break-all text-kumo-default">
-      {value}
-    </code>
+    <code className="mq-inline-mono break-all text-kumo-default">{value}</code>
     <InlineCopyText
       className="rounded bg-kumo-tint px-1.5 py-0.5 text-kumo-subtle ring-1 ring-kumo-hairline hover:bg-kumo-fill hover:text-kumo-strong [&_svg]:opacity-100"
       labels={{
@@ -281,14 +249,14 @@ const InspectorDetails = ({
 
       <dl className="flex flex-col gap-4 text-base">
         <div>
-          <dt className="text-xs font-medium text-kumo-subtle">Message ID</dt>
+          <dt className="text-sm font-medium text-kumo-subtle">Message ID</dt>
           <dd>
             <CopyableId label="message ID" value={message.id} />
           </dd>
         </div>
 
         <div>
-          <dt className="text-xs font-medium text-kumo-subtle">
+          <dt className="text-sm font-medium text-kumo-subtle">
             Provider message ID
           </dt>
           <dd>
@@ -305,25 +273,25 @@ const InspectorDetails = ({
 
         <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2 xl:grid-cols-1">
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">To</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">To</dt>
             <dd className="mt-0.5 font-medium text-kumo-strong">
               <Breakable value={message.to} />
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">From</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">From</dt>
             <dd className="mt-0.5 break-words text-kumo-strong">
               {fromDisplay}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Reply-to</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Reply-to</dt>
             <dd className="mt-0.5 break-words text-kumo-default">
               {message.replyTo ?? "—"}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Template</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Template</dt>
             <dd className="mt-0.5">
               {message.templateId === null ? (
                 <span className="text-kumo-subtle">Inline HTML</span>
@@ -339,7 +307,7 @@ const InspectorDetails = ({
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Provider</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Provider</dt>
             <dd className="mt-0.5 break-words text-kumo-default">
               {resolveProviderLabel(
                 message.providerConnectionId,
@@ -352,25 +320,25 @@ const InspectorDetails = ({
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-kumo-hairline pt-4">
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Created</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Created</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.createdAt)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Sent</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Sent</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.sentAt)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Failed</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Failed</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.failedAt)}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">
+            <dt className="text-sm font-medium text-kumo-subtle">
               Hard bounce
             </dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
@@ -378,7 +346,7 @@ const InspectorDetails = ({
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">
+            <dt className="text-sm font-medium text-kumo-subtle">
               Soft bounce
             </dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
@@ -386,7 +354,7 @@ const InspectorDetails = ({
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-kumo-subtle">Complaint</dt>
+            <dt className="text-sm font-medium text-kumo-subtle">Complaint</dt>
             <dd className="mt-0.5 text-kumo-default tabular-nums">
               {formatDateTime(message.complainedAt)}
             </dd>
@@ -481,8 +449,24 @@ export const TransactionalInspector = ({
   const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
 
   useEffect(() => {
-    closeRef.current?.focus();
-  }, []);
+    if (isMobileSheet) {
+      closeRef.current?.focus();
+    }
+  }, [isMobileSheet]);
+
+  useEffect(() => {
+    if (!isMobileSheet) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isMobileSheet]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -608,7 +592,7 @@ export const TransactionalInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-6 max-xl:px-4">
           {renderBody()}
         </div>
 

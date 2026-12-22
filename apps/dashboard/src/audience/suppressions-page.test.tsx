@@ -191,7 +191,7 @@ describe("suppressions page", () => {
     });
     expect(
       screen.getByText(
-        "1 valid, 1 invalid — fix invalid entries before suppressing."
+        "1 valid, 1 invalid. Fix invalid entries before suppressing."
       )
     ).toBeTruthy();
     submitDialog("Suppress addresses");
@@ -413,7 +413,7 @@ describe("suppressions page", () => {
     });
     expect(
       screen.getByText(
-        "251 addresses entered — suppress up to 250 at a time, or import them from a CSV."
+        "251 addresses entered. Suppress up to 250 at a time, or import them from a CSV."
       )
     ).toBeTruthy();
     expect(

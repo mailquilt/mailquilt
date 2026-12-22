@@ -185,7 +185,7 @@ const NoDefaultProviderBanner = () => (
         </>
       }
       icon={<WarningIcon />}
-      title="No default transactional provider set."
+      title="No default transactional provider set"
       variant="alert"
     />
   </div>
@@ -345,14 +345,21 @@ const TransactionalFeedRows = ({
         const isSelected = selectedMessageId === message.id;
         const sentLabel = formatDay(message.sentAt ?? message.createdAt);
 
+        const knownTemplateName =
+          message.templateId === null
+            ? null
+            : templatesById.get(message.templateId);
+
+        const isDeletedTemplateFallback =
+          message.templateId !== null && knownTemplateName === undefined;
+
         const templateLabel =
           message.templateId === null
             ? "Inline HTML"
-            : (templatesById.get(message.templateId) ?? message.templateId);
+            : (knownTemplateName ?? message.templateId);
 
         return (
           <div
-            aria-selected={isSelected}
             className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
             data-selected={isSelected ? "true" : undefined}
             key={message.id}
@@ -360,6 +367,7 @@ const TransactionalFeedRows = ({
           >
             <div className="min-w-0" role="cell">
               <button
+                aria-current={isSelected ? "true" : undefined}
                 aria-label={`Inspect message to ${message.to}, ${TRANSACTIONAL_STATUS_LABELS[message.status]}`}
                 className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                 onClick={(event) => {
@@ -368,11 +376,14 @@ const TransactionalFeedRows = ({
                 }}
                 type="button"
               >
-                <span className="block truncate text-base font-medium text-kumo-strong">
+                <span className="block text-base font-medium text-kumo-strong">
                   <Breakable value={message.to} />
                 </span>
-                <span className="mt-0.5 block truncate text-xs text-kumo-subtle">
-                  {message.subject}
+                <span className="mt-0.5 flex items-baseline justify-between gap-2 text-sm text-kumo-subtle">
+                  <span className="min-w-0 truncate">{message.subject}</span>
+                  <span className="shrink-0 tabular-nums sm:hidden">
+                    {sentLabel}
+                  </span>
                 </span>
               </button>
             </div>
@@ -385,11 +396,17 @@ const TransactionalFeedRows = ({
               className="hidden min-w-0 text-base text-kumo-subtle sm:block"
               role="cell"
             >
-              <span className="block truncate">{templateLabel}</span>
+              {isDeletedTemplateFallback ? (
+                <code className="mq-inline-mono block truncate text-xs text-kumo-subtle">
+                  {templateLabel}
+                </code>
+              ) : (
+                <span className="block truncate">{templateLabel}</span>
+              )}
             </div>
 
             <div
-              className="hidden text-right text-xs text-kumo-subtle tabular-nums sm:block"
+              className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
               role="cell"
             >
               {sentLabel}
@@ -408,34 +425,172 @@ const TransactionalFeedRows = ({
   </div>
 );
 
-/**
- * Activity feed and inspector for `/transactional`: search, filter, and page
- * through one-to-one API emails, inspect delivery details and failure
- * remediation in a docked right-hand pane (or phone sheet), and copy the
- * organization-scoped cURL quickstart.
- */
-export const TransactionalLookupPage = ({
+const buildTemplateItems = (
+  templateOptions: readonly (readonly [TemplateId, string])[],
+  templatesById: ReadonlyMap<TemplateId, string>,
+  selectedTemplateId: TemplateId | undefined
+) => {
+  const entries: (readonly [string, string])[] = [
+    [ALL_TEMPLATES, "All templates"],
+    ...templateOptions,
+  ];
+
+  if (
+    selectedTemplateId !== undefined &&
+    !templatesById.has(selectedTemplateId)
+  ) {
+    entries.push([selectedTemplateId, "Selected template"]);
+  }
+
+  return Object.fromEntries(entries);
+};
+
+const mergeFreshSelected = (
+  rows: readonly TransactionalMessage[],
+  freshSelected: TransactionalMessage | null
+) => {
+  if (freshSelected === null) {
+    return rows;
+  }
+
+  return rows.map((row) => (row.id === freshSelected.id ? freshSelected : row));
+};
+
+const TransactionalPageBody = ({
+  defaultFromEmail,
+  displayedMessages,
+  failed,
+  isEmpty,
   onSearch,
-  organization,
+  onSelectMessage,
+  organizationId,
+  page,
   search,
+  selectedMessageId,
+  selectedRowRef,
+  templateItems,
+  templateOptions,
+  templatesById,
+  total,
 }: {
+  readonly defaultFromEmail: string | undefined;
+  readonly displayedMessages: readonly TransactionalMessage[];
+  readonly failed: boolean;
+  readonly isEmpty: boolean;
   readonly onSearch: (next: TransactionalSearch) => void;
-  readonly organization: Organization;
+  readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly organizationId: Organization["id"];
+  readonly page: ReturnType<typeof useTransactionalPage>;
   readonly search: TransactionalSearch;
+  readonly selectedMessageId: TransactionalMessageId | undefined;
+  readonly selectedRowRef: React.RefObject<HTMLElement | null>;
+  readonly templateItems: Readonly<Record<string, string>>;
+  readonly templateOptions: readonly (readonly [TemplateId, string])[];
+  readonly templatesById: ReadonlyMap<TemplateId, string>;
+  readonly total: number;
 }) => {
-  const quickstart = useDialog();
-  const quickstartButtonRef = useRef<HTMLButtonElement>(null);
-  const selectedRowRef = useRef<HTMLElement | null>(null);
+  if (failed || page.data === undefined) {
+    return (
+      <TableRegion bordered label="Transactional messages">
+        <LoadFailed
+          onRetry={() => {
+            void page.refetch();
+          }}
+          retrying={page.isFetching}
+          title="Transactional messages didn’t load"
+        />
+      </TableRegion>
+    );
+  }
 
-  const page = useTransactionalPage(organization.id, search);
+  if (isEmpty) {
+    return (
+      <TableRegion bordered label="Transactional messages">
+        <TransactionalQuickstartCard
+          defaultFromEmail={defaultFromEmail}
+          organizationId={organizationId}
+        />
+      </TableRegion>
+    );
+  }
 
-  const selectedMessageQuery = useTransactionalMessage(
-    organization.id,
-    search.messageId
+  const toolbar = (
+    <TransactionalFiltersToolbar
+      onSearch={onSearch}
+      search={search}
+      templateItems={templateItems}
+      templateOptions={templateOptions}
+    />
   );
 
-  const providersQuery = useProviderConnections(organization.id);
-  const templatesQuery = useTemplatePage(organization.id, {});
+  if (total === 0) {
+    return (
+      <>
+        {toolbar}
+        <TableRegion
+          bordered
+          busy={page.isPlaceholderData}
+          label="Transactional messages"
+        >
+          <EmptyState
+            actions={
+              <Button onClick={() => onSearch({})} variant="secondary">
+                Clear filters
+              </Button>
+            }
+            description="No transactional messages match your current search or filters."
+            title="No matching transactional messages"
+          />
+        </TableRegion>
+      </>
+    );
+  }
+
+  const shown = page.data;
+
+  return (
+    <>
+      {toolbar}
+      <TableRegion
+        bordered
+        busy={page.isPlaceholderData}
+        footer={
+          <CursorPager
+            label="Pages of transactional messages"
+            loading={page.isPlaceholderData}
+            next={shown.next}
+            onPage={(cursor) =>
+              onSearch({
+                ...withoutCursors(search),
+                ...cursor,
+              })
+            }
+            previous={shown.previous}
+            shown={displayedMessages.length}
+            start={shown.start}
+            total={shown.total}
+          />
+        }
+        label="Transactional messages"
+      >
+        <TransactionalFeedRows
+          messages={displayedMessages}
+          onSelectMessage={onSelectMessage}
+          selectedMessageId={selectedMessageId}
+          selectedRowRef={selectedRowRef}
+          templatesById={templatesById}
+        />
+      </TableRegion>
+    </>
+  );
+};
+
+const useTransactionalReferenceMaps = (
+  organizationId: Organization["id"],
+  selectedTemplateId: TemplateId | undefined
+) => {
+  const providersQuery = useProviderConnections(organizationId);
+  const templatesQuery = useTemplatePage(organizationId, {});
 
   const defaultTransactionalProvider = useMemo(
     () =>
@@ -473,21 +628,59 @@ export const TransactionalLookupPage = ({
     return map;
   }, [templateOptions]);
 
-  const templateItems = useMemo(() => {
-    const entries: (readonly [string, string])[] = [
-      [ALL_TEMPLATES, "All templates"],
-      ...templateOptions,
-    ];
+  const templateItems = useMemo(
+    () =>
+      buildTemplateItems(templateOptions, templatesById, selectedTemplateId),
+    [selectedTemplateId, templateOptions, templatesById]
+  );
 
-    if (
-      search.templateId !== undefined &&
-      !templatesById.has(search.templateId)
-    ) {
-      entries.push([search.templateId, "Selected template"]);
-    }
+  return {
+    defaultTransactionalProvider,
+    missingDefaultProvider:
+      providersQuery.isSuccess && defaultTransactionalProvider === undefined,
+    providersById,
+    providersLoaded: providersQuery.isSuccess,
+    templateItems,
+    templateOptions,
+    templatesById,
+  };
+};
 
-    return Object.fromEntries(entries);
-  }, [search.templateId, templateOptions, templatesById]);
+/**
+ * Activity feed and inspector for `/transactional`: search, filter, and page
+ * through one-to-one API emails, inspect delivery details and failure
+ * remediation in a docked right-hand pane (or phone sheet), and copy the
+ * organization-scoped cURL quickstart.
+ */
+export const TransactionalLookupPage = ({
+  onSearch,
+  organization,
+  search,
+}: {
+  readonly onSearch: (next: TransactionalSearch) => void;
+  readonly organization: Organization;
+  readonly search: TransactionalSearch;
+}) => {
+  const quickstart = useDialog();
+  const quickstartButtonRef = useRef<HTMLButtonElement>(null);
+  const selectedRowRef = useRef<HTMLElement | null>(null);
+
+  const page = useTransactionalPage(organization.id, search);
+
+  const selectedMessageQuery = useTransactionalMessage(
+    organization.id,
+    search.messageId
+  );
+
+  const {
+    defaultTransactionalProvider,
+    missingDefaultProvider,
+    providersById,
+    providersLoaded,
+    templateItems,
+    templateOptions,
+    templatesById,
+  } = useTransactionalReferenceMaps(organization.id, search.templateId);
 
   const [shownSearch, setShownSearch] = useState(search);
 
@@ -509,26 +702,16 @@ export const TransactionalLookupPage = ({
     setShownSearch(search);
   }
 
-  const missingDefaultProvider =
-    providersQuery.isSuccess && defaultTransactionalProvider === undefined;
-
   const failed = failedWithoutRealData(page);
   const total = failed ? 0 : (page.data?.total ?? 0);
   const filtered = hasActiveFilters(shownSearch);
   const selectedMessageId = search.messageId;
   const freshSelected = selectedMessageQuery.data ?? null;
 
-  const displayedMessages = useMemo(() => {
-    const rows = page.data?.messages ?? [];
-
-    if (freshSelected === null) {
-      return rows;
-    }
-
-    return rows.map((row) =>
-      row.id === freshSelected.id ? freshSelected : row
-    );
-  }, [freshSelected, page.data?.messages]);
+  const displayedMessages = useMemo(
+    () => mergeFreshSelected(page.data?.messages ?? [], freshSelected),
+    [freshSelected, page.data?.messages]
+  );
 
   const selectMessage = (nextId: TransactionalMessageId | undefined) => {
     const { messageId: _removed, ...rest } = search;
@@ -536,104 +719,12 @@ export const TransactionalLookupPage = ({
     onSearch(nextId === undefined ? rest : { ...rest, messageId: nextId });
   };
 
-  const mainContent = () => {
-    if (loadingFirstTime(page)) {
-      return <PageAreaLoading label="Loading transactional messages" />;
-    }
+  if (loadingFirstTime(page)) {
+    return <PageAreaLoading label="Loading transactional messages" />;
+  }
 
-    if (failed || page.data === undefined) {
-      return (
-        <TableRegion bordered label="Transactional messages">
-          <LoadFailed
-            onRetry={() => {
-              void page.refetch();
-            }}
-            retrying={page.isFetching}
-            title="Transactional messages didn’t load"
-          />
-        </TableRegion>
-      );
-    }
-
-    if (total === 0 && !filtered) {
-      return (
-        <TransactionalQuickstartCard
-          defaultFromEmail={defaultTransactionalProvider?.from.email}
-          organizationId={organization.id}
-        />
-      );
-    }
-
-    const toolbar = (
-      <TransactionalFiltersToolbar
-        onSearch={onSearch}
-        search={search}
-        templateItems={templateItems}
-        templateOptions={templateOptions}
-      />
-    );
-
-    if (total === 0) {
-      return (
-        <>
-          {toolbar}
-          <TableRegion
-            bordered
-            busy={page.isPlaceholderData}
-            label="Transactional messages"
-          >
-            <EmptyState
-              actions={
-                <Button onClick={() => onSearch({})} variant="secondary">
-                  Clear filters
-                </Button>
-              }
-              description="No transactional messages match your current search or filters."
-              title="No matching transactional messages"
-            />
-          </TableRegion>
-        </>
-      );
-    }
-
-    const shown = page.data;
-
-    return (
-      <>
-        {toolbar}
-        <TableRegion
-          bordered
-          busy={page.isPlaceholderData}
-          footer={
-            <CursorPager
-              label="Pages of transactional messages"
-              loading={page.isPlaceholderData}
-              next={shown.next}
-              onPage={(cursor) =>
-                onSearch({
-                  ...withoutCursors(search),
-                  ...cursor,
-                })
-              }
-              previous={shown.previous}
-              shown={displayedMessages.length}
-              start={shown.start}
-              total={shown.total}
-            />
-          }
-          label="Transactional messages"
-        >
-          <TransactionalFeedRows
-            messages={displayedMessages}
-            onSelectMessage={(id) => selectMessage(id)}
-            selectedMessageId={selectedMessageId}
-            selectedRowRef={selectedRowRef}
-            templatesById={templatesById}
-          />
-        </TableRegion>
-      </>
-    );
-  };
+  const isEmpty =
+    !failed && page.data !== undefined && total === 0 && !filtered;
 
   return (
     <div
@@ -644,14 +735,16 @@ export const TransactionalLookupPage = ({
         <PageFrame>
           <PageHeader
             actions={
-              <Button
-                icon={CodeIcon}
-                onClick={() => quickstart.setOpen(true)}
-                ref={quickstartButtonRef}
-                variant="secondary"
-              >
-                API quickstart
-              </Button>
+              isEmpty ? undefined : (
+                <Button
+                  icon={CodeIcon}
+                  onClick={() => quickstart.setOpen(true)}
+                  ref={quickstartButtonRef}
+                  variant="secondary"
+                >
+                  API quickstart
+                </Button>
+              )
             }
             description="Inspect one-to-one API emails, delivery status, and provider responses."
             title="Transactional"
@@ -660,7 +753,23 @@ export const TransactionalLookupPage = ({
 
           {missingDefaultProvider ? <NoDefaultProviderBanner /> : null}
 
-          {mainContent()}
+          <TransactionalPageBody
+            defaultFromEmail={defaultTransactionalProvider?.from.email}
+            displayedMessages={displayedMessages}
+            failed={failed}
+            isEmpty={isEmpty}
+            onSearch={onSearch}
+            onSelectMessage={(id) => selectMessage(id)}
+            organizationId={organization.id}
+            page={page}
+            search={search}
+            selectedMessageId={selectedMessageId}
+            selectedRowRef={selectedRowRef}
+            templateItems={templateItems}
+            templateOptions={templateOptions}
+            templatesById={templatesById}
+            total={total}
+          />
         </PageFrame>
       </div>
 
@@ -670,7 +779,7 @@ export const TransactionalLookupPage = ({
           key={selectedMessageId}
           onClose={() => selectMessage(undefined)}
           providersById={providersById}
-          providersLoaded={providersQuery.isSuccess}
+          providersLoaded={providersLoaded}
           query={selectedMessageQuery}
           returnFocusRef={selectedRowRef}
           templatesById={templatesById}

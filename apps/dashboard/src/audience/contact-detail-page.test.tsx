@@ -324,7 +324,7 @@ describe("Contact detail page", () => {
       activityNote: screen.getByText(/Last sent .*77\.8%.*33\.3%/u).textContent,
       deliverability: screen.getByText("Reachable").textContent,
       engagement: screen.getByText("18 sent").textContent,
-      engagementDetail: screen.getByText("14 opens · 6 clicks").textContent,
+      engagementDetail: screen.getByText("14 opens, 6 clicks").textContent,
       hasDuplicateEngagementCard: screen.queryByText("Lifetime engagement"),
       subscriptions: screen.getByText("1 subscribed, 1 pending").textContent,
       suppression:
@@ -333,7 +333,7 @@ describe("Contact detail page", () => {
       activityNote: expect.stringMatching(/77\.8%.*33\.3%/u),
       deliverability: "Reachable",
       engagement: "18 sent",
-      engagementDetail: "14 opens · 6 clicks",
+      engagementDetail: "14 opens, 6 clicks",
       hasDuplicateEngagementCard: null,
       subscriptions: "1 subscribed, 1 pending",
       suppression: "SuppressionNone1 unsubscribed",
@@ -369,14 +369,14 @@ describe("Contact detail page", () => {
       addButtons: screen.getAllByRole("button", { name: "Add to list" }).length,
       deliverability: screen.getByText("No lists").textContent,
       emptyTitle: screen.getByText("Not on any lists yet").textContent,
-      issues: screen.getByText("0 bounces · 0 complaints").textContent,
+      issues: screen.getByText("0 bounces, 0 complaints").textContent,
       sends: screen.getByText("No emails sent yet").textContent,
       subscriptions: screen.getByText("0 lists").textContent,
     }).toStrictEqual({
       addButtons: 1,
       deliverability: "No lists",
       emptyTitle: "Not on any lists yet",
-      issues: "0 bounces · 0 complaints",
+      issues: "0 bounces, 0 complaints",
       sends: "No emails sent yet",
       subscriptions: "0 lists",
     });
@@ -396,7 +396,7 @@ describe("Contact detail page", () => {
       hasSuppressionBanner:
         screen.queryByText(/Address suppressed after a hard bounce on/u) !==
         null,
-      issues: screen.getByText("1 bounce · 1 unsubscribed").textContent,
+      issues: screen.getByText("1 bounce, 1 unsubscribed").textContent,
       liftButton: screen.queryByRole("button", { name: /lift/iu }),
       optedOutSubline: screen.getByText("Opted out").textContent,
       suppressionLabel: screen.getByText("Hard bounce").textContent,
@@ -407,7 +407,7 @@ describe("Contact detail page", () => {
       deliverability: "Suppressed",
       hasOptOutBanner: true,
       hasSuppressionBanner: true,
-      issues: "1 bounce · 1 unsubscribed",
+      issues: "1 bounce, 1 unsubscribed",
       liftButton: null,
       optedOutSubline: "Opted out",
       suppressionLabel: "Hard bounce",
@@ -664,20 +664,20 @@ describe("Contact detail page", () => {
     const cityInput = await screen.findByLabelText("City");
 
     fireEvent.change(cityInput, { target: { value: "Seattle" } });
-    expect(screen.queryByText("· Unsaved")).not.toBeNull();
+    expect(screen.queryByText("Unsaved")).not.toBeNull();
 
     fireEvent.change(cityInput, { target: { value: "Portland" } });
-    expect(screen.queryByText("· Unsaved")).toBeNull();
+    expect(screen.queryByText("Unsaved")).toBeNull();
 
     const scoreInput = screen.getByLabelText("Score");
 
     fireEvent.change(scoreInput, { target: { value: " 42 " } });
-    expect(screen.queryByText("· Unsaved")).not.toBeNull();
+    expect(screen.queryByText("Unsaved")).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
-      expect(screen.queryByText("· Unsaved")).toBeNull();
+      expect(screen.queryByText("Unsaved")).toBeNull();
     });
     expect(putCount).toBe(0);
   });
