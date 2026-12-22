@@ -272,7 +272,11 @@ const ALL_CONTACTS_COLUMNS = helper.columns([
           >
             {subscriptions.slice(0, 2).map((subscription, index) => (
               <span
-                className={index === 0 ? "contents" : "contents max-xl:hidden"}
+                className={
+                  index === 0
+                    ? "inline-flex min-w-0"
+                    : "inline-flex min-w-0 max-xl:hidden"
+                }
                 key={subscription.listId}
               >
                 <ListChip

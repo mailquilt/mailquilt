@@ -504,7 +504,7 @@ describe("Contact import page", () => {
     });
 
     const mappingHeading = await screen.findByRole("heading", {
-      name: "Target list & pre-mapped columns",
+      name: "Columns",
     });
 
     await waitFor(() => {
@@ -657,7 +657,7 @@ describe("Contact import page", () => {
     });
 
     await expect(
-      screen.findByText("Target list & pre-mapped columns")
+      screen.findByRole("heading", { name: "Columns" })
     ).resolves.toBeTruthy();
 
     fireEvent.click(
@@ -736,7 +736,7 @@ describe("Contact import page", () => {
     });
 
     fireEvent.click(pendingDropzoneButton);
-    await screen.findByText("Target list & pre-mapped columns");
+    await screen.findByRole("heading", { name: "Columns" });
 
     expect(openFilePicker).not.toHaveBeenCalled();
     expect(uploadCalls).toBe(1);
@@ -786,7 +786,7 @@ describe("Contact import page", () => {
     });
 
     await expect(
-      screen.findByText("Target list & pre-mapped columns")
+      screen.findByRole("heading", { name: "Columns" })
     ).resolves.toBeTruthy();
 
     const listSearch = screen.getByRole("combobox", { name: "Search lists" });
@@ -892,7 +892,9 @@ describe("Contact import page", () => {
       screen.findByText(/This import is no longer available/u)
     ).resolves.toBeTruthy();
     await expect(
-      screen.findByText(/Too many requests.*10 seconds/u)
+      screen.findByText(/Too many requests.*10 seconds/u, {
+        selector: ":not(.sr-only)",
+      })
     ).resolves.toBeTruthy();
     expect(pollCount).toBe(1);
   });
@@ -1038,7 +1040,7 @@ describe("Contact import page", () => {
       target: { files: [csvFile] },
     });
 
-    await screen.findByText("Target list & pre-mapped columns");
+    await screen.findByRole("heading", { name: "Columns" });
 
     const mountedListOptions = screen.getAllByRole("option");
 
@@ -1327,8 +1329,7 @@ describe("Contact import page", () => {
     });
 
     expect({
-      hasMatchedCount:
-        screen.queryByText("3 columns matched automatically") !== null,
+      hasMatchedCount: screen.queryByText("3 of 3 mapped") !== null,
       hasNoListsNote:
         screen.queryByText(/No lists in this organization yet/u) !== null,
       hasOldHeading:
@@ -1344,7 +1345,7 @@ describe("Contact import page", () => {
           /will be recorded with an organization-wide opt-out so they are never emailed/u
         ) !== null,
       hasPreMappedHeading:
-        screen.queryByRole("heading", { name: "Pre-mapped columns" }) !== null,
+        screen.queryByRole("heading", { name: "Columns" }) !== null,
       hasStatePicker:
         screen.queryByRole("button", { name: "Map state" }) !== null,
       hasStateStatusLabel:
@@ -1901,7 +1902,7 @@ describe("Contact import page", () => {
         target: { files: [file] },
       });
 
-      await screen.findByRole("heading", { name: "Pre-mapped columns" });
+      await screen.findByRole("heading", { name: "Columns" });
 
       expect({
         ignoredLabels: ignoredHeaders.map((header) =>

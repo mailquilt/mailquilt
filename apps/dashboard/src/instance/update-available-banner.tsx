@@ -65,7 +65,7 @@ export const UpdateAvailableBanner = () => {
         </span>
         <button
           aria-label={`Dismiss update notice for ${latest}`}
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-kumo-subtle hover:bg-white/10 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded text-kumo-subtle hover:bg-(--mq-frame-active) hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
           onClick={() => {
             if (
               noticeRef.current &&

@@ -13,11 +13,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import {
-  CopyIcon,
-  LockSimpleIcon,
-  WarningCircleIcon,
-} from "../icons/icons.tsx";
+import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -238,10 +234,10 @@ const BackupCodesPanel = ({
   const toasts = useConfirmationToast();
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated p-4">
+    <div className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
-          className="text-sm font-semibold text-kumo-strong outline-none"
+          className="text-base font-semibold text-kumo-strong outline-none"
           ref={headingRef}
           tabIndex={-1}
         >
@@ -277,7 +273,7 @@ const BackupCodesPanel = ({
           </Button>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-lg bg-kumo-recessed px-3.5 py-3 font-mono text-xs text-kumo-strong sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 rounded-lg bg-kumo-recessed px-3.5 py-3 font-mono text-sm text-kumo-strong sm:grid-cols-4">
         {codes.map((code) => (
           <span key={code}>{code}</span>
         ))}
@@ -506,14 +502,14 @@ const EnableTwoFactorSection = ({
         noValidate
         onSubmit={(event) => submitForm(event, verifyForm)}
       >
-        <div className="flex flex-wrap items-center gap-5">
+        <div className="flex flex-wrap items-center gap-5 max-sm:flex-col max-sm:items-start">
           <QrCodeSvg value={setup.totpURI} />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-w-[13rem] flex-1 flex-col gap-2 max-sm:w-full max-sm:min-w-0">
             <span className="text-xs font-medium text-kumo-subtle">
               Manual setup key
             </span>
-            <div className="flex items-center gap-2">
-              <code className="rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-xs break-all text-kumo-strong">
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-sm break-all text-kumo-strong">
                 {secret}
               </code>
               <Button
@@ -824,7 +820,7 @@ const TwoFactorTab = () => {
             about="Your account requires a 6-digit authenticator code or backup code whenever you sign in."
             title="Two-factor authentication"
           >
-            <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4">
+            <div className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Badge variant="outline">Enabled</Badge>
@@ -1128,8 +1124,7 @@ const SessionsTab = () => {
                   </span>
                 </div>
                 {isCurrent ? (
-                  <span className="inline-flex items-center gap-1 text-xs text-kumo-subtle">
-                    <LockSimpleIcon aria-hidden="true" className="size-3.5" />
+                  <span className="text-xs text-kumo-subtle">
                     Current session
                   </span>
                 ) : (
@@ -1142,7 +1137,7 @@ const SessionsTab = () => {
                     }
                     busy={revoking}
                     busyLabel="Revoking…"
-                    className="max-sm:h-9 max-sm:px-3"
+                    className="max-sm:h-11 max-sm:px-3"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"

@@ -60,9 +60,7 @@ const Home = () => {
   }
 
   if ((progress.doneCount >= 5 || progress.isMature) && active !== null) {
-    return (
-      <HomeOverview firstName={firstName(account.name)} organization={active} />
-    );
+    return <HomeOverview organization={active} />;
   }
 
   return (

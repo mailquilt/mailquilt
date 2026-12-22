@@ -44,6 +44,7 @@ import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import {
   CaretDownIcon,
+  CheckIcon,
   CopyIcon,
   WarningCircleIcon,
   WarningIcon,
@@ -106,7 +107,7 @@ interface ApiKeyScopeGroup {
 
 const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
   {
-    label: "Contacts & Audience",
+    label: "Contacts and audience",
     scopes: [
       {
         description: "View contacts, custom fields, and CSV import status.",
@@ -145,7 +146,7 @@ const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
     ],
   },
   {
-    label: "Campaigns & Content",
+    label: "Campaigns and content",
     scopes: [
       {
         description: "View campaigns, reports, templates, and images.",
@@ -159,7 +160,7 @@ const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
     ],
   },
   {
-    label: "Automations & Events",
+    label: "Automations and events",
     scopes: [
       {
         description: "View automations, versions, and run history.",
@@ -180,7 +181,7 @@ const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
     ],
   },
   {
-    label: "Deliverability & Transactional",
+    label: "Deliverability and transactional",
     scopes: [
       {
         description: "View suppressed email addresses.",
@@ -1374,7 +1375,7 @@ const CreateApiKeyDialog = ({
                         checked={selectedScopes.includes(entry.scope)}
                         label={
                           <span className="flex flex-col gap-0.5">
-                            <span className="font-mono text-xs text-kumo-strong">
+                            <span className="mq-inline-mono text-kumo-strong">
                               {entry.scope}
                             </span>
                             <span className="text-xs leading-snug font-normal text-kumo-subtle">
@@ -1480,6 +1481,77 @@ const RevokeApiKeyDialog = ({
   );
 };
 
+const MAX_INLINE_SCOPE_BADGES = 4;
+const PREVIEW_SCOPE_BADGES = 3;
+
+const ApiKeyScopeBadges = ({
+  scopes,
+}: {
+  readonly scopes: readonly ApiKeyScope[];
+}) => {
+  const [expanded, setExpanded] = useState(false);
+
+  if (scopes.length === API_KEY_SCOPES.length && !expanded) {
+    return (
+      <>
+        <Badge variant="outline">
+          Full access ({API_KEY_SCOPES.length} scopes)
+        </Badge>
+        <button
+          aria-expanded={false}
+          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => setExpanded(true)}
+          type="button"
+        >
+          Show scopes
+        </button>
+      </>
+    );
+  }
+
+  if (scopes.length > MAX_INLINE_SCOPE_BADGES && !expanded) {
+    const remaining = scopes.slice(PREVIEW_SCOPE_BADGES);
+
+    return (
+      <>
+        {scopes.slice(0, PREVIEW_SCOPE_BADGES).map((scope) => (
+          <Badge key={scope} variant="outline">
+            {scope}
+          </Badge>
+        ))}
+        <button
+          aria-expanded={false}
+          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => setExpanded(true)}
+          type="button"
+        >
+          +{remaining.length} more
+        </button>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {scopes.map((scope) => (
+        <Badge key={scope} variant="outline">
+          {scope}
+        </Badge>
+      ))}
+      {scopes.length > MAX_INLINE_SCOPE_BADGES ? (
+        <button
+          aria-expanded={true}
+          className="cursor-pointer rounded-sm px-1.5 py-0.5 text-xs font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-2 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          onClick={() => setExpanded(false)}
+          type="button"
+        >
+          Show fewer
+        </button>
+      ) : null}
+    </>
+  );
+};
+
 const ApiKeyRow = ({
   apiKey,
   onRevoke,
@@ -1493,7 +1565,7 @@ const ApiKeyRow = ({
         <span className="text-sm font-medium break-words text-kumo-strong">
           {apiKey.name}
         </span>
-        <span className="font-mono text-xs text-kumo-subtle">
+        <span className="mq-inline-mono text-kumo-subtle">
           {apiKey.prefix}…
         </span>
         {apiKey.revokedAt === null ? null : (
@@ -1501,11 +1573,7 @@ const ApiKeyRow = ({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {apiKey.scopes.map((scope) => (
-          <Badge key={scope} variant="outline">
-            {scope}
-          </Badge>
-        ))}
+        <ApiKeyScopeBadges scopes={apiKey.scopes} />
       </div>
       <span className="text-xs text-kumo-subtle">
         {apiKey.lastUsedAt
@@ -1637,7 +1705,7 @@ export const ApiKeysTab = ({
           <section
             aria-label="New API key"
             aria-live="polite"
-            className="mq-reveal flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-4"
+            className="mq-reveal flex flex-col gap-3 rounded-xl border border-kumo-line bg-kumo-elevated px-4 py-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold text-kumo-strong">
@@ -1662,7 +1730,19 @@ export const ApiKeysTab = ({
                   type="button"
                   variant="secondary"
                 >
-                  <CopyIcon aria-hidden="true" className="size-3.5" />
+                  {copied ? (
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="mq-copy-mark size-3.5"
+                      key="copied"
+                    />
+                  ) : (
+                    <CopyIcon
+                      aria-hidden="true"
+                      className="size-3.5"
+                      key="copy"
+                    />
+                  )}
                   Copy key
                 </Button>
                 <Button
@@ -1687,7 +1767,7 @@ export const ApiKeysTab = ({
                 </Button>
               </div>
             </div>
-            <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
+            <div className="mq-inline-mono rounded-lg bg-kumo-recessed px-3.5 py-2.5 text-kumo-strong">
               {revealed.token}
             </div>
           </section>
@@ -1728,7 +1808,7 @@ export const ApiKeysTab = ({
               <span>Revoked keys ({revokedKeys.length})</span>
               <CaretDownIcon
                 aria-hidden="true"
-                className="size-4 text-kumo-subtle transition-transform group-open:rotate-180"
+                className="size-4 text-kumo-subtle transition-transform group-open:rotate-180 motion-reduce:transition-none"
               />
             </summary>
             <div className="divide-y divide-kumo-hairline border-t border-kumo-hairline bg-kumo-base">

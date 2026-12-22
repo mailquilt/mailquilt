@@ -74,7 +74,7 @@ export const hasMissedTrackingProblem = (
   !hasVerifiedTrackingDomain(organization) &&
   isTracked(campaign);
 
-export const nobodyWhy = (
+const nobodyWhy = (
   campaign: Campaign,
   lists: readonly List[],
   segments: readonly Segment[]
@@ -576,9 +576,27 @@ const PreflightMark = ({ mark }: { readonly mark: CheckMark }) => {
   return (
     <span
       aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-quilt-slot border-2 border-dashed border-kumo-danger font-display text-xs font-semibold text-kumo-danger"
+      className="relative flex size-5 shrink-0 items-center justify-center font-display text-xs font-semibold text-kumo-danger"
     >
-      !
+      <svg
+        aria-hidden="true"
+        className="absolute inset-0 size-5"
+        focusable="false"
+        viewBox="0 0 20 20"
+      >
+        <rect
+          className="stroke-current"
+          fill="none"
+          height="17"
+          rx="2.2"
+          strokeDasharray="3.5 2.5"
+          strokeWidth="1.75"
+          width="17"
+          x="1.5"
+          y="1.5"
+        />
+      </svg>
+      <span>!</span>
     </span>
   );
 };
@@ -696,7 +714,7 @@ export const CampaignPreflight = ({
     return (
       <section aria-label="Before you send">
         <LayerCard>
-          <LayerCard.Secondary className="flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
+          <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
             <span className="font-semibold text-kumo-strong">
               Before you send
             </span>
@@ -721,7 +739,7 @@ export const CampaignPreflight = ({
   return (
     <section aria-label="Ready to send">
       <LayerCard>
-        <LayerCard.Secondary className="p-0">
+        <LayerCard.Secondary className="my-0 p-0">
           <button
             aria-expanded={isOpen}
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus"
@@ -739,7 +757,7 @@ export const CampaignPreflight = ({
             </span>
             <CaretDownIcon
               aria-hidden="true"
-              className={`size-4 shrink-0 text-kumo-subtle transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`}
+              className={`size-4 shrink-0 text-kumo-subtle transition-transform duration-150 motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
             />
           </button>
         </LayerCard.Secondary>

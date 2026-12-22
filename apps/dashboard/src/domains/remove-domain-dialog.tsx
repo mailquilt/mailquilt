@@ -112,7 +112,7 @@ export const DomainMenu = ({
   <DropdownMenu>
     <DropdownMenu.Trigger
       className={`mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint ${
-        bordered ? "border border-kumo-line bg-kumo-control" : ""
+        bordered ? "border border-(--mq-control-border) bg-kumo-control" : ""
       }`}
       render={
         <button

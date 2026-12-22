@@ -79,7 +79,6 @@ import { DeleteContactDialog } from "./delete-contact-dialog.tsx";
 import { EditContactEmailDialog } from "./edit-contact-email-dialog.tsx";
 import { formatCount, formatDay, wrappableAddress } from "./format.ts";
 import {
-  StatusBlock,
   SubscriptionStatusLabel,
   SUPPRESSION_REASON_LABELS,
 } from "./subscription-status.tsx";
@@ -181,7 +180,7 @@ const ContactEventsPanel = ({
                 </div>
                 <time
                   className="text-xs text-kumo-subtle tabular-nums"
-                  dateTime={event.occurredAt.toString()}
+                  dateTime={DateTime.formatIso(event.occurredAt)}
                 >
                   {formatEventTimestamp(event.occurredAt)}
                 </time>
@@ -211,16 +210,16 @@ const ContactEventsPanel = ({
   }
 
   return (
-    <LayerCard className="overflow-hidden border border-kumo-line">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-kumo-hairline bg-kumo-recessed px-4 py-2.5 sm:px-5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-kumo-strong">Events</h2>
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap items-center justify-between gap-2">
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-kumo-strong">
+          Events
           {page === undefined ? null : (
-            <span className="text-xs text-kumo-subtle tabular-nums">
+            <span className="font-normal text-kumo-subtle tabular-nums">
               {formatCount(page.total)}
             </span>
           )}
-        </div>
+        </h2>
         <BusyButton
           busy={eventsQuery.isFetching}
           busyLabel="Refreshing…"
@@ -233,22 +232,24 @@ const ContactEventsPanel = ({
         >
           Refresh
         </BusyButton>
-      </div>
-      {body}
-      {showPager ? (
-        <div className="border-t border-kumo-hairline px-4 py-2.5 sm:px-5">
-          <CursorPager
-            label="Pages of events"
-            loading={eventsQuery.isPlaceholderData && eventsQuery.isFetching}
-            next={page.next}
-            onPage={setCursor}
-            previous={page.previous}
-            shown={page.events.length}
-            start={page.start}
-            total={page.total}
-          />
-        </div>
-      ) : null}
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+        {body}
+        {showPager ? (
+          <div className="border-t border-kumo-hairline px-4 py-2.5 sm:px-5">
+            <CursorPager
+              label="Pages of events"
+              loading={eventsQuery.isPlaceholderData && eventsQuery.isFetching}
+              next={page.next}
+              onPage={setCursor}
+              previous={page.previous}
+              shown={page.events.length}
+              start={page.start}
+              total={page.total}
+            />
+          </div>
+        ) : null}
+      </LayerCard.Primary>
     </LayerCard>
   );
 };
@@ -303,8 +304,12 @@ const headerStatusSentence = (contact: Contact) => {
 };
 
 const deliverabilityValue = (contact: Contact) => {
-  if (contact.optedOutAt !== null || contact.suppression !== null) {
-    return "Blocked";
+  if (contact.suppression !== null) {
+    return "Suppressed";
+  }
+
+  if (contact.optedOutAt !== null) {
+    return "Opted out";
   }
 
   if (contact.subscriptions.length === 0) {
@@ -312,10 +317,26 @@ const deliverabilityValue = (contact: Contact) => {
   }
 
   if (contact.subscriptions.some((sub) => sub.status === "subscribed")) {
-    return "Eligible";
+    return "Reachable";
   }
 
   return "Not subscribed";
+};
+
+const deliverabilitySubline = (contact: Contact) => {
+  const parts: string[] = [];
+
+  if (contact.suppression !== null && contact.optedOutAt !== null) {
+    parts.push("Opted out");
+  }
+
+  if (contact.addressFlags.length > 0) {
+    parts.push(
+      `${formatCount(contact.addressFlags.length)} ${contact.addressFlags.length === 1 ? "address flag" : "address flags"}`
+    );
+  }
+
+  return parts.length === 0 ? null : parts.join(" · ");
 };
 
 const subscriptionsSummary = (subscriptions: readonly Subscription[]) => {
@@ -354,16 +375,51 @@ const subscriptionsSummary = (subscriptions: readonly Subscription[]) => {
   return parts.join(", ");
 };
 
-const lifetimeSendsSummary = (contact: Contact) => {
-  const { opened, sent } = contact.engagement;
+const engagementSummary = (contact: Contact) => {
+  const { sent } = contact.engagement;
+
+  return sent === 0 ? "No emails sent yet" : `${formatCount(sent)} sent`;
+};
+
+const engagementDetail = (contact: Contact) => {
+  const { clicked, opened, sent } = contact.engagement;
 
   if (sent === 0) {
-    return "0 sent";
+    return null;
   }
 
-  const openPct = Math.round((opened / sent) * ONE_HUNDRED);
+  const openLabel = opened === 1 ? "open" : "opens";
+  const clickLabel = clicked === 1 ? "click" : "clicks";
 
-  return `${formatCount(sent)} sent (${openPct}% opened)`;
+  return `${formatCount(opened)} ${openLabel} · ${formatCount(clicked)} ${clickLabel}`;
+};
+
+const issuesSummary = (contact: Contact) => {
+  const { bounced, complained, unsubscribed } = contact.engagement;
+
+  if (bounced === 0 && complained === 0 && unsubscribed === 0) {
+    return "0 bounces · 0 complaints";
+  }
+
+  const parts: string[] = [];
+
+  if (bounced > 0) {
+    parts.push(
+      `${formatCount(bounced)} ${bounced === 1 ? "bounce" : "bounces"}`
+    );
+  }
+
+  if (complained > 0) {
+    parts.push(
+      `${formatCount(complained)} ${complained === 1 ? "complaint" : "complaints"}`
+    );
+  }
+
+  if (unsubscribed > 0) {
+    parts.push(`${formatCount(unsubscribed)} unsubscribed`);
+  }
+
+  return parts.join(" · ");
 };
 
 const subscriptionSubtitle = (subscription: Subscription) => {
@@ -382,48 +438,6 @@ const subscriptionSubtitle = (subscription: Subscription) => {
 
 const percentLabel = (count: number, total: number) =>
   total === 0 ? "0%" : `${((count / total) * ONE_HUNDRED).toFixed(1)}%`;
-
-const bounceSubtitle = (contact: Contact) => {
-  const { bounced, sent } = contact.engagement;
-
-  if (bounced === 0) {
-    return "None";
-  }
-
-  if (contact.suppression?.reason === "hard-bounce") {
-    return `Hard ${formatDay(contact.suppression.createdAt)}`;
-  }
-
-  if (contact.suppression?.reason === "soft-bounce") {
-    return `Soft ${formatDay(contact.suppression.createdAt)}`;
-  }
-
-  return `${percentLabel(bounced, sent)} of sends`;
-};
-
-const unsubscribedSubtitle = (contact: Contact) => {
-  if (contact.engagement.unsubscribed === 0) {
-    return "None";
-  }
-
-  if (contact.optedOutAt !== null) {
-    return formatDay(contact.optedOutAt);
-  }
-
-  return "From campaigns";
-};
-
-const complaintsSubtitle = (contact: Contact) => {
-  if (contact.engagement.complained === 0) {
-    return "None";
-  }
-
-  if (contact.suppression?.reason === "complaint") {
-    return formatDay(contact.suppression.createdAt);
-  }
-
-  return "Reported spam";
-};
 
 const saveFieldsFailureMessage = (error: Error) =>
   matchApiError(error, {
@@ -453,11 +467,11 @@ const saveFieldsFailureMessage = (error: Error) =>
   });
 
 const deliverabilityIndicatorClass = (contact: Contact) => {
-  if (contact.optedOutAt !== null || contact.suppression !== null) {
+  if (contact.suppression !== null) {
     return "bg-(--mq-danger-button)";
   }
 
-  if (contact.addressFlags.length > 0) {
+  if (contact.optedOutAt !== null || contact.addressFlags.length > 0) {
     return "bg-(--mq-warn)";
   }
 
@@ -529,13 +543,14 @@ const addressFlagDetails = (flag: AddressFlag, email: string) => {
   };
 };
 
-const AddressFlagsCard = ({
+const AddressFlagsSection = ({
   contact,
   organization,
 }: {
   readonly contact: Contact;
   readonly organization: Organization;
 }) => {
+  const headingId = useId();
   const canManage = hasOrgRole(organization.role, "admin");
 
   const recheckDay =
@@ -548,17 +563,22 @@ const AddressFlagsCard = ({
         );
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <span className="inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-          <span>Address flags</span>
-          <span className="font-normal text-kumo-subtle tabular-nums">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex items-baseline gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id={headingId}
+          >
+            Address flags
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle tabular-nums">
             {formatCount(contact.addressFlags.length)}
           </span>
-        </span>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           {recheckDay === null ? null : (
-            <span className="text-sm font-normal text-kumo-subtle">
+            <span className="text-xs text-kumo-subtle">
               Cached for {ADDRESS_VERIFICATION_CACHE_DAYS} days (rechecks after{" "}
               {recheckDay})
             </span>
@@ -573,44 +593,42 @@ const AddressFlagsCard = ({
             </Link>
           ) : null}
         </div>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-        <ul className="divide-y divide-kumo-hairline">
-          {contact.addressFlags.map((flag) => {
-            const detail = addressFlagDetails(flag, contact.email);
+      </div>
+      <ul className="border-t border-kumo-hairline">
+        {contact.addressFlags.map((flag) => {
+          const detail = addressFlagDetails(flag, contact.email);
 
-            return (
-              <li
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-                key={flag}
-              >
-                <div className="min-w-48 flex-1">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-                    <span
-                      aria-hidden="true"
-                      className={`inline-block size-2 shrink-0 rounded-xs ${detail.tone === "danger" ? "bg-(--mq-danger-button)" : "bg-(--mq-warn)"}`}
-                    />
-                    <span>{detail.title}</span>
-                  </div>
-                  <p className="mt-0.5 text-sm text-kumo-subtle">
-                    {detail.description}
-                  </p>
+          return (
+            <li
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-kumo-hairline py-3"
+              key={flag}
+            >
+              <div className="min-w-48 flex-1">
+                <div className="flex items-center gap-2 text-base font-semibold text-kumo-strong">
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block size-2 shrink-0 rounded-xs ${detail.tone === "danger" ? "bg-(--mq-danger-button)" : "bg-(--mq-warn)"}`}
+                  />
+                  <span>{detail.title}</span>
                 </div>
-                {detail.isVendor && contact.addressVerifiedAt !== null ? (
-                  <span className="shrink-0 text-xs text-kumo-subtle">
-                    Verified {formatDay(contact.addressVerifiedAt)}
-                  </span>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-        <div className="border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
-          This contact stays subscribed. Exclude flagged addresses from
-          campaigns using a Segment rule.
-        </div>
-      </LayerCard.Primary>
-    </LayerCard>
+                <p className="mt-0.5 text-sm text-kumo-subtle">
+                  {detail.description}
+                </p>
+              </div>
+              {detail.isVendor && contact.addressVerifiedAt !== null ? (
+                <span className="shrink-0 text-xs text-kumo-subtle">
+                  Verified {formatDay(contact.addressVerifiedAt)}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-kumo-subtle">
+        This contact stays subscribed. Exclude flagged addresses from campaigns
+        using a Segment rule.
+      </p>
+    </section>
   );
 };
 
@@ -633,7 +651,7 @@ const resendConfirmationFailureMessage = (error: Error) =>
     },
   });
 
-const SubscriptionsCard = ({
+const SubscriptionsSection = ({
   contact,
   emptyAddButton,
   hasLists,
@@ -651,6 +669,7 @@ const SubscriptionsCard = ({
   ) => void;
   organization: Organization;
 }) => {
+  const headingId = useId();
   const resend = useResendListConfirmation(organization.id);
   const confirmToast = useConfirmationToast();
 
@@ -691,281 +710,138 @@ const SubscriptionsCard = ({
   };
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <span className="inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-          Subscriptions
-          <span className="font-normal text-kumo-subtle tabular-nums">
+    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex items-baseline gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id={headingId}
+          >
+            Subscriptions
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle tabular-nums">
             {formatCount(contact.subscriptions.length)}
           </span>
-        </span>
-        <span className="text-sm font-normal text-kumo-subtle">
+        </div>
+        <span className="text-xs text-kumo-subtle">
           Consent status per list
         </span>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 p-0">
-        {contact.subscriptions.length === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-kumo-strong">
-                Not on any lists yet
-              </p>
-              <p className="text-sm text-kumo-subtle">
-                Add this contact to a list so they can receive campaigns sent to
-                it.
-              </p>
-            </div>
-            {hasLists ? (
-              <Button
-                icon={PlusIcon}
-                onClick={onAddToList}
-                ref={emptyAddButton}
-                size="sm"
-                variant="primary"
-              >
-                Add to list
-              </Button>
-            ) : (
-              <LinkButton href="/lists" size="sm" variant="primary">
-                Create a list
-              </LinkButton>
-            )}
-          </div>
-        ) : (
-          <ul className="divide-y divide-kumo-hairline">
-            {contact.subscriptions.map((subscription) => (
-              <li
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-                key={subscription.listId}
-              >
-                <div className="min-w-0 flex-1">
-                  <Link
-                    className="rounded-xs text-sm font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                    params={{ listId: subscription.listId }}
-                    to="/lists/$listId"
+      </div>
+      {contact.subscriptions.length === 0 ? (
+        <div className="border-t border-kumo-hairline pt-2">
+          <EmptyState
+            actions={
+              hasLists ? (
+                <Button
+                  icon={PlusIcon}
+                  onClick={onAddToList}
+                  ref={emptyAddButton}
+                  size="sm"
+                  variant="primary"
+                >
+                  Add to list
+                </Button>
+              ) : (
+                <LinkButton href="/lists" size="sm" variant="primary">
+                  Create a list
+                </LinkButton>
+              )
+            }
+            description="Add this contact to a list so they can receive campaigns sent to it."
+            icon="slot"
+            title="Not on any lists yet"
+          />
+        </div>
+      ) : (
+        <ul className="border-t border-kumo-hairline">
+          {contact.subscriptions.map((subscription) => (
+            <li
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-kumo-hairline py-3.5"
+              key={subscription.listId}
+            >
+              <div className="min-w-0 flex-1">
+                <Link
+                  className="rounded-xs text-base font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                  params={{ listId: subscription.listId }}
+                  to="/lists/$listId"
+                >
+                  {subscription.listName}
+                </Link>
+                <p className="text-sm text-kumo-subtle">
+                  {subscriptionSubtitle(subscription)}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
+                <SubscriptionStatusLabel status={subscription.status} />
+                {subscription.status === "pending" &&
+                contact.optedOutAt === null &&
+                contact.suppression === null ? (
+                  <BusyButton
+                    busy={resendingListId === subscription.listId}
+                    busyLabel="Sending…"
+                    onClick={() => handleResendConfirmation(subscription)}
+                    size="sm"
+                    type="button"
+                    variant="secondary"
                   >
-                    {subscription.listName}
-                  </Link>
-                  <p className="text-sm text-kumo-subtle">
-                    {subscriptionSubtitle(subscription)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
-                  <SubscriptionStatusLabel status={subscription.status} />
-                  {subscription.status === "pending" &&
-                  contact.optedOutAt === null &&
-                  contact.suppression === null ? (
-                    <BusyButton
-                      busy={resendingListId === subscription.listId}
-                      busyLabel="Sending…"
-                      onClick={() => handleResendConfirmation(subscription)}
-                      size="sm"
-                      type="button"
-                      variant="secondary"
-                    >
-                      Resend confirmation
-                      <span className="sr-only">
-                        {" "}
-                        for {subscription.listName}
-                      </span>
-                    </BusyButton>
-                  ) : null}
-                  {subscription.status === "subscribed" ||
-                  subscription.status === "pending" ? (
-                    <Button
-                      onClick={(event) =>
-                        onUnsubscribe(subscription, event.currentTarget)
-                      }
-                      size="sm"
-                      variant="ghost"
-                    >
-                      Unsubscribe
-                      <span className="sr-only">
-                        {" "}
-                        from {subscription.listName}
-                      </span>
-                    </Button>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </LayerCard.Primary>
-    </LayerCard>
+                    Resend confirmation
+                    <span className="sr-only">
+                      {" "}
+                      for {subscription.listName}
+                    </span>
+                  </BusyButton>
+                ) : null}
+                {subscription.status === "subscribed" ||
+                subscription.status === "pending" ? (
+                  <Button
+                    onClick={(event) =>
+                      onUnsubscribe(subscription, event.currentTarget)
+                    }
+                    size="sm"
+                    variant="ghost"
+                  >
+                    Unsubscribe
+                    <span className="sr-only">
+                      {" "}
+                      from {subscription.listName}
+                    </span>
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 };
 
-const EngagementSwatch = ({
-  tone,
-}: {
-  tone: "danger" | "grey" | "ink" | "pale";
-}) => {
-  const fill = {
-    danger: "bg-(--mq-danger-button)",
-    grey: "bg-(--mq-patch-grey)",
-    ink: "bg-(--mq-block-ink)",
-    pale: "bg-(--mq-patch-pale)",
-  }[tone];
-
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block size-3 shrink-0 rounded-quilt ${fill}`}
-    />
-  );
-};
-
-const LifetimeEngagementCard = ({ contact }: { contact: Contact }) => {
+const OverviewActivityNote = ({ contact }: { contact: Contact }) => {
   const { engagement } = contact;
-  const { bounced } = engagement;
 
-  const headerRight =
-    engagement.sent === 0
-      ? "No sends yet"
-      : `${formatCount(engagement.sent)} ${engagement.sent === 1 ? "campaign" : "campaigns"} sent${engagement.lastSentAt === null ? "" : `, last ${formatDay(engagement.lastSentAt)}`}`;
+  if (engagement.sent === 0) {
+    return null;
+  }
 
-  const clickedCount = Math.min(engagement.sent, engagement.clicked);
+  const parts: string[] = [];
 
-  const openedOnlyCount = Math.max(
-    0,
-    Math.min(engagement.sent - clickedCount, engagement.opened - clickedCount)
+  if (engagement.lastSentAt !== null) {
+    parts.push(`Last sent ${formatDay(engagement.lastSentAt)}`);
+  }
+
+  parts.push(
+    engagement.lastOpenedAt === null
+      ? `Opened ${percentLabel(engagement.opened, engagement.sent)}`
+      : `Last opened ${formatDay(engagement.lastOpenedAt)} (${percentLabel(engagement.opened, engagement.sent)})`,
+    engagement.lastClickedAt === null
+      ? `Clicked ${percentLabel(engagement.clicked, engagement.sent)}`
+      : `Last clicked ${formatDay(engagement.lastClickedAt)} (${percentLabel(engagement.clicked, engagement.sent)})`
   );
-
-  const bouncedCount = Math.max(
-    0,
-    Math.min(engagement.sent - clickedCount - openedOnlyCount, bounced)
-  );
-
-  // SAFETY: a CSS custom property, which React passes through to the style attribute but CSSProperties doesn't list.
-  const openedOnlyShare = {
-    "--mq-share": `${(openedOnlyCount / engagement.sent) * ONE_HUNDRED}%`,
-  } as React.CSSProperties;
-
-  // SAFETY: as above.
-  const clickedShare = {
-    "--mq-share": `${(clickedCount / engagement.sent) * ONE_HUNDRED}%`,
-  } as React.CSSProperties;
-
-  // SAFETY: as above.
-  const bouncedShare = {
-    "--mq-share": `${(bouncedCount / engagement.sent) * ONE_HUNDRED}%`,
-  } as React.CSSProperties;
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <span className="text-sm font-semibold text-kumo-strong">
-          Lifetime engagement
-        </span>
-        <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-          {headerRight}
-        </span>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 px-4 py-3.5">
-        {engagement.sent === 0 ? (
-          <p className="text-sm text-kumo-subtle">
-            Delivery, open, and click counts appear here once a campaign reaches
-            this contact.
-          </p>
-        ) : (
-          <>
-            <div aria-hidden="true" className="mq-report-bar">
-              {openedOnlyCount > 0 ? (
-                <div
-                  className="w-(--mq-share) rounded-xs bg-(--mq-block-ink)"
-                  style={openedOnlyShare}
-                />
-              ) : null}
-              {clickedCount > 0 ? (
-                <div
-                  className="w-(--mq-share) rounded-xs bg-(--mq-patch-grey)"
-                  style={clickedShare}
-                />
-              ) : null}
-              {bouncedCount > 0 ? (
-                <div
-                  className="w-(--mq-share) rounded-xs bg-(--mq-danger-button)"
-                  style={bouncedShare}
-                />
-              ) : null}
-            </div>
-            <div className="mq-contact-engagement">
-              <div className="mq-contact-engagement-cell">
-                <span className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
-                  <StatusBlock status="subscribed" />
-                  Opened
-                </span>
-                <span className="inline-flex items-baseline gap-1.5 font-display text-xl font-semibold text-kumo-strong tabular-nums">
-                  {formatCount(engagement.opened)}
-                  <span className="font-sans text-xs font-normal text-kumo-subtle">
-                    {percentLabel(engagement.opened, engagement.sent)}
-                  </span>
-                </span>
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {engagement.lastOpenedAt === null
-                    ? "None"
-                    : `Last ${formatDay(engagement.lastOpenedAt)}`}
-                </span>
-              </div>
-              <div className="mq-contact-engagement-cell">
-                <span className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
-                  <EngagementSwatch tone="grey" />
-                  Clicked
-                </span>
-                <span className="inline-flex items-baseline gap-1.5 font-display text-xl font-semibold text-kumo-strong tabular-nums">
-                  {formatCount(engagement.clicked)}
-                  <span className="font-sans text-xs font-normal text-kumo-subtle">
-                    {percentLabel(engagement.clicked, engagement.sent)}
-                  </span>
-                </span>
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {engagement.lastClickedAt === null
-                    ? "None"
-                    : `Last ${formatDay(engagement.lastClickedAt)}`}
-                </span>
-              </div>
-              <div className="mq-contact-engagement-cell">
-                <span className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
-                  <EngagementSwatch tone="danger" />
-                  Bounced
-                </span>
-                <span className="inline-flex items-baseline gap-1.5 font-display text-xl font-semibold text-kumo-strong tabular-nums">
-                  {formatCount(bounced)}
-                </span>
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {bounceSubtitle(contact)}
-                </span>
-              </div>
-              <div className="mq-contact-engagement-cell">
-                <span className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
-                  <StatusBlock status="unsubscribed" />
-                  Unsubscribed
-                </span>
-                <span className="inline-flex items-baseline gap-1.5 font-display text-xl font-semibold text-kumo-strong tabular-nums">
-                  {formatCount(engagement.unsubscribed)}
-                </span>
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {unsubscribedSubtitle(contact)}
-                </span>
-              </div>
-              <div className="mq-contact-engagement-cell">
-                <span className="inline-flex items-center gap-1.5 text-xs text-kumo-subtle">
-                  <EngagementSwatch tone="pale" />
-                  Complaints
-                </span>
-                <span className="inline-flex items-baseline gap-1.5 font-display text-xl font-semibold text-kumo-strong tabular-nums">
-                  {formatCount(engagement.complained)}
-                </span>
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {complaintsSubtitle(contact)}
-                </span>
-              </div>
-            </div>
-          </>
-        )}
-      </LayerCard.Primary>
-    </LayerCard>
+    <p className="border-t border-kumo-hairline pt-4 text-xs text-kumo-subtle tabular-nums">
+      {parts.join(" · ")}
+    </p>
   );
 };
 
@@ -994,7 +870,7 @@ const CustomFieldsTabPanel = ({
 }) => {
   const update = useUpdateContact(organization.id);
   const toasts = useConfirmationToast();
-  const formId = useId();
+  const headingId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
 
   const savedDrafts = draftsFromFields(customFields, contact.fields);
@@ -1070,86 +946,96 @@ const CustomFieldsTabPanel = ({
   };
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <span className="text-sm font-semibold text-kumo-strong">
-          Custom fields
-        </span>
-        {customFields.length > 0 ? (
-          <BusyButton
-            busy={update.isPending}
-            form={formId}
-            size="sm"
-            type="submit"
-            variant="primary"
+    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex items-baseline gap-2">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id={headingId}
           >
-            Save changes
-          </BusyButton>
-        ) : null}
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="p-4.5">
-        {customFields.length === 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-kumo-subtle">
-              No custom fields defined in {organization.name} yet.
-            </p>
-            <LinkButton href="/contacts/fields" size="sm" variant="secondary">
-              Manage custom fields
-            </LinkButton>
-          </div>
-        ) : (
-          <form
-            className="flex flex-col gap-4"
-            id={formId}
-            noValidate
-            onSubmit={handleSubmit}
-          >
-            {update.isError ? (
-              <Banner
-                role="alert"
-                title={saveFieldsFailureMessage(update.error)}
-                variant="error"
-              />
-            ) : null}
-            <CustomFieldInputs
-              definitions={customFields}
-              drafts={drafts}
-              errors={errors}
-              onChange={(key, nextValue) => {
-                onEditsChange((current) => {
-                  if (nextValue === (savedDrafts[key] ?? "")) {
-                    return Object.fromEntries(
-                      Object.entries(current).filter(
-                        ([entryKey]) => entryKey !== key
-                      )
-                    );
-                  }
-
-                  return { ...current, [key]: nextValue };
-                });
-
-                if (Object.hasOwn(errors, key)) {
-                  onErrorsChange((current) =>
-                    Object.fromEntries(
-                      Object.entries(current).filter(
-                        ([entryKey]) => entryKey !== key
-                      )
+            Custom fields
+          </h2>
+          {customFields.length > 0 ? (
+            <span className="text-sm font-normal text-kumo-subtle tabular-nums">
+              {formatCount(customFields.length)}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {customFields.length === 0 ? (
+        <div className="border-t border-kumo-hairline pt-2">
+          <EmptyState
+            actions={
+              <LinkButton href="/contacts/fields" size="sm" variant="secondary">
+                Manage custom fields
+              </LinkButton>
+            }
+            description={`No custom fields defined in ${organization.name} yet.`}
+            icon="slot"
+            title="No custom fields yet"
+          />
+        </div>
+      ) : (
+        <form
+          className="flex flex-col gap-5 border-t border-kumo-hairline pt-5"
+          noValidate
+          onSubmit={handleSubmit}
+        >
+          {update.isError ? (
+            <Banner
+              role="alert"
+              title={saveFieldsFailureMessage(update.error)}
+              variant="error"
+            />
+          ) : null}
+          <CustomFieldInputs
+            definitions={customFields}
+            drafts={drafts}
+            errors={errors}
+            onChange={(key, nextValue) => {
+              onEditsChange((current) => {
+                if (nextValue === (savedDrafts[key] ?? "")) {
+                  return Object.fromEntries(
+                    Object.entries(current).filter(
+                      ([entryKey]) => entryKey !== key
                     )
                   );
                 }
 
-                if (update.isError) {
-                  update.reset();
-                }
-              }}
-              ref={customFieldInputs}
-              showLegend={false}
-              submissionAttempt={submissionAttempt}
-            />
-          </form>
-        )}
-      </LayerCard.Primary>
-    </LayerCard>
+                return { ...current, [key]: nextValue };
+              });
+
+              if (Object.hasOwn(errors, key)) {
+                onErrorsChange((current) =>
+                  Object.fromEntries(
+                    Object.entries(current).filter(
+                      ([entryKey]) => entryKey !== key
+                    )
+                  )
+                );
+              }
+
+              if (update.isError) {
+                update.reset();
+              }
+            }}
+            ref={customFieldInputs}
+            showLegend={false}
+            submissionAttempt={submissionAttempt}
+          />
+          <div className="mq-form-end">
+            <BusyButton
+              busy={update.isPending}
+              busyLabel="Saving…"
+              type="submit"
+              variant="primary"
+            >
+              Save changes
+            </BusyButton>
+          </div>
+        </form>
+      )}
+    </section>
   );
 };
 
@@ -1298,11 +1184,11 @@ const ContactDetailContent = ({
 
   if (activeTab === "overview") {
     tabPanel = (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-7">
         {contact.addressFlags.length > 0 ? (
-          <AddressFlagsCard contact={contact} organization={organization} />
+          <AddressFlagsSection contact={contact} organization={organization} />
         ) : null}
-        <SubscriptionsCard
+        <SubscriptionsSection
           contact={contact}
           emptyAddButton={emptyAddToListButton}
           hasLists={hasLists}
@@ -1315,7 +1201,7 @@ const ContactDetailContent = ({
           organization={organization}
           tags={tags}
         />
-        <LifetimeEngagementCard contact={contact} />
+        <OverviewActivityNote contact={contact} />
       </div>
     );
   } else if (activeTab === "fields") {
@@ -1349,9 +1235,12 @@ const ContactDetailContent = ({
     );
   }
 
+  const deliverabilityNote = deliverabilitySubline(contact);
+  const engagementNote = engagementDetail(contact);
+
   return (
     <PageFrame>
-      <div className="mx-auto max-w-[60rem]">
+      <div className="mq-capped">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <Breadcrumbs className="mq-crumbs -mb-1 w-full" size="sm">
             <Breadcrumbs.Link href="/contacts">Contacts</Breadcrumbs.Link>
@@ -1376,7 +1265,7 @@ const ContactDetailContent = ({
                 Copy
               </InlineCopyText>
             </div>
-            <p className="text-sm text-pretty text-(--mq-body)">
+            <p className="text-base text-pretty text-(--mq-body)">
               {headerStatusSentence(contact)} Added{" "}
               {formatDay(contact.createdAt)}.
               {contact.addressVerifiedAt === null
@@ -1490,14 +1379,11 @@ const ContactDetailContent = ({
               />
               <span>{deliverabilityValue(contact)}</span>
             </dd>
-            {contact.addressFlags.length > 0 ? (
+            {deliverabilityNote === null ? null : (
               <dd className="text-xs text-kumo-subtle tabular-nums">
-                {formatCount(contact.addressFlags.length)}{" "}
-                {contact.addressFlags.length === 1
-                  ? "address flag"
-                  : "address flags"}
+                {deliverabilityNote}
               </dd>
-            ) : null}
+            )}
           </div>
           <div className="mq-contact-summary-cell">
             <dt className="text-xs text-kumo-subtle">Subscriptions</dt>
@@ -1506,29 +1392,48 @@ const ContactDetailContent = ({
             </dd>
           </div>
           <div className="mq-contact-summary-cell">
-            <dt className="text-xs text-kumo-subtle">Lifetime sends</dt>
+            <dt className="text-xs text-kumo-subtle">Engagement</dt>
             <dd className="text-sm font-semibold text-kumo-strong tabular-nums">
-              {lifetimeSendsSummary(contact)}
+              {engagementSummary(contact)}
             </dd>
+            {engagementNote === null ? null : (
+              <dd className="text-xs text-kumo-subtle tabular-nums">
+                {engagementNote}
+              </dd>
+            )}
           </div>
           <div className="mq-contact-summary-cell">
             <dt className="text-xs text-kumo-subtle">Suppression</dt>
-            <dd className="text-sm font-semibold text-kumo-strong">
+            <dd
+              className={
+                contact.suppression === null
+                  ? "text-sm font-semibold text-kumo-strong"
+                  : "text-sm font-semibold text-(--mq-danger-text)"
+              }
+            >
               {contact.suppression === null
                 ? "None"
                 : SUPPRESSION_REASON_LABELS[contact.suppression.reason]}
+            </dd>
+            <dd className="text-xs text-kumo-subtle tabular-nums">
+              {issuesSummary(contact)}
             </dd>
           </div>
         </dl>
 
         <Tabs
           indicatorClassName="mq-tabs-indicator"
+          listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
           onValueChange={(value) => {
             if (isContactDetailTab(value)) {
               setActiveTab(value);
             }
           }}
-          tabs={tabs}
+          tabs={tabs.map((tab) => ({
+            ...tab,
+            className:
+              "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
+          }))}
           value={activeTab}
           variant="underline"
         />
@@ -1553,18 +1458,16 @@ const ContactDetailContent = ({
         organization={organization}
       />
 
-      {hasLists ? (
-        <AddToListDialog
-          contactIds={[contact.id]}
-          finalFocus={addToListFocusRef}
-          key={addingToList.key}
-          lists={lists}
-          onExited={addingToList.handleExited}
-          onOpenChange={addingToList.handleOpenChange}
-          open={addingToList.open}
-          organization={organization}
-        />
-      ) : null}
+      <AddToListDialog
+        contactIds={[contact.id]}
+        finalFocus={addToListFocusRef}
+        key={addingToList.key}
+        lists={lists}
+        onExited={addingToList.handleExited}
+        onOpenChange={addingToList.handleOpenChange}
+        open={addingToList.open}
+        organization={organization}
+      />
 
       <UnsubscribeContactDialog
         contact={contact}
@@ -1601,8 +1504,8 @@ const ContactDetailContent = ({
 
 /**
  * Contact detail view (`/contacts/$contactId`): profile summary, consent and
- * Suppression notices, manual Subscription management, Lifetime engagement
- * breakdown, custom field editing, email editing, and Contact deletion.
+ * Suppression notices, manual Subscription management, tag management,
+ * custom field editing, email editing, and Contact deletion.
  */
 export const ContactDetailPage = ({
   contactId,

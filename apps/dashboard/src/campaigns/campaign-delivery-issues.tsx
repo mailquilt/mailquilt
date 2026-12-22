@@ -11,7 +11,7 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { DateTime, Schema } from "effect";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { callApi, loadingFirstTime } from "../api.ts";
@@ -247,10 +247,10 @@ const IssueRowsTable = ({
       <Table.Row>
         <Table.Head data-area="main">Contact</Table.Head>
         <Table.Head data-area="sub">Reason</Table.Head>
-        <Table.Head className="whitespace-nowrap" data-area="hide">
+        <Table.Head className="whitespace-nowrap" data-area="side">
           Suppression
         </Table.Head>
-        <Table.Head className="text-right whitespace-nowrap" data-area="side">
+        <Table.Head className="text-right whitespace-nowrap" data-area="foot">
           Recorded
         </Table.Head>
       </Table.Row>
@@ -258,7 +258,7 @@ const IssueRowsTable = ({
     <Table.Body>
       {issues.map((issue) => (
         <Table.Row key={issue.contactId} role="row">
-          <Table.Cell data-area="main" role="cell">
+          <Table.Cell className="min-w-0" data-area="main" role="cell">
             <IssueContactCell issue={issue} />
           </Table.Cell>
           <Table.Cell
@@ -270,14 +270,14 @@ const IssueRowsTable = ({
           </Table.Cell>
           <Table.Cell
             className="whitespace-nowrap"
-            data-area="hide"
+            data-area="side"
             role="cell"
           >
             <SuppressionIndicator suppressed={issue.suppressed} />
           </Table.Cell>
           <Table.Cell
-            className="text-right text-sm whitespace-nowrap text-kumo-subtle tabular-nums"
-            data-area="side"
+            className="text-xs text-kumo-subtle tabular-nums sm:text-right sm:text-sm sm:whitespace-nowrap"
+            data-area="foot"
             role="cell"
           >
             {issue.recordedAt === null ? "—" : formatMoment(issue.recordedAt)}
@@ -303,6 +303,11 @@ export const CampaignDeliveryIssues = ({
   readonly report: CampaignReport;
 }) => {
   const sectionRef = useRef<HTMLElement>(null);
+  const tabsId = useId();
+
+  const tabRefs = useRef<
+    Partial<Record<CampaignDeliveryIssueType, HTMLButtonElement | null>>
+  >({});
 
   const [activeType, setActiveType] = useState<CampaignDeliveryIssueType>(() =>
     defaultIssueType(report)
@@ -348,6 +353,37 @@ export const CampaignDeliveryIssues = ({
     setExporting(false);
     setActiveType(nextType);
     setCursor(undefined);
+  };
+
+  const handleTabKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    let nextIndex: number | null = null;
+
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % ISSUE_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + ISSUE_TABS.length) % ISSUE_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = ISSUE_TABS.length - 1;
+    }
+
+    if (nextIndex === null) {
+      return;
+    }
+
+    const nextTab = ISSUE_TABS[nextIndex];
+
+    if (nextTab === undefined) {
+      return;
+    }
+
+    event.preventDefault();
+    selectType(nextTab.type);
+    tabRefs.current[nextTab.type]?.focus();
   };
 
   const handleExport = async () => {
@@ -505,17 +541,24 @@ export const CampaignDeliveryIssues = ({
           className="mq-auto-tabs"
           role="tablist"
         >
-          {ISSUE_TABS.map((tab) => {
+          {ISSUE_TABS.map((tab, index) => {
             const count = countForType(report, tab.type);
             const selected = activeType === tab.type;
 
             return (
               <button
+                aria-controls={`${tabsId}-panel`}
                 aria-selected={selected}
                 className="mq-auto-tab"
+                id={`${tabsId}-tab-${tab.type}`}
                 key={tab.type}
                 onClick={() => selectType(tab.type)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                ref={(node) => {
+                  tabRefs.current[tab.type] = node;
+                }}
                 role="tab"
+                tabIndex={selected ? 0 : -1}
                 type="button"
               >
                 <span>{tab.label}</span>
@@ -548,14 +591,20 @@ export const CampaignDeliveryIssues = ({
         </LabeledSelect>
       </div>
 
-      <TableRegion
-        bordered
-        busy={issuesQuery.isPlaceholderData}
-        footer={footer}
-        label={activeTab.label}
+      <div
+        aria-labelledby={`${tabsId}-tab-${activeType}`}
+        id={`${tabsId}-panel`}
+        role="tabpanel"
       >
-        {body}
-      </TableRegion>
+        <TableRegion
+          bordered
+          busy={issuesQuery.isPlaceholderData}
+          footer={footer}
+          label={activeTab.label}
+        >
+          {body}
+        </TableRegion>
+      </div>
     </section>
   );
 };

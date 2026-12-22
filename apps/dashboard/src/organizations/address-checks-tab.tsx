@@ -107,8 +107,8 @@ const PolicySegmentedControl = ({
           <label
             className={
               selected
-                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus max-sm:min-h-9 ${activeToneClass(option)}`
-                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong max-sm:min-h-9"
+                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus has-disabled:cursor-not-allowed max-sm:min-h-9 ${activeToneClass(option)}`
+                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong has-disabled:cursor-not-allowed has-disabled:hover:text-kumo-subtle max-sm:min-h-9"
             }
             key={option}
           >

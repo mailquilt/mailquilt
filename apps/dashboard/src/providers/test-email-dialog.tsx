@@ -453,7 +453,7 @@ const NotSent = ({
       failure.detailLabel === undefined ? null : (
         <>
           <p className="mt-2 text-sm text-kumo-subtle">{failure.detailLabel}</p>
-          <p className="rounded-lg bg-kumo-recessed px-3 py-2 font-mono text-sm wrap-anywhere text-kumo-strong">
+          <p className="mq-inline-mono rounded-lg bg-kumo-recessed px-3 py-2 text-kumo-strong">
             {failure.detail}
           </p>
         </>
@@ -576,7 +576,7 @@ export const TestEmailDialog = ({
           </form.Field>
         </form>
         <div
-          className={`min-w-0 transition-opacity duration-150 ease-out-strong empty:hidden ${send.isPending ? "opacity-50" : ""}`}
+          className={`min-w-0 transition-opacity duration-150 ease-out-strong empty:hidden motion-reduce:transition-none ${send.isPending ? "opacity-50" : ""}`}
         >
           {outcome?.kind === "sent" ? (
             <Sent

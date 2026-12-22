@@ -37,7 +37,7 @@ import type {
   TagId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { Option, Predicate, Schema } from "effect";
+import { DateTime, Option, Predicate, Schema } from "effect";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
@@ -283,9 +283,7 @@ const PathPreviewLine = ({
     return (
       <p className="text-sm text-kumo-subtle">
         From Sample {sampleIndex + 1}:{" "}
-        <span className="font-mono text-xs break-all text-kumo-strong">
-          {preview.text}
-        </span>
+        <span className="mq-inline-mono text-kumo-strong">{preview.text}</span>
       </p>
     );
   }
@@ -381,7 +379,7 @@ const JsonPathPickerDialog = ({
                     type="button"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs break-all text-kumo-strong">
+                      <span className="mq-inline-mono text-kumo-strong">
                         <Breakable value={entry.path} />
                       </span>
                       {selected ? (
@@ -795,7 +793,7 @@ const ConnectionSection = ({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div
             aria-labelledby={urlId}
-            className="min-w-0 flex-1 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 font-mono text-xs text-kumo-strong"
+            className="mq-inline-mono min-w-0 flex-1 rounded-lg border border-kumo-hairline bg-kumo-recessed px-3 py-2 text-kumo-strong"
           >
             <Breakable value={endpointUrl} />
           </div>
@@ -993,7 +991,7 @@ const SampleViewerBody = ({
         className="max-h-72 divide-y divide-kumo-hairline overflow-y-auto bg-kumo-elevated"
       >
         {sampleEntries.length === 0 ? (
-          <pre className="p-3.5 font-mono text-xs break-all whitespace-pre-wrap text-kumo-default">
+          <pre className="mq-inline-mono p-3.5 whitespace-pre-wrap text-kumo-default">
             {JSON.stringify(activeSample?.payload ?? {}, null, 2)}
           </pre>
         ) : (
@@ -1005,8 +1003,8 @@ const SampleViewerBody = ({
                 className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-sm ${mappedLabel ? "bg-kumo-tint" : ""}`}
                 key={entry.path}
               >
-                <div className="min-w-0 flex-1 font-mono text-xs">
-                  <span className="break-all text-kumo-strong">
+                <div className="mq-inline-mono min-w-0 flex-1">
+                  <span className="text-kumo-strong">
                     <Breakable value={entry.path} />
                   </span>
                   <span className="text-kumo-subtle">: </span>
@@ -1456,14 +1454,11 @@ const ListAndTagsSection = ({
               const label = tag?.name ?? tagId;
 
               return (
-                <span
-                  className="inline-flex items-center gap-1 rounded-md border border-kumo-line bg-kumo-elevated py-0.5 pr-1 pl-2.5 text-sm text-kumo-strong"
-                  key={tagId}
-                >
+                <span className="mq-tag-chip" key={tagId}>
                   <span>{label}</span>
                   <button
                     aria-label={`Remove ${label}`}
-                    className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                    className="mq-tag-chip-remove size-6"
                     onClick={() => onRemoveTag(tagId)}
                     type="button"
                   >
@@ -2072,17 +2067,6 @@ const WebhookEditorForm = ({
   return (
     <>
       <PageHeader
-        actions={
-          <BusyButton
-            busy={isSavingForm}
-            busyLabel="Saving…"
-            form={formId}
-            type="submit"
-            variant="primary"
-          >
-            Save webhook
-          </BusyButton>
-        }
         crumbs={[
           { href: "/settings", label: "Settings" },
           {
@@ -2440,11 +2424,11 @@ const DELIVERY_OUTCOME_LABELS: Record<IncomingWebhookDeliveryOutcome, string> =
 
 const DELIVERY_OUTCOME_VARIANTS: Record<
   IncomingWebhookDeliveryOutcome,
-  "destructive" | "outline" | "secondary"
+  "error" | "outline" | "secondary"
 > = {
-  auth_failed: "destructive",
+  auth_failed: "error",
   captured: "secondary",
-  invalid_json: "destructive",
+  invalid_json: "error",
   processed: "outline",
   skipped: "secondary",
 };
@@ -2505,7 +2489,7 @@ const RecentDeliveriesSection = ({
                 <Badge variant={DELIVERY_OUTCOME_VARIANTS[entry.outcome]}>
                   {DELIVERY_OUTCOME_LABELS[entry.outcome]}
                 </Badge>
-                <span className="font-mono text-xs text-kumo-subtle tabular-nums">
+                <span className="mq-inline-mono text-kumo-subtle tabular-nums">
                   HTTP {entry.httpStatus}
                 </span>
               </div>
@@ -2515,7 +2499,7 @@ const RecentDeliveriesSection = ({
             </div>
             <time
               className="shrink-0 text-xs text-kumo-subtle tabular-nums"
-              dateTime={entry.receivedAt.toString()}
+              dateTime={DateTime.formatIso(entry.receivedAt)}
             >
               {formatWebhookDateTime(entry.receivedAt)}
             </time>

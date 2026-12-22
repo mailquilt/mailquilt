@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { CheckIcon, CopyIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 
 const COPY_RESET_MS = 2000;
 const FALLBACK_FROM_EMAIL = "orders@yourdomain.com";
@@ -37,7 +38,7 @@ const buildTransactionalCurl = (
 };
 
 const QuickstartLinks = () => (
-  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+  <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-base">
     <Link
       className="font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
       search={{ tab: "api-keys" }}
@@ -63,6 +64,7 @@ const TransactionalCurlBlock = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toasts = useConfirmationToast();
   const curl = buildTransactionalCurl(organizationId, defaultFromEmail);
 
   useEffect(
@@ -74,29 +76,27 @@ const TransactionalCurlBlock = ({
     []
   );
 
-  const markCopied = () => {
-    setCopied(true);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(curl);
+      setCopied(true);
 
-    if (timerRef.current !== null) {
-      clearTimeout(timerRef.current);
-    }
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+      }
 
-    timerRef.current = setTimeout(() => {
-      setCopied(false);
-    }, COPY_RESET_MS);
-  };
-
-  const handleCopy = () => {
-    if (navigator.clipboard?.writeText === undefined) {
-      return;
-    }
-
-    void navigator.clipboard
-      .writeText(curl)
-      .then(markCopied)
-      .catch(() => {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
         setCopied(false);
+      }, COPY_RESET_MS);
+      toasts.add({ title: "Copied cURL" });
+    } catch {
+      setCopied(false);
+      toasts.add({
+        description: "Select it and copy it from there.",
+        title: "Couldn’t copy cURL",
       });
+    }
   };
 
   return (
@@ -106,8 +106,20 @@ const TransactionalCurlBlock = ({
         <div className="flex items-center gap-2">
           <output className="sr-only">{copied ? "cURL copied" : ""}</output>
           <Button
-            icon={copied ? CheckIcon : CopyIcon}
-            onClick={handleCopy}
+            icon={
+              copied ? (
+                <CheckIcon
+                  aria-hidden="true"
+                  className="mq-copy-mark size-4"
+                  key="copied"
+                />
+              ) : (
+                <CopyIcon aria-hidden="true" className="size-4" key="copy" />
+              )
+            }
+            onClick={() => {
+              void handleCopy();
+            }}
             size="sm"
             type="button"
             variant="secondary"
@@ -121,7 +133,7 @@ const TransactionalCurlBlock = ({
         <code>{curl}</code>
       </pre>
 
-      <p className="text-sm text-kumo-subtle">
+      <p className="text-base text-kumo-subtle">
         Using a template? Pass{" "}
         <code className="rounded bg-kumo-tint px-1 py-0.5 font-mono text-xs text-kumo-strong">
           templateId
@@ -151,13 +163,13 @@ export const TransactionalQuickstartCard = ({
   readonly defaultFromEmail: string | undefined;
   readonly organizationId: OrganizationId;
 }) => (
-  <LayerCard className="max-w-3xl border border-kumo-line p-6 sm:p-8">
+  <LayerCard className="mq-capped mx-auto w-full px-6 py-5 sm:px-8 sm:py-6">
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1.5">
         <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
           Send your first transactional email
         </h2>
-        <p className="text-sm leading-relaxed text-kumo-subtle">
+        <p className="text-base leading-relaxed text-kumo-subtle">
           Send password resets, receipts, and account alerts directly over HTTP.
           Each message appears here with its delivery status and provider
           response.

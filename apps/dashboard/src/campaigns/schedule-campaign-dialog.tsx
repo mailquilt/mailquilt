@@ -389,7 +389,7 @@ const DayField = ({
         </Popover.Trigger>
         <Popover.Content
           align="start"
-          className="p-3 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
+          className="max-w-[calc(100vw-2rem)] p-3 ease-out-strong motion-reduce:data-ending-style:scale-100 motion-reduce:data-starting-style:scale-100"
           side="bottom"
         >
           <DatePicker
@@ -715,7 +715,7 @@ export const ScheduleCampaignDialog = ({
         {problem === undefined ? null : (
           <Banner role="alert" title={problem} variant="error" />
         )}
-        <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-3">
+        <div className="grid grid-cols-1 items-start gap-3 min-[420px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <DayField
             day={day}
             error={alertOf(dayMessage, attempt)?.message}

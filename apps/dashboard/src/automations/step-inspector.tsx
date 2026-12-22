@@ -46,6 +46,7 @@ import {
   XIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   BRANCH_OPERATOR_LABELS,
   canMoveStepDown,
@@ -196,7 +197,7 @@ const trapMobileInspectorTab = (
   if (
     event.key !== "Tab" ||
     container === null ||
-    !window.matchMedia("(max-width: 1023px)").matches
+    !window.matchMedia("(max-width: 1279px)").matches
   ) {
     return;
   }
@@ -213,6 +214,13 @@ const trapMobileInspectorTab = (
 
   const [first] = focusable;
   const last = focusable.at(-1);
+
+  if (!container.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+
+    return;
+  }
 
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
@@ -378,7 +386,7 @@ const RadioOptionCard = ({
   <label
     className={`flex w-full cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-left focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus ${
       checked
-        ? "border-kumo-strong bg-kumo-tint"
+        ? "border-kumo-brand bg-kumo-tint"
         : "border-kumo-line bg-kumo-base hover:bg-kumo-elevated"
     } ${disabled ? "cursor-default opacity-75" : ""}`}
   >
@@ -394,12 +402,12 @@ const RadioOptionCard = ({
       aria-hidden="true"
       className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border ${
         checked
-          ? "border-kumo-strong bg-kumo-strong"
+          ? "border-kumo-brand bg-kumo-brand"
           : "border-(--mq-control-border) bg-kumo-base"
       }`}
     >
       {checked ? (
-        <span className="bg-kumo-inverse size-1.5 rounded-full" />
+        <span className="size-1.5 rounded-full bg-(--text-color-kumo-inverse)" />
       ) : null}
     </span>
     <span className="min-w-0 flex-1">
@@ -655,9 +663,9 @@ const QuickPickSuggestions = ({
           return (
             <button
               aria-pressed={isSelected}
-              className={`min-h-6 cursor-pointer rounded border px-2 py-0.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+              className={`min-h-6 cursor-pointer rounded border px-2 py-0.5 font-mono text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
                 isSelected
-                  ? "border-kumo-strong bg-kumo-tint text-kumo-strong"
+                  ? "border-kumo-brand bg-kumo-tint text-kumo-strong"
                   : "border-kumo-hairline bg-kumo-base text-kumo-subtle hover:border-kumo-line hover:text-kumo-strong"
               }`}
               key={item}
@@ -3446,7 +3454,7 @@ const SendStepModalSuite = ({
       fields={fields}
       finalFocus={subDialogTriggerRef}
       initialDocument={document}
-      key={`${step.id}:${editorOpen ? "open" : "closed"}`}
+      key={step.id}
       onClose={onCloseEditor}
       onSave={onSaveEditor}
       open={editorOpen}
@@ -3517,12 +3525,12 @@ const InspectorFooter = ({
   }, [canMoveDown, canMoveUp]);
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:px-4 max-lg:pb-sheet-bottom">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-xl:px-4 max-xl:pb-sheet-bottom">
       {showReorderControls ? (
         <div className="grid grid-cols-2 gap-2">
           <Button
             aria-label="Move step up"
-            className="w-full justify-center max-lg:h-10"
+            className="w-full justify-center max-xl:h-10"
             disabled={!canMoveUp}
             onClick={() => {
               lastMoveDirectionRef.current = "up";
@@ -3537,7 +3545,7 @@ const InspectorFooter = ({
           </Button>
           <Button
             aria-label="Move step down"
-            className="w-full justify-center max-lg:h-10"
+            className="w-full justify-center max-xl:h-10"
             disabled={!canMoveDown}
             onClick={() => {
               lastMoveDirectionRef.current = "down";
@@ -3552,16 +3560,16 @@ const InspectorFooter = ({
           </Button>
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-2 max-lg:flex-col-reverse max-lg:items-stretch">
+      <div className="flex items-center justify-between gap-2 max-xl:flex-col-reverse max-xl:items-stretch">
         {canDeleteStep && selectedStep !== undefined ? (
           <Button
-            className="border-(--mq-danger-border) text-kumo-danger hover:bg-(--mq-danger-bg) max-lg:h-11 max-lg:w-full max-lg:justify-center"
+            className="max-xl:h-11 max-xl:w-full max-xl:justify-center"
             onClick={(event) =>
               onDeleteStep(selectedStep.id, event.currentTarget)
             }
             size="sm"
             type="button"
-            variant="secondary"
+            variant="secondary-destructive"
           >
             Delete step
           </Button>
@@ -3569,7 +3577,7 @@ const InspectorFooter = ({
           <span />
         )}
         <Button
-          className="max-lg:h-11 max-lg:w-full max-lg:justify-center"
+          className="max-xl:h-11 max-xl:w-full max-xl:justify-center"
           onClick={onClose}
           ref={doneRef}
           size="sm"
@@ -3730,7 +3738,7 @@ const InvalidEditBanner = ({
   }
 
   return (
-    <div className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-lg:px-4">
+    <div className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-5 py-3 max-xl:px-4">
       <Banner role="alert" variant="alert">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <p className="text-xs font-medium">
@@ -3757,8 +3765,8 @@ const InvalidEditBanner = ({
 };
 
 /**
- * Slide-over right inspector (desktop >= 1024px) and fixed bottom sheet over
- * `--mq-scrim` (mobile/tablet < 1024px) for configuring the Trigger and all 7
+ * Slide-over right inspector (desktop >= 1280px) and fixed bottom sheet over
+ * `--mq-scrim` (mobile/tablet < 1280px) for configuring the Trigger and all 7
  * ADR 0026 Step types.
  */
 export const StepInspector = ({
@@ -3806,6 +3814,7 @@ export const StepInspector = ({
   const asideRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const keepEditingBtnRef = useRef<HTMLButtonElement>(null);
+  const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
 
   const [templateNamesByStep, setTemplateNamesByStep] = useState<
     Readonly<Record<string, string>>
@@ -3894,19 +3903,22 @@ export const StepInspector = ({
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-60 bg-(--mq-scrim) lg:hidden"
+        className="fixed inset-0 z-60 bg-(--mq-scrim) xl:hidden"
         onClick={handleClose}
       />
       <aside
         aria-label={ariaLabel}
         className="mq-auto-inspector"
         ref={asideRef}
+        {...(isMobileSheet
+          ? ({ "aria-modal": true, role: "dialog" } as const)
+          : {})}
       >
         <span
           aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line lg:hidden"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line xl:hidden"
         />
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-lg:px-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0">
             <p className="text-xs font-medium text-kumo-subtle">{kicker}</p>
             <h2 className="mt-0.5 truncate font-display text-display-xs font-semibold text-kumo-strong">
@@ -3925,7 +3937,7 @@ export const StepInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
           <InspectorContent
             automationId={automationId}
             automationProviderConnectionId={automationProviderConnectionId}

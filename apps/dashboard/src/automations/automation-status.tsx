@@ -60,7 +60,7 @@ const CompletedCheckBlock = () => (
       y="0"
     />
     <path
-      className="stroke-kumo-inverse"
+      className="stroke-(--text-color-kumo-inverse)"
       d="M3.2 6.2L5.2 8.2L8.9 4.1"
       fill="none"
       strokeLinecap="round"

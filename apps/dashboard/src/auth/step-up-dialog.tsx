@@ -14,6 +14,7 @@ import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
+import { PatchLoader } from "../layout/empty-state.tsx";
 import { useOptionalAccount } from "../layout/session-gates.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
@@ -244,7 +245,7 @@ const PasswordContent = ({
             label="Password"
             labelAction={
               <button
-                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-xs font-normal text-kumo-subtle underline decoration-kumo-hairline underline-offset-4 transition-none hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-sm font-normal text-kumo-subtle underline decoration-kumo-hairline underline-offset-4 transition-none hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={isBusy}
                 onClick={onSignOut}
                 type="button"
@@ -305,9 +306,10 @@ const renderDialogBody = ({
     return (
       <div className="flex flex-col gap-4">
         {accountRow}
-        <output className="text-sm text-kumo-subtle">
-          Checking sign-in methods…
-        </output>
+        <div className="flex min-h-12 items-center justify-center py-2">
+          <output className="sr-only">Checking sign-in methods…</output>
+          <PatchLoader />
+        </div>
       </div>
     );
   }

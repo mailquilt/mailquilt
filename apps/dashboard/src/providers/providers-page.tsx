@@ -252,7 +252,7 @@ const ConnectionActions = ({
   return (
     <>
       {canManage ? (
-        <span className="flex items-center justify-end gap-1 max-sm:justify-between">
+        <span className="flex items-center justify-end gap-2 max-sm:justify-start">
           <Button
             className="max-sm:h-9 max-sm:px-3"
             icon={PaperPlaneTiltIcon}
@@ -450,9 +450,13 @@ const FeedbackStatus = ({
   }
 
   if (feedback.linkToBounces && canManage) {
+    const tone = feedback.danger
+      ? "font-medium text-kumo-danger"
+      : "text-kumo-subtle hover:text-kumo-strong";
+
     return (
       <Link
-        className="inline-flex min-h-6 w-fit items-center rounded-sm text-sm font-medium text-kumo-danger underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+        className={`inline-flex min-h-6 w-fit items-center rounded-sm text-sm underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus ${tone}`}
         params={{ providerConnectionId: connection.id }}
         to="/providers/$providerConnectionId/bounces"
       >

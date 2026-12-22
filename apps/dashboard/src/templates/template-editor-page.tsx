@@ -43,6 +43,7 @@ import { Option, Schema } from "effect";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -176,8 +177,10 @@ const TemplateBudgetIndicator = ({
   readonly format: TemplateFormat;
   readonly mjmlHasError: boolean;
 }) => {
+  const descriptionId = useId();
   const overLimit = bytes > MAX_TEMPLATE_CONTENT_BYTES;
   const nearLimit = !overLimit && bytes >= NEAR_LIMIT_THRESHOLD;
+  const explanation = budgetTooltip(format, mjmlHasError);
 
   let toneClass = "text-kumo-subtle";
 
@@ -188,12 +191,18 @@ const TemplateBudgetIndicator = ({
   }
 
   return (
-    <span
-      className={`shrink-0 font-mono text-xs whitespace-nowrap tabular-nums ${toneClass}`}
-      data-over-limit={overLimit ? "true" : undefined}
-      title={budgetTooltip(format, mjmlHasError)}
-    >
-      {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB`}
+    <span className="shrink-0 whitespace-nowrap">
+      <span
+        aria-describedby={descriptionId}
+        className={`font-mono text-xs tabular-nums ${toneClass}`}
+        data-over-limit={overLimit ? "true" : undefined}
+        title={explanation}
+      >
+        {`${formatTemplateBudgetKb(bytes)} / ${MAX_TEMPLATE_KB} KB`}
+      </span>
+      <span className="sr-only" id={descriptionId}>
+        {explanation}
+      </span>
     </span>
   );
 };
@@ -815,7 +824,7 @@ const CodeTemplatePane = ({
             </div>
           </div>
           <textarea
-            className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-xs leading-6 text-kumo-default focus:outline-2 focus:outline-offset-2 focus:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
+            className="min-h-[260px] w-full flex-1 resize-y rounded-lg border border-kumo-line bg-kumo-recessed p-3.5 font-mono text-sm leading-6 text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:text-lg lg:min-h-[480px] pointer-coarse:text-lg"
             id="template-code-source"
             onChange={(event) => handleSourceChange(event.target.value)}
             onFocus={() => {
@@ -1272,7 +1281,7 @@ const StudioTopBar = ({
         </Button>
         {savedId === null ? null : (
           <div className="flex w-full items-center gap-1.5 sm:w-auto">
-            <code className="truncate font-mono text-xs text-kumo-subtle">
+            <code className="mq-inline-mono truncate text-xs text-kumo-subtle">
               {savedId}
             </code>
             <InlineCopyText
@@ -1291,7 +1300,7 @@ const StudioTopBar = ({
         )}
       </div>
       <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-recessed/40 px-4 py-2">
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:gap-3">
           <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <label
               className="text-xs font-medium text-kumo-subtle sm:shrink-0"
@@ -1299,7 +1308,7 @@ const StudioTopBar = ({
             >
               Subject
             </label>
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-lg">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-lg sm:min-w-[14rem]">
               <Input
                 aria-label="Default subject (optional)"
                 className="h-8 w-full min-w-0 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
@@ -1319,7 +1328,7 @@ const StudioTopBar = ({
               />
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 lg:ml-auto lg:shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 xl:ml-auto xl:shrink-0">
             <a
               className="inline-flex min-h-8 items-center gap-1 py-1 text-xs font-medium whitespace-nowrap text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-h-9"
               href="https://mailquilt.com/docs/guides/templates-merge-tags-and-campaigns"
@@ -1784,7 +1793,7 @@ const TemplateStudio = ({
   );
 
   return (
-    <div className="flex min-h-[calc(100dvh-2rem)] flex-col lg:min-h-[calc(100svh-1rem)]">
+    <div className="mx-auto flex min-h-[calc(100dvh-2rem)] w-full max-w-[96rem] flex-col lg:min-h-[calc(100svh-1rem)]">
       <StudioTopBar
         contentBytes={budget.contentBytes}
         format={format}

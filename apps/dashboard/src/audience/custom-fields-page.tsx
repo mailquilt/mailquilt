@@ -420,7 +420,7 @@ const EditFieldDialog = ({
         ) : (
           <>
             Rename how this field appears in Mailquilt. Its merge tag stays{" "}
-            <span className="font-mono text-xs">{`{{ ${target.key} }}`}</span>.
+            <span className="mq-inline-mono">{`{{ ${target.key} }}`}</span>.
           </>
         )
       }
@@ -560,7 +560,7 @@ const FieldActions = ({
     <span className="flex justify-end">
       <DropdownMenu>
         <DropdownMenu.Trigger
-          className="mq-press flex size-9 cursor-pointer items-center justify-center rounded-lg text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
+          className="mq-press flex size-8 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus data-popup-open:bg-kumo-tint"
           ref={menuButton}
           render={
             <button aria-label={`More for ${field.name}`} type="button" />
@@ -621,7 +621,7 @@ const FieldVirtualRow = ({
     </div>
 
     <div
-      className="min-w-0 truncate font-mono text-xs text-kumo-subtle max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2"
+      className="mq-inline-mono min-w-0 truncate text-kumo-subtle max-sm:col-span-2 max-sm:col-start-1 max-sm:row-start-2"
       role="cell"
     >
       {`{{ ${field.key} }}`}
@@ -658,7 +658,7 @@ const FieldsTable = ({
       role="table"
     >
       <div
-        className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_7rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
         role="rowgroup"
       >
         <div className="contents" role="row">
@@ -671,6 +671,7 @@ const FieldsTable = ({
         </div>
       </div>
       <VirtualList
+        className="[scrollbar-gutter:stable]"
         estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
         getItemKey={(field) => field.id}
         items={fields}

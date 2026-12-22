@@ -344,7 +344,7 @@ describe("Incoming webhook detail & visual JSON-path mapper (Direction B)", () =
 
     await expect(
       screen.findAllByRole("button", { name: "Save webhook" })
-    ).resolves.toHaveLength(2);
+    ).resolves.toHaveLength(1);
     expect(screen.getByText("Wholesale waitlist")).toBeDefined();
   });
 

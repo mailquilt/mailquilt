@@ -323,7 +323,7 @@ describe("Organization settings tabs (Direction A)", () => {
 
     expect({
       checkboxCount: dialog.getAllByRole("checkbox").length,
-      groupVisible: dialog.queryByText("Contacts & Audience") !== null,
+      groupVisible: dialog.queryByText("Contacts and audience") !== null,
       presetVisible: dialog.queryByText("Transactional sending") !== null,
     }).toStrictEqual({
       checkboxCount: 18,

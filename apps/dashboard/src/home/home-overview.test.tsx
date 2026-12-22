@@ -234,7 +234,7 @@ const SwitchableOverview = () => {
       <button onClick={() => setActive(boltOrganization)} type="button">
         Switch to Bolt
       </button>
-      <HomeOverview firstName="Ada" organization={active} />
+      <HomeOverview organization={active} />
     </>
   );
 };
@@ -268,7 +268,7 @@ const RefreshAndCreateOverview = () => {
       >
         Refresh campaigns
       </button>
-      <HomeOverview firstName="Ada" organization={organization} />
+      <HomeOverview organization={organization} />
     </>
   );
 };
@@ -277,9 +277,7 @@ describe(HomeOverview, () => {
   it("shows audience, delivery totals, and recent campaigns", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(screen.findByText("512")).resolves.toBeDefined();
     expect(screen.getByText("418")).toBeDefined();
@@ -291,9 +289,7 @@ describe(HomeOverview, () => {
   it("shows lists breakdown and healthy sending setup without a DNS alert banner", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(screen.findByText("Weekly Dispatch")).resolves.toBeDefined();
     expect(screen.getByText("Product Updates")).toBeDefined();
@@ -302,12 +298,41 @@ describe(HomeOverview, () => {
     expect(screen.queryByRole("link", { name: "Fix DNS records" })).toBeNull();
   });
 
+  it("renders a calm header description, Manage link, and 3-segment makeup bars for lists", async () => {
+    mockOverviewApis([ACME_DOMAIN]);
+
+    renderWithOrganizations(<HomeOverview organization={organization} />);
+
+    await expect(
+      screen.findByText("Audience, recent sends, and sending setup.")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText(/Welcome back/u)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Manage" }).getAttribute("href")
+    ).toBe("/lists");
+    expect({
+      bars: document.querySelectorAll(".mq-makeup").length,
+      pending: document.querySelectorAll(
+        '.mq-makeup > i[data-status="pending"]'
+      ).length,
+      subscribed: document.querySelectorAll(
+        '.mq-makeup > i[data-status="subscribed"]'
+      ).length,
+      unsubscribed: document.querySelectorAll(
+        '.mq-makeup > i[data-status="unsubscribed"]'
+      ).length,
+    }).toStrictEqual({
+      bars: 2,
+      pending: 1,
+      subscribed: 2,
+      unsubscribed: 2,
+    });
+  });
+
   it("shows a DNS alert banner with a direct fix link when a sending domain is blocked", async () => {
     mockOverviewApis([ACME_DOMAIN, HELD_SECOND_DOMAIN]);
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     const fixLink = await screen.findByRole("link", {
       name: "Fix DNS records",
@@ -368,9 +393,7 @@ describe(HomeOverview, () => {
       )
     );
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(screen.findByText("Partial send")).resolves.toBeDefined();
     expect(screen.getByText("10")).toBeDefined();
@@ -428,9 +451,7 @@ describe(HomeOverview, () => {
       )
     );
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(
       screen.findByText("Zero recipient send")
@@ -561,9 +582,7 @@ describe(HomeOverview, () => {
       )
     );
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(
       screen.findByText("Newest draft on page 1")
@@ -679,9 +698,7 @@ describe(HomeOverview, () => {
   it("aligns default provider badges with /providers labels", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={organization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={organization} />);
 
     await expect(screen.findByText("Campaigns default")).resolves.toBeDefined();
     expect(screen.getByText("Transactional default")).toBeDefined();
@@ -697,9 +714,7 @@ describe(HomeOverview, () => {
       )
     );
 
-    renderWithOrganizations(
-      <HomeOverview firstName="Ada" organization={boltOrganization} />
-    );
+    renderWithOrganizations(<HomeOverview organization={boltOrganization} />);
 
     await expect(
       screen.findByRole("link", { name: "Connect provider" })

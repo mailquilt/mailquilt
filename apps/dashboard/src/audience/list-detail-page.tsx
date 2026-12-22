@@ -27,7 +27,14 @@ import {
 } from "@tanstack/react-table";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { Array as Arr } from "effect";
-import { Fragment, useCallback, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
@@ -354,6 +361,87 @@ const ListIntakeStrip = ({ list }: { list: List }) => {
   );
 };
 
+const ScrollableStatusTabs = ({
+  onValueChange,
+  tabs,
+  value,
+}: {
+  readonly onValueChange: (value: string) => void;
+  readonly tabs: NonNullable<React.ComponentProps<typeof Tabs>["tabs"]>;
+  readonly value: string;
+}) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const [fade, setFade] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  useEffect(() => {
+    const node = scrollRef.current;
+
+    if (node === null || tabs.length === 0) {
+      return;
+    }
+
+    const update = () => {
+      const maxScroll = Math.max(0, node.scrollWidth - node.clientWidth);
+      const nextLeft = node.scrollLeft > 1;
+      const nextRight = maxScroll - node.scrollLeft > 1;
+
+      setFade((prev) =>
+        prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
+          ? prev
+          : { canScrollLeft: nextLeft, canScrollRight: nextRight }
+      );
+    };
+
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+
+    const observer =
+      "ResizeObserver" in globalThis ? new ResizeObserver(update) : null;
+
+    observer?.observe(node);
+
+    return () => {
+      node.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, [tabs.length]);
+
+  return (
+    <div className="relative isolate max-w-full">
+      <div
+        className="max-w-full [scrollbar-width:none] overflow-x-auto [&::-webkit-scrollbar]:hidden"
+        ref={scrollRef}
+      >
+        <Tabs
+          indicatorClassName="mq-tabs-indicator"
+          onValueChange={onValueChange}
+          tabs={tabs}
+          value={value}
+          variant="segmented"
+        />
+      </div>
+      {fade.canScrollLeft ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 bottom-0 left-0 z-10 w-6 bg-linear-to-r from-kumo-base to-transparent"
+          data-scroll-fade="left"
+        />
+      ) : null}
+      {fade.canScrollRight ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0 bottom-0 z-10 w-6 bg-linear-to-l from-kumo-base to-transparent"
+          data-scroll-fade="right"
+        />
+      ) : null}
+    </div>
+  );
+};
+
 const ListDetailContactsSection = ({
   addContactButton,
   addToListButton,
@@ -582,24 +670,18 @@ const ListDetailContactsSection = ({
   return (
     <>
       <Toolbar>
-        <div className="max-w-full overflow-x-auto">
-          <Tabs
-            indicatorClassName="mq-tabs-indicator"
-            onValueChange={(value) => {
-              const { status: _removed, ...rest } = withoutCursors(search);
-              const nextStatus = STATUSES.find((status) => status === value);
+        <ScrollableStatusTabs
+          onValueChange={(value) => {
+            const { status: _removed, ...rest } = withoutCursors(search);
+            const nextStatus = STATUSES.find((status) => status === value);
 
-              onSearch(
-                nextStatus === undefined
-                  ? rest
-                  : { ...rest, status: nextStatus }
-              );
-            }}
-            tabs={statusTabs}
-            value={search.status ?? ALL_STATUSES}
-            variant="segmented"
-          />
-        </div>
+            onSearch(
+              nextStatus === undefined ? rest : { ...rest, status: nextStatus }
+            );
+          }}
+          tabs={statusTabs}
+          value={search.status ?? ALL_STATUSES}
+        />
         <div className="max-sm:w-full xl:ml-auto">
           <EmailSearchInput
             ariaLabel={`Search contacts on ${list.name}`}

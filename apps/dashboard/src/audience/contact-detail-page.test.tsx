@@ -293,7 +293,7 @@ const preventDownloadNavigation = (event: MouseEvent) => {
 };
 
 describe("Contact detail page", () => {
-  it("renders profile header, 4-cell summary band, Overview + Custom fields + Consent tabs, subscriptions, and lifetime engagement", async () => {
+  it("renders profile header, 4-cell summary band, Overview + Custom fields + Events + Consent tabs, subscriptions, and engagement summary", async () => {
     setupHandlers();
 
     renderPage();
@@ -321,22 +321,22 @@ describe("Contact detail page", () => {
     });
 
     expect({
-      clickRate: screen.getByText("33.3%").textContent,
-      deliverability: screen.getByText("Eligible").textContent,
-      engagementHeading: screen.getByText("Lifetime engagement").textContent,
-      lifetimeSends: screen.getByText("18 sent (78% opened)").textContent,
-      openRate: screen.getByText("77.8%").textContent,
+      activityNote: screen.getByText(/Last sent .*77\.8%.*33\.3%/u).textContent,
+      deliverability: screen.getByText("Reachable").textContent,
+      engagement: screen.getByText("18 sent").textContent,
+      engagementDetail: screen.getByText("14 opens · 6 clicks").textContent,
+      hasDuplicateEngagementCard: screen.queryByText("Lifetime engagement"),
       subscriptions: screen.getByText("1 subscribed, 1 pending").textContent,
       suppression:
         screen.getByText("Suppression").parentElement?.textContent ?? "",
     }).toStrictEqual({
-      clickRate: "33.3%",
-      deliverability: "Eligible",
-      engagementHeading: "Lifetime engagement",
-      lifetimeSends: "18 sent (78% opened)",
-      openRate: "77.8%",
+      activityNote: expect.stringMatching(/77\.8%.*33\.3%/u),
+      deliverability: "Reachable",
+      engagement: "18 sent",
+      engagementDetail: "14 opens · 6 clicks",
+      hasDuplicateEngagementCard: null,
       subscriptions: "1 subscribed, 1 pending",
-      suppression: "SuppressionNone",
+      suppression: "SuppressionNone1 unsubscribed",
     });
 
     expect({
@@ -369,13 +369,15 @@ describe("Contact detail page", () => {
       addButtons: screen.getAllByRole("button", { name: "Add to list" }).length,
       deliverability: screen.getByText("No lists").textContent,
       emptyTitle: screen.getByText("Not on any lists yet").textContent,
-      sends: screen.getByText("0 sent").textContent,
+      issues: screen.getByText("0 bounces · 0 complaints").textContent,
+      sends: screen.getByText("No emails sent yet").textContent,
       subscriptions: screen.getByText("0 lists").textContent,
     }).toStrictEqual({
       addButtons: 1,
       deliverability: "No lists",
       emptyTitle: "Not on any lists yet",
-      sends: "0 sent",
+      issues: "0 bounces · 0 complaints",
+      sends: "No emails sent yet",
       subscriptions: "0 lists",
     });
   });
@@ -388,22 +390,26 @@ describe("Contact detail page", () => {
     await screen.findByRole("heading", { level: 1 });
 
     expect({
-      deliverability: screen.getByText("Blocked").textContent,
+      deliverability: screen.getByText("Suppressed").textContent,
       hasOptOutBanner:
         screen.queryByText(/Opted out of all marketing email on/u) !== null,
       hasSuppressionBanner:
         screen.queryByText(/Address suppressed after a hard bounce on/u) !==
         null,
+      issues: screen.getByText("1 bounce · 1 unsubscribed").textContent,
       liftButton: screen.queryByRole("button", { name: /lift/iu }),
+      optedOutSubline: screen.getByText("Opted out").textContent,
       suppressionLabel: screen.getByText("Hard bounce").textContent,
       suppressionsHref: screen
         .getByRole("link", { name: "View in Suppressions" })
         .getAttribute("href"),
     }).toStrictEqual({
-      deliverability: "Blocked",
+      deliverability: "Suppressed",
       hasOptOutBanner: true,
       hasSuppressionBanner: true,
+      issues: "1 bounce · 1 unsubscribed",
       liftButton: null,
+      optedOutSubline: "Opted out",
       suppressionLabel: "Hard bounce",
       suppressionsHref: `/suppressions?search=${encodeURIComponent(BLOCKED_CONTACT.email)}`,
     });
@@ -608,7 +614,7 @@ describe("Contact detail page", () => {
     fireEvent.change(cityInput, { target: { value: "Seattle" } });
 
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
-    await screen.findByText("Lifetime engagement");
+    await screen.findByRole("heading", { name: "Subscriptions" });
 
     fireEvent.click(screen.getByRole("tab", { name: /Custom fields/u }));
 
@@ -988,7 +994,7 @@ describe("Contact detail page", () => {
     await screen.findByRole("heading", { level: 1 });
 
     expect({
-      deliverability: screen.getByText("Eligible").textContent,
+      deliverability: screen.getByText("Reachable").textContent,
       disposableDesc: screen.getByText(
         "mailinator.com is on Mailquilt’s disposable-domain list."
       ).textContent,
@@ -1006,7 +1012,7 @@ describe("Contact detail page", () => {
         .getByRole("link", { name: "Address check rules" })
         .getAttribute("href"),
     }).toStrictEqual({
-      deliverability: "Eligible",
+      deliverability: "Reachable",
       disposableDesc:
         "mailinator.com is on Mailquilt’s disposable-domain list.",
       disposableTitle: "Throwaway domain",

@@ -1,4 +1,3 @@
-import { LayerCard } from "@cloudflare/kumo";
 import {
   MAX_TAG_NAME_LENGTH,
   MAX_TAGS_PER_CONTACT,
@@ -59,9 +58,8 @@ const createInlineFailureMessage = (error: Error) =>
 /**
  * Displays a Contact's attached Tags as square-cornered 4px chips with quick
  * removal and a floating `+ Add tag` searchable virtualized popover (with
- * inline creation). Use `variant="card"` on Contact detail pages and
- * `variant="embedded"` inside dialogs so `LayerCard` is never nested inside a
- * dialog.
+ * inline creation). Use `variant="card"` (default) for the open hairline
+ * section on Contact detail pages and `variant="embedded"` inside dialogs.
  */
 export const ContactTagsCard = ({
   contact,
@@ -289,7 +287,7 @@ export const ContactTagsCard = ({
         trigger={
           <button
             aria-label="Add tag"
-            className="mq-press inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-sm border border-(--mq-control-border) bg-kumo-control px-2.5 text-xs font-medium text-kumo-strong transition-colors hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50"
+            className="mq-press inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-sm border border-(--mq-control-border) bg-kumo-control px-2.5 text-sm font-medium text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50"
             disabled={atLimit || busy}
             ref={addButtonRef}
             type="button"
@@ -315,21 +313,24 @@ export const ContactTagsCard = ({
   }
 
   return (
-    <LayerCard aria-label="Contact tags" render={<section />}>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <span className="text-sm font-semibold text-kumo-strong">
-          Tags{" "}
-          <span className="font-normal text-kumo-subtle tabular-nums">
+    <section
+      aria-label="Contact tags"
+      className="flex flex-col gap-3 border-t border-kumo-hairline pt-6"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="flex items-baseline gap-2">
+          <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+            Tags
+          </h2>
+          <span className="text-sm font-normal text-kumo-subtle tabular-nums">
             {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
           </span>
-        </span>
+        </div>
         <span className="text-xs text-kumo-subtle">
           Labels only, no consent meaning
         </span>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 px-4 py-3.5">
-        {chips}
-      </LayerCard.Primary>
-    </LayerCard>
+      </div>
+      {chips}
+    </section>
   );
 };

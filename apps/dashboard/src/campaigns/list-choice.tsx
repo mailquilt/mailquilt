@@ -483,7 +483,7 @@ export const AudienceCard = ({
         />
       </LayerCard.Secondary>
 
-      <LayerCard.Primary className="flex flex-col gap-3.5 p-4">
+      <LayerCard.Primary className="flex flex-col gap-3.5 px-4 py-3.5">
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium text-kumo-default">

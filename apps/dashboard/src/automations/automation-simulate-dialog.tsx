@@ -311,7 +311,34 @@ export const AutomationSimulateDialog = ({
                   aria-selected={effectiveVersion === "draft"}
                   className="mq-auto-tab"
                   onClick={() => setVersion("draft")}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key !== "ArrowLeft" &&
+                      event.key !== "ArrowRight" &&
+                      event.key !== "Home" &&
+                      event.key !== "End"
+                    ) {
+                      return;
+                    }
+
+                    event.preventDefault();
+
+                    const tablist =
+                      event.currentTarget.closest('[role="tablist"]');
+
+                    const tabs = [
+                      ...(tablist?.querySelectorAll<HTMLButtonElement>(
+                        '[role="tab"]'
+                      ) ?? []),
+                    ];
+
+                    const nextVersion = event.key === "Home" ? "draft" : "live";
+
+                    setVersion(nextVersion);
+                    tabs[nextVersion === "draft" ? 0 : 1]?.focus();
+                  }}
                   role="tab"
+                  tabIndex={effectiveVersion === "draft" ? 0 : -1}
                   type="button"
                 >
                   Draft (v{nextVersionNumber})
@@ -320,7 +347,34 @@ export const AutomationSimulateDialog = ({
                   aria-selected={effectiveVersion === "live"}
                   className="mq-auto-tab"
                   onClick={() => setVersion("live")}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key !== "ArrowLeft" &&
+                      event.key !== "ArrowRight" &&
+                      event.key !== "Home" &&
+                      event.key !== "End"
+                    ) {
+                      return;
+                    }
+
+                    event.preventDefault();
+
+                    const tablist =
+                      event.currentTarget.closest('[role="tablist"]');
+
+                    const tabs = [
+                      ...(tablist?.querySelectorAll<HTMLButtonElement>(
+                        '[role="tab"]'
+                      ) ?? []),
+                    ];
+
+                    const nextVersion = event.key === "End" ? "live" : "draft";
+
+                    setVersion(nextVersion);
+                    tabs[nextVersion === "draft" ? 0 : 1]?.focus();
+                  }}
                   role="tab"
+                  tabIndex={effectiveVersion === "live" ? 0 : -1}
                   type="button"
                 >
                   Live (v{publishedVersionNumber})

@@ -15,7 +15,7 @@ import {
 } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -391,6 +391,10 @@ const pickStep = async (
 };
 
 describe("automation flowchart builder", () => {
+  beforeEach(() => {
+    window.happyDOM?.setViewport({ height: 900, width: 1280 });
+  });
+
   it("blocks publishing empty draft, then adds a Send step, copies template, edits HTML, previews, saves, and publishes", async () => {
     let current = { ...DRAFT_AUTOMATION };
     let publishCalls = 0;
@@ -2665,7 +2669,7 @@ describe("automation flowchart builder", () => {
       name: /^Send email.*Welcome to Fernhill Coffee/u,
     });
 
-    const failedCount = await within(sendCard).findByText("· 4 failed");
+    const failedCount = await within(sendCard).findByText("4 failed");
 
     expect(failedCount.className).toContain("text-kumo-danger");
   });

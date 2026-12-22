@@ -20,7 +20,12 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { submitForm } from "../forms/submit-form.ts";
-import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
+import {
+  MinusIcon,
+  PlusIcon,
+  WarningCircleIcon,
+  WarningIcon,
+} from "../icons/icons.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
@@ -119,7 +124,7 @@ const QuantityStepperField = ({
           type="button"
           variant="secondary"
         >
-          −
+          <MinusIcon aria-hidden="true" className="size-4" />
         </Button>
         <Input
           aria-describedby={describedBy}
@@ -151,7 +156,7 @@ const QuantityStepperField = ({
           type="button"
           variant="secondary"
         >
-          +
+          <PlusIcon aria-hidden="true" className="size-4" />
         </Button>
       </div>
       <p className="text-xs leading-snug text-kumo-subtle" id={descriptionId}>
@@ -810,14 +815,14 @@ export const AdjustExtraOrganizationsDialog = ({
             </Banner>
           ) : null}
         </div>
-        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
+        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
           <dt className="text-kumo-subtle">Total organizations</dt>
-          <dd className="font-medium text-kumo-strong tabular-nums">
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {formatCount(AGENCY_BASE_ORGANIZATIONS + previewExtra)} (5 base +{" "}
             {formatCount(previewExtra)} extra)
           </dd>
           <dt className="text-kumo-subtle">Updated total</dt>
-          <dd className="font-medium text-kumo-strong tabular-nums">
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {previewTotal.formattedTotal}
           </dd>
         </dl>
@@ -1009,13 +1014,13 @@ export const AdjustVolumeBlocksDialog = ({
             </Banner>
           )}
         </div>
-        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm">
+        <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
           <dt className="text-kumo-subtle">Monthly allowance</dt>
-          <dd className="font-medium text-kumo-strong tabular-nums">
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {formatCount(previewSends)} emails/month
           </dd>
           <dt className="text-kumo-subtle">Updated total</dt>
-          <dd className="font-medium text-kumo-strong tabular-nums">
+          <dd className="text-base font-medium text-kumo-strong tabular-nums">
             {previewTotal.formattedTotal}
           </dd>
         </dl>

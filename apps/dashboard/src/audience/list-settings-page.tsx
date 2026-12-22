@@ -18,7 +18,7 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -112,8 +112,9 @@ const ProviderConnectionField = ({
         <span className="text-sm font-medium text-kumo-strong">
           Send confirmation through
         </span>
-        <output className="text-sm text-kumo-subtle">
-          Loading provider connections…
+        <output className="flex items-center py-2">
+          <PatchLoader />
+          <span className="sr-only">Loading provider connections…</span>
         </output>
       </div>
     );

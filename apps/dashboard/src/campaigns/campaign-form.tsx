@@ -232,7 +232,7 @@ const sampleFirstDescription = ({
           Set up {setupTarget} on {connection.name} to enable sample-first
           sending.{" "}
           <a
-            className="hover:decoration-kumo-strong inline-flex items-center gap-1 rounded-sm font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            className="inline-flex items-center gap-1 rounded-sm font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             href={`/providers/${connection.id}/bounces`}
             rel="noopener noreferrer"
             target="_blank"
@@ -637,6 +637,7 @@ const ContentField = ({
             />
           ) : null}
           <Button
+            className="h-8 shrink-0 whitespace-nowrap max-sm:h-9"
             icon={LayoutIcon}
             onClick={onOpenTemplatePicker}
             ref={templatePickerButtonRef}
@@ -1289,7 +1290,7 @@ export const CampaignForm = ({
                   <div className="flex items-start justify-between gap-6 py-4">
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <label
-                        className="text-sm font-medium text-kumo-strong"
+                        className="text-base font-medium text-kumo-strong"
                         htmlFor={sampleFirstId}
                         id={sampleFirstLabelId}
                       >
@@ -1332,7 +1333,7 @@ export const CampaignForm = ({
                 <div className="flex items-start justify-between gap-6 py-4">
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <label
-                      className="text-sm font-medium text-kumo-strong"
+                      className="text-base font-medium text-kumo-strong"
                       htmlFor={trackOpensId}
                       id={trackOpensLabelId}
                     >
@@ -1365,7 +1366,7 @@ export const CampaignForm = ({
                 <div className="flex items-start justify-between gap-6 py-4">
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <label
-                      className="text-sm font-medium text-kumo-strong"
+                      className="text-base font-medium text-kumo-strong"
                       htmlFor={trackClicksId}
                       id={trackClicksLabelId}
                     >

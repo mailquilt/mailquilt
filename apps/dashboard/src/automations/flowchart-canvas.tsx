@@ -23,6 +23,7 @@ import {
   WarningIcon,
   XIcon,
 } from "../icons/icons.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   describeStep,
   describeTrigger,
@@ -315,6 +316,7 @@ const DesktopPickerPopover = ({
 const SeamInsertion = ({
   activeSlotKey,
   atStepLimit,
+  isMobile,
   label,
   onPickerClose,
   onPickerOpen,
@@ -325,6 +327,7 @@ const SeamInsertion = ({
 }: {
   readonly activeSlotKey: string | null;
   readonly atStepLimit: boolean;
+  readonly isMobile: boolean;
   readonly label: string;
   readonly onPickerClose: () => void;
   readonly onPickerOpen: (
@@ -383,7 +386,7 @@ const SeamInsertion = ({
           <PlusIcon aria-hidden="true" className="size-4" />
         </button>
 
-        {isOpen ? (
+        {isOpen && !isMobile ? (
           <DesktopPickerPopover triggerRef={buttonRef}>
             <StepPickerList
               autoFocusFirst
@@ -417,7 +420,7 @@ const StepCountsFooter = ({
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 border-t border-kumo-hairline bg-kumo-elevated px-3.5 py-1.5 text-xs text-kumo-subtle tabular-nums">
       <span>
         {countsVersionNumber === undefined ? null : (
-          <span className="font-mono">v{countsVersionNumber}: </span>
+          <span className="mq-inline-mono">v{countsVersionNumber}: </span>
         )}
         <strong className="font-medium text-kumo-strong">
           {formatCount(counts.entered)}
@@ -450,7 +453,7 @@ const StepCountsFooter = ({
       ) : null}
       {counts.failed > 0 ? (
         <span className="font-medium text-kumo-danger">
-          · {formatCount(counts.failed)} failed
+          {formatCount(counts.failed)} failed
         </span>
       ) : null}
     </div>
@@ -475,6 +478,7 @@ interface ChainContext {
     stepId: StepId,
     button: HTMLButtonElement | null
   ) => void;
+  readonly isMobile: boolean;
   readonly isPaused: boolean;
   readonly lookup: AutomationLookup;
   readonly readOnly: boolean;
@@ -492,6 +496,41 @@ const iconBoxClass = (hasError: boolean, isSelected: boolean) => {
   }
 
   return "border-kumo-hairline bg-kumo-tint text-kumo-subtle";
+};
+
+const handleBranchTabKeyDown = (
+  event: React.KeyboardEvent<HTMLButtonElement>,
+  current: "no" | "yes",
+  onSelect: (next: "no" | "yes") => void
+) => {
+  if (
+    event.key !== "ArrowLeft" &&
+    event.key !== "ArrowRight" &&
+    event.key !== "Home" &&
+    event.key !== "End"
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  const tablist = event.currentTarget.closest('[role="tablist"]');
+
+  const tabs = [
+    ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
+  ];
+
+  let next: "no" | "yes" = current;
+
+  if (event.key === "Home") {
+    next = "yes";
+  } else if (event.key === "End") {
+    next = "no";
+  } else {
+    next = current === "yes" ? "no" : "yes";
+  }
+
+  onSelect(next);
+  tabs[next === "yes" ? 0 : 1]?.focus();
 };
 
 const BranchNodeChildren = ({
@@ -529,7 +568,11 @@ const BranchNodeChildren = ({
             aria-selected={mobileBranch === "yes"}
             className="mq-auto-tab w-full"
             onClick={() => setMobileBranch("yes")}
+            onKeyDown={(event) =>
+              handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
+            }
             role="tab"
+            tabIndex={mobileBranch === "yes" ? 0 : -1}
             type="button"
           >
             Yes
@@ -543,7 +586,11 @@ const BranchNodeChildren = ({
             aria-selected={mobileBranch === "no"}
             className="mq-auto-tab w-full"
             onClick={() => setMobileBranch("no")}
+            onKeyDown={(event) =>
+              handleBranchTabKeyDown(event, mobileBranch, setMobileBranch)
+            }
             role="tab"
+            tabIndex={mobileBranch === "no" ? 0 : -1}
             type="button"
           >
             No
@@ -575,6 +622,7 @@ const BranchNodeChildren = ({
           <SeamInsertion
             activeSlotKey={context.activeSlotKey}
             atStepLimit={context.atStepLimit}
+            isMobile={context.isMobile}
             label="Add step at start of Yes branch"
             onPickerClose={context.handlePickerClose}
             onPickerOpen={context.handlePickerOpen}
@@ -612,6 +660,7 @@ const BranchNodeChildren = ({
           <SeamInsertion
             activeSlotKey={context.activeSlotKey}
             atStepLimit={context.atStepLimit}
+            isMobile={context.isMobile}
             label="Add step at start of No branch"
             onPickerClose={context.handlePickerClose}
             onPickerOpen={context.handlePickerOpen}
@@ -800,6 +849,7 @@ const StepChain = ({
         <SeamInsertion
           activeSlotKey={context.activeSlotKey}
           atStepLimit={context.atStepLimit}
+          isMobile={context.isMobile}
           label={`Add step after ${stepDescription.title}`}
           onPickerClose={context.handlePickerClose}
           onPickerOpen={context.handlePickerOpen}
@@ -818,11 +868,13 @@ const StepChain = ({
 };
 
 const EmptyFlowSlot = ({
+  isMobile,
   onOpenEntryPicker,
   onPickEntryKind,
   openPicker,
   readOnly,
 }: {
+  readonly isMobile: boolean;
   readonly onOpenEntryPicker: (button: HTMLButtonElement | null) => void;
   readonly onPickEntryKind: (kind: StepKind) => void;
   readonly openPicker: {
@@ -870,7 +922,9 @@ const EmptyFlowSlot = ({
             Add step
           </Button>
 
-          {openPicker !== null && openPicker.slot.kind === "entry" ? (
+          {openPicker !== null &&
+          openPicker.slot.kind === "entry" &&
+          !isMobile ? (
             <DesktopPickerPopover
               className="text-left"
               triggerRef={firstStepBtnRef}
@@ -924,6 +978,8 @@ export const FlowchartCanvas = ({
   readonly status: AutomationStatus;
   readonly stepCounts: readonly AutomationStepCount[];
 }) => {
+  const isMobile = useMediaQuery("(max-width: 639px)", false);
+
   const [openPicker, setOpenPicker] = useState<{
     readonly label: string;
     readonly slot: InsertionSlot;
@@ -979,7 +1035,7 @@ export const FlowchartCanvas = ({
       }
     };
 
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: PointerEvent) => {
       const { target } = event;
 
       if (
@@ -993,11 +1049,11 @@ export const FlowchartCanvas = ({
     };
 
     window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown);
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown);
     };
   }, [openPicker]);
 
@@ -1075,6 +1131,7 @@ export const FlowchartCanvas = ({
     handleStepPick,
     handleStepSelect: (stepId, button) =>
       onSelectTarget({ kind: "step", stepId }, button),
+    isMobile,
     isPaused,
     lookup,
     readOnly,
@@ -1143,6 +1200,7 @@ export const FlowchartCanvas = ({
 
         {definition.entryStepId === null ? (
           <EmptyFlowSlot
+            isMobile={isMobile}
             onOpenEntryPicker={(button) => {
               if (openPicker !== null && openPicker.slot.kind === "entry") {
                 setOpenPicker(null);
@@ -1159,6 +1217,7 @@ export const FlowchartCanvas = ({
             <SeamInsertion
               activeSlotKey={chainContext.activeSlotKey}
               atStepLimit={atStepLimit}
+              isMobile={isMobile}
               label="Add step after trigger"
               onPickerClose={handlePickerClose}
               onPickerOpen={handlePickerOpen}
@@ -1176,7 +1235,7 @@ export const FlowchartCanvas = ({
         )}
       </div>
 
-      {openPicker === null ? null : (
+      {openPicker === null || !isMobile ? null : (
         <div className="sm:hidden">
           <div
             aria-hidden="true"
@@ -1216,9 +1275,11 @@ export const FlowchartCanvas = ({
               </Button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
-              <StepPickerList
-                onPick={(kind) => handleStepPick(openPicker.slot, kind)}
-              />
+              <div aria-label="Add step" role="menu">
+                <StepPickerList
+                  onPick={(kind) => handleStepPick(openPicker.slot, kind)}
+                />
+              </div>
             </div>
             <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom">
               <Button

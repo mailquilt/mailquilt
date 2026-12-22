@@ -29,11 +29,9 @@ const withLabelAction = (
   labelAction === undefined ? (
     fieldControl
   ) : (
-    <div className="relative">
+    <div className="mq-field-with-action">
       {fieldControl}
-      <div className="absolute -top-0.5 right-0 flex items-center">
-        {labelAction}
-      </div>
+      <div className="mq-field-action">{labelAction}</div>
     </div>
   );
 

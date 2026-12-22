@@ -13,7 +13,7 @@ import {
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -293,6 +293,10 @@ const pickMenuItem = async (buttonName: RegExp | string, menuName: RegExp) => {
 };
 
 describe("automation destructive step confirmations and Undo", () => {
+  beforeEach(() => {
+    window.happyDOM?.setViewport({ height: 900, width: 1280 });
+  });
+
   afterEach(() => {
     cleanup();
   });

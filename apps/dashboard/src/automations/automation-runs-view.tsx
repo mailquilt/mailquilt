@@ -32,6 +32,7 @@ import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 import { describeStep, STEP_KIND_LABELS } from "./automation-dag.ts";
 import type { AutomationLookup } from "./automation-dag.ts";
 import type { AutomationDetailSearch } from "./automation-search.ts";
@@ -303,6 +304,48 @@ const RunInspectorHeader = ({
   );
 };
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const trapMobileInspectorTab = (
+  event: KeyboardEvent,
+  container: HTMLElement | null
+) => {
+  if (
+    event.key !== "Tab" ||
+    container === null ||
+    !window.matchMedia("(max-width: 1279px)").matches
+  ) {
+    return;
+  }
+
+  const focusable = [
+    ...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ];
+
+  if (focusable.length === 0) {
+    return;
+  }
+
+  const [first] = focusable;
+  const last = focusable.at(-1);
+
+  if (!container.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+
+    return;
+  }
+
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+};
+
 const RunHistoryInspector = ({
   allSteps,
   automation,
@@ -324,7 +367,9 @@ const RunHistoryInspector = ({
   readonly runId: AutomationRunId;
   readonly suppressEscape?: boolean;
 }) => {
+  const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
 
   const stepsQuery = useAutomationRunSteps(
     organization.id,
@@ -338,19 +383,22 @@ const RunHistoryInspector = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (suppressEscape) {
+      if (suppressEscape || event.defaultPrevented) {
         return;
       }
 
       if (
         event.key === "Escape" &&
-        !event.defaultPrevented &&
         document.querySelector("[data-popup-open]") === null
       ) {
         event.preventDefault();
         onClose();
         focusReturnOrMain(returnFocusRef.current);
+
+        return;
       }
+
+      trapMobileInspectorTab(event, asideRef.current);
     };
 
     window.addEventListener("keydown", onKeyDown);
@@ -375,16 +423,22 @@ const RunHistoryInspector = ({
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-60 bg-(--mq-scrim) lg:hidden"
+        className="fixed inset-0 z-60 bg-(--mq-scrim) xl:hidden"
         onClick={handleClose}
       />
-      <aside aria-label="Run step history" className="mq-auto-inspector">
+      <aside
+        aria-label="Run step history"
+        aria-modal={isMobileSheet || undefined}
+        className="mq-auto-inspector"
+        ref={asideRef}
+        role={isMobileSheet ? "dialog" : undefined}
+      >
         <span
           aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line lg:hidden"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line xl:hidden"
         />
 
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-lg:px-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <RunInspectorHeader run={run} runId={runId} />
 
           <Button
@@ -399,7 +453,7 @@ const RunHistoryInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
           <RunStepHistoryList
             allSteps={allSteps}
             history={stepsQuery.data ?? []}
@@ -412,7 +466,7 @@ const RunHistoryInspector = ({
           />
         </div>
 
-        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom lg:hidden">
+        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom xl:hidden">
           <Button
             className="h-11 w-full justify-center text-base"
             onClick={handleClose}
@@ -733,25 +787,20 @@ const RunsFiltersForm = ({
       </div>
     ) : null}
 
-    <Button size="sm" type="submit" variant="secondary">
+    <Button
+      className="max-sm:h-11 pointer-coarse:h-11"
+      type="submit"
+      variant="secondary"
+    >
       Search
     </Button>
 
     <BusyButton
       aria-label="Refresh runs"
       busy={isRefreshing}
-      busyLabel={
-        <span className="inline-flex items-center gap-1.5">
-          <ArrowsClockwise
-            aria-hidden="true"
-            className="size-3.5 motion-safe:animate-spin"
-          />
-          Refreshing…
-        </span>
-      }
-      className="sm:ml-auto"
+      busyLabel="Refreshing…"
+      className="max-sm:h-11 sm:ml-auto pointer-coarse:h-11"
       onClick={onRefresh}
-      size="sm"
       type="button"
       variant="secondary"
     >
@@ -800,15 +849,7 @@ const RunsEmptyView = ({
             <BusyButton
               aria-label="Refresh runs"
               busy={isRefreshing}
-              busyLabel={
-                <span className="inline-flex items-center gap-1.5">
-                  <ArrowsClockwise
-                    aria-hidden="true"
-                    className="size-3.5 motion-safe:animate-spin"
-                  />
-                  Refreshing…
-                </span>
-              }
+              busyLabel="Refreshing…"
               onClick={onRefresh}
               type="button"
               variant="secondary"
@@ -1039,14 +1080,31 @@ export const AutomationRunsView = ({
           label="Automation runs"
         >
           {page.runs.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="text-sm font-medium text-kumo-strong">
-                No matching runs
-              </p>
-              <p className="mt-1 text-sm text-kumo-subtle">
-                Try clearing your email search or filters.
-              </p>
-            </div>
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setEmailInput("");
+                    onSearchChange({
+                      ...search,
+                      after: undefined,
+                      before: undefined,
+                      email: undefined,
+                      runId: undefined,
+                      status: undefined,
+                      stepId: undefined,
+                      versionId: undefined,
+                    });
+                  }}
+                  type="button"
+                  variant="secondary"
+                >
+                  Clear filters
+                </Button>
+              }
+              description="Try clearing your email search or filters."
+              title="No matching runs"
+            />
           ) : (
             <div aria-label="Automation runs" role="table">
               <div
@@ -1054,12 +1112,14 @@ export const AutomationRunsView = ({
                 role="rowgroup"
               >
                 <div
-                  className="grid grid-cols-[minmax(0,1.4fr)_7.5rem_4.5rem_minmax(0,1.2fr)_7.5rem_1.5rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+                  className="grid grid-cols-[minmax(0,1.35fr)_6.25rem_minmax(0,1.1fr)_5.5rem_1.25rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.4fr)_6.75rem_4.25rem_minmax(0,1.2fr)_6rem_1.25rem]"
                   role="row"
                 >
                   <div role="columnheader">Contact</div>
                   <div role="columnheader">Status</div>
-                  <div role="columnheader">Version</div>
+                  <div className="hidden 2xl:block" role="columnheader">
+                    Version
+                  </div>
                   <div role="columnheader">Current step</div>
                   <div className="text-right" role="columnheader">
                     Updated
@@ -1087,7 +1147,7 @@ export const AutomationRunsView = ({
                   return (
                     <div
                       aria-selected={isSelected}
-                      className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_7.5rem_4.5rem_minmax(0,1.2fr)_7.5rem_1.5rem] sm:gap-3"
+                      className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.35fr)_6.25rem_minmax(0,1.1fr)_5.5rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.4fr)_6.75rem_4.25rem_minmax(0,1.2fr)_6rem_1.25rem]"
                       data-selected={isSelected ? "true" : undefined}
                       key={run.id}
                       role="row"
@@ -1125,7 +1185,7 @@ export const AutomationRunsView = ({
                         <RunStatusLabel status={run.status} />
                       </div>
 
-                      <div className="hidden sm:block" role="cell">
+                      <div className="hidden 2xl:block" role="cell">
                         <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
                           v{run.versionNumber}
                         </span>

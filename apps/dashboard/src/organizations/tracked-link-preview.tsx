@@ -18,7 +18,7 @@ export const TrackedLinkPreview = ({
           </span>
         </div>
       ) : (
-        <div className="rounded-lg bg-kumo-recessed px-3.5 py-2.5 font-mono text-xs break-all text-kumo-strong">
+        <div className="mq-inline-mono rounded-lg bg-kumo-recessed px-3.5 py-2.5 text-kumo-strong">
           https://{cleaned}/t/c?token=…
         </div>
       )}

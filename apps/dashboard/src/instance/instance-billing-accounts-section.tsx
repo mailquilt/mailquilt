@@ -35,7 +35,7 @@ import {
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
@@ -422,7 +422,7 @@ const InlineBetaEditor = ({
 
   return (
     <form
-      className="flex flex-col gap-4 border-t border-kumo-hairline bg-kumo-elevated/40 px-4 py-4"
+      className="flex flex-col gap-4 border-t border-kumo-hairline bg-kumo-elevated px-4 py-3.5"
       id={editorId}
       noValidate
       onSubmit={(event) => submitForm(event, form)}
@@ -612,7 +612,10 @@ export const InstanceBillingAccountsSection = () => {
   const body = (() => {
     if (loadingFirstTime(accountsQuery)) {
       return (
-        <p className="text-sm text-kumo-subtle">Loading billing accounts…</p>
+        <div className="flex min-h-24 items-center justify-center py-6">
+          <output className="sr-only">Loading billing accounts…</output>
+          <PatchLoader />
+        </div>
       );
     }
 
@@ -654,7 +657,7 @@ export const InstanceBillingAccountsSection = () => {
             />
             <Input
               aria-label="Search billing accounts"
-              className="w-full pl-9 max-sm:text-lg pointer-coarse:text-lg"
+              className="w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
@@ -700,25 +703,26 @@ export const InstanceBillingAccountsSection = () => {
         ) : null}
 
         {filtered.length === 0 ? (
-          <LayerCard className="px-4 py-8 text-center">
-            <p className="text-sm text-kumo-subtle">
-              No billing accounts match your search or status filter.
-            </p>
-            <div className="mt-3">
-              <Button
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("all");
-                  setPage(0);
-                  searchInputRef.current?.focus();
-                }}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Clear filters
-              </Button>
-            </div>
+          <LayerCard className="px-4 py-6">
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("all");
+                    setPage(0);
+                    searchInputRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Clear filters
+                </Button>
+              }
+              description="No billing accounts match your search or status filter."
+              title="No matching billing accounts"
+            />
           </LayerCard>
         ) : (
           <LayerCard className="overflow-hidden">
@@ -759,7 +763,7 @@ export const InstanceBillingAccountsSection = () => {
                       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:justify-end">
                         <div className="flex items-center gap-2">
                           <label
-                            className="cursor-pointer text-xs text-kumo-subtle select-none"
+                            className="cursor-pointer text-base text-kumo-subtle select-none"
                             htmlFor={switchId}
                           >
                             &gt;10M verified

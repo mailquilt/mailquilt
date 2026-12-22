@@ -171,7 +171,7 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
 
   return (
     <span className="flex min-h-9 min-w-0 items-start gap-1 rounded-lg bg-kumo-base py-1 pr-1 pl-3 ring ring-kumo-line">
-      <span className="min-w-0 flex-1 py-1 font-mono text-sm leading-5 text-kumo-strong">
+      <span className="mq-inline-mono min-w-0 flex-1 py-1 leading-5 text-kumo-strong">
         <Breakable value={text} />
       </span>
       <button
@@ -218,7 +218,7 @@ export const CopyValue = ({ label, text }: { label: string; text: string }) => {
 
 /** What to publish when only the Provider knows the value, in a dashed box: a piece Mailquilt can't fill in. */
 export const FromProvider = ({ text }: { text: string }) => (
-  <span className="flex min-h-9 items-center rounded-lg border border-dashed border-kumo-line px-3 text-sm text-kumo-subtle">
+  <span className="flex min-h-9 items-center rounded-lg border border-dashed border-kumo-line px-3 py-2 text-sm text-kumo-subtle">
     {text}
   </span>
 );

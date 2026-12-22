@@ -79,7 +79,6 @@ import {
   hasMissedTrackingProblem,
   hasVerifiedTrackingDomain,
   isTracked,
-  nobodyWhy,
 } from "./campaign-preflight.tsx";
 import type { Problem } from "./campaign-preflight.tsx";
 import {
@@ -89,7 +88,6 @@ import {
 import { CampaignProgress, stillToSend } from "./campaign-progress.tsx";
 import {
   bounceDenominatorOf,
-  CampaignHealthStrip,
   CampaignReportSection,
   shouldShowCampaignReport,
 } from "./campaign-report.tsx";
@@ -448,7 +446,7 @@ const audienceFacts = (
 };
 
 const FACT_LINK =
-  "font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 hover:decoration-kumo-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
+  "font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus";
 
 const domainFact = (
   campaign: Campaign,
@@ -844,60 +842,26 @@ const missedWhyFor = (
 };
 
 const MissedBanner = ({
-  campaign,
   counted,
-  lists,
   organization,
   schedule,
-  segments,
   stillHolds,
 }: {
-  campaign: Campaign;
   counted: number | undefined;
-  lists: readonly List[];
   organization: Organization;
   schedule: Schedule;
-  segments: readonly Segment[];
   stillHolds: boolean;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
   const title = `It wasn’t sent at ${missedWhen(schedule)}`;
 
   const why = missedWhyFor(schedule.missed, organization);
 
-  const unverifiedTrackingDomain =
-    organization.trackingDomain !== null &&
-    organization.trackingDomainVerifiedAt === null
-      ? organization.trackingDomain
-      : null;
-
-  let missedTrackingAction = canManage
-    ? "Configure a tracking domain in Organization settings or turn off tracking, then schedule it again or send it now."
-    : "Ask an organization admin or owner to configure a tracking domain in Organization settings, or turn off tracking, then schedule it again or send it now.";
-
-  if (unverifiedTrackingDomain !== null) {
-    missedTrackingAction = canManage
-      ? `Finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings or turn off tracking, then schedule it again or send it now.`
-      : `Ask an organization admin or owner to finish CNAME verification for ${unverifiedTrackingDomain} in Organization settings, or turn off tracking, then schedule it again or send it now.`;
-  }
-
   if (stillHolds) {
-    const what = {
-      "no-provider-connection":
-        "Edit it to choose another connection, then schedule it again or send it now.",
-      "no-sending-domain": canManage
-        ? `Add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`
-        : `Ask an organization admin or owner to add ${domainOf(campaign.from.email)} as a sending domain, then schedule it again or send it now.`,
-      "no-subscribed-contacts": nobodyWhy(campaign, lists, segments),
-      "organization-suspended":
-        "Contact the instance administrator before scheduling or sending it again.",
-      "sending-domain-not-ready":
-        "Fix its DKIM and DMARC records, then schedule it again or send it now.",
-      "tracking-domain-required": missedTrackingAction,
-    }[schedule.missed ?? "no-subscribed-contacts"];
-
     return (
-      <Banner description={`${why} ${what}`} title={title} variant="alert" />
+      <Banner
+        description={`${why} Fix the item below to schedule it again or send it now.`}
+        title={title}
+      />
     );
   }
 
@@ -1077,12 +1041,9 @@ const PageBanner = ({
     <div className="flex flex-col gap-3">
       {showMissed ? (
         <MissedBanner
-          campaign={campaign}
           counted={counted}
-          lists={lists}
           organization={organization}
           schedule={schedule}
-          segments={segments}
           stillHolds={stillHolds}
         />
       ) : null}
@@ -1438,7 +1399,12 @@ const CampaignHeaderActions = ({
     return (
       <>
         {cancelCampaign}
-        <Button icon={PauseIcon} onClick={onPause} variant="secondary">
+        <Button
+          aria-busy={pausing}
+          icon={PauseIcon}
+          onClick={onPause}
+          variant="secondary"
+        >
           {pausing ? "Pausing…" : "Pause"}
         </Button>
         <MoreCampaignActions
@@ -1464,6 +1430,7 @@ const CampaignHeaderActions = ({
       <>
         {cancelCampaign}
         <Button
+          aria-busy={!autoPaused && resuming}
           disabled={organization.suspendedAt !== null}
           icon={PlayIcon}
           onClick={autoPaused ? onOpenResume : onResume}
@@ -1484,7 +1451,11 @@ const CampaignHeaderActions = ({
   if (campaign.status === "scheduled") {
     return (
       <>
-        <Button onClick={onCancelSchedule} variant="secondary">
+        <Button
+          aria-busy={cancellingSchedule}
+          onClick={onCancelSchedule}
+          variant="secondary"
+        >
           {cancellingSchedule ? "Cancelling…" : "Cancel schedule"}
         </Button>
         <Button
@@ -2079,9 +2050,6 @@ const CampaignView = ({
           connectionName={connectionName}
           report={liveReport.data}
         />
-        {inSampleCheck || isAutoPaused ? (
-          <CampaignHealthStrip campaign={campaign} report={liveReport.data} />
-        ) : null}
         <CampaignReportSection
           campaign={campaign}
           canManage={canManage}

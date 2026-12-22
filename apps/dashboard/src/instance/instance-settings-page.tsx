@@ -58,7 +58,7 @@ import {
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -266,7 +266,7 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
       </dl>
     </div>
     <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
-      Set by <code className="font-mono">SYSTEM_MAILER_*</code> environment
+      Set by <code className="mq-inline-mono">SYSTEM_MAILER_*</code> environment
       variables on the server. Change them there and restart Mailquilt.
     </p>
   </>
@@ -922,7 +922,12 @@ const InstanceOrganizationsSection = () => {
 
   const body = (() => {
     if (loadingFirstTime(orgsQuery)) {
-      return <p className="text-sm text-kumo-subtle">Loading organizations…</p>;
+      return (
+        <div className="flex min-h-24 items-center justify-center py-6">
+          <output className="sr-only">Loading organizations…</output>
+          <PatchLoader />
+        </div>
+      );
     }
 
     if (failedWithoutRealData(orgsQuery) || orgsQuery.data === undefined) {
@@ -960,7 +965,7 @@ const InstanceOrganizationsSection = () => {
             />
             <Input
               aria-label="Search organizations"
-              className="w-full pl-9 max-sm:text-lg pointer-coarse:text-lg"
+              className="w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);
@@ -1001,25 +1006,26 @@ const InstanceOrganizationsSection = () => {
           />
         ) : null}
         {filtered.length === 0 ? (
-          <LayerCard className="px-4 py-8 text-center">
-            <p className="text-sm text-kumo-subtle">
-              No organizations match your search or status filter.
-            </p>
-            <div className="mt-3">
-              <Button
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("all");
-                  setPage(0);
-                  searchInputRef.current?.focus();
-                }}
-                size="sm"
-                type="button"
-                variant="secondary"
-              >
-                Clear filters
-              </Button>
-            </div>
+          <LayerCard className="px-4 py-6">
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("all");
+                    setPage(0);
+                    searchInputRef.current?.focus();
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Clear filters
+                </Button>
+              }
+              description="No organizations match your search or status filter."
+              title="No matching organizations"
+            />
           </LayerCard>
         ) : (
           <LayerCard className="overflow-hidden">

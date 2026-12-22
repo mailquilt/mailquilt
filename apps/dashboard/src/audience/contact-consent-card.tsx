@@ -123,18 +123,18 @@ const actionDisplayFor = (event: ConsentEvent, isPendingList: boolean) => {
     return { indicator: "subscribed" as const, label: "Opt-out lifted" };
   }
 
-  return { indicator: "danger" as const, label: "Opted out" };
+  return { indicator: "warning" as const, label: "Opted out" };
 };
 
 const ConsentActionIndicator = ({
   indicator,
 }: {
-  indicator: "danger" | "pending" | "subscribed" | "unsubscribed";
+  indicator: "pending" | "subscribed" | "unsubscribed" | "warning";
 }) =>
-  indicator === "danger" ? (
+  indicator === "warning" ? (
     <span
       aria-hidden="true"
-      className="inline-block size-3 shrink-0 rounded-quilt bg-(--mq-danger-button)"
+      className="inline-block size-3 shrink-0 rounded-quilt bg-(--mq-warn)"
     />
   ) : (
     <StatusBlock status={indicator} />
@@ -463,7 +463,10 @@ export const ContactConsentCard = ({
         aria-rowcount={filteredEvents.length + 1}
         role="table"
       >
-        <div className="mq-consent-head" role="rowgroup">
+        <div
+          className={`mq-consent-head ${useVirtual ? "[scrollbar-gutter:stable] overflow-y-auto" : ""}`}
+          role="rowgroup"
+        >
           <div className="contents" role="row">
             <div role="columnheader">Action</div>
             <div role="columnheader">List &amp; source</div>
@@ -475,6 +478,7 @@ export const ContactConsentCard = ({
         </div>
         {useVirtual ? (
           <VirtualList
+            className="[scrollbar-gutter:stable]"
             estimateSize={
               isDesktop ? DESKTOP_ROW_ESTIMATE_PX : PHONE_ROW_ESTIMATE_PX
             }

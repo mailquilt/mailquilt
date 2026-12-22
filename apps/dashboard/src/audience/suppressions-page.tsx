@@ -706,8 +706,8 @@ export const SuppressionsPage = ({
   return (
     <TablePage
       actions={
-        completelyEmpty ? undefined : (
-          <div className="flex flex-wrap-reverse gap-2 *:whitespace-nowrap max-sm:*:grow max-sm:*:justify-center">
+        failed || completelyEmpty ? undefined : (
+          <div className="flex flex-wrap gap-2 *:whitespace-nowrap max-sm:*:grow max-sm:*:justify-center">
             {exportCsv}
             {importCsv}
             {suppress}

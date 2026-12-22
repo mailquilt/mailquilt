@@ -233,7 +233,7 @@ export const EditDomainDialog = ({
                   {index === 0 ? null : (
                     <button
                       aria-label={`Remove selector ${index + 1}`}
-                      className={`${ICON_BUTTON} mt-7 size-9`}
+                      className={`${ICON_BUTTON} mt-7 size-9 max-sm:size-11 pointer-coarse:size-11`}
                       disabled={busy}
                       onClick={() => {
                         flushSync(() => selectors.removeValue(index));

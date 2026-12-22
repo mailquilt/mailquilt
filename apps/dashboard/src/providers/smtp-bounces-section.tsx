@@ -418,7 +418,7 @@ const VerpSwitchRow = ({
   const hasReturnPath = trimmedReturnPath !== "";
 
   return (
-    <div className="rounded-xl border border-kumo-hairline bg-kumo-base px-4">
+    <div className="rounded-xl bg-kumo-base px-4 ring ring-kumo-hairline">
       <div className="flex items-start justify-between gap-4 py-3.5">
         <div className="min-w-0 flex-1">
           <label
@@ -1023,7 +1023,7 @@ const BounceMailboxSection = ({
         <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-kumo-hairline pt-3 text-sm max-sm:grid-cols-1 max-sm:gap-y-0.5">
           <dt className="text-kumo-subtle">Server</dt>
           <dd className="text-kumo-strong max-sm:mb-2.5 max-sm:last:mb-0">
-            <Breakable value={mailbox.host} />:{mailbox.port},{" "}
+            <Breakable value={`${mailbox.host}:${mailbox.port}`} />,{" "}
             {ENCRYPTION_LABEL[mailbox.security]}
           </dd>
           <dt className="text-kumo-subtle">Folder</dt>

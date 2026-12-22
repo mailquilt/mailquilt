@@ -185,7 +185,7 @@ const OrganizationSuspendedBanner = ({
       : `Reason: ${sentenceEnd(reason)} Sending and team invitations are paused until an instance administrator lifts the suspension.`;
 
   return (
-    <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
       <Banner
         description={description}
         icon={<WarningCircleIcon />}
