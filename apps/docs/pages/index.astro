@@ -61,7 +61,8 @@ const initialCombinedFrac = Math.max(
           </a>
         </div>
         <p class="mq-hero-note">
-          <strong>14-day Cloud trial ($0 in invite-only beta).</strong> Pro
+          <strong>$0 during invite-only hosted beta.</strong>{" "}
+          {PRICING.trialDaysAtLaunch}-day free trial at public launch; Pro
           starts at ${PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}
           ) with unlimited Contacts. Or{" "}
           <a href="#economics">compare monthly cost</a>.
@@ -495,6 +496,12 @@ const initialCombinedFrac = Math.max(
         </div>
       </div>
 
+      <p class="mq-calc-note" data-e-scale-note hidden>
+        Above {PRICING.proMaxMonthlyLabel}, this estimate switches from
+        Mailquilt Pro (${PRICING.proMonthly}/mo) to Mailquilt Scale ($
+        {PRICING.scaleMonthly}/mo up to {PRICING.scaleMaxMonthlyLabel}).
+      </p>
+
       <p class="mq-calc-note">
         Illustrative comparison against typical published per-Contact tiers.
         Provider email cost is billed directly by your Provider.
@@ -606,7 +613,7 @@ const initialCombinedFrac = Math.max(
   </section>
 
   <BetaFinale
-    deck="Start a cardless 14-day Cloud trial (or request $0 beta access), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
+    deck="Request $0 invite-only hosted beta access (14-day free trial at public launch), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
     headline="Keep your audience."
     headlineSecondLine="Keep your margin."
     id="beta"

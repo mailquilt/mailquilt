@@ -101,11 +101,13 @@ export const useProviderConnections = (
   organizationId: OrganizationId,
   {
     enabled = true,
+    pollIntervalMs,
     refetchOnWindowFocus,
     retryWhenFailed = true,
     staleTime,
   }: {
     readonly enabled?: boolean;
+    readonly pollIntervalMs?: number | false;
     readonly refetchOnWindowFocus?: boolean;
     readonly retryWhenFailed?: boolean;
     readonly staleTime?: number;
@@ -113,7 +115,6 @@ export const useProviderConnections = (
 ) =>
   useQuery({
     enabled,
-    retry: retryWhenFailed ? retryUnlessSignedOut : false,
     queryFn: ({ signal }) =>
       callApi(
         (client) =>
@@ -121,7 +122,29 @@ export const useProviderConnections = (
         signal
       ),
     queryKey: connectionsKey(organizationId),
+    refetchInterval: (query) => {
+      if (pollIntervalMs === undefined || pollIntervalMs === false) {
+        return false;
+      }
+
+      if (
+        query.state.error !== null &&
+        !retryUnlessSignedOut(0, query.state.error)
+      ) {
+        return false;
+      }
+
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState !== "visible"
+      ) {
+        return false;
+      }
+
+      return pollIntervalMs;
+    },
     refetchOnWindowFocus: refetchOnWindowFocus ?? true,
+    retry: retryWhenFailed ? retryUnlessSignedOut : false,
     staleTime: staleTime ?? 0,
   });
 

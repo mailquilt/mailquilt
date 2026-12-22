@@ -28,12 +28,20 @@ const dialogCopyFor = (
   report: CampaignReport | undefined
 ) => {
   const remaining = stillToSend(campaign);
+  const hasReport = report !== undefined;
   const sent = report?.sent ?? campaign.recipients.sent;
   const bounceDenominator = bounceDenominatorOf(report, sent);
   const complained = report?.complained ?? 0;
   const hardBounced = report?.hardBounced ?? 0;
 
   if (reason === "complaint-rate") {
+    if (!hasReport) {
+      return {
+        description: `This campaign paused after crossing the 0.2% spam complaint limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"} and can hurt domain reputation.`,
+        title: "Resume despite high complaint rate?",
+      };
+    }
+
     const rate = formatComplaintRate(complained, sent);
 
     return {
@@ -43,6 +51,13 @@ const dialogCopyFor = (
   }
 
   if (reason === "hard-bounce-rate") {
+    if (!hasReport) {
+      return {
+        description: `This campaign paused after crossing the 5% hard-bounce limit. Resuming sends to the remaining ${formatCount(remaining)} ${remaining === 1 ? "contact" : "contacts"}.`,
+        title: "Resume despite high hard-bounce rate?",
+      };
+    }
+
     const rate = formatHardBounceRate(hardBounced, bounceDenominator);
 
     const counted =

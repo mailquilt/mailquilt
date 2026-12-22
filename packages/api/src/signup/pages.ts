@@ -27,6 +27,7 @@ export const signupFormPage = ({
   error,
   footer,
   form,
+  formError,
   typoSuggestion,
 }: {
   readonly action: string;
@@ -35,6 +36,7 @@ export const signupFormPage = ({
   readonly error?: string | undefined;
   readonly footer?: PublicPageFooter | undefined;
   readonly form: PublicSignupForm;
+  readonly formError?: string | undefined;
   readonly typoSuggestion?: EmailTypoSuggestion | undefined;
 }) =>
   page({
@@ -107,6 +109,17 @@ export const signupFormPage = ({
                   type: "text",
                 })
               )
+            ),
+        formError === undefined
+          ? null
+          : h(
+              "p",
+              {
+                className: "mq-signup-error",
+                id: "signup-form-error",
+                role: "alert",
+              },
+              formError
             ),
         h(
           Button,

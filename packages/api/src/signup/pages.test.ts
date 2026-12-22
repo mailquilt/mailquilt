@@ -111,6 +111,26 @@ describe("public signup pages", () => {
     );
   });
 
+  it("renders form-level verification errors without marking the email input invalid", () => {
+    const html = signupFormPage({
+      action: "/subscribe/acme-dispatch",
+      challenge: { kind: "turnstile", siteKey: "0x4AAAAAAA" },
+      email: "ada@example.com",
+      form: sampleForm(),
+      formError: "We couldn’t verify your submission. Please try again.",
+    });
+
+    const formHtml = html.slice(html.indexOf("<form"));
+
+    assert.notInclude(formHtml, 'aria-invalid="true"');
+    assert.notInclude(formHtml, "mq-signup-input-error");
+    assert.include(formHtml, 'id="signup-form-error"');
+    assert.include(
+      formHtml,
+      "We couldn’t verify your submission. Please try again."
+    );
+  });
+
   it("renders a non-destructive inline typo suggestion and matches its CSP script hash", () => {
     assert.strictEqual(
       SIGNUP_TYPO_SCRIPT_HASH,

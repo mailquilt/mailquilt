@@ -1,9 +1,38 @@
 import type { List, Subscription } from "@repo/domain";
 
+import { formatCount } from "./format.ts";
+
 const listFormatter = new Intl.ListFormat("en");
 
 const formatListNames = (names: readonly string[]) =>
   listFormatter.format(names);
+
+/**
+ * Concise picker option detail pairing subscriber count with opt-in mode so
+ * members always know whether choosing a List triggers confirmation emails.
+ */
+export const listPickerDetail = (list: List) =>
+  `${formatCount(list.subscriptions.subscribed)} subscribed · ${list.doubleOptIn ? "Double opt-in" : "Single opt-in"}`;
+
+/**
+ * Summary notice shown above "Start import" when one or more selected target
+ * Lists use double opt-in.
+ */
+export const importDoubleOptInSummary = (lists: readonly List[]) => {
+  const doubleOptInNames: string[] = [];
+
+  for (const list of lists) {
+    if (list.doubleOptIn) {
+      doubleOptInNames.push(list.name);
+    }
+  }
+
+  if (doubleOptInNames.length === 0) {
+    return null;
+  }
+
+  return `Double opt-in is on for ${formatListNames(doubleOptInNames)}: eligible new contacts will stay Pending and receive confirmation emails.`;
+};
 
 /**
  * Helper copy explaining what happens when a Contact is added to the given

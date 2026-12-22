@@ -1450,4 +1450,33 @@ describe("Sending Domains in the dashboard", () => {
     expect(description).not.toContain("cf2024-1");
     expect(description).not.toContain("Brevo (mail)");
   });
+
+  it("defaults DMARC picker to p=quarantine when the existing record already has p=none", async () => {
+    const policyNoneDomain = {
+      ...ACME_DOMAIN,
+      check: {
+        ...ACME_DOMAIN.check,
+        dmarc: {
+          name: "_dmarc.acme.example",
+          policy: "none",
+          problem: "policy-none",
+          record: "v=DMARC1; p=none",
+          status: "warn",
+        },
+      },
+    };
+
+    server.use(
+      organizations,
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([policyNoneDomain]))
+    );
+    renderDomain();
+
+    await screen.findByText("Quarantine failing mail (recommended next step)");
+    expect(document.body.textContent).toContain(
+      "Update your existing _dmarc.acme.example TXT record — do not add a second one."
+    );
+    expect(document.body.textContent).toContain("v=DMARC1; p=quarantine");
+  });
 });

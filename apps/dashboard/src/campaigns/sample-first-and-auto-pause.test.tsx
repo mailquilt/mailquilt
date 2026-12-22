@@ -897,4 +897,102 @@ describe("sample-first sending and auto-pause UI", () => {
       });
     }
   );
+
+  it("shows a partial delivery report for cancelled campaigns with sends and avoids flashing 0.0% while auto-pause reports load", async () => {
+    const cancelledWithSends = {
+      ...SENDING,
+      listIds: [IMPORTED_LIST.id],
+      providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+      recipients: { failed: 2, sent: 120, total: 500 },
+      status: "cancelled",
+    };
+
+    server.use(
+      ...ready({
+        connections: [SMTP_WITH_BOUNCE_MAILBOX],
+        lists: [IMPORTED_LIST],
+        recipients: 500,
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(cancelledWithSends)),
+      http.get(REPORT_URL, () =>
+        HttpResponse.json({
+          bounced: 3,
+          clicked: 14,
+          complained: 1,
+          delivered: 117,
+          failed: 2,
+          feedbackTracked: true,
+          hardBounced: 2,
+          links: [],
+          opened: 45,
+          opensInflatedByPrivacyProtection: true,
+          sent: 120,
+          softBounced: 1,
+          syncBounced: 0,
+          unsubscribed: 1,
+        })
+      )
+    );
+
+    renderCampaign();
+
+    await expect(
+      screen.findByText("Partial report — 120 sent before cancellation")
+    ).resolves.toBeDefined();
+    cleanup();
+
+    const sampleFailedZeroDelivered = {
+      ...SENDING,
+      listIds: [IMPORTED_LIST.id],
+      pauseDetail:
+        "No sample emails were delivered; all sample sends failed before delivery.",
+      pauseReason: "sample-failed",
+      providerConnectionId: SMTP_WITH_BOUNCE_MAILBOX.id,
+      recipients: { failed: 100, sent: 0, total: 2000 },
+      sampleEvaluateAt: "2026-12-10T12:30:00.000Z",
+      sampleEvaluatedAt: "2026-12-10T12:30:01.000Z",
+      sampleFirst: true,
+      sampleSize: 100,
+      status: "paused",
+    };
+
+    server.use(
+      ...ready({
+        connections: [SMTP_WITH_BOUNCE_MAILBOX],
+        lists: [IMPORTED_LIST],
+        recipients: 2000,
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(sampleFailedZeroDelivered)),
+      http.get(REPORT_URL, () =>
+        HttpResponse.json({
+          bounced: 4,
+          clicked: 0,
+          complained: 0,
+          delivered: 0,
+          failed: 100,
+          feedbackTracked: true,
+          hardBounced: 0,
+          links: [],
+          opened: 0,
+          opensInflatedByPrivacyProtection: true,
+          sent: 0,
+          softBounced: 4,
+          syncBounced: 4,
+          unsubscribed: 0,
+        })
+      )
+    );
+
+    renderCampaign();
+
+    await expect(
+      screen.findByText("Paused after 5% sample check")
+    ).resolves.toBeDefined();
+    expect(document.body.textContent).toContain(
+      "No sample emails were delivered; all sample sends failed before delivery."
+    );
+    expect(document.body.textContent).not.toContain(
+      "hard-bounce rate reached 0.0%"
+    );
+  });
 });

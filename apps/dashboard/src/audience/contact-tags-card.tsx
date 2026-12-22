@@ -65,12 +65,20 @@ const createInlineFailureMessage = (error: Error) =>
  */
 export const ContactTagsCard = ({
   contact,
+  disabled = false,
   organization,
+  staged,
   tags,
   variant = "card",
 }: {
   contact: Contact;
+  disabled?: boolean;
   organization: Organization;
+  staged?: {
+    readonly onAttach: (tag: Contact["tags"][number]) => void;
+    readonly onDetach: (tagId: TagId) => void;
+    readonly tags: readonly Contact["tags"][number][];
+  };
   tags: readonly Tag[];
   variant?: "card" | "embedded";
 }) => {
@@ -79,9 +87,11 @@ export const ContactTagsCard = ({
   const create = useCreateTag(organization.id);
   const confirmToast = useConfirmationToast();
 
+  const displayedTags = staged === undefined ? contact.tags : staged.tags;
+
   const problemToast = useProblemToast(
     `contact-tags-${contact.id}`,
-    `${contact.id}-${contact.tags.length}-${tags.length}`
+    `${contact.id}-${displayedTags.length}-${tags.length}`
   );
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -89,8 +99,8 @@ export const ContactTagsCard = ({
   const addButtonRef = useRef<HTMLButtonElement>(null);
 
   const attachedIds = useMemo(
-    () => new Set(contact.tags.map((item) => item.id)),
-    [contact.tags]
+    () => new Set(displayedTags.map((item) => item.id)),
+    [displayedTags]
   );
 
   const existingByLowerName = useMemo(
@@ -110,8 +120,8 @@ export const ContactTagsCard = ({
     [attachedIds, tags]
   );
 
-  const atLimit = contact.tags.length >= MAX_TAGS_PER_CONTACT;
-  const busy = attach.isPending || create.isPending;
+  const atLimit = displayedTags.length >= MAX_TAGS_PER_CONTACT;
+  const busy = disabled || attach.isPending || create.isPending;
 
   const handleAttach = (tagId: TagId, tagName: string) => {
     if (busy || atLimit) {
@@ -119,6 +129,12 @@ export const ContactTagsCard = ({
     }
 
     problemToast.clear();
+
+    if (staged !== undefined) {
+      staged.onAttach({ id: tagId, name: tagName });
+
+      return;
+    }
 
     attach.mutate(
       { contactId: contact.id, tagId },
@@ -134,6 +150,13 @@ export const ContactTagsCard = ({
   };
 
   const handleDetach = (tagId: TagId, tagName: string) => {
+    if (staged !== undefined) {
+      problemToast.clear();
+      staged.onDetach(tagId);
+
+      return;
+    }
+
     if (detach.isPending) {
       return;
     }
@@ -194,7 +217,7 @@ export const ContactTagsCard = ({
       <span className="text-sm font-medium text-kumo-strong">
         Tags{" "}
         <span className="font-normal text-kumo-subtle tabular-nums">
-          {contact.tags.length} of {MAX_TAGS_PER_CONTACT}
+          {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
         </span>
       </span>
       <span className="text-xs text-kumo-subtle">
@@ -205,13 +228,13 @@ export const ContactTagsCard = ({
 
   const chips = (
     <div className="flex flex-wrap items-center gap-1.5">
-      {contact.tags.map((tag) => (
+      {displayedTags.map((tag) => (
         <span className="mq-tag-chip" key={tag.id}>
           <span className="truncate">{tag.name}</span>
           <button
             aria-label={`Remove ${tag.name} tag`}
             className="mq-tag-chip-remove"
-            disabled={pendingTagId === tag.id}
+            disabled={disabled || pendingTagId === tag.id}
             onClick={() => handleDetach(tag.id, tag.name)}
             type="button"
           >
@@ -297,7 +320,7 @@ export const ContactTagsCard = ({
         <span className="text-sm font-semibold text-kumo-strong">
           Tags{" "}
           <span className="font-normal text-kumo-subtle tabular-nums">
-            {contact.tags.length} of {MAX_TAGS_PER_CONTACT}
+            {displayedTags.length} of {MAX_TAGS_PER_CONTACT}
           </span>
         </span>
         <span className="text-xs text-kumo-subtle">

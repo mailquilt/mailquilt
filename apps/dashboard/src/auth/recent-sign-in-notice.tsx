@@ -2,10 +2,17 @@ import { Banner } from "@cloudflare/kumo";
 import { RECENT_SIGN_IN_WINDOW_MINUTES } from "@repo/domain";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 
 import { WarningCircleIcon } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
-import { clearRemembered } from "../organizations/organizations.tsx";
+import { useOptionalAccount } from "../layout/session-gates.tsx";
+import {
+  clearOrganizationForReauth,
+  clearRemembered,
+  saveOrganizationForReauth,
+  useOptionalActiveOrganizationId,
+} from "../organizations/organizations.tsx";
 import { authClient, authErrorMessage, refreshSession } from "./auth-client.ts";
 import { clearVerificationEmail } from "./check-inbox.tsx";
 import {
@@ -55,6 +62,8 @@ const SignOutAndReturnButton = ({
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const account = useOptionalAccount();
+  const activeOrganizationId = useOptionalActiveOrganizationId();
   const returnPath = safeNextPath(location.href) ?? "/";
 
   const signOut = useMutation({
@@ -63,18 +72,24 @@ const SignOutAndReturnButton = ({
         saveSignInReturnPath(returnPath);
       }
 
+      if (account !== null && activeOrganizationId !== null) {
+        saveOrganizationForReauth(account.id, activeOrganizationId);
+      }
+
       let signOutResult: Awaited<ReturnType<typeof authClient.signOut>>;
 
       try {
         signOutResult = await authClient.signOut();
       } catch (error) {
         clearSignInReturnPath();
+        clearOrganizationForReauth();
 
         throw error;
       }
 
       if (signOutResult.error) {
         clearSignInReturnPath();
+        clearOrganizationForReauth();
 
         throw new SignOutAndReturnError(
           signOutResult.error.message ?? "Sign-out failed",
@@ -123,9 +138,57 @@ const SignOutAndReturnButton = ({
   );
 };
 
+const FRESH_SESSION_SAFETY_MS = (RECENT_SIGN_IN_WINDOW_MINUTES - 1) * 60_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+const parseSignedInAtMs = (value: Date | string | undefined) => {
+  if (value === undefined) {
+    return null;
+  }
+
+  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+
+  return Number.isNaN(ms) ? null : ms;
+};
+
+const useSessionFreshness = (signedInAt: Date | string | undefined) => {
+  const signedInAtMs = parseSignedInAtMs(signedInAt);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const effectiveNowMs =
+    signedInAtMs === null ? nowMs : Math.max(nowMs, signedInAtMs);
+
+  const remainingFreshMs =
+    signedInAtMs === null
+      ? null
+      : signedInAtMs + FRESH_SESSION_SAFETY_MS - effectiveNowMs;
+
+  useEffect(() => {
+    if (signedInAtMs === null) {
+      return;
+    }
+
+    const remaining = signedInAtMs + FRESH_SESSION_SAFETY_MS - Date.now();
+    const delay = Math.min(MAX_TIMEOUT_MS, Math.max(0, remaining + 50));
+
+    const timer = setTimeout(() => {
+      setNowMs(Date.now());
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [signedInAtMs]);
+
+  if (remainingFreshMs === null) {
+    return "unknown" as const;
+  }
+
+  return remainingFreshMs > 0 ? ("fresh" as const) : ("stale" as const);
+};
+
 /**
  * Upfront notice explaining that a sensitive action enforces Mailquilt's
- * 10-minute recent sign-in requirement.
+ * 10-minute recent sign-in requirement. Hidden while the current session is
+ * still fresh, and promoted with `"Sign out & return here"` once stale.
  */
 export const RecentSignInDisclosure = ({
   action,
@@ -134,16 +197,29 @@ export const RecentSignInDisclosure = ({
   readonly action?: string;
   readonly showAction?: boolean;
 }) => {
-  const description =
+  const account = useOptionalAccount();
+  const freshness = useSessionFreshness(account?.signedInAt);
+
+  if (freshness === "fresh") {
+    return null;
+  }
+
+  const isStale = freshness === "stale";
+
+  const requirement =
     action === undefined
       ? `Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`
       : `${action} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`;
 
+  const description = isStale
+    ? `Recent sign-in needed. ${requirement}`
+    : requirement;
+
   return (
-    <Banner variant="secondary">
+    <Banner variant={isStale ? "alert" : "secondary"}>
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5">
         <p className="text-sm leading-snug">{description}</p>
-        {showAction ? <SignOutAndReturnButton size="sm" /> : null}
+        {showAction || isStale ? <SignOutAndReturnButton size="sm" /> : null}
       </div>
     </Banner>
   );

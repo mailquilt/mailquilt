@@ -1,5 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: responsive CSS Grid tables use explicit table/rowgroup/row/columnheader/cell ARIA roles so mobile restacking preserves table semantics in Safari. */
 import { Button, Input } from "@cloudflare/kumo";
+import { MAX_AUTOMATION_HOP_DEPTH } from "@repo/domain";
 import type {
   Automation,
   AutomationRun,
@@ -214,6 +215,18 @@ const RunStepHistoryList = ({
   );
 };
 
+const runTimingLabel = (run: AutomationRun) => {
+  if (run.status === "waiting" && run.wakeAt !== null) {
+    return `Resumes ${formatDateTime(run.wakeAt)}`;
+  }
+
+  if (run.completedAt !== null) {
+    return `${RUN_STATUS_ITEMS[run.status]} ${formatDateTime(run.completedAt)}`;
+  }
+
+  return null;
+};
+
 const RunHistoryInspector = ({
   allSteps,
   automation,
@@ -305,7 +318,23 @@ const RunHistoryInspector = ({
               <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
                 v{run.versionNumber}
               </span>
+              {run.hopDepth > 0 ? (
+                <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+                  Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
+                </span>
+              ) : null}
               <span>Started {formatDay(run.startedAt)}</span>
+              {run.status === "waiting" && run.wakeAt !== null ? (
+                <span className="tabular-nums">
+                  Resumes {formatDateTime(run.wakeAt)}
+                </span>
+              ) : null}
+              {run.completedAt === null ? null : (
+                <span className="tabular-nums">
+                  {RUN_STATUS_ITEMS[run.status]}{" "}
+                  {formatDateTime(run.completedAt)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -889,6 +918,7 @@ export const AutomationRunsView = ({
                   );
 
                   const updatedText = formatDay(run.updatedAt);
+                  const runTimingDetail = runTimingLabel(run);
 
                   return (
                     <div
@@ -912,8 +942,14 @@ export const AutomationRunsView = ({
                             <Breakable value={run.contactEmail} />
                           </span>
                           <span className="mt-0.5 block truncate text-xs text-kumo-subtle sm:hidden">
-                            v{run.versionNumber}, {currentStepText},{" "}
-                            {updatedText}
+                            v{run.versionNumber}
+                            {run.hopDepth > 0
+                              ? ` · Hop ${run.hopDepth}/${MAX_AUTOMATION_HOP_DEPTH}`
+                              : ""}
+                            , {currentStepText}
+                            {runTimingDetail === null
+                              ? `, ${updatedText}`
+                              : ` · ${runTimingDetail}`}
                           </span>
                         </button>
                       </div>
@@ -929,13 +965,25 @@ export const AutomationRunsView = ({
                         <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
                           v{run.versionNumber}
                         </span>
+                        {run.hopDepth > 0 ? (
+                          <span className="mt-0.5 block text-xs text-kumo-subtle tabular-nums">
+                            Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
+                          </span>
+                        ) : null}
                       </div>
 
                       <div
-                        className="hidden min-w-0 truncate text-sm text-kumo-default sm:block"
+                        className="hidden min-w-0 text-sm text-kumo-default sm:block"
                         role="cell"
                       >
-                        {currentStepText}
+                        <span className="block truncate">
+                          {currentStepText}
+                        </span>
+                        {runTimingDetail === null ? null : (
+                          <span className="mt-0.5 block truncate text-xs text-kumo-subtle tabular-nums">
+                            {runTimingDetail}
+                          </span>
+                        )}
                       </div>
 
                       <div

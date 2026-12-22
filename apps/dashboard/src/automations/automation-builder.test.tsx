@@ -184,7 +184,7 @@ const ACTIVE_AUTOMATION = {
         subject: "Welcome to Fernhill Coffee",
         text: null,
         trackClicks: true,
-        trackOpens: false,
+        trackOpens: true,
       },
       {
         id: "wait_1",
@@ -242,7 +242,7 @@ const ACTIVE_AUTOMATION = {
         subject: "Welcome to Fernhill Coffee",
         text: null,
         trackClicks: true,
-        trackOpens: false,
+        trackOpens: true,
       },
       {
         id: "wait_1",
@@ -285,6 +285,19 @@ const ACTIVE_AUTOMATION = {
 };
 
 const commonHandlers = () => [
+  http.get("*/api/instance", () =>
+    HttpResponse.json({
+      hosted: false,
+      imageUploadsEnabled: true,
+      magicLinkEnabled: true,
+      setUp: true,
+      signUp: "invite-only",
+      socialProviders: { github: false, google: false },
+      telemetryEnvDisabled: false,
+      trackingCnameTarget: null,
+      turnstileSiteKey: null,
+    })
+  ),
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
   http.get("*/api/organizations/:organizationId/lists", () =>
     HttpResponse.json([LIST_ROAST])

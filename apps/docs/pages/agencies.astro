@@ -101,6 +101,29 @@ const initialMargin = calculateAgencyMargin({
             vs. separate per-Contact platform subscriptions.
           </p>
         </div>
+        <div
+          aria-label="Billing cycle"
+          class="mq-view-tabs"
+          data-ag-billing-toggle
+          role="group"
+        >
+          <button
+            aria-pressed="true"
+            class="mq-view-tab"
+            data-cycle="monthly"
+            type="button"
+          >
+            Monthly
+          </button>
+          <button
+            aria-pressed="false"
+            class="mq-view-tab"
+            data-cycle="annual"
+            type="button"
+          >
+            Annual ({PRICING.annualMonthsFree} months free)
+          </button>
+        </div>
       </div>
 
       <div class="ag-calc-controls">
@@ -151,6 +174,9 @@ const initialMargin = calculateAgencyMargin({
               {PRICING.agencyMonthly} base + {initialMargin.extraOrganizations}{" "}
               extra × ${PRICING.agencyExtraOrgMonthly})
             </strong>{" "}
+            <span class="mq-num" data-ag-per-org>
+              (${initialMargin.perOrgMonthly}/Org/mo)
+            </span>{" "}
             +{" "}
             <strong data-ag-ses>
               ${initialMargin.sesCost.toLocaleString("en-US")}
@@ -354,7 +380,7 @@ const initialMargin = calculateAgencyMargin({
   </section>
 
   <BetaFinale
-    deck="Start a cardless 14-day Cloud trial (or request $0 beta access), then connect each Organization’s Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider."
+    deck="Request $0 invite-only hosted beta access (14-day free trial at public launch), then connect each Organization’s Amazon SES, Mailgun, Postmark, SendGrid, or SMTP Provider."
     headline="Bring your first customer Organization over today."
     id="ag-beta"
   />

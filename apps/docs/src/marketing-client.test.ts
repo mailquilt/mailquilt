@@ -109,6 +109,37 @@ describe("marketing DOM widgets", () => {
     });
   });
 
+  it("reveals the homepage Scale threshold note when contacts exceed 1M emails/month", () => {
+    document.body.innerHTML = `
+      <section data-econ>
+        <div data-kumo-slider="home-contacts" style="--slider-pct:0.1837">
+          <input data-slider-input="home-contacts" max="500" min="10" step="10" type="range" value="100" />
+          <span data-slider-badge="home-contacts">100k</span>
+        </div>
+        <p data-e-scale-note hidden>Scale note</p>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    const slider = document.querySelector<HTMLInputElement>(
+      '[data-slider-input="home-contacts"]'
+    );
+
+    const scaleNote = document.querySelector<HTMLElement>(
+      "[data-e-scale-note]"
+    );
+
+    expect(scaleNote?.hidden).toBeTruthy();
+
+    if (slider) {
+      slider.value = "260";
+      slider.dispatchEvent(new Event("input"));
+    }
+
+    expect(scaleNote?.hidden).toBeFalsy();
+  });
+
   it("updates pricing billing toggle without double-announcing receipt", () => {
     document.body.innerHTML = `
       <div data-billing-live></div>
@@ -291,6 +322,92 @@ describe("marketing DOM widgets", () => {
     expect(document.querySelector("[data-ag-live]")?.textContent).toContain(
       "Mailquilt Pro"
     );
+  });
+
+  it("shows the Pro-is-cheaper note for 1–2 Orgs even when Agency beats typical platforms, and updates per-Org cost on Annual toggle", () => {
+    document.body.innerHTML = `
+      <section data-ag-calc>
+        <div data-ag-live></div>
+        <div data-ag-billing-toggle>
+          <button aria-pressed="true" data-cycle="monthly" type="button">Monthly</button>
+          <button aria-pressed="false" data-cycle="annual" type="button">Annual</button>
+        </div>
+        <div data-kumo-slider="ag-orgs" style="--slider-pct:0.3103">
+          <input data-slider-input="ag-orgs" max="30" min="1" step="1" type="range" value="10" />
+          <span data-slider-badge="ag-orgs">10 Orgs</span>
+        </div>
+        <div data-kumo-slider="ag-avg" style="--slider-pct:0.2105">
+          <input data-slider-input="ag-avg" max="100" min="5" step="5" type="range" value="25" />
+          <span data-slider-badge="ag-avg">25k avg</span>
+        </div>
+        <strong data-ag-fee>$174</strong>
+        <span data-ag-per-org>($17/Org/mo)</span>
+        <span data-ag-total>$274</span>
+        <span data-ag-extra-block hidden>Extra block</span>
+        <div data-ag-save>Retain ~$21,912 every year</div>
+        <p data-ag-no-save hidden>Try Pro</p>
+      </section>
+    `;
+
+    initMarketingPage();
+
+    document.querySelector<HTMLButtonElement>('[data-cycle="annual"]')?.click();
+
+    expect({
+      fee: document.querySelector("[data-ag-fee]")?.textContent,
+      perOrg: document.querySelector("[data-ag-per-org]")?.textContent,
+      total: document.querySelector("[data-ag-total]")?.textContent,
+    }).toStrictEqual({
+      fee: "$145/mo Agency fee billed annually ($1,740/yr)",
+      perOrg: "($15/Org/mo)",
+      total: "$245",
+    });
+
+    const orgsSlider = document.querySelector<HTMLInputElement>(
+      '[data-slider-input="ag-orgs"]'
+    );
+
+    const avgSlider = document.querySelector<HTMLInputElement>(
+      '[data-slider-input="ag-avg"]'
+    );
+
+    if (orgsSlider && avgSlider) {
+      orgsSlider.value = "30";
+      orgsSlider.dispatchEvent(new Event("input"));
+      avgSlider.value = "100";
+      avgSlider.dispatchEvent(new Event("change"));
+    }
+
+    expect({
+      extraBlockHidden: document.querySelector<HTMLElement>(
+        "[data-ag-extra-block]"
+      )?.hidden,
+      extraBlockText: document.querySelector("[data-ag-extra-block]")
+        ?.textContent,
+      liveText: document.querySelector("[data-ag-live]")?.textContent,
+    }).toStrictEqual({
+      extraBlockHidden: false,
+      extraBlockText: expect.stringContaining("+$125/mo ($1,500/yr)"),
+      liveText: expect.stringContaining("+$125/mo"),
+    });
+
+    if (orgsSlider && avgSlider) {
+      orgsSlider.value = "1";
+      orgsSlider.dispatchEvent(new Event("input"));
+      avgSlider.value = "25";
+      avgSlider.dispatchEvent(new Event("change"));
+    }
+
+    expect({
+      noSaveHidden:
+        document.querySelector<HTMLElement>("[data-ag-no-save]")?.hidden,
+      noSaveText: document.querySelector("[data-ag-no-save]")?.textContent,
+      saveHidden: document.querySelector<HTMLElement>("[data-ag-save]")?.hidden,
+    }).toStrictEqual({
+      noSaveHidden: false,
+      noSaveText: expect.stringContaining("$33/mo per Organization"),
+      saveHidden: true,
+    });
   });
 
   it("filters roadmap phases and resets back to all phases", () => {

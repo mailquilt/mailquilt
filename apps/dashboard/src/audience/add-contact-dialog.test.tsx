@@ -4,7 +4,7 @@ import {
   ListIdSchema,
   Organization,
 } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { DateTime, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -315,5 +315,72 @@ describe(AddToListDialog, () => {
     expect(submittedListId).toBe(NEWS.id);
     expect(alert.textContent).toContain("Too many requests");
     expect(alert.textContent).toContain("15 seconds");
+  });
+
+  it("labels double opt-in and single opt-in lists in AddContactDialog and AddToListDialog pickers", async () => {
+    const doubleOptInList = Schema.decodeUnknownSync(List)({
+      ...UPDATES,
+      doubleOptIn: true,
+    });
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+
+    renderWithOrganizations(
+      <AddContactDialog
+        finalFocus={{ current: null }}
+        lists={[NEWS, doubleOptInList]}
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+        preselected={[]}
+      />
+    );
+
+    const singleContactOption = await screen.findByRole("option", {
+      name: /Weekly news/u,
+    });
+
+    const doubleContactOption = await screen.findByRole("option", {
+      name: /Product updates/u,
+    });
+
+    expect({
+      doubleDetail: doubleContactOption.textContent,
+      singleDetail: singleContactOption.textContent,
+    }).toStrictEqual({
+      doubleDetail: expect.stringContaining("Double opt-in"),
+      singleDetail: expect.stringContaining("Single opt-in"),
+    });
+
+    cleanup();
+
+    renderWithOrganizations(
+      <AddToListDialog
+        contactIds={[ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02q")]}
+        finalFocus={{ current: null }}
+        lists={[NEWS, doubleOptInList]}
+        onOpenChange={() => {}}
+        open
+        organization={organization}
+      />
+    );
+
+    const singleListOption = await screen.findByRole("option", {
+      name: /Weekly news/u,
+    });
+
+    const doubleListOption = await screen.findByRole("option", {
+      name: /Product updates/u,
+    });
+
+    expect({
+      doubleDetail: doubleListOption.textContent,
+      singleDetail: singleListOption.textContent,
+    }).toStrictEqual({
+      doubleDetail: expect.stringContaining("Double opt-in"),
+      singleDetail: expect.stringContaining("Single opt-in"),
+    });
   });
 });

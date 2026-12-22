@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -143,7 +144,18 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   } = useRetryableSession();
 
   const queryClient = useQueryClient();
-  const account = session?.user ?? null;
+
+  const account = useMemo(
+    () =>
+      session
+        ? {
+            ...session.user,
+            signedInAt: session.session.createdAt,
+          }
+        : null,
+    [session]
+  );
+
   const currentUserId = account?.id ?? null;
 
   const bootFetchRef = useRef<BootOrganizationsFetch | null>(null);
@@ -330,7 +342,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
     );
   }
 
-  if (!session) {
+  if (!session || account === null) {
     const returnTo = pendingReturnPath ?? peekSignInReturnPath();
 
     const signInHref =
@@ -346,7 +358,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
   }
 
   return (
-    <AccountContext value={session.user}>
+    <AccountContext value={account}>
       <OrganizationsContext value={organizationsState}>
         {children}
       </OrganizationsContext>

@@ -76,7 +76,11 @@ import {
 } from "./audience-api.ts";
 import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatDay, formatRows, formatSize } from "./format.ts";
-import { addContactListsDescription } from "./list-copy.ts";
+import {
+  addContactListsDescription,
+  importDoubleOptInSummary,
+  listPickerDetail,
+} from "./list-copy.ts";
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
@@ -2121,7 +2125,7 @@ const StepMapping = ({
       const checked = selectedListSet.has(list.id);
 
       return {
-        detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+        detail: listPickerDetail(list),
         disabled: !checked && atListLimit,
         id: list.id,
         label: list.name,
@@ -2218,6 +2222,13 @@ const StepMapping = ({
       ? job.headers[index] || "attributes"
       : undefined;
   }, [columnTargets, job.headers, job.sourcePlatform]);
+
+  const selectedListItems = useMemo(
+    () => lists.filter((list) => selectedListSet.has(list.id)),
+    [lists, selectedListSet]
+  );
+
+  const doubleOptInNote = importDoubleOptInSummary(selectedListItems);
 
   return (
     <>
@@ -2459,6 +2470,10 @@ const StepMapping = ({
           skipAddressVerification={skipAddressVerification}
           verificationEstimate={verificationEstimate}
         />
+
+        {doubleOptInNote === null ? null : (
+          <Banner description={doubleOptInNote} variant="secondary" />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-kumo-hairline bg-kumo-canvas px-4 py-3">
           <span className="text-sm text-kumo-subtle">

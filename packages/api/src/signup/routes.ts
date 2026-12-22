@@ -98,7 +98,10 @@ const showPage = Effect.gen(function* showSignupPage() {
 const renderFormError = (
   slug: string,
   email: string,
-  error: string,
+  options: {
+    readonly emailError?: string | undefined;
+    readonly formError?: string | undefined;
+  },
   footer: PublicPageFooter
 ) =>
   publicSignupPage(slug).pipe(
@@ -108,9 +111,10 @@ const renderFormError = (
           action: pathOf(form.slug),
           challenge,
           email,
-          error,
+          error: options.emailError,
           footer,
           form,
+          formError: options.formError,
         }),
         { status: 400, turnstile: challenge.kind === "turnstile" }
       )
@@ -217,7 +221,7 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       renderFormError(
         slug,
         email,
-        "Enter an email address like name@example.com.",
+        { emailError: "Enter an email address like name@example.com." },
         footer
       )
     ),
@@ -225,13 +229,18 @@ const submit = Effect.gen(function* handleSignupSubmit() {
       renderTypoSuggestion(slug, email, suggestion, footer)
     ),
     Effect.catchTag("AddressBlocked", (blocked) =>
-      renderFormError(slug, email, signupBlockedMessage(blocked.reason), footer)
+      renderFormError(
+        slug,
+        email,
+        { emailError: signupBlockedMessage(blocked.reason) },
+        footer
+      )
     ),
     Effect.catchTag("CaptchaFailed", () =>
       renderFormError(
         slug,
         email,
-        "We couldn’t verify your submission. Please try again.",
+        { formError: "We couldn’t verify your submission. Please try again." },
         footer
       )
     ),

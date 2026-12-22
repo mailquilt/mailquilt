@@ -93,6 +93,13 @@ const isContactDetailTab = (value: string): value is ContactDetailTab =>
   value === "events" ||
   value === "consent";
 
+const suppressionImpactSentence = (
+  reason: NonNullable<Contact["suppression"]>["reason"]
+) =>
+  reason === "manual" || reason === "unsubscribed"
+    ? "Blocks campaigns and automations. Transactional messages still send."
+    : "Blocks campaigns, automations, and transactional messages.";
+
 const EVENT_SOURCE_LABELS: Record<ContactEvent["source"], string> = {
   api: "API",
   "incoming-webhook": "Incoming webhook",
@@ -1372,7 +1379,7 @@ const ContactDetailContent = ({
               <Banner
                 description={
                   <>
-                    Blocks campaigns and transactional messages.{" "}
+                    {suppressionImpactSentence(contact.suppression.reason)}{" "}
                     {suppressionRemovableSentence(contact.suppression.reason)}{" "}
                     <Link
                       className="font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"

@@ -218,14 +218,23 @@ const ToDo = ({
 
 const DmarcPolicyPicker = ({
   domain,
+  isPolicyNone,
   onChange,
   policy,
 }: {
   domain: string;
+  isPolicyNone: boolean;
   onChange: (policy: DmarcPolicy) => void;
   policy: DmarcPolicy;
 }) => (
   <div className="flex flex-col gap-3">
+    {isPolicyNone ? (
+      <p className="max-w-[42rem] text-sm text-pretty text-kumo-default">
+        Update your existing{" "}
+        <span className="mq-inline-mono">_dmarc.{domain}</span> TXT record — do
+        not add a second one.
+      </p>
+    ) : null}
     <Radio.Group
       appearance="card"
       legend="DMARC policy"
@@ -237,12 +246,20 @@ const DmarcPolicyPicker = ({
     >
       <Radio.Item
         description="v=DMARC1; p=none — watches mail without quarantining other senders on your domain."
-        label="Monitor only (recommended safe start)"
+        label={
+          isPolicyNone
+            ? "Monitor only (current policy)"
+            : "Monitor only (recommended safe start)"
+        }
         value="none"
       />
       <Radio.Item
         description="v=DMARC1; p=quarantine — asks inboxes to send failing mail to spam."
-        label="Quarantine failing mail"
+        label={
+          isPolicyNone
+            ? "Quarantine failing mail (recommended next step)"
+            : "Quarantine failing mail"
+        }
         value="quarantine"
       />
     </Radio.Group>
@@ -324,6 +341,7 @@ const Steps = ({
               ) ? (
                 <DmarcPolicyPicker
                   domain={domain.domain}
+                  isPolicyNone={domain.check?.dmarc.problem === "policy-none"}
                   onChange={onDmarcPolicyChange}
                   policy={dmarcPolicy}
                 />
@@ -622,6 +640,19 @@ const shorteningInfoOf = (check: SendingDomain["check"]) => {
   };
 };
 
+const resolveDmarcPolicy = (
+  selected: DmarcPolicy | null,
+  domain: SendingDomain
+) => {
+  if (selected !== null) {
+    return selected;
+  }
+
+  return domain.check?.dmarc.problem === "policy-none"
+    ? ("quarantine" as const)
+    : ("none" as const);
+};
+
 const DomainView = ({
   connections,
   domain,
@@ -643,7 +674,15 @@ const DomainView = ({
   const now = useNow();
   const toasts = useConfirmationToast();
   const [showFullNames, setShowFullNames] = useState(false);
-  const [dmarcPolicy, setDmarcPolicy] = useState<DmarcPolicy>("none");
+
+  const [selectedDmarcPolicy, setSelectedDmarcPolicy] =
+    useState<DmarcPolicy | null>(null);
+
+  const dmarcPolicy = resolveDmarcPolicy(selectedDmarcPolicy, domain);
+
+  const setDmarcPolicy = (policy: DmarcPolicy) => {
+    setSelectedDmarcPolicy(policy);
+  };
 
   const records = recordsOf(domain, connections, dmarcPolicy);
   const ses = sesConnectionFor(domain, connections);

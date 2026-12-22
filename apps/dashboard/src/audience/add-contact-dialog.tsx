@@ -23,6 +23,7 @@ import { formatCount, sentenceEnd, wrappableAddress } from "./format.ts";
 import {
   addContactListsDescription,
   addedContactListsDescription,
+  listPickerDetail,
 } from "./list-copy.ts";
 
 const NO_CUSTOM_FIELDS: readonly ContactField[] = [];
@@ -321,7 +322,7 @@ export const AddContactDialog = ({
                 const isChecked = selectedIds.has(list.id);
 
                 return {
-                  detail: `${formatCount(list.subscriptions.subscribed)} subscribed`,
+                  detail: listPickerDetail(list),
                   disabled: !isChecked && atLimit,
                   id: list.id,
                   label: list.name,

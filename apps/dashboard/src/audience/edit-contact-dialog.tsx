@@ -1,10 +1,12 @@
 import { Banner } from "@cloudflare/kumo";
+import { MAX_TAGS_PER_CONTACT } from "@repo/domain";
 import type {
   Contact,
   ContactField,
   ContactFieldValue,
   Organization,
   Tag,
+  TagId,
 } from "@repo/domain";
 import { Predicate } from "effect";
 import { useEffect, useId, useRef, useState } from "react";
@@ -12,7 +14,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { matchApiError } from "../api-errors.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { useUpdateContact } from "./audience-api.ts";
+import {
+  useAttachTagsBulk,
+  useDetachTagsBulk,
+  useUpdateContact,
+} from "./audience-api.ts";
 import {
   CustomFieldInputs,
   draftsFromFields,
@@ -45,6 +51,7 @@ const editContactFailureMessage = (error: Error) =>
     overrides: {
       ContactNotFound:
         "This contact no longer exists. Reload the page, then try again.",
+      ContactTagLimitReached: `Contacts can have at most ${MAX_TAGS_PER_CONTACT} tags. Remove one before adding another.`,
       InsufficientScope:
         "You don’t have permission to update contacts in this organization.",
       InvalidContactFieldValue: (failure) => {
@@ -62,8 +69,60 @@ const editContactFailureMessage = (error: Error) =>
         return "One of the custom field values isn’t valid. Check your entries and try again.";
       },
       OrganizationNotFound: "This organization is no longer available.",
+      TagNotFound:
+        "One of the selected tags no longer exists. Reload the page, then try again.",
     },
   });
+
+const buildDirtyFieldPatch = (
+  contact: Contact,
+  patch: Readonly<Record<string, ContactFieldValue | null>>
+) => {
+  const dirtyPatch: Record<string, ContactFieldValue | null> = {};
+
+  for (const [key, nextValue] of Object.entries(patch)) {
+    const hadInitial = Object.hasOwn(contact.fields, key);
+    const initialValue = hadInitial ? contact.fields[key] : undefined;
+
+    if (nextValue === null) {
+      if (hadInitial) {
+        dirtyPatch[key] = null;
+      }
+
+      continue;
+    }
+
+    if (!hadInitial || !Object.is(nextValue, initialValue)) {
+      dirtyPatch[key] = nextValue;
+    }
+  }
+
+  return dirtyPatch;
+};
+
+const diffStagedTags = (
+  initialTags: readonly Contact["tags"][number][],
+  desiredTags: readonly Contact["tags"][number][]
+) => {
+  const initialTagIds = new Set(initialTags.map((item) => item.id));
+  const desiredTagIds = new Set(desiredTags.map((item) => item.id));
+  const tagsToAttach: TagId[] = [];
+  const tagsToDetach: TagId[] = [];
+
+  for (const item of desiredTags) {
+    if (!initialTagIds.has(item.id)) {
+      tagsToAttach.push(item.id);
+    }
+  }
+
+  for (const item of initialTags) {
+    if (!desiredTagIds.has(item.id)) {
+      tagsToDetach.push(item.id);
+    }
+  }
+
+  return { tagsToAttach, tagsToDetach };
+};
 
 /**
  * Edits a Contact's custom field values using the Organization's defined
@@ -90,13 +149,22 @@ export const EditContactDialog = ({
   tags?: readonly Tag[];
 }) => {
   const update = useUpdateContact(organization.id);
+  const attachTags = useAttachTagsBulk(organization.id);
+  const detachTags = useDetachTagsBulk(organization.id);
   const { isPending: updatePending, reset: resetUpdate } = update;
   const toasts = useConfirmationToast();
   const formId = useId();
   const customFieldInputs = useRef<CustomFieldInputsHandle>(null);
   const [submissionAttempt, setSubmissionAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<Error | null>(null);
 
   const [edits, setEdits] = useState<Record<string, string>>({});
+
+  const [stagedTags, setStagedTags] = useState<
+    readonly Contact["tags"][number][] | null
+  >(null);
+
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const contactId = contact?.id;
   const [trackedContactId, setTrackedContactId] = useState(contactId);
@@ -106,7 +174,9 @@ export const EditContactDialog = ({
     setTrackedContactId(contactId);
     setWasOpen(open);
     setEdits({});
+    setStagedTags(null);
     setErrors({});
+    setSaveError(null);
     setSubmissionAttempt(0);
   } else if (wasOpen !== open) {
     setWasOpen(open);
@@ -126,6 +196,8 @@ export const EditContactDialog = ({
     }
   }, [contactId, open, resetUpdate, updatePending]);
 
+  const displayedTags = stagedTags ?? contact?.tags ?? [];
+
   const drafts =
     contact === undefined
       ? {}
@@ -134,10 +206,10 @@ export const EditContactDialog = ({
           ...edits,
         };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (contact === undefined || update.isPending) {
+    if (contact === undefined || saving || update.isPending) {
       return;
     }
 
@@ -158,58 +230,78 @@ export const EditContactDialog = ({
       return;
     }
 
-    const dirtyPatch: Record<string, ContactFieldValue | null> = {};
+    const dirtyPatch = buildDirtyFieldPatch(contact, parsed.patch);
 
-    for (const [key, nextValue] of Object.entries(parsed.patch)) {
-      const hadInitial = Object.hasOwn(contact.fields, key);
-      const initialValue = hadInitial ? contact.fields[key] : undefined;
-
-      if (nextValue === null) {
-        if (hadInitial) {
-          dirtyPatch[key] = null;
-        }
-
-        continue;
-      }
-
-      if (!hadInitial || !Object.is(nextValue, initialValue)) {
-        dirtyPatch[key] = nextValue;
-      }
-    }
+    const { tagsToAttach, tagsToDetach } = diffStagedTags(
+      contact.tags,
+      displayedTags
+    );
 
     setErrors({});
+    setSaveError(null);
 
-    if (Object.keys(dirtyPatch).length === 0) {
+    const hasFieldChanges = Object.keys(dirtyPatch).length > 0;
+    const hasTagChanges = tagsToAttach.length > 0 || tagsToDetach.length > 0;
+
+    if (!hasFieldChanges && !hasTagChanges) {
       onOpenChange(false);
 
       return;
     }
 
-    update.mutate(
-      { contactId: contact.id, fields: dirtyPatch },
-      {
-        onSuccess: () => {
-          onOpenChange(false);
-          toasts.add({
-            title: `Saved ${wrappableAddress(contact.email)}`,
-          });
-        },
+    setSaving(true);
+
+    try {
+      if (hasFieldChanges) {
+        await update.mutateAsync({ contactId: contact.id, fields: dirtyPatch });
       }
-    );
+
+      const [firstDetach, ...restDetach] = tagsToDetach;
+
+      if (firstDetach !== undefined) {
+        await detachTags.mutateAsync({
+          contactIds: [contact.id],
+          tagIds: [firstDetach, ...restDetach],
+        });
+      }
+
+      const [firstAttach, ...restAttach] = tagsToAttach;
+
+      if (firstAttach !== undefined) {
+        await attachTags.mutateAsync({
+          contactIds: [contact.id],
+          tagIds: [firstAttach, ...restAttach],
+        });
+      }
+
+      setSaving(false);
+      onOpenChange(false);
+      toasts.add({
+        title: `Saved ${wrappableAddress(contact.email)}`,
+      });
+    } catch (error) {
+      setSaving(false);
+
+      if (error instanceof Error) {
+        setSaveError(error);
+      }
+    }
   };
 
-  const problem = update.isError
-    ? editContactFailureMessage(update.error)
-    : undefined;
+  const activeError = saveError ?? (update.isError ? update.error : null);
+
+  const problem =
+    activeError === null ? undefined : editContactFailureMessage(activeError);
 
   const hasCustomFields = customFields.length > 0;
+  const busy = saving || update.isPending;
 
   return (
     <ActionDialog
-      actionLabel={hasCustomFields ? "Save changes" : "Done"}
-      busy={update.isPending}
+      actionLabel="Save changes"
+      busy={busy}
       description={editContactDescription(contact, hasCustomFields)}
-      dismissLabel={hasCustomFields ? "Cancel" : "Close"}
+      dismissLabel="Cancel"
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}
@@ -221,7 +313,29 @@ export const EditContactDialog = ({
         {contact === undefined ? null : (
           <ContactTagsCard
             contact={contact}
+            disabled={busy}
             organization={organization}
+            staged={{
+              onAttach: (tag) => {
+                setSaveError(null);
+                setStagedTags((current) => {
+                  const base = current ?? contact.tags;
+
+                  if (base.some((item) => item.id === tag.id)) {
+                    return base;
+                  }
+
+                  return [...base, tag];
+                });
+              },
+              onDetach: (tagId: TagId) => {
+                setSaveError(null);
+                setStagedTags((current) =>
+                  (current ?? contact.tags).filter((item) => item.id !== tagId)
+                );
+              },
+              tags: displayedTags,
+            }}
             tags={tags}
             variant="embedded"
           />
@@ -230,7 +344,9 @@ export const EditContactDialog = ({
           className="flex flex-col gap-5"
           id={formId}
           noValidate
-          onSubmit={handleSubmit}
+          onSubmit={(event) => {
+            void handleSubmit(event);
+          }}
         >
           {problem === undefined ? null : (
             <Banner role="alert" title={problem} variant="error" />
@@ -245,6 +361,7 @@ export const EditContactDialog = ({
                   update.reset();
                 }
 
+                setSaveError(null);
                 setEdits((current) => ({ ...current, [key]: value }));
                 setErrors((current) =>
                   Object.fromEntries(

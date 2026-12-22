@@ -1366,10 +1366,76 @@ const validateSendStep = (
   return issues;
 };
 
+const validateBranchStep = (
+  step: Extract<AutomationStep, { readonly kind: "branch" }>,
+  lookup: AutomationLookup,
+  forPublish: boolean,
+  allSteps: readonly AutomationStep[]
+) => {
+  const { condition } = step;
+
+  if (
+    forPublish &&
+    (condition.kind === "clicked_step" || condition.kind === "opened_step")
+  ) {
+    const target = allSteps.find((item) => item.id === condition.stepId);
+
+    if (target?.kind === "send") {
+      const subjectLabel =
+        target.subject.trim() === "" ? "Untitled email" : target.subject;
+
+      if (condition.kind === "clicked_step" && !target.trackClicks) {
+        return [
+          {
+            message: `Branch step: Turn on click tracking on “${subjectLabel}” so this branch can detect clicks.`,
+            stepId: step.id,
+          },
+        ];
+      }
+
+      if (condition.kind === "opened_step" && !target.trackOpens) {
+        return [
+          {
+            message: `Branch step: Turn on open tracking on “${subjectLabel}” so this branch can detect opens.`,
+            stepId: step.id,
+          },
+        ];
+      }
+    }
+  }
+
+  if (
+    condition.kind === "has_tag" &&
+    !lookup.tags.some((tag) => tag.id === condition.tagId)
+  ) {
+    return [
+      {
+        message: "Branch step: Choose an existing tag.",
+        stepId: step.id,
+      },
+    ];
+  }
+
+  if (
+    condition.kind === "field_value" &&
+    !lookup.fields.some((field) => field.key === condition.fieldKey)
+  ) {
+    return [
+      {
+        message: "Branch step: Choose an existing contact field.",
+        stepId: step.id,
+      },
+    ];
+  }
+
+  return [] satisfies readonly DraftValidationIssue[];
+};
+
 const validateSingleStep = (
   step: AutomationStep,
   lookup: AutomationLookup,
-  forPublish: boolean
+  forPublish: boolean,
+  allSteps: readonly AutomationStep[]
 ) => {
   if (step.kind === "send") {
     return validateSendStep(step, lookup, forPublish);
@@ -1400,31 +1466,7 @@ const validateSingleStep = (
   }
 
   if (step.kind === "branch") {
-    const { condition } = step;
-
-    if (
-      condition.kind === "has_tag" &&
-      !lookup.tags.some((tag) => tag.id === condition.tagId)
-    ) {
-      return [
-        {
-          message: "Branch step: Choose an existing tag.",
-          stepId: step.id,
-        },
-      ];
-    }
-
-    if (
-      condition.kind === "field_value" &&
-      !lookup.fields.some((field) => field.key === condition.fieldKey)
-    ) {
-      return [
-        {
-          message: "Branch step: Choose an existing contact field.",
-          stepId: step.id,
-        },
-      ];
-    }
+    return validateBranchStep(step, lookup, forPublish, allSteps);
   }
 
   return [] satisfies readonly DraftValidationIssue[];
@@ -1462,7 +1504,9 @@ export const validateDraftDefinition = (
   }
 
   for (const step of definition.steps) {
-    issues.push(...validateSingleStep(step, lookup, options.forPublish));
+    issues.push(
+      ...validateSingleStep(step, lookup, options.forPublish, definition.steps)
+    );
   }
 
   return issues;

@@ -299,9 +299,12 @@ export const calculateSingleOrgBill = (input: {
 
 /** Compute monthly Mailquilt Agency + Amazon SES total across isolated Organizations. */
 export const calculateAgencyMargin = (input: {
+  annual?: boolean;
   avgContactsK: number;
   organizations: number;
 }) => {
+  const annual = input.annual ?? false;
+
   const extraOrganizations = Math.max(
     0,
     input.organizations - PRICING.agencyIncludedOrgs
@@ -311,10 +314,25 @@ export const calculateAgencyMargin = (input: {
   const emailsK = totalContactsK * 4;
   const extraCapacityBlocks = countExtraCapacityBlocks(emailsK);
 
-  const agencyPlanMonthly =
-    PRICING.agencyMonthly +
-    extraOrganizations * PRICING.agencyExtraOrgMonthly +
-    extraCapacityBlocks * PRICING.scaleExtraBlockMonthly;
+  const agencyPlanAnnualYearly =
+    PRICING.agencyAnnualYearly +
+    extraOrganizations * PRICING.agencyAnnualExtraOrgYearly +
+    extraCapacityBlocks * PRICING.scaleExtraBlockAnnualYearly;
+
+  const agencyPlanMonthly = annual
+    ? Math.round(agencyPlanAnnualYearly / 12)
+    : PRICING.agencyMonthly +
+      extraOrganizations * PRICING.agencyExtraOrgMonthly +
+      extraCapacityBlocks * PRICING.scaleExtraBlockMonthly;
+
+  const perOrgMonthly = Math.round(agencyPlanMonthly / input.organizations);
+
+  const proPlanMonthlyPerOrg = annual
+    ? PRICING.proAnnualMonthly
+    : PRICING.proMonthly;
+
+  const proIsCheaper =
+    agencyPlanMonthly > input.organizations * proPlanMonthlyPerOrg;
 
   const sesCost = Math.round(emailsK * PROVIDER_RATES.ses.ratePerThousand);
   const combinedMonthly = agencyPlanMonthly + sesCost;
@@ -329,6 +347,7 @@ export const calculateAgencyMargin = (input: {
   );
 
   return {
+    agencyPlanAnnualYearly,
     agencyPlanMonthly,
     annualSavings,
     combinedMonthly,
@@ -337,6 +356,8 @@ export const calculateAgencyMargin = (input: {
     emailsLabel: formatCompactEmails(emailsK),
     extraCapacityBlocks,
     extraOrganizations,
+    perOrgMonthly,
+    proIsCheaper,
     separatePlatformsMonthly,
     sesCost,
     totalContactsK,
@@ -406,7 +427,7 @@ export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
 export const PRICING_FAQS = [
   {
     answer:
-      "Mailquilt Cloud plans start with a cardless 14-day trial (up to 10,000 sends in 1 Organization). Invite-only beta accounts are billed at $0 while enabled. Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
+      "Mailquilt Cloud is currently in invite-only hosted beta ($0 while enabled), and public launch plans will start with a 14-day free trial (up to 10,000 sends in 1 Organization). Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
     question: "How do trials and beta accounts work on Mailquilt Cloud?",
   },
   {

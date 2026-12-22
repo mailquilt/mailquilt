@@ -5,6 +5,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Option, Schema } from "effect";
 import type { Redacted } from "effect";
 import {
   createContext,
@@ -25,12 +26,78 @@ export const organizationsQueryKey = (accountId: string) =>
   ["organizations", accountId] as const;
 
 const STORAGE_KEY = "mailquilt.organization";
+const REAUTH_STORAGE_KEY = "mailquilt.reauth-organization";
 
 const readRemembered = () => {
   try {
     return (
       sessionStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY)
     );
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Temporarily remembers the active Organization across a deliberate
+ * "Sign out & return here" re-authentication flow, bound to `userId` so a
+ * different person signing in on the same browser never inherits it.
+ */
+export const saveOrganizationForReauth = (
+  userId: string,
+  organizationId: string
+) => {
+  try {
+    sessionStorage.setItem(
+      REAUTH_STORAGE_KEY,
+      JSON.stringify({ organizationId, userId })
+    );
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Removes any pending re-authentication Organization handoff. */
+export const clearOrganizationForReauth = () => {
+  try {
+    sessionStorage.removeItem(REAUTH_STORAGE_KEY);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const ReauthOrganizationSchema = Schema.Struct({
+  organizationId: Schema.String,
+  userId: Schema.String,
+});
+
+const decodeReauthOrganization = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ReauthOrganizationSchema)
+);
+
+const peekOrganizationForReauth = (userId: string | null) => {
+  if (userId === null) {
+    return null;
+  }
+
+  try {
+    const raw = sessionStorage.getItem(REAUTH_STORAGE_KEY);
+
+    if (raw === null) {
+      return null;
+    }
+
+    const parsed = decodeReauthOrganization(raw);
+
+    if (Option.isSome(parsed) && parsed.value.userId === userId) {
+      return parsed.value.organizationId;
+    }
+
+    return null;
   } catch {
     return null;
   }
@@ -265,7 +332,10 @@ export const useOrganizationsController = (
   ) => Promise<readonly Organization[]> | null,
   sessionRefetching = false
 ) => {
-  const [chosenId, setChosenId] = useState(readRemembered);
+  const [chosenId, setChosenId] = useState(
+    () => peekOrganizationForReauth(accountId) ?? readRemembered()
+  );
+
   const [trackedAccountId, setTrackedAccountId] = useState(accountId);
 
   const [knownNames, setKnownNames] = useState<ReadonlyMap<string, string>>(
@@ -285,10 +355,20 @@ export const useOrganizationsController = (
     setSuppressedFallbackIds(new Set());
     setFallbackNotice(null);
 
-    if (trackedAccountId !== null) {
+    const restored = peekOrganizationForReauth(accountId);
+
+    if (restored !== null) {
+      setChosenId(restored);
+    } else if (trackedAccountId !== null) {
       setChosenId(null);
     }
   }
+
+  useEffect(() => {
+    if (accountId !== null) {
+      clearOrganizationForReauth();
+    }
+  }, [accountId]);
 
   const query = useQuery({
     enabled: accountId !== null,
@@ -644,6 +724,10 @@ export const usePublishTrackingDomainCloudflareDns = (
     },
   });
 };
+
+/** Active Organization ID if inside `OrganizationsContext`, else `null`. */
+export const useOptionalActiveOrganizationId = () =>
+  useContext(OrganizationsContext)?.active?.id ?? null;
 
 /**
  * Permanently deletes an Organization (owner-only, requires a recent sign-in),
