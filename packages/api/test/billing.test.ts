@@ -576,12 +576,6 @@ layer(
           ownerOrgs.find((entry) => entry.id === org.id)?.ownBillingAccount
         );
 
-        const invited = yield* inviteAndJoin(owner, org.id, "admin");
-        const invitedOrgs = yield* invited.client.organizations.list();
-        assert.isFalse(
-          invitedOrgs.find((entry) => entry.id === org.id)?.ownBillingAccount
-        );
-
         const outbox = yield* SystemMailerOutbox;
 
         yield* owner.billing.requestHighVolumeVerification({ params });
@@ -1092,6 +1086,11 @@ layer(
         assert.strictEqual(org2GetOrg1Contact._tag, "ContactNotFound");
 
         const org1OnlyMember = yield* inviteAndJoin(owner, org1.id, "member");
+
+        const memberOrgs = yield* org1OnlyMember.client.organizations.list();
+        assert.isFalse(
+          memberOrgs.find((entry) => entry.id === org1.id)?.ownBillingAccount
+        );
 
         const memberCanReadOrg1Billing =
           yield* org1OnlyMember.client.billing.get({ params: params1 });
