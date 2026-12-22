@@ -4,6 +4,7 @@ import {
   AutomationVersionIdSchema,
   ContactSearch,
   EventName,
+  StepIdSchema,
 } from "@repo/domain";
 import { flow, Schema } from "effect";
 import type { Types } from "effect";
@@ -31,7 +32,9 @@ const AutomationDetailSearchInUrl = Schema.Struct({
   after: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
   before: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
   email: Schema.optionalKey(droppedIfInvalid(ContactSearch)),
+  runId: Schema.optionalKey(droppedIfInvalid(AutomationRunIdSchema)),
   status: Schema.optionalKey(droppedIfInvalid(AutomationRunStatusSchema)),
+  stepId: Schema.optionalKey(droppedIfInvalid(StepIdSchema)),
   tab: Schema.optionalKey(droppedIfInvalid(TabSchema)),
   versionId: Schema.optionalKey(droppedIfInvalid(AutomationVersionIdSchema)),
 });
@@ -51,7 +54,9 @@ const cleanDetailSearch = ({
   after,
   before,
   email,
+  runId,
   status,
+  stepId,
   tab,
   versionId,
 }: AutomationDetailSearch) => {
@@ -67,6 +72,14 @@ const cleanDetailSearch = ({
 
   if (versionId !== undefined) {
     result.versionId = versionId;
+  }
+
+  if (stepId !== undefined) {
+    result.stepId = stepId;
+  }
+
+  if (runId !== undefined) {
+    result.runId = runId;
   }
 
   if (email !== undefined) {

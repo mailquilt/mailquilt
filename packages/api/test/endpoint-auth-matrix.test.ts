@@ -510,6 +510,12 @@ const ENDPOINT_AUTH_MATRIX = {
       }),
     scopes: ["events:read"],
   },
+  "GET /api/organizations/:organizationId/events/names": {
+    access: "api-key",
+    call: (client, { organizationId }) =>
+      client.events.listNames({ params: { organizationId } }),
+    scopes: ["events:read"],
+  },
   "GET /api/organizations/:organizationId/contacts/:contactId/export": {
     access: "api-key",
     call: (client, { contactId, organizationId }) =>
@@ -1524,6 +1530,16 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["automations:write"],
   },
+  "POST /api/organizations/:organizationId/automations/:automationId/simulate":
+    {
+      access: "api-key",
+      call: (client, { automationId, contactId, organizationId }) =>
+        client.automations.simulate({
+          params: { automationId, organizationId },
+          payload: { contactId },
+        }),
+      scopes: ["automations:read", "contacts:read"],
+    },
   "POST /api/organizations/:organizationId/automations/:automationId/test-send":
     {
       access: "api-key",

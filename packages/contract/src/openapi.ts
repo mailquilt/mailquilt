@@ -52,6 +52,10 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["automations.publish", requireScope("automations:write")],
   ["automations.remove", requireScope("automations:write")],
   ["automations.resume", requireScope("automations:write")],
+  [
+    "automations.simulate",
+    requireAllScopes("automations:read", "contacts:read"),
+  ],
   ["automations.testSend", requireScope("automations:write")],
   ["automations.update", requireScope("automations:write")],
   ["campaigns.cancel", requireScope("campaigns:write")],
@@ -118,6 +122,7 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
   ["contacts.update", requireScope("contacts:write")],
   ["events.create", requireScope("events:write")],
   ["events.listForContact", requireScope("events:read")],
+  ["events.listNames", requireScope("events:read")],
   ["images.list", requireScope("campaigns:read")],
   ["images.remove", requireScope("campaigns:write")],
   ["images.upload", requireScope("campaigns:write")],
@@ -830,6 +835,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     },
   ],
   [
+    "events.listNames",
+    {
+      description:
+        "Returns distinct Event names and top-level property keys observed in retained Contact Events or mapped on Incoming Webhooks for the Organization (up to 200 names, 25 keys per name), ordered by most recent occurrence.",
+      summary: "List Event names",
+    },
+  ],
+  [
     "events.listForContact",
     {
       description:
@@ -913,7 +926,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.listRuns",
     {
       description:
-        "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, and Contact `email` substring.",
+        "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, `stepId`, and Contact `email` substring, along with published `versions` summaries.",
       summary: "List Automation Runs",
     },
   ],
@@ -929,8 +942,16 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "automations.getStepCounts",
     {
       description:
-        "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for the latest published version or a chosen `versionId`.",
+        "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`, `failed`) for the latest published version or a chosen `versionId`.",
       summary: "Get Automation per-step counts",
+    },
+  ],
+  [
+    "automations.simulate",
+    {
+      description:
+        "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email.",
+      summary: "Simulate an Automation for a Contact",
     },
   ],
   [

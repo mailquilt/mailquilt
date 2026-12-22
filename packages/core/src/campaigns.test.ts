@@ -334,6 +334,7 @@ const commonBatchLayers = Layer.mergeAll(
     releaseSendStepClaim: unused,
     remove: unused,
     resume: unused,
+    simulate: unused,
     update: unused,
   }),
   Layer.succeed(TransactionalMessages, {

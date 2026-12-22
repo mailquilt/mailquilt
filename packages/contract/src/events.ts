@@ -6,6 +6,7 @@ import {
   EventIdempotencyKey,
   EventIdSchema,
   EventName,
+  EventNameSummary,
   EventProperties,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -58,6 +59,22 @@ export class EventsApi extends HttpApiGroup.make("events")
       payload: RecordEventPayload,
       success: ContactEvent.pipe(HttpApiSchema.status(201)),
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "listNames",
+      "/organizations/:organizationId/events/names",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: Schema.Array(EventNameSummary),
+      }
+    )
   )
   .add(
     HttpApiEndpoint.get(

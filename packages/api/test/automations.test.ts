@@ -3035,5 +3035,327 @@ layer(TestApp, { timeout: "3 minutes" })(
           );
         })
     );
+
+    test.effect(
+      "simulates draft and live versions read-only with branch evaluation, opt-out/suppression handling, and zero side effects",
+      () =>
+        Effect.gen(function* simulateAutomationTest() {
+          const { client, domain, params } = yield* setUpAutomationOrg(
+            "sim-automation.example"
+          );
+
+          const outbox = yield* SmtpOutbox;
+          const sentBefore = (yield* outbox.sent).length;
+
+          const list = yield* newList({ client, params }, "Simulation List");
+
+          const vipTag = yield* client.tags.create({
+            params,
+            payload: { name: "vip" },
+          });
+
+          const eligibleContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [list.id],
+            },
+          });
+
+          yield* client.contacts.addTag({
+            params: {
+              ...params,
+              contactId: eligibleContact.id,
+              tagId: vipTag.id,
+            },
+          });
+
+          const suppressedEmail = uniqueEmail();
+
+          const suppressedContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: suppressedEmail,
+              listIds: [list.id],
+            },
+          });
+
+          yield* client.suppressions.add({
+            params,
+            payload: { emails: [suppressedEmail] },
+          });
+
+          const optedOutContact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: uniqueEmail(),
+              listIds: [list.id],
+            },
+          });
+
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`
+            update contacts
+            set opted_out_at = now()
+            where organization_id = ${params.organizationId}
+              and id = ${optedOutContact.id}
+          `;
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "wait_1",
+                steps: [
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: "branch_1",
+                    schedule: { amount: 2, kind: "duration", unit: "days" },
+                  },
+                  {
+                    condition: { kind: "has_tag", tagId: vipTag.id },
+                    id: "branch_1",
+                    kind: "branch",
+                    noStepId: "exit_no",
+                    yesStepId: "send_vip",
+                  },
+                  {
+                    fromEmail: `hello@${domain}`,
+                    fromName: "Acme",
+                    html: "<p>Welcome VIP</p>",
+                    id: "send_vip",
+                    kind: "send",
+                    nextStepId: "exit_yes",
+                    providerConnectionId: null,
+                    replyTo: null,
+                    subject: "VIP Welcome",
+                    text: "Welcome VIP",
+                    trackClicks: false,
+                    trackOpens: false,
+                  },
+                  {
+                    id: "exit_yes",
+                    kind: "exit",
+                  },
+                  {
+                    id: "exit_no",
+                    kind: "exit",
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Simulate Flow",
+            },
+          });
+
+          const liveBeforePublish = yield* client.automations
+            .simulate({
+              params: { ...params, automationId: automation.id },
+              payload: { contactId: eligibleContact.id, version: "live" },
+            })
+            .pipe(Effect.flip);
+
+          assert.strictEqual(
+            liveBeforePublish._tag,
+            "AutomationVersionNotFound"
+          );
+
+          const draftEligible = yield* client.automations.simulate({
+            params: { ...params, automationId: automation.id },
+            payload: { contactId: eligibleContact.id },
+          });
+
+          assert.strictEqual(draftEligible.version, "draft");
+          assert.strictEqual(draftEligible.versionNumber, null);
+          assert.strictEqual(draftEligible.eligible, true);
+          assert.strictEqual(draftEligible.optedOut, false);
+          assert.strictEqual(draftEligible.suppressedReason, null);
+          assert.strictEqual(draftEligible.stopReason, null);
+          assert.deepStrictEqual(
+            draftEligible.steps.map((step) => ({
+              kind: step.kind,
+              outcome: step.outcome,
+              stepId: step.stepId,
+            })),
+            [
+              { kind: "trigger", outcome: "enters", stepId: null },
+              { kind: "wait", outcome: "waiting", stepId: "wait_1" },
+              { kind: "branch", outcome: "yes-branch", stepId: "branch_1" },
+              { kind: "send", outcome: "would-send", stepId: "send_vip" },
+              { kind: "exit", outcome: "exits", stepId: "exit_yes" },
+            ]
+          );
+
+          const draftSuppressed = yield* client.automations.simulate({
+            params: { ...params, automationId: automation.id },
+            payload: { contactId: suppressedContact.id },
+          });
+
+          assert.strictEqual(draftSuppressed.eligible, false);
+          assert.strictEqual(draftSuppressed.suppressedReason, "manual");
+          assert.strictEqual(draftSuppressed.steps[0]?.outcome, "stopped");
+
+          const draftOptedOut = yield* client.automations.simulate({
+            params: { ...params, automationId: automation.id },
+            payload: { contactId: optedOutContact.id },
+          });
+
+          assert.strictEqual(draftOptedOut.eligible, false);
+          assert.strictEqual(draftOptedOut.optedOut, true);
+          assert.strictEqual(draftOptedOut.steps[0]?.outcome, "stopped");
+
+          const published = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const liveEligible = yield* client.automations.simulate({
+            params: { ...params, automationId: automation.id },
+            payload: { contactId: eligibleContact.id, version: "live" },
+          });
+
+          assert.strictEqual(liveEligible.version, "live");
+          assert.strictEqual(
+            liveEligible.versionNumber,
+            published.publishedVersion?.versionNumber ?? null
+          );
+
+          const runs = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: {},
+          });
+
+          assert.strictEqual(runs.total, 0);
+          assert.strictEqual(runs.versions.length, 1);
+          assert.strictEqual(
+            runs.versions[0]?.id,
+            published.publishedVersionId
+          );
+          assert.strictEqual((yield* outbox.sent).length, sentBefore);
+        })
+    );
+
+    test.effect(
+      "lists version summaries, filters runs by stepId, and returns failed counts in step-counts",
+      () =>
+        Effect.gen(function* runEnhancementsTest() {
+          const { client, domain, params } = yield* setUpAutomationOrg(
+            "runs-enhance.example"
+          );
+
+          const list = yield* newList({ client, params }, "Runs Filter List");
+
+          const contactA = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          const contactB = yield* client.contacts.create({
+            params,
+            payload: { email: uniqueEmail(), listIds: [list.id] },
+          });
+
+          const automation = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "send_1",
+                steps: [
+                  {
+                    fromEmail: `hello@${domain}`,
+                    fromName: "Acme",
+                    html: "<p>Step 1</p>",
+                    id: "send_1",
+                    kind: "send",
+                    nextStepId: "wait_1",
+                    providerConnectionId: null,
+                    replyTo: null,
+                    subject: "Step 1",
+                    text: "Step 1",
+                    trackClicks: false,
+                    trackOpens: false,
+                  },
+                  {
+                    id: "wait_1",
+                    kind: "wait",
+                    nextStepId: null,
+                    schedule: { amount: 1, kind: "duration", unit: "days" },
+                  },
+                ],
+                trigger: {
+                  kind: "list_joined",
+                  listId: list.id,
+                  reEntry: "once",
+                },
+              },
+              name: "Runs Filter Flow",
+            },
+          });
+
+          const published = yield* client.automations.publish({
+            params: { ...params, automationId: automation.id },
+          });
+
+          const versionId = published.publishedVersionId;
+
+          if (versionId === null) {
+            assert.fail("Expected published versionId");
+          }
+
+          const sql = yield* SqlClient.SqlClient;
+          const runAId = "aur_01h455vb4pex5vsknk084sn901";
+          const runBId = "aur_01h455vb4pex5vsknk084sn902";
+
+          yield* sql`
+            insert into automation_runs (
+              id, organization_id, automation_id, version_id, contact_id,
+              status, current_step_id, hop_depth, trigger_context
+            ) values
+              (${runAId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactA.id}, 'failed', 'send_1', 0, '{}'::jsonb),
+              (${runBId}, ${params.organizationId}, ${automation.id}, ${versionId}, ${contactB.id}, 'waiting', 'wait_1', 0, '{}'::jsonb)
+          `;
+
+          yield* sql`
+            insert into automation_run_steps (
+              organization_id, run_id, step_id, status, detail
+            ) values
+              (${params.organizationId}, ${runAId}, 'send_1', 'failed', 'SMTP rejected'),
+              (${params.organizationId}, ${runBId}, 'send_1', 'completed', null)
+          `;
+
+          const filteredByWait = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { stepId: "wait_1" },
+          });
+
+          assert.strictEqual(filteredByWait.total, 1);
+          assert.strictEqual(filteredByWait.runs[0]?.id, runBId);
+          assert.strictEqual(filteredByWait.versions.length, 1);
+          assert.strictEqual(filteredByWait.versions[0]?.id, versionId);
+          assert.strictEqual(filteredByWait.versions[0]?.versionNumber, 1);
+
+          const filteredBySend = yield* client.automations.listRuns({
+            params: { ...params, automationId: automation.id },
+            query: { stepId: "send_1" },
+          });
+
+          assert.strictEqual(filteredBySend.total, 2);
+
+          const counts = yield* client.automations.getStepCounts({
+            params: { ...params, automationId: automation.id },
+            query: { versionId },
+          });
+
+          const sendCount = counts.find((row) => row.stepId === "send_1");
+          const waitCount = counts.find((row) => row.stepId === "wait_1");
+
+          assert.strictEqual(sendCount?.failed, 1);
+          assert.strictEqual(waitCount?.failed, 0);
+        })
+    );
   }
 );

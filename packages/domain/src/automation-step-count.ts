@@ -11,6 +11,7 @@ export class AutomationStepCount extends Schema.Class<AutomationStepCount>(
   automationId: AutomationIdSchema,
   entered: Count,
   exited: Count,
+  failed: Count,
   sent: Count,
   stepId: StepIdSchema,
   versionId: AutomationVersionIdSchema,

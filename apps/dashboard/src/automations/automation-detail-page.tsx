@@ -79,6 +79,7 @@ import type {
 } from "./automation-dag.ts";
 import { AutomationRunsView } from "./automation-runs-view.tsx";
 import type { AutomationDetailSearch } from "./automation-search.ts";
+import { AutomationSimulateDialog } from "./automation-simulate-dialog.tsx";
 import { AutomationStatusLabel } from "./automation-status.tsx";
 import {
   automationErrorMessage,
@@ -702,10 +703,12 @@ const DetailHeaderActions = ({
   onRenameOpen,
   onResume,
   onSaveDraft,
+  onSimulateOpen,
   pausing,
   publishing,
   resuming,
   saving,
+  simulateBtnRef,
   status,
 }: {
   readonly duplicating: boolean;
@@ -721,16 +724,31 @@ const DetailHeaderActions = ({
   readonly onRenameOpen: () => void;
   readonly onResume: () => void;
   readonly onSaveDraft: () => void;
+  readonly onSimulateOpen: () => void;
   readonly pausing: boolean;
   readonly publishing: boolean;
   readonly resuming: boolean;
   readonly saving: boolean;
+  readonly simulateBtnRef: React.RefObject<HTMLButtonElement | null>;
   readonly status: Automation["status"];
 }) => {
   const readOnly = status === "archived";
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {readOnly ? null : (
+        <Button
+          icon={PlayIcon}
+          onClick={onSimulateOpen}
+          ref={simulateBtnRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Simulate
+        </Button>
+      )}
+
       {!readOnly && isDirty ? (
         <BusyButton
           busy={saving}
@@ -1255,6 +1273,7 @@ const AutomationDetailWorkspace = ({
 
   const nodeTriggerRef = useRef<HTMLElement | null>(null);
   const moreMenuRef = useRef<HTMLButtonElement>(null);
+  const simulateBtnRef = useRef<HTMLButtonElement>(null);
   const discardDraftBtnRef = useRef<HTMLButtonElement>(null);
   const deleteStepFinalFocusRef = useRef<HTMLElement | null>(null);
   const insertExitFinalFocusRef = useRef<HTMLElement | null>(null);
@@ -1286,6 +1305,7 @@ const AutomationDetailWorkspace = ({
   const discardDraftDialog = useDialog();
   const insertExitDialog = useDialog();
   const renameDialog = useDialog();
+  const simulateDialog = useDialog();
   const archiveFormId = useId();
   const deleteFormId = useId();
   const deleteStepFormId = useId();
@@ -1984,7 +2004,8 @@ const AutomationDetailWorkspace = ({
     deleteDialog.open,
     deleteStepDialog.open,
     discardDraftDialog.open,
-    insertExitDialog.open
+    insertExitDialog.open,
+    simulateDialog.open
   );
 
   const runsTotal = runsSummaryQuery.data?.total;
@@ -2018,7 +2039,7 @@ const AutomationDetailWorkspace = ({
             <button
               aria-selected={activeTab === "flow"}
               className="mq-auto-tab"
-              onClick={() => onSearchChange({ tab: undefined })}
+              onClick={() => onSearchChange({ ...search, tab: undefined })}
               role="tab"
               type="button"
             >
@@ -2062,10 +2083,12 @@ const AutomationDetailWorkspace = ({
             onSaveDraft={() => {
               void handleSaveDraft();
             }}
+            onSimulateOpen={() => simulateDialog.setOpen(true)}
             pausing={pause.isPending}
             publishing={publish.isPending}
             resuming={resume.isPending}
             saving={update.isPending}
+            simulateBtnRef={simulateBtnRef}
             status={automation.status}
           />
         </div>
@@ -2172,10 +2195,11 @@ const AutomationDetailWorkspace = ({
         <AutomationRunsView
           automation={automation}
           lookup={lookup}
-          onBackToFlow={() => onSearchChange({ tab: undefined })}
+          onBackToFlow={() => onSearchChange({ ...search, tab: undefined })}
           onSearchChange={onSearchChange}
           organization={organization}
           search={search}
+          suppressEscape={anyModalOpen}
         />
       )}
 
@@ -2194,6 +2218,17 @@ const AutomationDetailWorkspace = ({
         }}
         open={renameDialog.open}
         serverError={renameError}
+      />
+
+      <AutomationSimulateDialog
+        automation={automation}
+        finalFocus={simulateBtnRef}
+        isDirty={isDirty}
+        key={simulateDialog.key}
+        onExited={simulateDialog.handleExited}
+        onOpenChange={simulateDialog.handleOpenChange}
+        open={simulateDialog.open}
+        organization={organization}
       />
 
       <DiscardDraftDialog

@@ -15,6 +15,8 @@ import type {
   AutomationRunStatus,
   AutomationRunStep,
   AutomationRunStepStatus,
+  AutomationSimulationRequest,
+  AutomationSimulationResult,
   AutomationStep,
   AutomationStepCount,
   AutomationSummary,
@@ -25,6 +27,7 @@ import type {
   ContactFieldNotFound,
   ContactFields,
   ContactId,
+  ContactNotFound,
   EventId,
   EventPropertiesRecord,
   ListId,
@@ -97,6 +100,7 @@ export interface AutomationRunFilter {
   readonly before?: AutomationRunId | undefined;
   readonly email?: string | undefined;
   readonly status?: AutomationRunStatus | undefined;
+  readonly stepId?: StepId | undefined;
   readonly versionId?: AutomationVersionId | undefined;
 }
 
@@ -276,6 +280,14 @@ export class Automations extends Context.Service<
     ) => Effect.Effect<
       readonly AutomationStepCount[],
       AutomationNotFound | AutomationVersionNotFound,
+      CurrentOrganization
+    >;
+    readonly simulate: (
+      automationId: AutomationId,
+      request: typeof AutomationSimulationRequest.Type
+    ) => Effect.Effect<
+      AutomationSimulationResult,
+      AutomationNotFound | AutomationVersionNotFound | ContactNotFound,
       CurrentOrganization
     >;
     /**

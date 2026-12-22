@@ -7,7 +7,9 @@ import type {
   AutomationSummary,
   AutomationTestSendRequest,
   AutomationVersionId,
+  ContactId,
   OrganizationId,
+  StepId,
 } from "@repo/domain";
 import {
   keepPreviousData,
@@ -205,6 +207,9 @@ const syncAutomationCache = async (
   );
 
   void queryClient.invalidateQueries({ queryKey: listKey(organizationId) });
+  queryClient.removeQueries({
+    queryKey: [...automationsKey(organizationId), "simulate", automation.id],
+  });
 };
 
 /** Creates a new draft Automation in the Organization. */
@@ -368,6 +373,7 @@ interface RunsQueryInput {
   readonly before?: AutomationRunId;
   readonly email?: string;
   readonly status?: AutomationRunStatus;
+  readonly stepId?: StepId;
   readonly versionId?: AutomationVersionId;
 }
 
@@ -376,6 +382,7 @@ interface CompactRunsQuery {
   before?: AutomationRunId;
   email?: string;
   status?: AutomationRunStatus;
+  stepId?: StepId;
   versionId?: AutomationVersionId;
 }
 
@@ -396,6 +403,10 @@ const compactRunsQuery = (query: RunsQueryInput) => {
 
   if (query.status !== undefined) {
     cleaned.status = query.status;
+  }
+
+  if (query.stepId !== undefined) {
+    cleaned.stepId = query.stepId;
   }
 
   if (query.versionId !== undefined) {
@@ -470,4 +481,51 @@ export const useTestSendAutomationStep = (
           payload,
         })
       ),
+  });
+
+/** Runs a read-only dry-run simulation of an Automation for one Contact. */
+export const useSimulateAutomation = (
+  organizationId: OrganizationId,
+  automationId: AutomationId,
+  contactId: ContactId | undefined,
+  version: "draft" | "live",
+  enabled: boolean
+) =>
+  useQuery({
+    enabled: enabled && contactId !== undefined,
+    gcTime: 0,
+    queryFn: ({ signal }) => {
+      if (contactId === undefined) {
+        return Promise.reject(new Error("Missing contact ID"));
+      }
+
+      return callApi(
+        (client) =>
+          client.automations.simulate({
+            params: { automationId, organizationId },
+            payload: { contactId, version },
+          }),
+        signal
+      );
+    },
+    queryKey: [
+      ...automationsKey(organizationId),
+      "simulate",
+      automationId,
+      contactId ?? "",
+      version,
+    ],
+    staleTime: 0,
+  });
+
+/** Distinct Contact Event names and top-level property keys observed in the Organization. */
+export const useEventNames = (organizationId: OrganizationId, enabled = true) =>
+  useQuery({
+    enabled,
+    queryFn: ({ signal }) =>
+      callApi(
+        (client) => client.events.listNames({ params: { organizationId } }),
+        signal
+      ),
+    queryKey: ["organizations", organizationId, "events", "names"] as const,
   });

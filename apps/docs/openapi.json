@@ -6116,6 +6116,85 @@
         "description": "Records a named Contact Event (`evt_…`) with optional shallow JSON properties (up to 32 keys, primitive values, max 4 KiB). Identifies the Contact by `contactId` or `email` (atomically auto-creating an unknown `email` with zero List Subscriptions), and deduplicates replays for 24 hours per Organization when `idempotencyKey` is provided.\n\nRequires a signed-in session or an Organization API key with the `events:write` scope."
       }
     },
+    "/api/organizations/{organizationId}/events/names": {
+      "get": {
+        "tags": ["events"],
+        "operationId": "events.listNames",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventNameSummaryEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Event names",
+        "description": "Returns distinct Event names and top-level property keys observed in retained Contact Events or mapped on Incoming Webhooks for the Organization (up to 200 names, 25 keys per name), ordered by most recent occurrence.\n\nRequires a signed-in session or an Organization API key with the `events:read` scope."
+      }
+    },
     "/api/organizations/{organizationId}/contacts/{contactId}/events": {
       "get": {
         "tags": ["events"],
@@ -19521,6 +19600,14 @@
             "required": false
           },
           {
+            "name": "stepId",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/StepId"
+            },
+            "required": false
+          },
+          {
             "name": "versionId",
             "in": "query",
             "schema": {
@@ -19595,7 +19682,7 @@
           }
         },
         "summary": "List Automation Runs",
-        "description": "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, and Contact `email` substring.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
+        "description": "Returns a cursor-paged list of Automation Runs (`aur_…`, 50 per page, newest first), filterable by `status`, `versionId`, `stepId`, and Contact `email` substring, along with published `versions` summaries.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}/runs/{runId}/steps": {
@@ -19809,7 +19896,7 @@
           }
         },
         "summary": "Get Automation per-step counts",
-        "description": "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`) for the latest published version or a chosen `versionId`.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
+        "description": "Returns per-step aggregate counts (`entered`, `waiting`, `sent`, `exited`, `failed`) for the latest published version or a chosen `versionId`.\n\nRequires a signed-in session or an Organization API key with the `automations:read` scope."
       }
     },
     "/api/organizations/{organizationId}/automations/{automationId}/test-send": {
@@ -20034,6 +20121,114 @@
         },
         "summary": "Send a test email for an Automation step",
         "description": "Sends a test copy of an Automation `send` step through its configured Provider Connection (or the Organization default). Defaults `to` to the signed-in user's email when called over a session, allows a custom recipient under the test-email rate limit (10 per 10 minutes), and honors optional overrides for unsaved builder edits.\n\nRequires a signed-in session or an Organization API key with the `automations:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/automations/{automationId}/simulate": {
+      "post": {
+        "tags": ["automations"],
+        "operationId": "automations.simulate",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "automationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^aut_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AutomationSimulationResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationSimulationResultEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | AutomationNotFound | AutomationVersionNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AutomationVersionNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationSimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Simulate an Automation for a Contact",
+        "description": "Runs a read-only dry-run trace of an Automation's draft or latest published version for a single Contact without creating Runs, mutating state, or sending email.\n\nRequires a signed-in session or an Organization API key with the `automations:read` and `contacts:read` scopes."
       }
     },
     "/api/organizations/{organizationId}/transactional": {
@@ -24622,18 +24817,26 @@
         "required": ["messages", "next", "previous", "start", "total"],
         "additionalProperties": false
       },
-      "AutomationInvalidDefinitionEncoded": {
+      "ContactNotFoundEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["AutomationInvalidDefinition"]
-          },
-          "message": {
-            "type": "string"
+            "enum": ["ContactNotFound"]
           }
         },
-        "required": ["_tag", "message"],
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "AutomationVersionNotFoundEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["AutomationVersionNotFound"]
+          }
+        },
+        "required": ["_tag"],
         "additionalProperties": false
       },
       "AutomationNotFoundEncoded": {
@@ -24647,21 +24850,176 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "AutomationSimulationResultEncoded": {
+        "type": "object",
+        "properties": {
+          "contactEmail": {
+            "type": "string"
+          },
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "optedOut": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationSimulationStep"
+            }
+          },
+          "stopReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suppressedReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "hard-bounce",
+                  "soft-bounce",
+                  "complaint",
+                  "unsubscribed",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/AutomationSimulationVersion"
+          },
+          "versionNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "contactEmail",
+          "contactId",
+          "eligible",
+          "optedOut",
+          "steps",
+          "stopReason",
+          "suppressedReason",
+          "version",
+          "versionNumber"
+        ],
+        "additionalProperties": false
+      },
+      "AutomationSimulationVersion": {
+        "type": "string",
+        "enum": ["draft", "live"]
+      },
+      "AutomationSimulationStep": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AutomationSimulationStepKind"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AutomationSimulationOutcome"
+          },
+          "stepId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": ["detail", "kind", "outcome", "stepId", "title"],
+        "additionalProperties": false
+      },
       "StepId": {
         "type": "string",
         "minLength": 1,
         "maxLength": 64,
         "pattern": "^[a-zA-Z0-9_-]{1,64}$"
       },
-      "AutomationVersionNotFoundEncoded": {
+      "AutomationSimulationOutcome": {
+        "type": "string",
+        "enum": [
+          "enters",
+          "would-send",
+          "waiting",
+          "yes-branch",
+          "no-branch",
+          "would-apply",
+          "exits",
+          "skipped",
+          "stopped"
+        ]
+      },
+      "AutomationSimulationStepKind": {
+        "type": "string",
+        "enum": [
+          "trigger",
+          "send",
+          "wait",
+          "branch",
+          "add_tag",
+          "remove_tag",
+          "update_field",
+          "exit"
+        ]
+      },
+      "AutomationSimulationRequest": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "version": {
+            "$ref": "#/components/schemas/AutomationSimulationVersion"
+          }
+        },
+        "required": ["contactId"],
+        "additionalProperties": false
+      },
+      "AutomationInvalidDefinitionEncoded": {
         "type": "object",
         "properties": {
           "_tag": {
             "type": "string",
-            "enum": ["AutomationVersionNotFound"]
+            "enum": ["AutomationInvalidDefinition"]
+          },
+          "message": {
+            "type": "string"
           }
         },
-        "required": ["_tag"],
+        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "AutomationStepCountEncoded": {
@@ -24677,6 +25035,11 @@
             "maximum": 9007199254740991
           },
           "exited": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failed": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -24703,6 +25066,7 @@
           "automationId",
           "entered",
           "exited",
+          "failed",
           "sent",
           "stepId",
           "versionId",
@@ -24795,9 +25159,34 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutomationVersionSummaryEncoded"
+            }
           }
         },
-        "required": ["next", "previous", "runs", "start", "total"],
+        "required": ["next", "previous", "runs", "start", "total", "versions"],
+        "additionalProperties": false
+      },
+      "AutomationVersionSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^auv_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "publishedAt": {
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["id", "publishedAt", "versionNumber"],
         "additionalProperties": false
       },
       "AutomationRunEncoded": {
@@ -26089,17 +26478,6 @@
           "triggerKind",
           "updatedAt"
         ],
-        "additionalProperties": false
-      },
-      "ContactNotFoundEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": ["ContactNotFound"]
-          }
-        },
-        "required": ["_tag"],
         "additionalProperties": false
       },
       "CampaignNotFoundEncoded": {
@@ -29851,6 +30229,35 @@
           "properties",
           "source"
         ],
+        "additionalProperties": false
+      },
+      "EventNameSummaryEncoded": {
+        "type": "object",
+        "properties": {
+          "lastOccurredAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "propertyKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["lastOccurredAt", "name", "propertyKeys"],
         "additionalProperties": false
       },
       "RecordEventPayload": {

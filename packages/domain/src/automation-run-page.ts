@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { AutomationRun } from "./automation-run.ts";
+import { AutomationVersionSummary } from "./automation-version-summary.ts";
 import { Count } from "./count.ts";
 import { AutomationRunIdSchema } from "./ids.ts";
 
@@ -13,4 +14,5 @@ export class AutomationRunPage extends Schema.Class<AutomationRunPage>(
   runs: Schema.Array(AutomationRun),
   start: Count,
   total: Count,
+  versions: Schema.Array(AutomationVersionSummary),
 }) {}

@@ -14,6 +14,7 @@ export {
   publishAutomation,
   resumeAutomation,
   sendAutomationStepTest,
+  simulateAutomation,
   updateAutomation,
 } from "./automations.ts";
 
@@ -117,6 +118,7 @@ export {
 export {
   ContactEvents,
   listContactEvents,
+  listEventNames,
   pruneExpiredContactEventIdempotencyKeys,
   recordContactEvent,
 } from "./contact-events.ts";

@@ -571,6 +571,11 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/events/names": {
+    call: (client, { organizationId }) =>
+      client.events.listNames({ params: { organizationId } }),
+    role: "member",
+  },
   "POST /api/organizations/:organizationId/events": {
     call: (client, { contactId, organizationId }) =>
       client.events.create({
@@ -1066,6 +1071,15 @@ const TENANT_ENDPOINT_ROLES = {
       client.automations.archive({ params: { automationId, organizationId } }),
     role: "member",
   },
+  "POST /api/organizations/:organizationId/automations/:automationId/simulate":
+    {
+      call: (client, { automationId, contactId, organizationId }) =>
+        client.automations.simulate({
+          params: { automationId, organizationId },
+          payload: { contactId },
+        }),
+      role: "member",
+    },
   "POST /api/organizations/:organizationId/automations/:automationId/test-send":
     {
       call: (client, { automationId, organizationId }) =>

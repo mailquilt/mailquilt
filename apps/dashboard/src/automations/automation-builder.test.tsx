@@ -308,6 +308,9 @@ const commonHandlers = () => [
   http.get("*/api/organizations/:organizationId/contact-fields", () =>
     HttpResponse.json([FIELD_PLAN])
   ),
+  http.get("*/api/organizations/:organizationId/events/names", () =>
+    HttpResponse.json([])
+  ),
   http.get("*/api/organizations/:organizationId/provider-connections", () =>
     HttpResponse.json([CONNECTION_SES])
   ),
@@ -345,6 +348,7 @@ const commonHandlers = () => [
         runs: [],
         start: 0,
         total: 0,
+        versions: [],
       })
   ),
   http.get(
@@ -448,6 +452,7 @@ describe("automation flowchart builder", () => {
             runs: [],
             start: 0,
             total: 0,
+            versions: [],
           })
       )
     );
@@ -545,6 +550,7 @@ describe("automation flowchart builder", () => {
               automationId: AUT_ID,
               entered: 1248,
               exited: 8,
+              failed: 0,
               sent: 1240,
               stepId: "send_1",
               versionId: "auv_01h455vb4pex5vsknk084sn02q",
@@ -554,6 +560,7 @@ describe("automation flowchart builder", () => {
               automationId: AUT_ID,
               entered: 1240,
               exited: 0,
+              failed: 0,
               sent: 0,
               stepId: "wait_1",
               versionId: "auv_01h455vb4pex5vsknk084sn02q",
@@ -570,6 +577,7 @@ describe("automation flowchart builder", () => {
             runs: [],
             start: 0,
             total: 1248,
+            versions: [],
           })
       ),
       ...commonHandlers()
@@ -2155,6 +2163,7 @@ describe("automation flowchart builder", () => {
               automationId: AUT_ID,
               entered: 1248,
               exited: 8,
+              failed: 0,
               sent: 1240,
               stepId: "send_1",
               versionId: "auv_01h455vb4pex5vsknk084sn02q",
@@ -2344,5 +2353,320 @@ describe("automation flowchart builder", () => {
       liveBannerHidden: true,
       versionTabsHidden: true,
     });
+  });
+
+  it("simulates an automation for an eligible contact and toggles between Draft and Live versions", async () => {
+    const contactPriya = {
+      addressFlags: [],
+      addressVerificationStatus: null,
+      addressVerifiedAt: null,
+      createdAt: "2026-11-01T09:00:00.000Z",
+      email: "priya@fernhillcoffee.com",
+      engagement: {
+        bounced: 0,
+        clicked: 2,
+        complained: 0,
+        lastClickedAt: null,
+        lastOpenedAt: null,
+        lastSentAt: null,
+        opened: 5,
+        sent: 6,
+        unsubscribed: 0,
+      },
+      fields: { first_name: "Priya" },
+      id: "cnt_01h455vb4pex5vsknk084sn02q",
+      optedOutAt: null,
+      subscriptions: [],
+      suppression: null,
+      tags: [],
+    };
+
+    const requestedVersions: string[] = [];
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [contactPriya],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/simulate`,
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              contactId: Schema.String,
+              version: Schema.optionalKey(Schema.Literals(["draft", "live"])),
+            })
+          )(await request.json());
+
+          const version = body.version ?? "draft";
+          requestedVersions.push(version);
+
+          return HttpResponse.json({
+            contactEmail: contactPriya.email,
+            contactId: contactPriya.id,
+            eligible: true,
+            optedOut: false,
+            steps: [
+              {
+                detail: "Matches trigger Joins list Morning Roast Dispatch",
+                kind: "trigger",
+                outcome: "enters",
+                stepId: null,
+                title: "Joins list Morning Roast Dispatch",
+              },
+              {
+                detail:
+                  version === "live"
+                    ? "Live subject line"
+                    : "Draft subject line",
+                kind: "send",
+                outcome: "would-send",
+                stepId: "send_1",
+                title:
+                  version === "live"
+                    ? "Welcome to Fernhill Coffee"
+                    : "Updated draft welcome",
+              },
+              {
+                detail: "Pauses for 3 days",
+                kind: "wait",
+                outcome: "waiting",
+                stepId: "wait_1",
+                title: "Wait 3 days",
+              },
+              {
+                detail: "Condition has not been met yet",
+                kind: "branch",
+                outcome: "no-branch",
+                stepId: "branch_1",
+                title: 'Opened "Welcome to Fernhill Coffee"',
+              },
+            ],
+            stopReason: null,
+            suppressedReason: null,
+            version,
+            versionNumber: version === "live" ? 2 : null,
+          });
+        }
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    expect(
+      within(dialog).getByText(/Choose a contact above to trace/u)
+    ).toBeTruthy();
+
+    await chooseSelectOption(
+      within(dialog).getByRole("combobox", {
+        name: "Contact",
+      }),
+      contactPriya.email
+    );
+
+    await within(dialog).findByText("Updated draft welcome");
+
+    const draftTrace = within(dialog).getByRole("list");
+
+    expect({
+      enters: within(draftTrace).getByText("Enters") !== null,
+      noBranch: within(draftTrace).getByText("No branch") !== null,
+      readOnlyHeader:
+        within(dialog).queryByText(/Read-only trace against/u) !== null,
+      statusBlocks: draftTrace.querySelectorAll("li svg").length,
+      waiting: within(draftTrace).getByText("Waiting") !== null,
+      wouldSend: within(draftTrace).getByText("Would send") !== null,
+    }).toStrictEqual({
+      enters: true,
+      noBranch: true,
+      readOnlyHeader: true,
+      statusBlocks: 4,
+      waiting: true,
+      wouldSend: true,
+    });
+
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Live (v2)" }));
+
+    await within(dialog).findByText("Welcome to Fernhill Coffee");
+
+    expect(requestedVersions).toStrictEqual(["draft", "live"]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Simulate with a contact" })
+      ).toBeNull();
+    });
+  });
+
+  it("shows suppression details and stopped outcome in the simulator dialog", async () => {
+    const contactSuppressed = {
+      addressFlags: [],
+      addressVerificationStatus: null,
+      addressVerifiedAt: null,
+      createdAt: "2026-11-01T09:00:00.000Z",
+      email: "bounced@fernhillcoffee.com",
+      engagement: {
+        bounced: 1,
+        clicked: 0,
+        complained: 0,
+        lastClickedAt: null,
+        lastOpenedAt: null,
+        lastSentAt: null,
+        opened: 0,
+        sent: 1,
+        unsubscribed: 0,
+      },
+      fields: {},
+      id: "cnt_01h455vb4pex5vsknk084sn02r",
+      optedOutAt: null,
+      subscriptions: [],
+      suppression: {
+        createdAt: "2026-11-02T09:00:00.000Z",
+        id: "sup_01h455vb4pex5vsknk084sn02q",
+        reason: "hard-bounce",
+      },
+      tags: [],
+    };
+
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [contactSuppressed],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/simulate`,
+        () =>
+          HttpResponse.json({
+            contactEmail: contactSuppressed.email,
+            contactId: contactSuppressed.id,
+            eligible: false,
+            optedOut: false,
+            steps: [
+              {
+                detail: "Contact is suppressed (hard-bounce).",
+                kind: "trigger",
+                outcome: "stopped",
+                stepId: null,
+                title: "Joins list Morning Roast Dispatch",
+              },
+            ],
+            stopReason: "Contact is suppressed (hard-bounce).",
+            suppressedReason: "hard-bounce",
+            version: "draft",
+            versionNumber: null,
+          })
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Simulate" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Simulate with a contact",
+    });
+
+    await chooseSelectOption(
+      within(dialog).getByRole("combobox", {
+        name: "Contact",
+      }),
+      contactSuppressed.email
+    );
+
+    const stoppedLabel = await within(dialog).findByText("Stopped");
+
+    expect({
+      stoppedIsDanger: stoppedLabel.className.includes("text-kumo-danger"),
+      suppressionNote:
+        within(dialog).queryByText("Suppressed (Hard bounce)") !== null,
+    }).toStrictEqual({
+      stoppedIsDanger: true,
+      suppressionNote: true,
+    });
+  });
+
+  it("shows failed step counts in the flowchart footer when failed is greater than zero", async () => {
+    server.use(
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}`,
+        () => HttpResponse.json(ACTIVE_AUTOMATION)
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/step-counts`,
+        () =>
+          HttpResponse.json([
+            {
+              automationId: AUT_ID,
+              entered: 120,
+              exited: 0,
+              failed: 4,
+              sent: 116,
+              stepId: "send_1",
+              versionId: "auv_01h455vb4pex5vsknk084sn02q",
+              waiting: 0,
+            },
+          ])
+      ),
+      ...commonHandlers()
+    );
+
+    renderWithOrganizations(
+      <AutomationDetailPage
+        automationId={AUT_ID}
+        onSearchChange={() => {}}
+        organization={organization}
+        search={{}}
+      />
+    );
+
+    const sendCard = await screen.findByRole("button", {
+      name: /^Send email.*Welcome to Fernhill Coffee/u,
+    });
+
+    const failedCount = await within(sendCard).findByText("· 4 failed");
+
+    expect(failedCount.className).toContain("text-kumo-danger");
   });
 });

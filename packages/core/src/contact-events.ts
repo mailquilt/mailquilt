@@ -5,6 +5,7 @@ import type {
   ContactId,
   ContactNotFound,
   EventId,
+  EventNameSummary,
   EventPropertiesRecord,
 } from "@repo/domain";
 import { Context, DateTime, Effect } from "effect";
@@ -62,6 +63,12 @@ export class ContactEvents extends Context.Service<
       contactId: ContactId,
       filter: ContactEventFilter
     ) => Effect.Effect<ContactEventPage, ContactNotFound, CurrentOrganization>;
+    /** Returns distinct Event names and property keys from `contact_events` and `incoming_webhooks`. */
+    readonly listNames: () => Effect.Effect<
+      readonly EventNameSummary[],
+      never,
+      CurrentOrganization
+    >;
     /** Prunes expired 24-hour idempotency keys across all Organizations, returning how many were deleted. */
     readonly pruneExpiredIdempotencyKeys: (
       now: DateTime.Utc
@@ -98,6 +105,13 @@ export const listContactEvents = (
 
     return yield* events.pageForContact(contactId, filter);
   });
+
+/** Lists distinct Event names and property keys observed or mapped in this Organization. */
+export const listEventNames = Effect.gen(function* listOrgEventNames() {
+  const events = yield* ContactEvents;
+
+  return yield* events.listNames();
+});
 
 /**
  * Daily maintenance: prunes expired 24-hour replay deduplication rows from
