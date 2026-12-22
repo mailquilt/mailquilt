@@ -1,12 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- WARNING: LinkClicksLedger uses CSS Grid rows to align columns on desktop and restack on phones, which drops native <table> semantics in Safari, so each element keeps its ARIA table role explicitly. */
 import { Button, LinkButton } from "@cloudflare/kumo";
-import {
-  exceedsComplaintRateLimit,
-  exceedsHardBounceRateLimit,
-  formatComplaintRate,
-  formatHardBounceRate,
-  isFeedbackCapableConnection,
-} from "@repo/domain";
+import { isFeedbackCapableConnection } from "@repo/domain";
 import type {
   Campaign,
   CampaignLinkClick,
@@ -53,10 +47,24 @@ type BlockTone = "danger" | "grey" | "ink" | "pale" | "slot";
 const StatusBlock = ({ tone }: { tone: BlockTone }) => {
   if (tone === "slot") {
     return (
-      <span
+      <svg
         aria-hidden="true"
-        className="inline-block size-2.5 shrink-0 rounded-xs border border-dashed border-(--mq-logo-slot)"
-      />
+        className="size-2.5 shrink-0"
+        focusable="false"
+        viewBox="0 0 12 12"
+      >
+        <rect
+          className="stroke-(--mq-logo-slot)"
+          fill="none"
+          height="10.5"
+          rx="1.5"
+          strokeDasharray="2.25 1.5"
+          strokeWidth="1.5"
+          width="10.5"
+          x="0.75"
+          y="0.75"
+        />
+      </svg>
     );
   }
 
@@ -169,15 +177,15 @@ const LedgerRow = ({
 }) => (
   <div className="flex items-start gap-2 border-b border-kumo-hairline py-2.5 last:border-b-0">
     {tone === undefined ? null : (
-      <span className="flex h-lh shrink-0 items-center text-sm">
+      <span className="flex h-lh shrink-0 items-center text-base">
         <StatusBlock tone={tone} />
       </span>
     )}
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <div className="flex items-baseline justify-between gap-4">
-        <span className="text-sm text-kumo-default">{label}</span>
+        <span className="text-base text-kumo-default">{label}</span>
         <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-          <span className="text-sm font-medium text-kumo-strong">
+          <span className="text-base font-medium text-kumo-strong">
             {formatCount(value)}
           </span>
           {rate === undefined ? null : (
@@ -606,7 +614,7 @@ const ReportLedger = ({
 
       <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
         <div className="flex flex-col gap-1">
-          <h2 className="pb-1 text-sm font-semibold text-kumo-strong">
+          <h2 className="pb-1 text-base font-semibold text-kumo-strong">
             Delivery
           </h2>
           {report.feedbackTracked ? (
@@ -675,7 +683,7 @@ const ReportLedger = ({
         </div>
 
         <div className="flex flex-col gap-1">
-          <h2 className="pb-1 text-sm font-semibold text-kumo-strong">
+          <h2 className="pb-1 text-base font-semibold text-kumo-strong">
             Engagement
           </h2>
           {campaign.trackOpens || campaign.trackClicks ? (
@@ -830,79 +838,5 @@ export const CampaignReportSection = ({
       </section>
       {deliveryIssues}
     </>
-  );
-};
-
-/**
- * Compact 4-cell live delivery health strip shown during Sample-first checks
- * and on automatically paused Campaigns, displaying exact Sent, Delivered,
- * Hard bounces, and Complaints with auto-pause limit sub-notes.
- */
-export const CampaignHealthStrip = ({
-  campaign,
-  report,
-}: {
-  readonly campaign: Campaign;
-  readonly report: CampaignReport | undefined;
-}) => {
-  const hasReport = report !== undefined;
-  const sent = report?.sent ?? campaign.recipients.sent;
-  const bounceDenominator = bounceDenominatorOf(report, sent);
-  const delivered = report?.delivered ?? Math.max(0, sent);
-  const hardBounced = report?.hardBounced ?? 0;
-  const complained = report?.complained ?? 0;
-
-  const hardBounceDanger =
-    hasReport &&
-    (campaign.pauseReason === "hard-bounce-rate" ||
-      (campaign.pauseReason === "sample-failed" &&
-        exceedsHardBounceRateLimit(hardBounced, bounceDenominator)));
-
-  const complaintDanger =
-    hasReport &&
-    (campaign.pauseReason === "complaint-rate" ||
-      (campaign.pauseReason === "sample-failed" &&
-        exceedsComplaintRateLimit(complained, sent)));
-
-  return (
-    <section
-      aria-label="Delivery health summary"
-      className="mq-contact-summary mb-7"
-    >
-      <div className="mq-contact-summary-cell">
-        <span className="text-xs text-kumo-subtle">Sent</span>
-        <span className="text-sm font-semibold text-kumo-strong tabular-nums">
-          {formatCount(sent)}
-        </span>
-      </div>
-      <div className="mq-contact-summary-cell">
-        <span className="text-xs text-kumo-subtle">Delivered</span>
-        <span className="text-sm font-semibold text-kumo-strong tabular-nums">
-          {hasReport ? formatCount(delivered) : "—"}
-        </span>
-      </div>
-      <div className="mq-contact-summary-cell">
-        <span className="text-xs text-kumo-subtle">Hard bounces</span>
-        <span
-          className={`text-sm font-semibold tabular-nums ${hardBounceDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
-        >
-          {hasReport
-            ? `${formatCount(hardBounced)} (${formatHardBounceRate(hardBounced, bounceDenominator)})`
-            : "—"}
-        </span>
-        <span className="text-xs text-kumo-subtle">Auto-pause limit: 5%</span>
-      </div>
-      <div className="mq-contact-summary-cell">
-        <span className="text-xs text-kumo-subtle">Complaints</span>
-        <span
-          className={`text-sm font-semibold tabular-nums ${complaintDanger ? "text-kumo-danger" : "text-kumo-strong"}`}
-        >
-          {hasReport
-            ? `${formatCount(complained)} (${formatComplaintRate(complained, sent)})`
-            : "—"}
-        </span>
-        <span className="text-xs text-kumo-subtle">Auto-pause limit: 0.2%</span>
-      </div>
-    </section>
   );
 };

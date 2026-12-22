@@ -2,6 +2,7 @@
 import {
   Banner,
   Button,
+  Checkbox,
   DropdownMenu,
   Input,
   LinkButton,
@@ -474,16 +475,13 @@ const StarterTriggerTargetField = ({
           Apple Mail Privacy Protection loads tracking pixels automatically. Use
           a link click trigger when you need a reliable signal.
         </p>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-          <input
-            checked={excludeMachineOpens}
-            onChange={(event) =>
-              onExcludeMachineOpensChange(event.target.checked)
-            }
-            type="checkbox"
-          />
-          <span>Opened, excluding automatic opens (best-effort default)</span>
-        </label>
+        <Checkbox
+          checked={excludeMachineOpens}
+          label="Opened, excluding automatic opens (best-effort default)"
+          onCheckedChange={(checked) =>
+            onExcludeMachineOpensChange(checked === true)
+          }
+        />
       </div>
     </div>
   );
@@ -1259,13 +1257,47 @@ export const AutomationsPage = ({
                 className="mq-auto-tabs"
                 role="tablist"
               >
-                {STATUS_TABS.map((tab) => (
+                {STATUS_TABS.map((tab, index) => (
                   <button
                     aria-selected={statusFilter === tab.value}
                     className="mq-auto-tab"
                     key={tab.value}
                     onClick={() => setStatusFilter(tab.value)}
+                    onKeyDown={(event) => {
+                      let nextIndex = -1;
+
+                      if (event.key === "ArrowRight") {
+                        nextIndex = (index + 1) % STATUS_TABS.length;
+                      } else if (event.key === "ArrowLeft") {
+                        nextIndex =
+                          (index - 1 + STATUS_TABS.length) % STATUS_TABS.length;
+                      } else if (event.key === "Home") {
+                        nextIndex = 0;
+                      } else if (event.key === "End") {
+                        nextIndex = STATUS_TABS.length - 1;
+                      } else {
+                        return;
+                      }
+
+                      event.preventDefault();
+                      const nextTab = STATUS_TABS[nextIndex];
+
+                      const tablist =
+                        event.currentTarget.closest('[role="tablist"]');
+
+                      const tabs = [
+                        ...(tablist?.querySelectorAll<HTMLButtonElement>(
+                          '[role="tab"]'
+                        ) ?? []),
+                      ];
+
+                      if (nextTab !== undefined) {
+                        setStatusFilter(nextTab.value);
+                        tabs[nextIndex]?.focus();
+                      }
+                    }}
                     role="tab"
+                    tabIndex={statusFilter === tab.value ? 0 : -1}
                     type="button"
                   >
                     {tab.label}
@@ -1307,14 +1339,22 @@ export const AutomationsPage = ({
           label="Automations"
         >
           {filtered.length === 0 ? (
-            <div className="px-6 py-12 text-center">
-              <p className="text-sm font-medium text-kumo-strong">
-                No matching automations
-              </p>
-              <p className="mt-1 text-sm text-kumo-subtle">
-                Try clearing your search or switching the status filter.
-              </p>
-            </div>
+            <EmptyState
+              actions={
+                <Button
+                  onClick={() => {
+                    setSearchText("");
+                    setStatusFilter("all");
+                  }}
+                  type="button"
+                  variant="secondary"
+                >
+                  Clear filters
+                </Button>
+              }
+              description="Try clearing your search or switching the status filter."
+              title="No matching automations"
+            />
           ) : (
             <div aria-label="Automations" role="table">
               <div

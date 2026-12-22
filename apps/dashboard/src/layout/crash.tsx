@@ -122,13 +122,17 @@ const AuthCrash = ({ error }: { error: unknown }) => (
       </AuthHeading>
     </div>
     <Button
-      className="w-full justify-center"
+      className="w-full justify-center max-sm:h-11"
       onClick={reload}
       variant="primary"
     >
       Reload
     </Button>
-    <LinkButton className="mt-2 w-full justify-center" href="/" variant="ghost">
+    <LinkButton
+      className="mt-2 w-full justify-center max-sm:h-11"
+      href="/"
+      variant="ghost"
+    >
       Go to Mailquilt
     </LinkButton>
     <ErrorDetails centred={false} error={error} />

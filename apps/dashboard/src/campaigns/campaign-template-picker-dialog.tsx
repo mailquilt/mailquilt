@@ -69,7 +69,7 @@ const TemplateListBody = ({
           No templates yet. Design one once, then reuse it in any campaign.
         </p>
         <Link
-          className="hover:decoration-kumo-strong text-sm font-medium text-kumo-strong underline underline-offset-4 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="text-sm font-medium text-kumo-strong underline underline-offset-4 hover:decoration-current focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
           to="/templates/new"
         >
           Create a template

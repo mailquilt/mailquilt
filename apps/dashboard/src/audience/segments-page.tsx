@@ -80,7 +80,7 @@ const SegmentRow = ({
         className="hidden text-right text-sm text-kumo-subtle tabular-nums sm:block"
         role="cell"
       >
-        Updated {formatDay(segment.updatedAt)}
+        {formatDay(segment.updatedAt)}
       </div>
 
       <div className="flex justify-end" role="cell">
@@ -152,7 +152,7 @@ const SegmentsVirtualTable = ({
   return (
     <div aria-label="Segments" aria-rowcount={rows.length + 1} role="table">
       <div
-        className="hidden grid-cols-[minmax(0,1fr)_10.5rem_3rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_10.5rem_3rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
         role="rowgroup"
       >
         <div className="contents" role="row">
@@ -166,6 +166,7 @@ const SegmentsVirtualTable = ({
         </div>
       </div>
       <VirtualList
+        className="[scrollbar-gutter:stable]"
         estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
         getItemKey={(row) => row.segment.id}
         items={rows}

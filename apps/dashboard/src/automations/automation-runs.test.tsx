@@ -10,7 +10,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { createRef, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -184,6 +184,10 @@ const baseHandlers = () => [
 ];
 
 describe("automation runs tab", () => {
+  beforeEach(() => {
+    window.happyDOM?.setViewport({ height: 900, width: 1280 });
+  });
+
   it("opens run step history inspector and returns focus to row on Escape", async () => {
     server.use(
       ...baseHandlers(),

@@ -164,7 +164,7 @@ describe("Segment builder pages", () => {
     );
 
     await expect(
-      screen.findByText("ada@lovelace.example")
+      screen.findByRole("link", { name: "ada@lovelace.example" })
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
@@ -250,7 +250,7 @@ describe("Segment builder pages", () => {
     ).resolves.toBeDefined();
     expect(screen.getByText("3 of 25 rules (max depth 2)")).toBeDefined();
     await expect(
-      screen.findByText("ada@lovelace.example")
+      screen.findByRole("link", { name: "ada@lovelace.example" })
     ).resolves.toBeDefined();
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -352,7 +352,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Recent wholesale buyers" },
@@ -476,7 +476,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Invalid event check" },
@@ -649,7 +649,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
     fireEvent.change(
@@ -770,7 +770,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
     fireEvent.change(
@@ -812,7 +812,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={memberOrg} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.click(screen.getByRole("button", { name: "Attribute" }));
     fireEvent.change(
@@ -830,7 +830,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
 
@@ -845,7 +845,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Event check" },
@@ -873,7 +873,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Invalid days check" },
@@ -907,7 +907,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Empty tag check" },
@@ -935,7 +935,7 @@ describe("Segment builder pages", () => {
 
     renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-    await screen.findByText("ada@lovelace.example");
+    await screen.findByRole("link", { name: "ada@lovelace.example" });
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "DOM order check" },
@@ -991,7 +991,7 @@ describe("Segment builder pages", () => {
 
       renderWithOrganizations(<NewSegmentPage organization={organization} />);
 
-      await screen.findByText("ada@lovelace.example");
+      await screen.findByRole("link", { name: "ada@lovelace.example" });
 
       const saveButtons = screen.getAllByRole("button", {
         name: "Save segment",

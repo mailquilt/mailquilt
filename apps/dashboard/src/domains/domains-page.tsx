@@ -15,6 +15,7 @@ import type { StackedArea } from "../audience/data-table.tsx";
 import { formatDay } from "../audience/format.ts";
 import { PlusIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
@@ -105,11 +106,11 @@ const COLUMNS = helper.columns([
     cell: ({ row: { original } }) => (
       <span className="block py-2">
         <Link
-          className="block font-medium wrap-anywhere text-kumo-strong underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
+          className="block font-medium text-kumo-strong underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-kumo-focus"
           params={{ sendingDomainId: original.domain.id }}
           to="/domains/$sendingDomainId"
         >
-          {original.domain.domain}
+          <Breakable value={original.domain.domain} />
         </Link>
         <span className="block text-sm text-kumo-subtle">
           Added {formatDay(original.domain.createdAt)}
@@ -168,9 +169,9 @@ const COLUMNS = helper.columns([
 
 const COLUMN_CLASSES = {
   actions: "whitespace-nowrap sm:w-px",
-  checked: "whitespace-nowrap max-lg:hidden",
-  domain: "sm:min-w-[16rem]",
-  status: "sm:min-w-[16rem]",
+  checked: "whitespace-nowrap max-xl:hidden",
+  domain: "sm:min-w-44",
+  status: "sm:min-w-44",
 };
 
 const AREAS = {

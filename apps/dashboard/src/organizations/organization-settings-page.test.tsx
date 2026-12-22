@@ -472,7 +472,7 @@ describe("Organization settings", () => {
     expect(generalTab.getAttribute("tabindex")).toBe("0");
   });
 
-  it("omits the Billing tab even on hosted installs because Billing lives at /billing", async () => {
+  it("omits the Billing tab and keeps single-row scrollable underline tabs", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
     );
@@ -480,18 +480,66 @@ describe("Organization settings", () => {
     renderWithOrganizations(<Page hosted />);
 
     const tablist = await screen.findByRole("tablist");
+    const generalTab = screen.getByRole("tab", { name: "General" });
 
     expect({
       billingTab: screen.queryByRole("tab", { name: "Billing" }),
-      flexWrap: tablist.className.includes("max-xl:flex-wrap"),
-      heightAuto: tablist.className.includes("max-xl:h-auto"),
-      overflowVisible: tablist.className.includes("max-xl:overflow-x-visible"),
+      overflowXAuto: tablist.className.includes("overflow-x-auto"),
+      tabHeight: generalTab.className.includes("min-h-10"),
+      tabTextBase: generalTab.className.includes("text-base"),
+      whitespaceNowrap: tablist.className.includes("whitespace-nowrap"),
+      wrapsBelowXl: tablist.className.includes("max-xl:flex-wrap"),
     }).toStrictEqual({
       billingTab: null,
-      flexWrap: true,
-      heightAuto: true,
-      overflowVisible: true,
+      overflowXAuto: true,
+      tabHeight: true,
+      tabTextBase: true,
+      whitespaceNowrap: true,
+      wrapsBelowXl: false,
     });
+  });
+
+  it("renders bidirectional edge fade overlays only on overflowing tab sides", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT]))
+    );
+
+    renderWithOrganizations(<Page />);
+
+    const tablist = await screen.findByRole("tablist");
+    const wrapper = tablist.closest(".mq-settings-tabs");
+
+    const fadeSides = () =>
+      [
+        ...(wrapper?.querySelectorAll<HTMLElement>("[data-scroll-fade]") ?? []),
+      ].map((node) => node.dataset.scrollFade);
+
+    expect(fadeSides()).toStrictEqual([]);
+
+    Object.defineProperty(tablist, "clientWidth", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(tablist, "scrollWidth", {
+      configurable: true,
+      value: 600,
+    });
+    Object.defineProperty(tablist, "scrollLeft", {
+      configurable: true,
+      value: 0,
+      writable: true,
+    });
+
+    fireEvent.scroll(tablist);
+    expect(fadeSides()).toStrictEqual(["right"]);
+
+    tablist.scrollLeft = 100;
+    fireEvent.scroll(tablist);
+    expect(fadeSides()).toStrictEqual(["left", "right"]);
+
+    tablist.scrollLeft = 300;
+    fireEvent.scroll(tablist);
+    expect(fadeSides()).toStrictEqual(["left"]);
   });
 
   it("renames the organization, trims spaces, and updates the page header without reload", async () => {

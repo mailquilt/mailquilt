@@ -29,7 +29,7 @@ const fitToContent = (frame: HTMLIFrameElement) => {
 };
 
 const DARK_PREVIEW_CSS =
-  ":root{color-scheme:dark}html,body{background-color:#18181b;color:#f4f4f5}a{color:#93c5fd}";
+  ":root{color-scheme:dark}html,body{background-color:#18181b!important;color:#f4f4f5!important}a{color:#93c5fd}";
 
 // WARNING: links inside srcDoc can be activated before the iframe's load event fires (while images are still loading), so href/target, <base>, and <meta http-equiv="refresh"> are neutralized in the HTML before the frame parses it, keeping sandbox="allow-same-origin" intact.
 const preparePreviewHtml = (html: string, dark: boolean) => {

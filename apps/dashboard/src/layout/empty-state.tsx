@@ -93,7 +93,12 @@ export const PageLevelEmpty = ({
   <div className="flex w-full flex-col items-center gap-6 text-kumo-default">
     {icon}
     <div className="flex flex-col items-center gap-2.5">
-      <Text as="h1" size="lg" variant="heading">
+      <Text
+        DANGEROUS_className="font-display"
+        as="h1"
+        size="lg"
+        variant="heading"
+      >
         {title}
       </Text>
       <Text

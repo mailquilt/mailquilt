@@ -180,8 +180,8 @@ const StepItem = ({
       <StepBlock number={number} state={state} />
     </span>
     <div className="flex min-w-0 flex-col gap-3.5 pt-1 max-sm:pt-0">
-      <div className="flex items-center gap-3">
-        <span className="hidden max-sm:contents">
+      <div className="flex items-start gap-3">
+        <span className="hidden max-sm:flex max-sm:h-lh max-sm:shrink-0 max-sm:items-center">
           <StepBlock number={number} state={state} />
         </span>
         <h2
@@ -228,7 +228,7 @@ const CnameRecordBlock = ({
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5">
+    <div className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline max-sm:px-3.5 max-sm:py-3">
       {showWrongTargetBanner ? null : (
         <div className="flex flex-col gap-1.5">
           <p className="flex items-start gap-2 text-sm text-pretty text-kumo-default">
@@ -541,15 +541,17 @@ const VerifiedTrackingDomainCard = ({
 
   return (
     <div className="mt-8 flex flex-col gap-5">
-      <div className="flex flex-col gap-4 rounded-xl bg-kumo-base p-5 ring ring-kumo-hairline">
+      <div className="flex flex-col gap-4 rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
         <div className="flex flex-wrap items-center gap-2.5">
           <h2
             aria-label={trackingDomain}
-            className="min-w-0 font-mono text-base font-medium text-kumo-strong"
+            className="min-w-0 text-base font-medium text-kumo-strong"
             ref={headingRef}
             tabIndex={-1}
           >
-            <Breakable value={trackingDomain} />
+            <span className="mq-inline-mono">
+              <Breakable value={trackingDomain} />
+            </span>
           </h2>
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-kumo-strong">
             <span
@@ -638,7 +640,7 @@ const MemberTrackingDomainView = ({
   if (trackingDomain === null) {
     return (
       <div className="mt-8 flex flex-col gap-5">
-        <div className="rounded-xl bg-kumo-base p-5 ring ring-kumo-hairline">
+        <div className="rounded-xl bg-kumo-base px-5 py-4 ring ring-kumo-hairline">
           <p className="text-sm font-medium text-kumo-strong">
             No tracking domain configured
           </p>
@@ -808,7 +810,7 @@ const UnverifiedTrackingDomainSteps = ({
       <ol className="flex flex-col">
         <StepItem number={1} state="done" title="Tracking hostname saved">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+            <span className="mq-inline-mono min-w-0 font-medium text-kumo-strong">
               <Breakable value={trackingDomain} />
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -1548,35 +1550,31 @@ export const TrackingDomainPage = ({
         )}
       </div>
 
-      {canManage ? (
-        <ClearTrackingDomainDialog
-          busy={clearing}
-          domain={clearDialogDomain ?? trackingDomain}
-          error={clearError}
-          finalFocus={
-            trackingDomain === null ? focus.domainInputRef : clearButtonRef
-          }
-          formId={clearFormId}
-          key={clearDialog.key}
-          onConfirm={handleClearDomain}
-          onExited={clearDialog.handleExited}
-          onOpenChange={handleClearDialogOpenChange}
-          open={clearDialog.open}
-        />
-      ) : null}
+      <ClearTrackingDomainDialog
+        busy={clearing}
+        domain={clearDialogDomain ?? trackingDomain}
+        error={clearError}
+        finalFocus={
+          trackingDomain === null ? focus.domainInputRef : clearButtonRef
+        }
+        formId={clearFormId}
+        key={clearDialog.key}
+        onConfirm={handleClearDomain}
+        onExited={clearDialog.handleExited}
+        onOpenChange={handleClearDialogOpenChange}
+        open={clearDialog.open}
+      />
 
-      {trackingDomain === null || !canManage ? null : (
-        <TrackingDomainCloudflareDialog
-          finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
-          hosted={hosted}
-          key={cloudflareDialog.key}
-          onExited={cloudflareDialog.handleExited}
-          onOpenChange={cloudflareDialog.handleOpenChange}
-          open={cloudflareDialog.open}
-          organization={organization}
-          trackingDomain={trackingDomain}
-        />
-      )}
+      <TrackingDomainCloudflareDialog
+        finalFocus={verified ? focus.verifiedHeadingRef : cloudflareButtonRef}
+        hosted={hosted}
+        key={cloudflareDialog.key}
+        onExited={cloudflareDialog.handleExited}
+        onOpenChange={cloudflareDialog.handleOpenChange}
+        open={cloudflareDialog.open}
+        organization={organization}
+        trackingDomain={trackingDomain ?? ""}
+      />
     </PageFrame>
   );
 };

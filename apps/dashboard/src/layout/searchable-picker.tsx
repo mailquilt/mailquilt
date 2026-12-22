@@ -205,7 +205,7 @@ const PickerOptionRow = ({
   }
 
   const rowClasses = [
-    "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors",
+    "flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-sm",
     row.kind === "create"
       ? "border-t border-kumo-hairline font-medium text-kumo-strong"
       : "text-kumo-default",
@@ -494,7 +494,7 @@ export const SearchablePickerList = ({
           aria-invalid={invalid || undefined}
           aria-label={`Search ${label.toLowerCase()}`}
           autoComplete="off"
-          className="h-8.5 w-full pr-7 pl-8 text-sm max-sm:h-10 max-sm:text-lg pointer-coarse:text-lg"
+          className="h-8.5 w-full pr-7 pl-8 text-base max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
           name={inputName}
           onChange={(event) => {
             setQuery(event.target.value);

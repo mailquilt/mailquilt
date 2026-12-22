@@ -450,7 +450,7 @@ const TagRow = ({
   return (
     <div
       className={[
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 transition-colors hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] sm:gap-x-4",
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 bg-kumo-base px-4 hover:bg-kumo-elevated max-sm:min-h-[68px] max-sm:py-3 sm:h-12 sm:grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] sm:gap-x-4",
         isLast ? "" : "border-b border-kumo-hairline",
       ].join(" ")}
       role="row"
@@ -546,7 +546,7 @@ const TagsVirtualTable = ({
   return (
     <div aria-label="Tags" aria-rowcount={tags.length + 1} role="table">
       <div
-        className="hidden grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
+        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_8rem_9.5rem_3.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid"
         role="rowgroup"
       >
         <div className="contents" role="row">
@@ -561,6 +561,7 @@ const TagsVirtualTable = ({
         </div>
       </div>
       <VirtualList
+        className="[scrollbar-gutter:stable]"
         estimateSize={isDesktop ? DESKTOP_ROW_HEIGHT : PHONE_ROW_HEIGHT}
         getItemKey={(tag) => tag.id}
         items={tags}
@@ -709,7 +710,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
     return (
       <>
         <Toolbar>
-          <search className="min-w-56 flex-1 max-sm:w-full sm:max-w-xs">
+          <search className="min-w-56 flex-1 max-sm:w-full max-sm:basis-full sm:max-w-xs">
             <div className="relative w-full">
               <MagnifyingGlassIcon
                 aria-hidden="true"
@@ -741,7 +742,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
           </search>
           <LabeledSelect
             aria-label="Sort tags"
-            className="max-sm:flex-1 sm:min-w-44"
+            className="max-sm:w-full sm:min-w-44"
             onValueChange={(value) => {
               const nextSort = TAG_SORT_OPTIONS.find((item) => item === value);
 
@@ -765,6 +766,7 @@ export const TagsPage = ({ organization }: { organization: Organization }) => {
           </LabeledSelect>
           <Button
             aria-pressed={unusedOnly}
+            className="whitespace-nowrap max-sm:w-full max-sm:justify-center"
             onClick={() => setUnusedOnly((current) => !current)}
             type="button"
             variant={unusedOnly ? "primary" : "secondary"}

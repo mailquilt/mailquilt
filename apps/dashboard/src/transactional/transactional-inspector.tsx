@@ -15,6 +15,7 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { WarningCircleIcon, XIcon } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { useMediaQuery } from "../layout/virtual-list.tsx";
 
 /** Display labels for transactional delivery statuses. */
 export const TRANSACTIONAL_STATUS_LABELS: Record<
@@ -27,11 +28,55 @@ export const TRANSACTIONAL_STATUS_LABELS: Record<
   sent: "Sent",
 };
 
-const STATUS_DOT_FILLS: Record<TransactionalMessageStatus, string> = {
-  failed: "bg-(--mq-danger-button)",
-  queued: "bg-(--mq-logo-slot)",
-  sending: "bg-(--mq-warn)",
-  sent: "bg-(--mq-block-ink)",
+const TransactionalStatusBlock = ({
+  status,
+}: {
+  readonly status: TransactionalMessageStatus;
+}) => {
+  if (status === "queued") {
+    return (
+      <svg
+        aria-hidden="true"
+        className="size-3 shrink-0"
+        focusable="false"
+        viewBox="0 0 12 12"
+      >
+        <rect
+          className="stroke-(--mq-logo-slot)"
+          fill="none"
+          height="10.5"
+          rx="2"
+          strokeDasharray="2.25 1.5"
+          strokeWidth="1.5"
+          width="10.5"
+          x="0.75"
+          y="0.75"
+        />
+      </svg>
+    );
+  }
+
+  if (status === "sending") {
+    return (
+      <span
+        aria-hidden="true"
+        className="mq-qblock-dot bg-(--mq-accent) motion-safe:animate-pulse"
+      />
+    );
+  }
+
+  if (status === "failed") {
+    return (
+      <span
+        aria-hidden="true"
+        className="mq-qblock-dot bg-(--mq-danger-button)"
+      />
+    );
+  }
+
+  return (
+    <span aria-hidden="true" className="mq-qblock-dot bg-(--mq-block-ink)" />
+  );
 };
 
 const formatDateTime = (value: DateTime.Utc | null) =>
@@ -39,7 +84,7 @@ const formatDateTime = (value: DateTime.Utc | null) =>
     ? "—"
     : DateTime.formatLocal(value, { dateStyle: "medium", timeStyle: "medium" });
 
-/** Square Mailquilt status indicator paired with the delivery status label. */
+/** Mailquilt 12x12 quilt block status indicator paired with the delivery status label. */
 export const TransactionalStatusLabel = ({
   status,
 }: {
@@ -50,10 +95,7 @@ export const TransactionalStatusLabel = ({
       status === "queued" ? "text-kumo-subtle" : "text-kumo-strong"
     }`}
   >
-    <span
-      aria-hidden="true"
-      className={`inline-block size-2 shrink-0 rounded-xs ${STATUS_DOT_FILLS[status]}`}
-    />
+    <TransactionalStatusBlock status={status} />
     <span>{TRANSACTIONAL_STATUS_LABELS[status]}</span>
   </span>
 );
@@ -237,7 +279,7 @@ const InspectorDetails = ({
     <>
       <FailureBanner message={message} />
 
-      <dl className="flex flex-col gap-4 text-sm">
+      <dl className="flex flex-col gap-4 text-base">
         <div>
           <dt className="text-xs font-medium text-kumo-subtle">Message ID</dt>
           <dd>
@@ -261,7 +303,7 @@ const InspectorDetails = ({
           </dd>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2 lg:grid-cols-1">
+        <div className="grid grid-cols-1 gap-4 border-t border-kumo-hairline pt-4 sm:grid-cols-2 xl:grid-cols-1">
           <div>
             <dt className="text-xs font-medium text-kumo-subtle">To</dt>
             <dd className="mt-0.5 font-medium text-kumo-strong">
@@ -365,7 +407,7 @@ const trapMobileInspectorTab = (
   if (
     event.key !== "Tab" ||
     container === null ||
-    !window.matchMedia("(max-width: 1023px)").matches
+    !window.matchMedia("(max-width: 1279px)").matches
   ) {
     return;
   }
@@ -380,6 +422,13 @@ const trapMobileInspectorTab = (
 
   const [first] = focusable;
   const last = focusable.at(-1);
+
+  if (!container.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+
+    return;
+  }
 
   if (event.shiftKey && document.activeElement === first) {
     event.preventDefault();
@@ -429,6 +478,7 @@ export const TransactionalInspector = ({
 }) => {
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const isMobileSheet = useMediaQuery("(max-width: 1279px)", false);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -519,20 +569,22 @@ export const TransactionalInspector = ({
     <>
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-60 bg-(--mq-scrim) lg:hidden"
+        className="fixed inset-0 z-60 bg-(--mq-scrim) xl:hidden"
         onClick={handleClose}
       />
       <aside
         aria-label="Message details"
+        aria-modal={isMobileSheet || undefined}
         className="mq-auto-inspector"
         ref={asideRef}
+        role={isMobileSheet ? "dialog" : undefined}
       >
         <span
           aria-hidden="true"
-          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line lg:hidden"
+          className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line xl:hidden"
         />
 
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-lg:px-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-xl:px-4">
           <div className="min-w-0 flex-1">
             {message ? (
               <div className="mb-1.5">
@@ -556,11 +608,11 @@ export const TransactionalInspector = ({
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-lg:px-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 max-xl:px-4">
           {renderBody()}
         </div>
 
-        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom lg:hidden">
+        <div className="shrink-0 border-t border-kumo-hairline px-4 pt-3 pb-sheet-bottom xl:hidden">
           <Button
             className="h-11 w-full justify-center text-base"
             onClick={handleClose}

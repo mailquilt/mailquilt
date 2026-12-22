@@ -72,7 +72,7 @@ export const AgencyUsageBreakdownSection = ({
       <LayerCard className="overflow-hidden">
         <Table
           aria-label="Usage by organization"
-          className="mq-usage-table w-full border-collapse text-sm"
+          className="mq-usage-table w-full border-collapse text-base"
         >
           <Table.Header>
             <Table.Row className="border-b border-kumo-hairline bg-kumo-elevated/60 text-xs font-medium text-kumo-subtle">
@@ -134,7 +134,7 @@ export const AgencyUsageBreakdownSection = ({
                     {canSwitch ? (
                       <button
                         aria-label={`Switch to ${row.organizationName}`}
-                        className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                        className="flex min-h-6 min-w-0 cursor-pointer items-center gap-2.5 rounded-md py-0.5 text-left underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                         onClick={() => orgState.choose(row.organizationId)}
                         type="button"
                       >
@@ -167,11 +167,11 @@ export const AgencyUsageBreakdownSection = ({
                     <div className="inline-flex items-center justify-end gap-2.5">
                       <span
                         aria-hidden="true"
-                        className="block h-1.5 w-20 overflow-hidden rounded-full bg-kumo-fill"
+                        className="block h-1.5 w-20 overflow-hidden rounded-xs bg-kumo-fill"
                       >
                         {row.sentCount > 0 ? (
                           <span
-                            className={`mq-usage-mini-bar block h-full min-w-[2px] rounded-full ${atCap ? "bg-(--mq-warn)" : "bg-(--mq-block-ink)"}`}
+                            className={`mq-usage-mini-bar block h-full min-w-[2px] rounded-xs ${atCap ? "bg-(--mq-warn)" : "bg-(--mq-block-ink)"}`}
                             style={barStyle}
                           />
                         ) : null}

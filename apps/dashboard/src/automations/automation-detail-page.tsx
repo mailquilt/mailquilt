@@ -4,6 +4,7 @@ import {
   Button,
   DropdownMenu,
   Input,
+  LinkButton,
 } from "@cloudflare/kumo";
 import type {
   Automation,
@@ -438,6 +439,50 @@ const RenameDialog = ({
   );
 };
 
+const handleBinaryTabKeyDown = <T extends string>({
+  current,
+  event,
+  first,
+  onSelect,
+  second,
+}: {
+  readonly current: T;
+  readonly event: React.KeyboardEvent<HTMLButtonElement>;
+  readonly first: T;
+  readonly onSelect: (next: T, focusSelected: () => void) => void;
+  readonly second: T;
+}) => {
+  if (
+    event.key !== "ArrowLeft" &&
+    event.key !== "ArrowRight" &&
+    event.key !== "Home" &&
+    event.key !== "End"
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  const tablist = event.currentTarget.closest('[role="tablist"]');
+
+  const tabs = [
+    ...(tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []),
+  ];
+
+  let next = current;
+
+  if (event.key === "Home") {
+    next = first;
+  } else if (event.key === "End") {
+    next = second;
+  } else {
+    next = current === first ? second : first;
+  }
+
+  onSelect(next, () => {
+    tabs[next === first ? 0 : 1]?.focus();
+  });
+};
+
 const DraftChangesBar = ({
   discardBtnRef,
   discarding,
@@ -451,7 +496,10 @@ const DraftChangesBar = ({
   readonly discarding: boolean;
   readonly nextVersionNumber: number;
   readonly onDiscardDraft: () => void;
-  readonly onVersionViewChange: (next: "draft" | "live") => void;
+  readonly onVersionViewChange: (
+    next: "draft" | "live",
+    onDone?: () => void
+  ) => void;
   readonly publishedVersionNumber: number;
   readonly versionView: "draft" | "live";
 }) => {
@@ -470,8 +518,20 @@ const DraftChangesBar = ({
             aria-selected={!viewingLive}
             className="mq-auto-tab"
             onClick={() => onVersionViewChange("draft")}
+            onKeyDown={(event) =>
+              handleBinaryTabKeyDown({
+                current: versionView,
+                event,
+                first: "draft",
+                onSelect: (next, focusSelected) => {
+                  onVersionViewChange(next, focusSelected);
+                },
+                second: "live",
+              })
+            }
             ref={draftTabRef}
             role="tab"
+            tabIndex={viewingLive ? -1 : 0}
             type="button"
           >
             Draft (v{nextVersionNumber})
@@ -480,7 +540,19 @@ const DraftChangesBar = ({
             aria-selected={viewingLive}
             className="mq-auto-tab"
             onClick={() => onVersionViewChange("live")}
+            onKeyDown={(event) =>
+              handleBinaryTabKeyDown({
+                current: versionView,
+                event,
+                first: "draft",
+                onSelect: (next, focusSelected) => {
+                  onVersionViewChange(next, focusSelected);
+                },
+                second: "live",
+              })
+            }
             role="tab"
+            tabIndex={viewingLive ? 0 : -1}
             type="button"
           >
             Live (v{publishedVersionNumber})
@@ -557,7 +629,10 @@ const DetailSubbar = ({
   readonly nextVersionNumber: number;
   readonly onDiscardDraft: () => void;
   readonly onSelectStep: (stepId: StepId) => void;
-  readonly onVersionViewChange: (next: "draft" | "live") => void;
+  readonly onVersionViewChange: (
+    next: "draft" | "live",
+    onDone?: () => void
+  ) => void;
   readonly publishedVersionNumber: number | undefined;
   readonly serverError: ServerBannerError | null;
   readonly status: Automation["status"];
@@ -1207,6 +1282,78 @@ const resolveVersionViewState = ({
     effectiveVersionView,
     nextVersionNumber: (publishedVersionNumber ?? 0) + 1,
   };
+};
+
+const AutomationViewTabs = ({
+  activeTab,
+  onSelectFlow,
+  onSelectRuns,
+  runsTotal,
+}: {
+  readonly activeTab: "flow" | "runs";
+  readonly onSelectFlow: () => void;
+  readonly onSelectRuns: (onDone?: () => void) => void;
+  readonly runsTotal: number | undefined;
+}) => {
+  const handleSelect = (
+    nextTab: "flow" | "runs",
+    focusSelected: () => void
+  ) => {
+    if (nextTab === "flow") {
+      onSelectFlow();
+      focusSelected();
+    } else {
+      onSelectRuns(focusSelected);
+    }
+  };
+
+  return (
+    <div aria-label="Automation views" className="mq-auto-tabs" role="tablist">
+      <button
+        aria-selected={activeTab === "flow"}
+        className="mq-auto-tab"
+        onClick={onSelectFlow}
+        onKeyDown={(event) =>
+          handleBinaryTabKeyDown({
+            current: activeTab,
+            event,
+            first: "flow",
+            onSelect: handleSelect,
+            second: "runs",
+          })
+        }
+        role="tab"
+        tabIndex={activeTab === "flow" ? 0 : -1}
+        type="button"
+      >
+        Flow
+      </button>
+      <button
+        aria-selected={activeTab === "runs"}
+        className="mq-auto-tab"
+        onClick={() => onSelectRuns()}
+        onKeyDown={(event) =>
+          handleBinaryTabKeyDown({
+            current: activeTab,
+            event,
+            first: "flow",
+            onSelect: handleSelect,
+            second: "runs",
+          })
+        }
+        role="tab"
+        tabIndex={activeTab === "runs" ? 0 : -1}
+        type="button"
+      >
+        <span>Runs</span>
+        {runsTotal !== undefined && runsTotal > 0 ? (
+          <span className="text-xs text-kumo-subtle tabular-nums">
+            {formatCount(runsTotal)}
+          </span>
+        ) : null}
+      </button>
+    </div>
+  );
 };
 
 const AutomationDetailWorkspace = ({
@@ -1975,14 +2122,20 @@ const AutomationDetailWorkspace = ({
     }
   };
 
-  const handleVersionViewChange = (next: "draft" | "live") => {
+  const handleVersionViewChange = (
+    next: "draft" | "live",
+    onDone?: () => void
+  ) => {
     if (next === effectiveVersionView) {
+      onDone?.();
+
       return;
     }
 
     runOrPromptInspectorLeave(() => {
       setSelectedTarget(null);
       setVersionView(next);
+      onDone?.();
     });
   };
 
@@ -2031,39 +2184,17 @@ const AutomationDetailWorkspace = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div
-            aria-label="Automation views"
-            className="mq-auto-tabs"
-            role="tablist"
-          >
-            <button
-              aria-selected={activeTab === "flow"}
-              className="mq-auto-tab"
-              onClick={() => onSearchChange({ ...search, tab: undefined })}
-              role="tab"
-              type="button"
-            >
-              Flow
-            </button>
-            <button
-              aria-selected={activeTab === "runs"}
-              className="mq-auto-tab"
-              onClick={() =>
-                runOrPromptInspectorLeave(() =>
-                  onSearchChange({ ...search, tab: "runs" })
-                )
-              }
-              role="tab"
-              type="button"
-            >
-              <span>Runs</span>
-              {runsTotal !== undefined && runsTotal > 0 ? (
-                <span className="text-xs text-kumo-subtle tabular-nums">
-                  {formatCount(runsTotal)}
-                </span>
-              ) : null}
-            </button>
-          </div>
+          <AutomationViewTabs
+            activeTab={activeTab}
+            onSelectFlow={() => onSearchChange({ ...search, tab: undefined })}
+            onSelectRuns={(onDone) =>
+              runOrPromptInspectorLeave(() => {
+                onSearchChange({ ...search, tab: "runs" });
+                onDone?.();
+              })
+            }
+            runsTotal={runsTotal}
+          />
 
           <DetailHeaderActions
             duplicating={duplicate.isPending}
@@ -2389,12 +2520,9 @@ export const AutomationDetailPage = ({
         <TableRegion bordered label="Automation">
           <EmptyState
             actions={
-              <Link
-                className="inline-flex h-9 items-center justify-center rounded-lg bg-kumo-brand px-3.5 text-sm font-medium text-kumo-inverse"
-                to="/automations"
-              >
+              <LinkButton href="/automations" variant="primary">
                 Back to automations
-              </Link>
+              </LinkButton>
             }
             description="This automation may have been deleted or belongs to a different organization."
             title="Automation not found"

@@ -188,8 +188,8 @@ const HostedOrganizationBillingBanner = ({
     });
 
     return (
-      <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningCircleIcon />} variant="error">
+      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="text-sm leading-snug font-medium">{copy.title}</p>
@@ -231,8 +231,8 @@ const HostedOrganizationBillingBanner = ({
     });
 
     return (
-      <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningIcon />} variant="alert">
+      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+        <Banner icon={<WarningIcon />} role="alert" variant="alert">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="text-sm leading-snug font-medium">{copy.title}</p>
@@ -278,8 +278,8 @@ const HostedOrganizationBillingBanner = ({
     const usePrimaryEmphasis = isOwner && linkLabel !== "Review billing";
 
     return (
-      <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
-        <Banner icon={<WarningIcon />} variant="alert">
+      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+        <Banner icon={<WarningIcon />} role="alert" variant="alert">
           <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="text-sm leading-snug font-medium">{copy.title}</p>
@@ -328,7 +328,7 @@ const HostedOrganizationBillingBanner = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
       <Banner icon={<WarningIcon />} variant="alert">
         <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">

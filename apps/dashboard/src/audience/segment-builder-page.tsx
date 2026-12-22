@@ -32,9 +32,10 @@ import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { PlusIcon, XIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import type { PageCursor } from "../layout/cursor-pager.tsx";
-import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
+import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
@@ -259,7 +260,7 @@ const PickerRuleValueControl = ({
         onSelect={onChange}
         options={listOptions}
         searchPlaceholder="Search lists…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
         triggerDataEmpty={selected === undefined}
         triggerValue={selected?.name ?? "Choose list"}
         value={value === "" ? undefined : value}
@@ -281,7 +282,7 @@ const PickerRuleValueControl = ({
         onSelect={onChange}
         options={tagOptions}
         searchPlaceholder="Search tags…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[10rem] sm:max-w-[16rem] sm:flex-1 text-base"
         triggerDataEmpty={selected === undefined}
         triggerValue={selected?.name ?? "Choose tag"}
         value={value === "" ? undefined : value}
@@ -302,7 +303,7 @@ const PickerRuleValueControl = ({
         onSelect={onChange}
         options={OPTED_OUT_OPTIONS}
         searchPlaceholder="Search…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9rem] text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9rem] text-base"
         triggerValue={label}
         value={value}
       />
@@ -322,7 +323,7 @@ const PickerRuleValueControl = ({
         onSelect={onChange}
         options={ADDRESS_FLAG_OPTIONS}
         searchPlaceholder="Search flags…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
         triggerDataEmpty={value === ""}
         triggerValue={label}
         value={value === "" ? undefined : value}
@@ -341,7 +342,7 @@ const PickerRuleValueControl = ({
       onSelect={onChange}
       options={BOOLEAN_OPTIONS}
       searchPlaceholder="Search…"
-      triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-sm"
+      triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-base"
       triggerValue={label}
       value={value}
     />
@@ -392,7 +393,7 @@ const RuleValueControl = ({
         <Input
           aria-invalid={ariaInvalid}
           aria-label="Days"
-          className={`h-9 w-24 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+          className={`h-9 w-24 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
           max={MAX_SEGMENT_RELATIVE_DAYS}
           min={1}
           onChange={(event) => onChange(event.target.value)}
@@ -412,7 +413,7 @@ const RuleValueControl = ({
       <Input
         aria-invalid={ariaInvalid}
         aria-label="Value"
-        className={`h-9 w-28 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+        className={`h-9 w-28 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         min={kind === "count" ? 0 : undefined}
         onChange={(event) => onChange(event.target.value)}
         placeholder={kind === "count" ? "1" : "0"}
@@ -428,7 +429,7 @@ const RuleValueControl = ({
       <Input
         aria-invalid={ariaInvalid}
         aria-label="Date"
-        className={`h-9 w-40 text-sm tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
+        className={`h-9 w-40 text-base tabular-nums max-sm:text-lg pointer-coarse:text-lg${invalidRing}`}
         onChange={(event) => onChange(event.target.value)}
         type="date"
         value={rule.value}
@@ -440,7 +441,7 @@ const RuleValueControl = ({
     <Input
       aria-invalid={ariaInvalid}
       aria-label="Value"
-      className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
+      className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${invalidRing}`}
       onChange={(event) => onChange(event.target.value)}
       placeholder={rule.attribute === "email" ? "@example.com" : "Enter value"}
       type="text"
@@ -551,7 +552,7 @@ const EventPropertyFilterRow = ({
           onSelect={(next) => onChange({ ...rule, eventPropertyValue: next })}
           options={BOOLEAN_OPTIONS}
           searchPlaceholder="Search…"
-          triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-sm"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[7rem] text-base"
           triggerValue={label}
           value={rule.eventPropertyValue === "false" ? "false" : "true"}
         />
@@ -566,7 +567,7 @@ const EventPropertyFilterRow = ({
           }
           aria-invalid={propertyValueError !== undefined || undefined}
           aria-label="Property value"
-          className={`h-9 w-full text-sm tabular-nums max-sm:text-lg sm:w-[9rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
+          className={`h-9 w-full text-base tabular-nums max-sm:text-lg sm:w-[9rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
           onBlur={() => onBlurField("propertyValue")}
           onChange={(event) =>
             onChange({ ...rule, eventPropertyValue: event.target.value })
@@ -586,7 +587,7 @@ const EventPropertyFilterRow = ({
         }
         aria-invalid={propertyValueError !== undefined || undefined}
         aria-label="Property value"
-        className={`h-9 w-full text-sm max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
+        className={`h-9 w-full text-base max-sm:text-lg sm:w-[11.5rem] pointer-coarse:text-lg${propertyValueError === undefined ? "" : " !ring-kumo-danger"}`}
         onBlur={() => onBlurField("propertyValue")}
         onChange={(event) =>
           onChange({ ...rule, eventPropertyValue: event.target.value })
@@ -621,7 +622,7 @@ const EventPropertyFilterRow = ({
           aria-label="Property name"
           autoCapitalize="none"
           autoCorrect="off"
-          className={`h-9 w-full text-sm max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
+          className={`h-9 w-full text-base max-sm:text-lg sm:w-[10.5rem] pointer-coarse:text-lg${propertyKeyError === undefined ? "" : " !ring-kumo-danger"}`}
           onBlur={() => onBlurField("propertyKey")}
           onChange={(event) =>
             onChange({ ...rule, eventPropertyKey: event.target.value })
@@ -639,7 +640,7 @@ const EventPropertyFilterRow = ({
           onSelect={handleTypeChange}
           options={typeOptions}
           searchPlaceholder="Search…"
-          triggerClassName="h-9 max-sm:w-full sm:min-w-[6.75rem] text-sm"
+          triggerClassName="h-9 max-sm:w-full sm:min-w-[6.75rem] text-base"
           triggerValue={EVENT_PROPERTY_TYPE_LABELS[propertyType]}
           value={propertyType}
         />
@@ -756,7 +757,7 @@ const EventRuleRefinements = ({
           onSelect={handleWindowChange}
           options={EVENT_TIME_WINDOW_OPTIONS}
           searchPlaceholder="Search…"
-          triggerClassName="h-9 min-w-[8.25rem] max-sm:flex-1 text-sm"
+          triggerClassName="h-9 min-w-[8.25rem] max-sm:flex-1 text-base"
           triggerValue={
             windowMode === "within_last" ? "Within last" : "Any time"
           }
@@ -771,7 +772,7 @@ const EventRuleRefinements = ({
               }
               aria-invalid={daysError !== undefined || undefined}
               aria-label="Days"
-              className={`h-9 w-20 text-sm tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg${daysError === undefined ? "" : " !ring-kumo-danger"}`}
+              className={`h-9 w-20 text-base tabular-nums max-sm:w-[4.5rem] max-sm:text-lg pointer-coarse:text-lg${daysError === undefined ? "" : " !ring-kumo-danger"}`}
               max={MAX_SEGMENT_RELATIVE_DAYS}
               min={1}
               onBlur={() => onBlurField("days")}
@@ -846,7 +847,7 @@ const EventNameInput = ({
       aria-label="Event name"
       autoCapitalize="none"
       autoCorrect="off"
-      className={`h-9 text-sm max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
+      className={`h-9 text-base max-sm:w-full max-sm:text-lg sm:max-w-[16rem] sm:min-w-[11rem] sm:flex-1 pointer-coarse:text-lg${error === undefined ? "" : " !ring-kumo-danger"}`}
       list={suggestions.length > 0 ? listId : undefined}
       maxLength={64}
       onBlur={onBlur}
@@ -961,7 +962,7 @@ const EventRuleRow = ({
             onSelect={onAttributeChange}
             options={attributeOptions}
             searchPlaceholder="Search attributes…"
-            triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
             triggerValue="Event"
             value={rule.attribute}
           />
@@ -975,7 +976,7 @@ const EventRuleRow = ({
             onSelect={onOperatorChange}
             options={operatorOptions}
             searchPlaceholder="Search operators…"
-            triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-sm"
+            triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
             triggerValue={operatorLabel}
             value={rule.operator}
           />
@@ -1154,7 +1155,7 @@ const RuleRow = ({
         onSelect={handleAttributeChange}
         options={attributeOptions}
         searchPlaceholder="Search attributes…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[9.5rem] text-base"
         triggerValue={labelForAttribute(rule.attribute, context.fields)}
         value={rule.attribute}
       />
@@ -1168,7 +1169,7 @@ const RuleRow = ({
         onSelect={handleOperatorChange}
         options={operatorOptions}
         searchPlaceholder="Search operators…"
-        triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-sm"
+        triggerClassName="h-9 max-sm:w-full sm:min-w-[8.5rem] text-base"
         triggerValue={labelForOperator(
           rule.attribute,
           rule.operator,
@@ -1387,17 +1388,19 @@ const MatchingContactsCard = ({
 
     if (preview.data === undefined) {
       return (
-        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
-          Evaluating matching contacts…
+        <div className="flex flex-col items-center justify-center py-8">
+          <PatchLoader />
+          <span className="sr-only">Evaluating matching contacts…</span>
         </div>
       );
     }
 
     if (preview.data.contacts.length === 0) {
       return (
-        <div className="px-4 py-8 text-center text-sm text-kumo-subtle">
-          No contacts match these rules right now.
-        </div>
+        <EmptyState
+          description="Adjust or broaden the rules above to match contacts."
+          title="No contacts match these rules right now."
+        />
       );
     }
 
@@ -1425,14 +1428,15 @@ const MatchingContactsCard = ({
             </thead>
             <tbody className="divide-y divide-kumo-hairline">
               {preview.data.contacts.map((contact) => (
-                <tr className="hover:bg-kumo-elevated/60" key={contact.id}>
-                  <td className="px-4 py-2.5 font-medium text-kumo-strong">
+                <tr className="hover:bg-kumo-elevated" key={contact.id}>
+                  <td className="min-w-0 px-4 py-2.5 font-medium text-kumo-strong">
                     <Link
+                      aria-label={contact.email}
                       className="hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
                       params={{ contactId: contact.id }}
                       to="/contacts/$contactId"
                     >
-                      {contact.email}
+                      <Breakable value={contact.email} />
                     </Link>
                   </td>
                   <td className="hidden max-w-[16rem] truncate px-4 py-2.5 text-kumo-subtle sm:table-cell">
@@ -1878,7 +1882,7 @@ const SegmentBuilderView = ({
                   aria-invalid={nameInvalid || undefined}
                   aria-labelledby={`${nameInputId}-label`}
                   autoComplete="off"
-                  className="h-9 max-w-xs flex-1 text-sm max-sm:text-lg pointer-coarse:text-lg"
+                  className="h-9 max-w-xs flex-1 text-base max-sm:text-lg pointer-coarse:text-lg"
                   id={nameInputId}
                   maxLength={MAX_SEGMENT_NAME_LENGTH}
                   onChange={(event) => {
@@ -1913,7 +1917,7 @@ const SegmentBuilderView = ({
               </div>
             </LayerCard.Secondary>
 
-            <LayerCard.Primary className="flex flex-col gap-2.5 p-4">
+            <LayerCard.Primary className="flex flex-col gap-2.5 px-4 py-3.5">
               {draft.rules.map((item) => {
                 if (item.kind === "group") {
                   return (

@@ -1,4 +1,4 @@
-import { Badge, Banner, LayerCard, LinkButton } from "@cloudflare/kumo";
+import { Badge, Banner, LinkButton } from "@cloudflare/kumo";
 import type {
   CampaignOverview,
   CampaignSummary,
@@ -51,8 +51,19 @@ const MAX_LISTS = 5;
 const MAX_DOMAINS = 4;
 const ONE_HUNDRED = 100;
 
+const HOME_DESCRIPTION = "Audience, recent sends, and sending setup.";
+const LIST_STATUSES = ["subscribed", "pending", "unsubscribed"] as const;
+
 const SECTION_LINK =
-  "text-xs font-medium text-kumo-subtle hover:text-kumo-strong hover:underline underline-offset-3";
+  "shrink-0 rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
+
+const listTotalOf = (list: List) =>
+  list.subscriptions.subscribed +
+  list.subscriptions.pending +
+  list.subscriptions.unsubscribed;
+
+const listShare = (count: number, biggest: number) =>
+  `${biggest === 0 ? 0 : (count / biggest) * ONE_HUNDRED}%`;
 
 const plural = (count: number, one: string, many: string) =>
   `${formatCount(count)} ${count === 1 ? one : many}`;
@@ -308,12 +319,12 @@ const KpiCell = ({
   readonly value: string;
 }) => (
   <div className="flex min-w-0 flex-col gap-1 px-5 py-4 max-sm:px-4 max-sm:py-3.5">
-    <span className="text-xs font-medium text-kumo-subtle">{label}</span>
-    <span className="font-display text-2xl leading-tight font-semibold text-kumo-strong tabular-nums max-sm:text-xl">
+    <span className="text-sm font-medium text-kumo-subtle">{label}</span>
+    <span className="font-display text-display font-semibold break-words text-kumo-strong tabular-nums max-sm:text-2xl max-sm:leading-tight">
       {value}
     </span>
     <span
-      className={`truncate text-xs ${detailTone === "danger" ? "font-medium text-kumo-danger" : "text-kumo-subtle"}`}
+      className={`text-sm leading-snug break-words ${detailTone === "danger" ? "font-medium text-kumo-danger" : "text-kumo-subtle"}`}
     >
       {detail}
     </span>
@@ -340,11 +351,11 @@ const CampaignRowRight = ({
   if (isDeliveredCampaign(campaign)) {
     return (
       <div className="shrink-0 text-right tabular-nums">
-        <p className="text-sm font-medium text-kumo-strong">
+        <p className="text-base text-kumo-subtle">
           {formatCount(campaign.recipients.sent)} /{" "}
           {formatCount(campaign.recipients.total)}
         </p>
-        <p className="text-xs text-kumo-subtle">
+        <p className="text-sm text-kumo-subtle">
           {deliveryRate(campaign.recipients.sent, campaign.recipients.total)}{" "}
           sent
         </p>
@@ -358,10 +369,10 @@ const CampaignRowRight = ({
 
   return (
     <div className="shrink-0 text-right tabular-nums">
-      <p className="text-sm font-medium text-kumo-strong">
+      <p className="text-base text-kumo-subtle">
         {formatDay(campaign.schedule.at)}
       </p>
-      <p className="text-xs text-kumo-subtle">
+      <p className="text-sm text-kumo-subtle">
         {formatTime(campaign.schedule.at)}
       </p>
     </div>
@@ -380,20 +391,22 @@ const RecentCampaignRow = ({
   const subline = campaignSubline(campaign, providerNames, listNames);
 
   return (
-    <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline px-4 py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
+    <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 max-sm:flex-wrap max-sm:gap-2.5">
       <div className="flex min-w-0 flex-1 items-start gap-2.5">
         <span className="flex h-lh shrink-0 items-center">
           <CampaignBlock status={campaign.status} />
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link
-            className="truncate text-sm font-medium text-kumo-strong hover:underline"
+            className="rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
             params={{ campaignId: campaign.id }}
             to="/campaigns/$campaignId"
           >
             {campaign.subject}
           </Link>
-          <span className="truncate text-xs text-kumo-subtle">{subline}</span>
+          <span className="text-sm leading-snug break-words text-kumo-subtle">
+            {subline}
+          </span>
         </div>
       </div>
 
@@ -402,78 +415,91 @@ const RecentCampaignRow = ({
   );
 };
 
-const ListsRailCard = ({ lists }: { readonly lists: readonly List[] }) => {
+const ListMakeUp = ({
+  biggest,
+  list,
+}: {
+  readonly biggest: number;
+  readonly list: List;
+}) => {
+  if (listTotalOf(list) === 0) {
+    return null;
+  }
+
+  return (
+    <span aria-hidden="true" className="mq-makeup">
+      {LIST_STATUSES.map((status) =>
+        list.subscriptions[status] === 0 ? null : (
+          <i
+            data-status={status}
+            key={status}
+            // SAFETY: CSS custom property used by .mq-makeup in styles.css.
+            style={
+              {
+                "--mq-share": listShare(list.subscriptions[status], biggest),
+              } as React.CSSProperties
+            }
+          />
+        )
+      )}
+    </span>
+  );
+};
+
+const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
   const sorted = Arr.sort(
     lists,
     Order.mapInput(Order.Number, (list: List) => -list.subscriptions.subscribed)
   ).slice(0, MAX_LISTS);
 
-  const maxSubscribed = Math.max(
-    1,
-    ...sorted.map((list) => list.subscriptions.subscribed)
-  );
+  const biggest = Math.max(0, ...sorted.map(listTotalOf));
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="justify-between">
-        <h2 className="font-display text-sm font-semibold text-kumo-strong">
+    <section aria-labelledby="home-lists-heading" className="min-w-0">
+      <div className="flex items-baseline justify-between gap-4 pb-3">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="home-lists-heading"
+        >
           Lists
         </h2>
         <Link className={SECTION_LINK} to="/lists">
-          Manage lists
+          Manage
         </Link>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 p-0">
-        {sorted.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-kumo-subtle">
-            No lists created yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-kumo-hairline">
-            {sorted.map((list) => {
-              const widthPct = Math.round(
-                (list.subscriptions.subscribed / maxSubscribed) * ONE_HUNDRED
-              );
-
-              // SAFETY: CSS custom property used by the arbitrary width utility.
-              const shareStyle = {
-                "--mq-share": `${Math.max(widthPct, list.subscriptions.subscribed > 0 ? 4 : 0)}%`,
-              } as React.CSSProperties;
-
-              return (
-                <li className="flex flex-col gap-1.5 px-4 py-3" key={list.id}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <Link
-                      className="min-w-0 truncate text-sm font-medium text-kumo-strong hover:underline"
-                      params={{ listId: list.id }}
-                      to="/lists/$listId"
-                    >
-                      {list.name}
-                    </Link>
-                    <span className="shrink-0 text-xs text-kumo-subtle tabular-nums">
-                      {formatCount(list.subscriptions.subscribed)}
-                    </span>
-                  </div>
-                  <div
-                    aria-hidden="true"
-                    className="h-1.5 w-full overflow-hidden rounded-quilt bg-kumo-recessed"
-                  >
-                    <div
-                      className="h-full w-(--mq-share) rounded-quilt bg-(--mq-block-ink)"
-                      style={shareStyle}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </LayerCard.Primary>
-    </LayerCard>
+      </div>
+      {sorted.length === 0 ? (
+        <p className="border-t border-kumo-hairline py-5 text-base text-kumo-subtle">
+          No lists created yet.
+        </p>
+      ) : (
+        <ul className="border-t border-kumo-hairline">
+          {sorted.map((list) => (
+            <li
+              className="flex flex-col gap-2 border-b border-kumo-hairline py-3.5"
+              key={list.id}
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <Link
+                  className="min-w-0 truncate rounded-sm text-base font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  params={{ listId: list.id }}
+                  to="/lists/$listId"
+                >
+                  {list.name}
+                </Link>
+                <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">
+                  {formatCount(list.subscriptions.subscribed)}
+                </span>
+              </div>
+              <ListMakeUp biggest={biggest} list={list} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 };
 
-const SendingSetupCard = ({
+const SendingSetupSection = ({
   connections,
   domains,
 }: {
@@ -487,75 +513,76 @@ const SendingSetupCard = ({
   const visibleDomains = domains.slice(0, MAX_DOMAINS);
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="justify-between">
-        <h2 className="font-display text-sm font-semibold text-kumo-strong">
+    <section aria-labelledby="home-sending-setup-heading" className="min-w-0">
+      <div className="flex items-baseline justify-between gap-4 pb-3">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="home-sending-setup-heading"
+        >
           Sending setup
         </h2>
         <Link className={SECTION_LINK} to="/domains">
           Domains
         </Link>
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 p-0">
-        {defaultProvider === undefined && visibleDomains.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-kumo-subtle">
-            No sending provider or domains configured yet.
-          </p>
-        ) : (
-          <ul className="divide-y divide-kumo-hairline">
-            {defaultProvider === undefined ? null : (
-              <li className="flex items-start justify-between gap-3 px-4 py-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <Link
-                    className="truncate text-sm font-medium text-kumo-strong hover:underline"
-                    to="/providers"
-                  >
-                    {defaultProvider.name}
-                  </Link>
-                  <span className="truncate text-xs text-kumo-subtle">
-                    {rateSummary(defaultProvider)}
-                  </span>
-                </div>
-                {defaultProvider.defaultForCampaigns ||
-                defaultProvider.defaultForTransactional ? (
-                  <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-                    {defaultProvider.defaultForCampaigns ? (
-                      <Badge variant="secondary">Campaigns default</Badge>
-                    ) : null}
-                    {defaultProvider.defaultForTransactional ? (
-                      <Badge variant="outline">Transactional default</Badge>
-                    ) : null}
-                  </div>
-                ) : null}
-              </li>
-            )}
-
-            {visibleDomains.map((domain) => {
-              const status = statusOf(domain);
-              const warnings = warningsIn(recordsOf(domain, connections));
-
-              return (
-                <li
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3"
-                  key={domain.id}
+      </div>
+      {defaultProvider === undefined && visibleDomains.length === 0 ? (
+        <p className="border-t border-kumo-hairline py-5 text-base text-kumo-subtle">
+          No sending provider or domains configured yet.
+        </p>
+      ) : (
+        <ul className="border-t border-kumo-hairline">
+          {defaultProvider === undefined ? null : (
+            <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kumo-hairline py-3.5">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <Link
+                  className="min-w-0 rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  to="/providers"
                 >
-                  <Link
-                    className="min-w-0 truncate text-sm font-medium text-kumo-strong hover:underline"
-                    params={{ sendingDomainId: domain.id }}
-                    to="/domains/$sendingDomainId"
-                  >
-                    {domain.domain}
-                  </Link>
-                  <span className="shrink-0">
-                    <DomainStatusLabel status={status} warnings={warnings} />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </LayerCard.Primary>
-    </LayerCard>
+                  {defaultProvider.name}
+                </Link>
+                <span className="text-sm break-words text-kumo-subtle">
+                  {rateSummary(defaultProvider)}
+                </span>
+              </div>
+              {defaultProvider.defaultForCampaigns ||
+              defaultProvider.defaultForTransactional ? (
+                <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                  {defaultProvider.defaultForCampaigns ? (
+                    <Badge variant="secondary">Campaigns default</Badge>
+                  ) : null}
+                  {defaultProvider.defaultForTransactional ? (
+                    <Badge variant="outline">Transactional default</Badge>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          )}
+
+          {visibleDomains.map((domain) => {
+            const status = statusOf(domain);
+            const warnings = warningsIn(recordsOf(domain, connections));
+
+            return (
+              <li
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-kumo-hairline py-3.5"
+                key={domain.id}
+              >
+                <Link
+                  className="min-w-0 rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  params={{ sendingDomainId: domain.id }}
+                  to="/domains/$sendingDomainId"
+                >
+                  {domain.domain}
+                </Link>
+                <span className="shrink-0">
+                  <DomainStatusLabel status={status} warnings={warnings} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 };
 
@@ -668,15 +695,13 @@ const overviewDataOf = ({
 
 /**
  * Post-onboarding Home dashboard shown once all five setup steps are complete:
- * unified 4-metric overview strip, conditional DNS alert banner, recent
- * campaigns list, and lists + sending infrastructure rail, all backed by the
+ * bordered 4-cell metric grid, conditional alert banners, and open editorial
+ * sections for recent campaigns, lists, and sending setup, all backed by the
  * Organization's existing API endpoints.
  */
 export const HomeOverview = ({
-  firstName,
   organization,
 }: {
-  readonly firstName: string;
   readonly organization: Organization;
 }) => {
   const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
@@ -713,7 +738,7 @@ export const HomeOverview = ({
     return (
       <PageFrame>
         <PageHeader
-          description={`Welcome back, ${firstName}. Here’s how your audience and recent sends stand.`}
+          description={HOME_DESCRIPTION}
           title={organization.name}
           titleDetail="Overview"
         />
@@ -767,7 +792,7 @@ export const HomeOverview = ({
             </LinkButton>
           </>
         }
-        description={`Welcome back, ${firstName}. Here’s how your audience and recent sends stand.`}
+        description={HOME_DESCRIPTION}
         title={organization.name}
         titleDetail="Overview"
       />
@@ -786,26 +811,30 @@ export const HomeOverview = ({
           domainCount={domains.length}
         />
 
-        <LayerCard className="overflow-hidden">
-          <div className="grid grid-cols-2 divide-y divide-kumo-hairline lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-            <KpiCell
-              detail={audienceDetail}
-              label="Audience"
-              value={formatCount(contactTotal)}
-            />
-            <div className="border-l border-kumo-hairline lg:border-l-0">
+        <div className="overflow-hidden rounded-lg bg-kumo-base ring ring-kumo-hairline">
+          <div className="grid grid-cols-2 divide-kumo-hairline lg:grid-cols-4 lg:divide-x">
+            <div className="min-w-0 border-b border-kumo-hairline lg:border-b-0">
+              <KpiCell
+                detail={audienceDetail}
+                label="Audience"
+                value={formatCount(contactTotal)}
+              />
+            </div>
+            <div className="min-w-0 border-b border-l border-kumo-hairline lg:border-b-0 lg:border-l-0">
               <KpiCell
                 detail={deliveredDetail}
                 label="Emails sent"
                 value={formatCount(delivered.sent)}
               />
             </div>
-            <KpiCell
-              detail={schedule.detail}
-              label={schedule.label}
-              value={schedule.value}
-            />
-            <div className="border-l border-kumo-hairline lg:border-l-0">
+            <div className="min-w-0">
+              <KpiCell
+                detail={schedule.detail}
+                label={schedule.label}
+                value={schedule.value}
+              />
+            </div>
+            <div className="min-w-0 border-l border-kumo-hairline lg:border-l-0">
               <KpiCell
                 detail={domainDetail}
                 detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
@@ -814,41 +843,45 @@ export const HomeOverview = ({
               />
             </div>
           </div>
-        </LayerCard>
+        </div>
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-          <LayerCard>
-            <LayerCard.Secondary className="justify-between">
-              <h2 className="font-display text-sm font-semibold text-kumo-strong">
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-11">
+          <section
+            aria-labelledby="home-recent-campaigns-heading"
+            className="min-w-0"
+          >
+            <div className="flex items-baseline justify-between gap-4 pb-3">
+              <h2
+                className="font-display text-display-xs font-semibold text-kumo-strong"
+                id="home-recent-campaigns-heading"
+              >
                 Recent campaigns
               </h2>
               <Link className={SECTION_LINK} to="/campaigns">
                 View all {formatCount(campaignTotal)}
               </Link>
-            </LayerCard.Secondary>
-            <LayerCard.Primary className="gap-0 p-0">
-              {recentCampaigns.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-kumo-subtle">
-                  No campaigns yet.
-                </p>
-              ) : (
-                <ul>
-                  {recentCampaigns.map((campaign) => (
-                    <RecentCampaignRow
-                      campaign={campaign}
-                      key={campaign.id}
-                      listNames={listNames}
-                      providerNames={providerNames}
-                    />
-                  ))}
-                </ul>
-              )}
-            </LayerCard.Primary>
-          </LayerCard>
+            </div>
+            {recentCampaigns.length === 0 ? (
+              <p className="border-t border-kumo-hairline py-6 text-base text-kumo-subtle">
+                No campaigns yet.
+              </p>
+            ) : (
+              <ul className="border-t border-kumo-hairline">
+                {recentCampaigns.map((campaign) => (
+                  <RecentCampaignRow
+                    campaign={campaign}
+                    key={campaign.id}
+                    listNames={listNames}
+                    providerNames={providerNames}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
 
-          <div className="flex flex-col gap-6">
-            <ListsRailCard lists={lists} />
-            <SendingSetupCard connections={connections} domains={domains} />
+          <div className="flex min-w-0 flex-col gap-8">
+            <ListsSection lists={lists} />
+            <SendingSetupSection connections={connections} domains={domains} />
           </div>
         </div>
       </div>

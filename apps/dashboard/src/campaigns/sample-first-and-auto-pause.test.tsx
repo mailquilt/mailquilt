@@ -526,11 +526,26 @@ describe("sample-first sending and auto-pause UI", () => {
       name: "Sample-first check in progress",
     });
 
-    expect(card.textContent).toContain("Step 1: Done");
-    expect(card.textContent).toContain("Step 2: Waiting");
-    expect(card.textContent).toContain("Step 3: Queued");
-    expect(screen.getByText("Auto-pause limit: 5%")).toBeDefined();
-    expect(screen.getByText("Auto-pause limit: 0.2%")).toBeDefined();
+    const report = await screen.findByRole("region", {
+      name: "Campaign report",
+    });
+
+    expect({
+      cardText: card.textContent ?? "",
+      hasHealthStrip:
+        screen.queryByRole("region", { name: "Delivery health summary" }) !==
+        null,
+      hasLimits:
+        (report.textContent ?? "").includes(
+          "Auto-pause limit: 5% hard bounces"
+        ) && (report.textContent ?? "").includes("Auto-pause limit: 0.2%"),
+    }).toMatchObject({
+      cardText: expect.stringMatching(
+        /Step 1: Done.*Step 2: Waiting.*Step 3: Queued/u
+      ),
+      hasHealthStrip: false,
+      hasLimits: true,
+    });
   });
 
   it("shows the complaint-rate auto-pause banner and destructive resume dialog", async () => {
@@ -815,16 +830,16 @@ describe("sample-first sending and auto-pause UI", () => {
         )
       ).resolves.toBeDefined();
 
-      const healthStrip = screen.getByRole("region", {
-        name: "Delivery health summary",
+      expect(
+        screen.queryByRole("region", { name: "Delivery health summary" })
+      ).toBeNull();
+
+      const report = await screen.findByRole("region", {
+        name: "Campaign report",
       });
 
-      const hardBounceValue = within(healthStrip).getByText(
-        `${hardBounced} (${expectedRate})`
-      );
-
       expect({
-        hasDangerClass: hardBounceValue.className.includes("text-kumo-danger"),
+        hasRateInReport: (report.textContent ?? "").includes(expectedRate),
         hasSampleCopy:
           screen.queryByText(
             new RegExp(
@@ -832,9 +847,9 @@ describe("sample-first sending and auto-pause UI", () => {
               "u"
             )
           ) !== null,
-        hasZeroRate: (hardBounceValue.textContent ?? "").includes("(0.0%)"),
+        hasZeroRate: (report.textContent ?? "").includes("(0.0%)"),
       }).toStrictEqual({
-        hasDangerClass: true,
+        hasRateInReport: true,
         hasSampleCopy: true,
         hasZeroRate: false,
       });

@@ -192,18 +192,18 @@ const ToDo = ({
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base p-4 ring ring-kumo-hairline max-sm:p-3.5"
+      className="flex min-w-0 flex-col gap-3.5 rounded-xl bg-kumo-base px-4 py-3.5 ring ring-kumo-hairline max-sm:px-3.5 max-sm:py-3"
       ref={box}
     >
       <Found record={record} />
-      <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
+      <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 text-sm max-sm:grid-cols-[minmax(0,1fr)] max-sm:gap-y-1 max-sm:[&_dd]:mb-2.5 max-sm:[&_dd:last-child]:mb-0">
         <dt className="text-kumo-subtle">Type</dt>
         <dd className="font-medium text-kumo-strong">{record.type}</dd>
-        <dt className="text-kumo-subtle">Name</dt>
+        <dt className="pt-2 text-kumo-subtle max-sm:pt-0">Name</dt>
         <dd className="min-w-0">
           <CopyValue label={`${record.label} name`} text={displayName} />
         </dd>
-        <dt className="text-kumo-subtle">Value</dt>
+        <dt className="pt-2 text-kumo-subtle max-sm:pt-0">Value</dt>
         <dd className="min-w-0">
           {record.value === undefined ? (
             <FromProvider text={record.valueFrom ?? ""} />
@@ -481,6 +481,7 @@ const DnsHelperBar = ({
   canShorten,
   cloudflareButton,
   detectedHost,
+  hasPrimaryAction = false,
   isSes,
   onDownloadBindZone,
   onOpenCloudflareDns,
@@ -491,6 +492,7 @@ const DnsHelperBar = ({
   canShorten: boolean;
   cloudflareButton: React.RefObject<HTMLButtonElement | null>;
   detectedHost: Parameters<typeof dnsHostMeta>[0];
+  hasPrimaryAction?: boolean;
   isSes: boolean;
   onDownloadBindZone: () => void;
   onOpenCloudflareDns: () => void;
@@ -538,7 +540,11 @@ const DnsHelperBar = ({
           onClick={onOpenCloudflareDns}
           ref={cloudflareButton}
           size="sm"
-          variant={detectedHost === "cloudflare" ? "primary" : "secondary"}
+          variant={
+            detectedHost === "cloudflare" && !hasPrimaryAction
+              ? "primary"
+              : "secondary"
+          }
         >
           Add records to Cloudflare
         </Button>
@@ -653,6 +659,11 @@ const resolveDmarcPolicy = (
     : ("none" as const);
 };
 
+const hasBackToCampaignPrimary = (
+  returnToCampaign: CampaignId | undefined,
+  readyToSend: boolean
+) => returnToCampaign !== undefined && readyToSend;
+
 const DomainView = ({
   connections,
   domain,
@@ -689,6 +700,7 @@ const DomainView = ({
   const status = statusOf(domain);
   const ready = status === "ready";
   const readyToSend = status === "ready" || status === "warning";
+  const backIsPrimary = hasBackToCampaignPrimary(returnToCampaign, readyToSend);
   const canManage = hasOrgRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
@@ -749,7 +761,7 @@ const DomainView = ({
               {returnToCampaign === undefined ? null : (
                 <LinkButton
                   href={`/campaigns/${returnToCampaign}`}
-                  variant={readyToSend ? "primary" : "secondary"}
+                  variant={backIsPrimary ? "primary" : "secondary"}
                 >
                   Back to campaign
                 </LinkButton>
@@ -842,6 +854,7 @@ const DomainView = ({
             canShorten={canShorten}
             cloudflareButton={cloudflareButton}
             detectedHost={detectedHost}
+            hasPrimaryAction={backIsPrimary}
             isSes={ses !== undefined}
             onDownloadBindZone={downloadBindZone}
             onOpenCloudflareDns={() => cloudflareDns.setOpen(true)}

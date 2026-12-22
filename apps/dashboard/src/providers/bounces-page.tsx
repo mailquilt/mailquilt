@@ -2,7 +2,7 @@ import {
   Badge,
   Banner,
   Button,
-  ClipboardText,
+  Collapsible,
   LinkButton,
 } from "@cloudflare/kumo";
 import {
@@ -28,7 +28,7 @@ import type {
 } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { Option, Redacted, Schema } from "effect";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   isApiErrorTag,
@@ -45,7 +45,14 @@ import {
 } from "../auth/recent-sign-in-notice.tsx";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { ArrowSquareOutIcon, WarningCircleIcon } from "../icons/icons.tsx";
+import {
+  ArrowSquareOutIcon,
+  CheckIcon,
+  CopySimpleIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  WarningCircleIcon,
+} from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
@@ -101,7 +108,7 @@ const ConsoleLink = ({
   href: string;
 }) => (
   <a
-    className="hover:decoration-kumo-strong inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-hairline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
     href={href}
     rel="noopener noreferrer"
     target="_blank"
@@ -291,6 +298,94 @@ const WebhookActionErrorBanner = ({
   );
 };
 
+const COPY_ADDRESS_RESET_MS = 1500;
+
+const MaskedCopyAddress = ({ text }: { readonly text: string }) => {
+  const toasts = useConfirmationToast();
+  const [revealed, setRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (resetTimer.current !== null) {
+        clearTimeout(resetTimer.current);
+      }
+    },
+    []
+  );
+
+  const handleCopy = async () => {
+    // WARNING: a page served over plain http, as a self-hosted install reached by its LAN address can be, has no clipboard, so a copy can fail.
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+
+      if (resetTimer.current !== null) {
+        clearTimeout(resetTimer.current);
+      }
+
+      resetTimer.current = setTimeout(() => {
+        resetTimer.current = null;
+        setCopied(false);
+      }, COPY_ADDRESS_RESET_MS);
+      toasts.add({ title: "Copied the notifications address" });
+    } catch {
+      if (resetTimer.current !== null) {
+        clearTimeout(resetTimer.current);
+        resetTimer.current = null;
+      }
+
+      setCopied(false);
+      toasts.add({
+        description: "Show the address, select it, and copy it from there.",
+        title: "Couldn’t copy the notifications address",
+      });
+    }
+  };
+
+  return (
+    <div className="flex min-h-9 w-full min-w-0 items-stretch overflow-hidden rounded-lg bg-kumo-base ring ring-(--mq-control-border) max-sm:min-h-11 pointer-coarse:min-h-11">
+      <span className="flex min-w-0 flex-1 items-center truncate px-3 py-1.5 font-mono text-sm text-kumo-strong">
+        {revealed ? text : "••••••••"}
+      </span>
+      <button
+        aria-label="Show the address"
+        aria-pressed={revealed}
+        className="flex shrink-0 cursor-pointer items-center justify-center border-l border-kumo-line px-3 text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-w-11 pointer-coarse:min-w-11"
+        onClick={() => setRevealed((shown) => !shown)}
+        type="button"
+      >
+        {revealed ? (
+          <EyeSlashIcon aria-hidden="true" className="size-4" />
+        ) : (
+          <EyeIcon aria-hidden="true" className="size-4" />
+        )}
+      </button>
+      <button
+        aria-label="Copy the address"
+        className="flex shrink-0 cursor-pointer items-center justify-center border-l border-kumo-line px-3 text-kumo-strong hover:bg-kumo-tint focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus max-sm:min-w-11 pointer-coarse:min-w-11"
+        data-copied={copied ? "" : undefined}
+        onClick={handleCopy}
+        type="button"
+      >
+        {copied ? (
+          <CheckIcon
+            aria-hidden="true"
+            className="mq-copy-mark size-4"
+            key="copied"
+          />
+        ) : (
+          <CopySimpleIcon aria-hidden="true" className="size-4" key="copy" />
+        )}
+      </button>
+      <span aria-live="polite" className="sr-only">
+        {copied ? "Copied" : ""}
+      </span>
+    </div>
+  );
+};
+
 const NotificationsAddress = ({
   address,
 }: {
@@ -327,17 +422,7 @@ const NotificationsAddress = ({
       ) : (
         <>
           <span className="sr-only">The notifications address</span>
-          <ClipboardText
-            className="w-full min-w-0"
-            labels={{
-              copyAction: "Copy the address",
-              hideAction: "Hide the address",
-              revealAction: "Show the address",
-            }}
-            masked
-            text={address.data.url}
-            tooltip={{ copiedText: "Copied", text: "Copy" }}
-          />
+          <MaskedCopyAddress text={address.data.url} />
           <p className="text-sm text-pretty text-kumo-subtle">
             Anyone who has this address can post to it, so keep it like a
             password.
@@ -374,21 +459,23 @@ const ManualWebhookKeyDrawer = ({
   readonly onOpenChange: (open: boolean) => void;
   readonly summary: string;
 }) => (
-  <details
-    className="group rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline"
-    onToggle={(event) => {
-      onOpenChange(event.currentTarget.open);
+  <Collapsible
+    className="rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline"
+    onOpenChange={(open) => {
+      onOpenChange(open);
     }}
   >
-    <summary className="cursor-pointer rounded-sm text-sm font-medium text-kumo-strong outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+    <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
       {summary}
-    </summary>
-    <div className="flex flex-col gap-4 pt-4">
-      <p className={`max-w-[42rem] ${BODY}`}>{description}</p>
-      <NotificationsAddress address={address} />
-      {children}
-    </div>
-  </details>
+    </Collapsible.DefaultTrigger>
+    <Collapsible.DefaultPanel>
+      <div className="flex flex-col gap-4 pt-2">
+        <p className={`max-w-[42rem] ${BODY}`}>{description}</p>
+        <NotificationsAddress address={address} />
+        {children}
+      </div>
+    </Collapsible.DefaultPanel>
+  </Collapsible>
 );
 
 const Step = ({
@@ -403,15 +490,26 @@ const Step = ({
   title: React.ReactNode;
 }) => (
   <li
-    className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-[2rem_minmax(0,1fr)] max-sm:gap-x-4 ${last ? "" : "pb-9"}`}
+    className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3 ${last ? "" : "pb-9 max-sm:pb-8"}`}
   >
-    {last ? null : <StepSeam />}
-    <StepBlock number={number} state="later" />
-    <div className="flex max-w-[42rem] min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0.5">
-      <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-        <span className="sr-only">Step {number}: </span>
-        {title}
-      </h2>
+    {last ? null : (
+      <span className="contents max-sm:hidden">
+        <StepSeam />
+      </span>
+    )}
+    <span className="contents max-sm:hidden">
+      <StepBlock number={number} state="later" />
+    </span>
+    <div className="flex max-w-[42rem] min-w-0 flex-col gap-3 pt-1.5 max-sm:pt-0">
+      <div className="flex items-center gap-3">
+        <span className="hidden shrink-0 max-sm:inline-flex">
+          <StepBlock number={number} state="later" />
+        </span>
+        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+          <span className="sr-only">Step {number}: </span>
+          {title}
+        </h2>
+      </div>
       {children}
     </div>
   </li>
@@ -504,7 +602,7 @@ const Steps = ({
       <div className="flex flex-col gap-6">
         <section
           aria-labelledby="bounces-sns-confirmed"
-          className="flex flex-col gap-2 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+          className="flex flex-col gap-2 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
         >
           <h2 className="sr-only" id="bounces-sns-confirmed">
             SNS subscription confirmed
@@ -518,7 +616,7 @@ const Steps = ({
               <>
                 Mailquilt confirmed this connection’s SNS subscription and
                 attaches configuration set{" "}
-                <span className="font-mono text-kumo-strong">
+                <span className="mq-inline-mono text-kumo-strong">
                   {configurationSetName}
                 </span>{" "}
                 to emails sent through this connection.
@@ -528,12 +626,14 @@ const Steps = ({
             )}
           </p>
         </section>
-        <details className="group rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline">
-          <summary className="cursor-pointer rounded-sm text-sm font-medium text-kumo-strong outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+        <Collapsible className="rounded-xl bg-kumo-base px-4 py-3 ring ring-kumo-hairline">
+          <Collapsible.DefaultTrigger className="w-full justify-between rounded-sm text-sm font-medium text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
             Manual setup steps
-          </summary>
-          <div className="pt-5">{manualSteps}</div>
-        </details>
+          </Collapsible.DefaultTrigger>
+          <Collapsible.DefaultPanel>
+            <div className="pt-3">{manualSteps}</div>
+          </Collapsible.DefaultPanel>
+        </Collapsible>
       </div>
     );
   }
@@ -542,7 +642,7 @@ const Steps = ({
     <div className="flex flex-col gap-8">
       <section
         aria-labelledby="bounces-sns-pending"
-        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+        className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
@@ -566,7 +666,7 @@ const Steps = ({
           {hasConfigurationSet ? (
             <>
               Mailquilt attaches configuration set{" "}
-              <span className="font-mono text-kumo-strong">
+              <span className="mq-inline-mono text-kumo-strong">
                 {configurationSetName}
               </span>{" "}
               to emails sent through this connection, but hasn’t recorded an SNS
@@ -692,17 +792,14 @@ const MailgunBounces = ({
           variant="alert"
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
-          {webhookSubmitLabel(
-            saveKey.isPending,
-            mode,
-            "Save signing key",
-            "Update signing key"
-          )}
-        </Button>
+      <div className="mq-form-end">
         {mode === "initial" ? (
           <>
+            <p className="mr-auto">
+              <ConsoleLink href={consoleHref}>
+                Open Mailgun webhooks
+              </ConsoleLink>
+            </p>
             <Button
               aria-disabled={configure.isPending || undefined}
               onClick={handleAutoSetup}
@@ -713,9 +810,16 @@ const MailgunBounces = ({
                 ? "Setting up webhooks…"
                 : "Try automatic setup"}
             </Button>
-            <ConsoleLink href={consoleHref}>Open Mailgun webhooks</ConsoleLink>
           </>
         ) : null}
+        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+          {webhookSubmitLabel(
+            saveKey.isPending,
+            mode,
+            "Save signing key",
+            "Update signing key"
+          )}
+        </Button>
       </div>
     </form>
   );
@@ -725,7 +829,7 @@ const MailgunBounces = ({
       <div className="flex flex-col gap-6">
         <section
           aria-labelledby="mailgun-webhook-status"
-          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="sr-only" id="mailgun-webhook-status">
@@ -791,7 +895,7 @@ const MailgunBounces = ({
   return (
     <section
       aria-labelledby="mailgun-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
@@ -935,7 +1039,26 @@ const PostmarkBounces = ({
           variant="alert"
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="mq-form-end">
+        {mode === "initial" ? (
+          <>
+            <p className="mr-auto">
+              <ConsoleLink href={POSTMARK_SERVERS_URL}>
+                Open Postmark Servers
+              </ConsoleLink>
+            </p>
+            <Button
+              aria-disabled={configure.isPending || undefined}
+              onClick={handleAutoSetup}
+              type="button"
+              variant="secondary"
+            >
+              {configure.isPending
+                ? "Setting up webhook…"
+                : "Try automatic setup"}
+            </Button>
+          </>
+        ) : null}
         <Button
           aria-busy={saveSecret.isPending}
           type="submit"
@@ -948,23 +1071,6 @@ const PostmarkBounces = ({
             "Update webhook secret"
           )}
         </Button>
-        {mode === "initial" ? (
-          <>
-            <Button
-              aria-disabled={configure.isPending || undefined}
-              onClick={handleAutoSetup}
-              type="button"
-              variant="secondary"
-            >
-              {configure.isPending
-                ? "Setting up webhook…"
-                : "Try automatic setup"}
-            </Button>
-            <ConsoleLink href={POSTMARK_SERVERS_URL}>
-              Open Postmark Servers
-            </ConsoleLink>
-          </>
-        ) : null}
       </div>
     </form>
   );
@@ -974,7 +1080,7 @@ const PostmarkBounces = ({
       <div className="flex flex-col gap-6">
         <section
           aria-labelledby="postmark-webhook-status"
-          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="sr-only" id="postmark-webhook-status">
@@ -989,7 +1095,7 @@ const PostmarkBounces = ({
           <p className={`max-w-[42rem] ${BODY}`}>
             Postmark sends Bounce, SpamComplaint, and SubscriptionChange events
             to this connection’s signed webhook URL. Mailquilt checks the{" "}
-            <span className="font-mono text-kumo-strong">
+            <span className="mq-inline-mono text-kumo-strong">
               X-Mailquilt-Webhook-Secret
             </span>{" "}
             header in constant time before recording any event.
@@ -1034,7 +1140,7 @@ const PostmarkBounces = ({
           description={
             <>
               Rotated your{" "}
-              <span className="font-mono text-kumo-strong">
+              <span className="mq-inline-mono text-kumo-strong">
                 X-Mailquilt-Webhook-Secret
               </span>{" "}
               header in Postmark? Save the matching secret below to update
@@ -1053,7 +1159,7 @@ const PostmarkBounces = ({
   return (
     <section
       aria-labelledby="postmark-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2
@@ -1071,7 +1177,7 @@ const PostmarkBounces = ({
         </span>
         , add a webhook for Bounce, Spam complaint, and Subscription change
         events using this URL and a custom HTTP header named{" "}
-        <span className="font-mono text-kumo-strong">
+        <span className="mq-inline-mono text-kumo-strong">
           X-Mailquilt-Webhook-Secret
         </span>
         , then paste the same secret below.
@@ -1195,17 +1301,14 @@ const SendGridBounces = ({
           variant="alert"
         />
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
-          {webhookSubmitLabel(
-            saveKey.isPending,
-            mode,
-            "Save verification key",
-            "Update verification key"
-          )}
-        </Button>
+      <div className="mq-form-end">
         {mode === "initial" ? (
           <>
+            <p className="mr-auto">
+              <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
+                Open SendGrid Event Webhooks
+              </ConsoleLink>
+            </p>
             <Button
               aria-disabled={configure.isPending || undefined}
               onClick={handleAutoSetup}
@@ -1216,11 +1319,16 @@ const SendGridBounces = ({
                 ? "Setting up webhook…"
                 : "Try automatic setup"}
             </Button>
-            <ConsoleLink href={SENDGRID_EVENT_WEBHOOKS_URL}>
-              Open SendGrid Event Webhooks
-            </ConsoleLink>
           </>
         ) : null}
+        <Button aria-busy={saveKey.isPending} type="submit" variant="primary">
+          {webhookSubmitLabel(
+            saveKey.isPending,
+            mode,
+            "Save verification key",
+            "Update verification key"
+          )}
+        </Button>
       </div>
     </form>
   );
@@ -1230,7 +1338,7 @@ const SendGridBounces = ({
       <div className="flex flex-col gap-6">
         <section
           aria-labelledby="sendgrid-webhook-status"
-          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+          className="flex flex-col gap-3 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="sr-only" id="sendgrid-webhook-status">
@@ -1294,7 +1402,7 @@ const SendGridBounces = ({
   return (
     <section
       aria-labelledby="sendgrid-manual-setup"
-      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-4 ring ring-kumo-hairline"
+      className="flex flex-col gap-4 rounded-xl bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2

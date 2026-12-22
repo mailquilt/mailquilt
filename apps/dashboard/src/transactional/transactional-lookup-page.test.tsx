@@ -7,7 +7,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ACME,
@@ -170,6 +170,10 @@ const StatefulTransactionalPage = ({
 };
 
 describe("Transactional page", () => {
+  beforeEach(() => {
+    window.happyDOM?.setViewport({ height: 900, width: 1280 });
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

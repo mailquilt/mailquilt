@@ -598,7 +598,7 @@ describe("scheduling a campaign", () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByText(
-        "Its provider connection was deleted before then, so it went back to being a draft. Edit it to choose another connection, then schedule it again or send it now."
+        "Its provider connection was deleted before then, so it went back to being a draft. Fix the item below to schedule it again or send it now."
       )
     ).toBeDefined();
     expect(
@@ -656,7 +656,7 @@ describe("scheduling a campaign", () => {
 
     await expect(
       screen.findByText(
-        "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft. Fix its DKIM and DMARC records, then schedule it again or send it now."
+        "Its sending domain failed its DKIM or DMARC check then, so Gmail and Yahoo would have rejected it, and it went back to being a draft. Fix the item below to schedule it again or send it now."
       )
     ).resolves.toBeDefined();
     expect(

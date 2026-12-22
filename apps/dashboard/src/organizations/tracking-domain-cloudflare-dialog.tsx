@@ -180,7 +180,7 @@ export const TrackingDomainCloudflareDialog = ({
       >
         <div className="flex flex-col gap-2">
           <a
-            className="hover:decoration-kumo-strong inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             href={cloudflareDnsTokenTemplateUrl(trackingDomain)}
             rel="noopener noreferrer"
             target="_blank"
@@ -210,9 +210,9 @@ export const TrackingDomainCloudflareDialog = ({
               aria-describedby={
                 tokenError === undefined ? undefined : `${formId}-token-error`
               }
-              aria-invalid={tokenError === undefined ? undefined : true}
+              aria-invalid={tokenError !== undefined}
               autoComplete="off"
-              className="h-9 min-w-0 flex-1 rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+              className={`h-9 min-w-0 flex-1 rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg ${tokenError === undefined ? "" : "!ring-kumo-danger"}`}
               id={`${formId}-token`}
               onChange={(event) => {
                 setToken(event.target.value);
@@ -301,13 +301,16 @@ export const TrackingDomainCloudflareDialog = ({
                     key={`${item.type}:${item.name}:${item.content}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 font-mono text-sm text-kumo-strong">
+                      <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
                       <Badge variant={badge.variant}>{badge.label}</Badge>
                     </div>
-                    <p className="font-mono text-sm text-kumo-default">
-                      Target: <Breakable value={item.content} />
+                    <p className="text-sm text-kumo-default">
+                      Target:{" "}
+                      <span className="mq-inline-mono">
+                        <Breakable value={item.content} />
+                      </span>
                     </p>
                     <p className="text-sm text-pretty text-kumo-subtle">
                       {item.reason}

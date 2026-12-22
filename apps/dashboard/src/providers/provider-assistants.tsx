@@ -1,4 +1,4 @@
-import { Banner, Button } from "@cloudflare/kumo";
+import { Banner, Button, Input } from "@cloudflare/kumo";
 import type {
   MailgunAccountInspection,
   MailgunDiscoveredDomain,
@@ -24,6 +24,7 @@ import {
   rateLimitedMessage,
 } from "../api-errors.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { Breakable } from "../layout/breakable.tsx";
 import {
   useCreatePostmarkBroadcastStream,
   useCreateSesSetupSession,
@@ -116,7 +117,7 @@ const ExternalLink = ({
   ref?: React.Ref<HTMLAnchorElement>;
 }) => (
   <a
-    className="hover:decoration-kumo-strong inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
     href={href}
     ref={ref}
     rel="noopener noreferrer"
@@ -376,17 +377,20 @@ const SesDiscoveredIdentityList = ({
                 }
               : undefined;
 
+          const label = `${identity.identity}${identity.verified ? "" : " (pending)"}`;
+
           return (
             <Button
+              aria-label={label}
               aria-pressed={isSelected}
-              className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+              className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
               key={identity.identity}
               onClick={() => onPickIdentity(identity, discovered)}
               size="sm"
               type="button"
               variant={isSelected ? "primary" : "secondary"}
             >
-              {identity.identity}
+              <Breakable value={identity.identity} />
               {identity.verified ? "" : " (pending)"}
             </Button>
           );
@@ -522,8 +526,10 @@ const SesGuidedSetupBody = ({
         </li>
         <li>
           Wait until the stack reaches{" "}
-          <span className="font-mono text-kumo-strong">CREATE_COMPLETE</span> —
-          Mailquilt confirms the SNS subscription automatically.
+          <span className="mq-inline-mono text-kumo-strong">
+            CREATE_COMPLETE
+          </span>{" "}
+          — Mailquilt confirms the SNS subscription automatically.
         </li>
         <li>
           Open the stack’s{" "}
@@ -544,26 +550,20 @@ const SesGuidedDomainField = ({
   onChange: (domain: string) => void;
   value: string;
 }) => (
-  <div className="flex flex-col gap-1.5">
-    <label className="text-sm font-medium text-kumo-strong" htmlFor={id}>
-      Sending domain (optional)
-    </label>
-    <input
-      autoCapitalize="none"
-      autoComplete="off"
-      className="h-9 w-full rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-      id={id}
-      onChange={(event) => onChange(event.target.value)}
-      placeholder="example.com"
-      spellCheck={false}
-      type="text"
-      value={value}
-    />
-    <p className="text-sm text-pretty text-kumo-subtle">
-      Included in the CloudFormation launch URL and synced with From email
-      below.
-    </p>
-  </div>
+  <Input
+    autoCapitalize="none"
+    autoComplete="off"
+    className="w-full max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+    description="Included in the CloudFormation launch URL and synced with From email below."
+    id={id}
+    label="Sending domain (optional)"
+    onChange={(event) => onChange(event.target.value)}
+    placeholder="example.com"
+    size="base"
+    spellCheck={false}
+    type="text"
+    value={value}
+  />
 );
 
 const SesGuidedSetupFeedback = ({
@@ -770,7 +770,7 @@ export const SesGuidedSetupCard = ({
         </p>
         {setupSession !== undefined && onSessionReset !== undefined ? (
           <button
-            className="hover:decoration-kumo-strong -my-1 inline-flex min-h-7 cursor-pointer items-center rounded-sm text-sm whitespace-nowrap text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            className="-my-1 inline-flex min-h-7 cursor-pointer items-center rounded-sm text-sm whitespace-nowrap text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             onClick={handleReset}
             type="button"
           >
@@ -1094,17 +1094,20 @@ const MailgunInspectionSummary = ({
                       returnPath: null,
                     };
 
+              const label = `${item.domain}${item.verified ? "" : ` (${item.state})`}`;
+
               return (
                 <Button
+                  aria-label={label}
                   aria-pressed={isSelected}
-                  className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+                  className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
                   key={item.domain}
                   onClick={() => onPickDomain(item, discovered)}
                   size="sm"
                   type="button"
                   variant={isSelected ? "primary" : "secondary"}
                 >
-                  {item.domain}
+                  <Breakable value={item.domain} />
                   {item.verified ? "" : ` (${item.state})`}
                 </Button>
               );
@@ -1321,10 +1324,13 @@ const PostmarkInspectionSummary = ({
             {inspection.streams.map((stream) => {
               const isSelected = selectedStreamId === stream.id;
 
+              const label = `${stream.id} (${streamTypeLabel(stream.streamType)})`;
+
               return (
                 <Button
+                  aria-label={label}
                   aria-pressed={isSelected}
-                  className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+                  className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
                   key={stream.id}
                   onClick={() => onPickStream(stream)}
                   ref={(element) => {
@@ -1338,7 +1344,8 @@ const PostmarkInspectionSummary = ({
                   type="button"
                   variant={isSelected ? "primary" : "secondary"}
                 >
-                  {stream.id} ({streamTypeLabel(stream.streamType)})
+                  <Breakable value={stream.id} /> (
+                  {streamTypeLabel(stream.streamType)})
                 </Button>
               );
             })}
@@ -1687,17 +1694,20 @@ const SendGridDiscoveredDomainsList = ({
                   returnPath: null,
                 };
 
+          const label = `${item.domain}${item.verified ? "" : " (pending)"}`;
+
           return (
             <Button
+              aria-label={label}
               aria-pressed={isSelected}
-              className="h-auto min-h-8 max-w-full py-1.5 text-left break-all whitespace-normal"
+              className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal"
               key={item.domain}
               onClick={() => onPickDomain(item, discovered)}
               size="sm"
               type="button"
               variant={isSelected ? "primary" : "secondary"}
             >
-              {item.domain}
+              <Breakable value={item.domain} />
               {item.verified ? "" : " (pending)"}
             </Button>
           );

@@ -1354,6 +1354,122 @@ const HtmlEditorPane = ({
   </div>
 );
 
+const handleEditorModeTabKeyDown = ({
+  controlsDisabled,
+  editorMode,
+  event,
+  onSwitchToHtml,
+  onSwitchToVisual,
+}: {
+  readonly controlsDisabled: boolean;
+  readonly editorMode: "html" | "visual";
+  readonly event: React.KeyboardEvent<HTMLButtonElement>;
+  readonly onSwitchToHtml: () => void;
+  readonly onSwitchToVisual: () => void;
+}) => {
+  if (
+    controlsDisabled ||
+    (event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End")
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  let nextMode: "html" | "visual" = editorMode;
+
+  if (event.key === "Home") {
+    nextMode = "html";
+  } else if (event.key === "End") {
+    nextMode = "visual";
+  } else {
+    nextMode = editorMode === "html" ? "visual" : "html";
+  }
+
+  if (nextMode === editorMode) {
+    return;
+  }
+
+  if (nextMode === "html") {
+    onSwitchToHtml();
+  } else {
+    onSwitchToVisual();
+  }
+};
+
+const EditorModeTabs = ({
+  controlsDisabled,
+  editorMode,
+  htmlTabRef,
+  onSwitchToHtml,
+  onSwitchToVisual,
+  switchingMode,
+  visualTabRef,
+}: {
+  readonly controlsDisabled: boolean;
+  readonly editorMode: "html" | "visual";
+  readonly htmlTabRef: React.RefObject<HTMLButtonElement | null>;
+  readonly onSwitchToHtml: () => void;
+  readonly onSwitchToVisual: () => void;
+  readonly switchingMode: boolean;
+  readonly visualTabRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) =>
+    handleEditorModeTabKeyDown({
+      controlsDisabled,
+      editorMode,
+      event,
+      onSwitchToHtml,
+      onSwitchToVisual,
+    });
+
+  return (
+    <div
+      aria-label="Editor mode"
+      className="mq-auto-tabs order-3 shrink-0 sm:order-2"
+      role="tablist"
+    >
+      <button
+        aria-busy={switchingMode || undefined}
+        aria-disabled={controlsDisabled || undefined}
+        aria-selected={editorMode === "html"}
+        className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        onClick={() => {
+          if (!controlsDisabled) {
+            onSwitchToHtml();
+          }
+        }}
+        onKeyDown={onKeyDown}
+        ref={htmlTabRef}
+        role="tab"
+        tabIndex={editorMode === "html" ? 0 : -1}
+        type="button"
+      >
+        HTML
+      </button>
+      <button
+        aria-disabled={controlsDisabled || undefined}
+        aria-selected={editorMode === "visual"}
+        className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+        onClick={() => {
+          if (!controlsDisabled) {
+            onSwitchToVisual();
+          }
+        }}
+        onKeyDown={onKeyDown}
+        ref={visualTabRef}
+        role="tab"
+        tabIndex={editorMode === "visual" ? 0 : -1}
+        type="button"
+      >
+        Visual editor
+      </button>
+    </div>
+  );
+};
+
 /**
  * Full-screen modal editor for a Send email Step, offering both raw HTML mode
  * and visual `@mailquilt/editor` mode plus optional plain-text override.
@@ -1409,6 +1525,30 @@ export const SendStepEmailEditorDialog = ({
     useState<PendingEditorConfirm | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  const resetForOpen = () => {
+    setEditorMode(initialHadDocument ? "visual" : "html");
+    setHasDocument(initialHadDocument);
+    setHtml(step.html);
+    setText(step.text ?? "");
+    setHtmlEditedSinceExport(false);
+    setTextEditedSinceExport(false);
+    setDoc(initialDocument ?? createEmail());
+    setSaving(false);
+    setSwitchingMode(false);
+    setPendingConfirm(null);
+    setError(null);
+  };
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+
+    if (open) {
+      resetForOpen();
+    }
+  }
+
   const editorRef = useRef<MailquiltEditor | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -1656,6 +1796,7 @@ export const SendStepEmailEditorDialog = ({
       return;
     }
 
+    pendingFocusRef.current = "visual-tab";
     enterVisualMode();
   };
 
@@ -1674,6 +1815,7 @@ export const SendStepEmailEditorDialog = ({
     confirmReturnFocusRef.current = null;
     pendingFocusRef.current = "visual-tab";
     setPendingConfirm(null);
+    pendingFocusRef.current = "visual-tab";
     enterVisualMode();
   };
 
@@ -1752,56 +1894,25 @@ export const SendStepEmailEditorDialog = ({
         data-editor-backdrop=""
         onClick={requestClose}
       />
-      <div className="relative z-10 flex h-[min(90dvh,820px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-kumo-line bg-kumo-base shadow-sheet">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-kumo-hairline px-4 py-3">
-          <div className="flex items-center gap-3">
-            <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-              Edit email
-            </h2>
-            <div
-              aria-label="Editor mode"
-              className="mq-auto-tabs"
-              role="tablist"
-            >
-              <button
-                aria-busy={switchingMode || undefined}
-                aria-disabled={controlsDisabled || undefined}
-                aria-selected={editorMode === "html"}
-                className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-                onClick={() => {
-                  if (controlsDisabled) {
-                    return;
-                  }
+      <div className="relative z-10 flex h-[min(90dvh,820px)] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-kumo-base shadow-sheet">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2 border-b border-kumo-hairline px-3 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-3">
+          <h2 className="order-1 shrink-0 font-display text-display-xs font-semibold text-kumo-strong max-sm:flex-1">
+            Edit email
+          </h2>
 
-                  void handleSwitchToHtml();
-                }}
-                ref={htmlTabRef}
-                role="tab"
-                type="button"
-              >
-                HTML
-              </button>
-              <button
-                aria-disabled={controlsDisabled || undefined}
-                aria-selected={editorMode === "visual"}
-                className="mq-auto-tab aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-                onClick={() => {
-                  if (controlsDisabled) {
-                    return;
-                  }
+          <EditorModeTabs
+            controlsDisabled={controlsDisabled}
+            editorMode={editorMode}
+            htmlTabRef={htmlTabRef}
+            onSwitchToHtml={() => {
+              void handleSwitchToHtml();
+            }}
+            onSwitchToVisual={handleSwitchToVisual}
+            switchingMode={switchingMode}
+            visualTabRef={visualTabRef}
+          />
 
-                  handleSwitchToVisual();
-                }}
-                ref={visualTabRef}
-                role="tab"
-                type="button"
-              >
-                Visual editor
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="order-4 flex shrink-0 items-center gap-2 sm:order-3 sm:ml-auto">
             <Button
               disabled={saving || switchingMode}
               onClick={requestClose}
@@ -1824,18 +1935,20 @@ export const SendStepEmailEditorDialog = ({
             >
               Apply content
             </BusyButton>
-            <Button
-              aria-label="Close email editor"
-              disabled={saving || switchingMode}
-              onClick={requestClose}
-              ref={closeRef}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              <XIcon aria-hidden="true" className="size-4" />
-            </Button>
           </div>
+
+          <Button
+            aria-label="Close email editor"
+            className="order-2 shrink-0 sm:order-4"
+            disabled={saving || switchingMode}
+            onClick={requestClose}
+            ref={closeRef}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </Button>
         </div>
 
         {pendingConfirm === null ? null : (

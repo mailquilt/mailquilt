@@ -85,7 +85,7 @@ const DetailRow = ({
 }) => (
   <>
     <dt className="text-sm leading-5 text-kumo-subtle">{label}</dt>
-    <dd className="min-w-0 text-sm leading-5 break-words text-kumo-strong">
+    <dd className="min-w-0 text-base leading-5 break-words text-kumo-strong">
       {children}
     </dd>
   </>
@@ -376,7 +376,7 @@ const TrialingBillingView = ({
           title="Plan"
         >
           <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
               <DetailRow label="Plan">
                 <span className="font-medium text-kumo-strong">
                   14-day free trial
@@ -561,7 +561,7 @@ const BetaBillingView = ({
           title="Plan"
         >
           <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
               <DetailRow label="Plan">
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="font-medium text-kumo-strong">
@@ -966,7 +966,7 @@ const ReadOnlyBillingView = ({
           title="Plan"
         >
           <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+            <dl className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
               <DetailRow label="Plan">
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="font-medium text-kumo-strong">
@@ -1275,7 +1275,7 @@ const ActivePlanDetailsSection = ({
   return (
     <SettingsSection about={planAbout} title="Plan">
       <div className="flex flex-col gap-4">
-        <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
           <DetailRow label="Plan">
             <span className="inline-flex flex-wrap items-center gap-2">
               <span>

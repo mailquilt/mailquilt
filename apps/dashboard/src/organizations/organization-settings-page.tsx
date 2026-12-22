@@ -376,7 +376,7 @@ const TrackingDomainSection = ({
     statusSummary = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+          <span className="mq-inline-mono min-w-0 font-medium text-kumo-strong">
             <Breakable value={trackingDomain} />
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-strong">
@@ -402,7 +402,7 @@ const TrackingDomainSection = ({
     statusSummary = (
       <>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 font-mono text-sm font-medium text-kumo-strong">
+          <span className="mq-inline-mono min-w-0 font-medium text-kumo-strong">
             <Breakable value={trackingDomain} />
           </span>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-kumo-default">
@@ -632,7 +632,7 @@ const DeleteOrganizationSection = ({
           about={`Permanently deletes ${organization.name}, its contacts, lists, campaigns, and provider connections. Requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes.`}
           title="Delete organization"
         >
-          <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4 rounded-xl border border-kumo-hairline bg-kumo-elevated px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-kumo-subtle">
               This cannot be undone. All owners are notified by email when an
               organization is deleted.
@@ -781,6 +781,12 @@ export const OrganizationSettingsPage = ({
 }) => {
   const [localTab, setLocalTab] = useState<OrganizationSettingsTab>("general");
   const [localFilter, setLocalFilter] = useState<SecurityEventsFilter>({});
+
+  const [scrollOverflow, setScrollOverflow] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
   const tabsId = useId();
   const tabsContainerRef = useRef<HTMLDivElement>(null);
 
@@ -790,48 +796,92 @@ export const OrganizationSettingsPage = ({
   const currentTabInList = availableTabs.some((tab) => tab.id === currentTab);
 
   useEffect(() => {
-    const scrollActiveTabIntoView = () => {
-      const container = tabsContainerRef.current;
+    const container = tabsContainerRef.current;
 
-      if (container === null) {
+    if (container === null || availableTabs.length === 0) {
+      return;
+    }
+
+    const tablist = container.querySelector<HTMLElement>('[role="tablist"]');
+
+    const updateScrollFade = () => {
+      if (tablist === null) {
         return;
       }
 
-      const tablist = container.querySelector<HTMLElement>('[role="tablist"]');
+      const maxScroll = Math.max(0, tablist.scrollWidth - tablist.clientWidth);
+      const nextLeft = tablist.scrollLeft > 1;
+      const nextRight = maxScroll - tablist.scrollLeft > 1;
 
+      setScrollOverflow((prev) =>
+        prev.canScrollLeft === nextLeft && prev.canScrollRight === nextRight
+          ? prev
+          : { canScrollLeft: nextLeft, canScrollRight: nextRight }
+      );
+    };
+
+    const scrollActiveTabIntoView = () => {
       const activeTabButton = container.querySelector<HTMLElement>(
         `#${CSS.escape(`${tabsId}-tab-${currentTab}`)}`
       );
 
-      if (tablist === null || activeTabButton === null) {
-        return;
+      if (tablist !== null && activeTabButton !== null) {
+        const maxScroll = Math.max(
+          0,
+          tablist.scrollWidth - tablist.clientWidth
+        );
+
+        if (maxScroll > 0) {
+          const fadeClearance = 32;
+          const listRect = tablist.getBoundingClientRect();
+          const tabRect = activeTabButton.getBoundingClientRect();
+
+          if (tabRect.right > listRect.right - fadeClearance) {
+            tablist.scrollLeft = Math.min(
+              maxScroll,
+              tablist.scrollLeft +
+                Math.ceil(tabRect.right - (listRect.right - fadeClearance))
+            );
+          } else if (tabRect.left < listRect.left + fadeClearance) {
+            tablist.scrollLeft = Math.max(
+              0,
+              tablist.scrollLeft -
+                Math.ceil(listRect.left + fadeClearance - tabRect.left)
+            );
+          }
+        }
       }
 
-      const listRect = tablist.getBoundingClientRect();
-      const tabRect = activeTabButton.getBoundingClientRect();
-
-      if (tabRect.right > listRect.right) {
-        tablist.scrollLeft += Math.ceil(tabRect.right - listRect.right);
-      } else if (tabRect.left < listRect.left) {
-        tablist.scrollLeft -= Math.ceil(listRect.left - tabRect.left);
-      }
+      updateScrollFade();
     };
 
     scrollActiveTabIntoView();
 
-    const container = tabsContainerRef.current;
-
-    if (container === null || !("ResizeObserver" in globalThis)) {
-      return;
+    if (tablist !== null) {
+      tablist.addEventListener("scroll", updateScrollFade, { passive: true });
     }
 
-    const observer = new ResizeObserver(scrollActiveTabIntoView);
-    observer.observe(container);
+    const observer =
+      "ResizeObserver" in globalThis
+        ? new ResizeObserver(scrollActiveTabIntoView)
+        : null;
+
+    if (observer !== null) {
+      observer.observe(container);
+
+      if (tablist !== null) {
+        observer.observe(tablist);
+      }
+    }
 
     return () => {
-      observer.disconnect();
+      if (tablist !== null) {
+        tablist.removeEventListener("scroll", updateScrollFade);
+      }
+
+      observer?.disconnect();
     };
-  }, [currentTab, tabsId]);
+  }, [availableTabs.length, currentTab, tabsId]);
 
   const currentFilter =
     onSecurityFilterChange || onSecurityPage ? securityFilter : localFilter;
@@ -883,10 +933,13 @@ export const OrganizationSettingsPage = ({
           title="Settings"
           titleDetail={organization.name}
         />
-        <div className="mt-6" ref={tabsContainerRef}>
+        <div
+          className="mq-settings-tabs relative isolate mt-6"
+          ref={tabsContainerRef}
+        >
           <Tabs
-            indicatorClassName="mq-tabs-indicator max-xl:hidden"
-            listClassName="gap-2.5 sm:gap-3 xl:gap-3.5 max-xl:h-auto max-xl:flex-wrap max-xl:overflow-x-visible max-xl:overflow-y-visible max-xl:gap-x-1.5 max-xl:gap-y-1.5 max-xl:pb-3"
+            indicatorClassName="mq-tabs-indicator"
+            listClassName="h-auto min-h-10 gap-3 overflow-x-auto overflow-y-hidden whitespace-nowrap pb-0"
             onValueChange={(value) => {
               if (isOrganizationSettingsTab(value, availableTabs)) {
                 selectTab(value);
@@ -894,7 +947,7 @@ export const OrganizationSettingsPage = ({
             }}
             tabs={availableTabs.map((tab) => ({
               className:
-                "px-1.5 text-sm max-xl:min-h-9 max-xl:rounded-md max-xl:px-2.5 max-xl:py-1.5 max-xl:aria-selected:bg-kumo-tint max-xl:aria-selected:text-kumo-strong max-xl:aria-selected:ring-1 max-xl:aria-selected:ring-kumo-line",
+                "min-h-10 px-1.5 py-2 text-base hover:bg-transparent focus-visible:ring-inset aria-selected:hover:bg-transparent",
               label: tab.label,
               render: (props) => (
                 <button
@@ -913,6 +966,20 @@ export const OrganizationSettingsPage = ({
             value={currentTabInList ? currentTab : ""}
             variant="underline"
           />
+          {scrollOverflow.canScrollLeft ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 bottom-[1px] left-0 z-10 w-8 bg-linear-to-r from-kumo-base to-transparent"
+              data-scroll-fade="left"
+            />
+          ) : null}
+          {scrollOverflow.canScrollRight ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0 right-0 bottom-[1px] z-10 w-8 bg-linear-to-r from-transparent to-kumo-base"
+              data-scroll-fade="right"
+            />
+          ) : null}
         </div>
         <div
           aria-labelledby={

@@ -71,7 +71,7 @@ const SampleStepBox = ({
   readonly tone: "muted" | "ok" | "warn";
 }) => (
   <div
-    className={`rounded-lg border px-3 py-2.5 ${active ? "border-kumo-strong bg-kumo-base" : "border-kumo-hairline bg-kumo-canvas"}`}
+    className={`rounded-lg border px-3 py-2.5 ${active ? "border-kumo-brand bg-kumo-base" : "border-kumo-hairline bg-kumo-canvas"}`}
   >
     <div className="mb-0.5 flex items-center gap-1.5 text-xs text-kumo-subtle">
       <StepDot tone={tone} />
@@ -177,7 +177,7 @@ export const SampleFirstCard = ({
   return (
     <section aria-label="Sample-first check in progress" className="mb-6">
       <LayerCard>
-        <LayerCard.Secondary className="flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
+        <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-sm">
           <span className="font-semibold text-kumo-strong">
             Sample-first check in progress
           </span>

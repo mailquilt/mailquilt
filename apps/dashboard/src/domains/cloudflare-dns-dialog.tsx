@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Radio } from "@cloudflare/kumo";
+import { Badge, Banner, Button, InputGroup, Radio } from "@cloudflare/kumo";
 import type {
   CloudflareDnsPreview,
   Organization,
@@ -201,7 +201,7 @@ export const CloudflareDnsDialog = ({
       >
         <div className="flex flex-col gap-2">
           <a
-            className="hover:decoration-kumo-strong inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
             href={cloudflareDnsTokenTemplateUrl(domain.domain)}
             rel="noopener noreferrer"
             target="_blank"
@@ -240,65 +240,59 @@ export const CloudflareDnsDialog = ({
           />
         </Radio.Group>
 
-        <div className="flex flex-col gap-1.5">
-          <label
-            className="text-sm font-medium text-kumo-strong"
-            htmlFor={`${formId}-token`}
-          >
-            One-time Cloudflare API token
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              aria-describedby={
-                tokenError === undefined ? undefined : `${formId}-token-error`
+        <InputGroup
+          className="w-full max-sm:h-11 pointer-coarse:h-11"
+          error={
+            tokenError === undefined
+              ? undefined
+              : {
+                  match: true,
+                  message: (
+                    <span key={submitCount} role="alert">
+                      {tokenError}
+                    </span>
+                  ),
+                }
+          }
+          label="One-time Cloudflare API token"
+          size="base"
+        >
+          <InputGroup.Input
+            autoComplete="off"
+            className="max-sm:text-lg pointer-coarse:text-lg"
+            id={`${formId}-token`}
+            onChange={(event) => {
+              setToken(event.target.value);
+              setTokenError(undefined);
+
+              if (!publish.isPending && publish.error !== null) {
+                publish.reset();
               }
-              aria-invalid={tokenError === undefined ? undefined : true}
-              autoComplete="off"
-              className="h-9 min-w-0 flex-1 rounded-lg bg-kumo-control px-3 text-sm text-kumo-strong ring ring-(--mq-control-border) max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
-              id={`${formId}-token`}
-              onChange={(event) => {
-                setToken(event.target.value);
-                setTokenError(undefined);
 
-                if (!publish.isPending && publish.error !== null) {
-                  publish.reset();
-                }
-
-                if (preview !== undefined) {
-                  setPreview(undefined);
-                }
-              }}
-              placeholder="Paste token"
-              ref={tokenInput}
-              type={tokenVisible ? "text" : "password"}
-              value={token}
-            />
-            <Button
-              aria-label={tokenVisible ? "Hide token" : "Show token"}
-              className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
+              if (preview !== undefined) {
+                setPreview(undefined);
+              }
+            }}
+            placeholder="Paste token"
+            ref={tokenInput}
+            type={tokenVisible ? "text" : "password"}
+            value={token}
+          />
+          <InputGroup.Addon align="end">
+            <InputGroup.Button
+              aria-label="Show token"
+              aria-pressed={tokenVisible}
               onClick={() => setTokenVisible((shown) => !shown)}
-              type="button"
-              variant="secondary"
+              variant="ghost"
             >
               {tokenVisible ? (
                 <EyeSlashIcon aria-hidden="true" className="size-4" />
               ) : (
                 <EyeIcon aria-hidden="true" className="size-4" />
               )}
-              <span>{tokenVisible ? "Hide" : "Show"}</span>
-            </Button>
-          </div>
-          {tokenError === undefined ? null : (
-            <p
-              className="text-sm text-kumo-danger"
-              id={`${formId}-token-error`}
-              key={submitCount}
-              role="alert"
-            >
-              {tokenError}
-            </p>
-          )}
-        </div>
+            </InputGroup.Button>
+          </InputGroup.Addon>
+        </InputGroup>
 
         {publish.error === null ? null : (
           <Banner
@@ -343,18 +337,20 @@ export const CloudflareDnsDialog = ({
                     key={`${item.type}:${item.name}:${item.content}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 font-mono text-sm text-kumo-strong">
+                      <span className="mq-inline-mono min-w-0 text-kumo-strong">
                         {item.type} <Breakable value={item.name} />
                       </span>
                       <Badge variant={badge.variant}>{badge.label}</Badge>
                     </div>
-                    <p className="font-mono text-sm text-kumo-default">
+                    <p className="text-sm text-kumo-default">
                       {item.priority === null ? null : (
-                        <span className="mr-2 font-sans text-kumo-subtle">
+                        <span className="mr-2 text-kumo-subtle">
                           Priority {item.priority}
                         </span>
                       )}
-                      <Breakable value={item.content} />
+                      <span className="mq-inline-mono">
+                        <Breakable value={item.content} />
+                      </span>
                     </p>
                     <p className="text-sm text-pretty text-kumo-subtle">
                       {item.reason}

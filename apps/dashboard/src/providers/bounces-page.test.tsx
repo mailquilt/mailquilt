@@ -1363,13 +1363,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     renderBounces(confirmedSes.id);
 
     await screen.findByText(/SNS bounce and complaint routing confirmed/u);
-    const details = document.querySelector("details");
+    const trigger = screen.getByRole("button", { name: "Manual setup steps" });
 
-    expect(details).not.toBeNull();
-    expect(details?.hasAttribute("open")).toBeFalsy();
-    expect(details?.querySelector("summary")?.textContent).toBe(
-      "Manual setup steps"
-    );
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.body.textContent).not.toContain(
       "If you used 1-click AWS CloudFormation setup"
     );
@@ -1530,13 +1526,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
     await screen.findByText("Webhook configured on mg.acme.example (EU)");
     expect(urlCalls).toBe(0);
 
-    const summary = screen.getByText("Update signing key manually");
-    const details = summary.closest("details");
-
-    if (details) {
-      details.open = true;
-      fireEvent(details, new Event("toggle"));
-    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update signing key manually" })
+    );
 
     await waitFor(() => {
       expect(urlCalls).toBe(1);
@@ -1576,13 +1568,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
 
     await screen.findByText("Webhook configured on broadcast (broadcast)");
 
-    const postmarkSummary = screen.getByText("Update webhook secret manually");
-    const postmarkDetails = postmarkSummary.closest("details");
-
-    if (postmarkDetails) {
-      postmarkDetails.open = true;
-      fireEvent(postmarkDetails, new Event("toggle"));
-    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update webhook secret manually" })
+    );
 
     fireEvent.change(
       screen.getByLabelText("Postmark webhook secret", { selector: "input" }),
@@ -1620,13 +1608,9 @@ describe("the steps for an SES connection's bounces and complaints", () => {
 
     await screen.findByText("Signed Event Webhook configured");
 
-    const summary = screen.getByText("Update verification key manually");
-    const details = summary.closest("details");
-
-    if (details) {
-      details.open = true;
-      fireEvent(details, new Event("toggle"));
-    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "Update verification key manually" })
+    );
 
     fireEvent.change(
       screen.getByLabelText("SendGrid ECDSA verification key", {

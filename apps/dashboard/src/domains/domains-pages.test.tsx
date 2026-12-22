@@ -1368,23 +1368,25 @@ describe("Sending Domains in the dashboard", () => {
       "One-time Cloudflare API token"
     );
 
-    expect(input.getAttribute("type")).toBe("password");
-
     const showButton = within(dialog).getByRole("button", {
       name: "Show token",
     });
 
-    expect(showButton.hasAttribute("aria-pressed")).toBeFalsy();
+    expect([
+      input.getAttribute("type"),
+      showButton.getAttribute("aria-pressed"),
+    ]).toStrictEqual(["password", "false"]);
     fireEvent.click(showButton);
-    expect(input.getAttribute("type")).toBe("text");
+    expect([
+      input.getAttribute("type"),
+      showButton.getAttribute("aria-pressed"),
+    ]).toStrictEqual(["text", "true"]);
 
-    const hideButton = within(dialog).getByRole("button", {
-      name: "Hide token",
-    });
-
-    expect(hideButton.hasAttribute("aria-pressed")).toBeFalsy();
-    fireEvent.click(hideButton);
-    expect(input.getAttribute("type")).toBe("password");
+    fireEvent.click(showButton);
+    expect([
+      input.getAttribute("type"),
+      showButton.getAttribute("aria-pressed"),
+    ]).toStrictEqual(["password", "false"]);
   });
 
   it("resets Cloudflare API token visibility when closing and reopening the dialog", async () => {

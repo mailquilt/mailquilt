@@ -152,7 +152,7 @@ const ListVirtualRow = ({
     >
       <div className="min-w-0" role="cell">
         <Link
-          className="block font-semibold wrap-anywhere text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus xl:truncate xl:whitespace-nowrap"
+          className="block font-medium wrap-anywhere text-kumo-strong after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kumo-focus xl:truncate xl:whitespace-nowrap"
           params={{ listId: list.id }}
           to="/lists/$listId"
         >
@@ -259,7 +259,7 @@ const ListsTable = ({
   return (
     <div aria-label="Lists" aria-rowcount={lists.length + 1} role="table">
       <div
-        className="hidden grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] items-center gap-x-4 border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem]"
+        className="hidden [scrollbar-gutter:stable] grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_7rem_4.5rem] items-center gap-x-4 overflow-y-auto border-b border-kumo-hairline bg-kumo-elevated px-4 py-2.5 text-sm font-medium text-kumo-subtle sm:grid xl:grid-cols-[minmax(0,1fr)_minmax(10rem,22%)_6.5rem_5.5rem_7rem_8rem_4.5rem]"
         role="rowgroup"
       >
         <div className="contents" role="row">
@@ -285,6 +285,7 @@ const ListsTable = ({
         </div>
       </div>
       <VirtualList
+        className="[scrollbar-gutter:stable]"
         estimateSize={estimateSize}
         getItemKey={(list) => list.id}
         items={lists}

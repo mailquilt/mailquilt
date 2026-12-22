@@ -325,7 +325,7 @@ const TransactionalFeedRows = ({
       role="rowgroup"
     >
       <div
-        className="grid grid-cols-[minmax(0,1.6fr)_6.5rem_minmax(0,0.9fr)_6.5rem_1.5rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle"
+        className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] items-center gap-3 px-4 py-2.5 text-xs font-medium text-kumo-subtle 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
         role="row"
       >
         <div role="columnheader">Recipient &amp; subject</div>
@@ -353,7 +353,7 @@ const TransactionalFeedRows = ({
         return (
           <div
             aria-selected={isSelected}
-            className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.6fr)_6.5rem_minmax(0,0.9fr)_6.5rem_1.5rem] sm:gap-3"
+            className="mq-run-row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-kumo-hairline px-4 py-3 last:border-b-0 hover:bg-kumo-elevated has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-kumo-focus sm:grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,0.85fr)_5.25rem_1.25rem] sm:gap-3 2xl:grid-cols-[minmax(0,1.6fr)_6rem_minmax(0,0.9fr)_6rem_1.25rem]"
             data-selected={isSelected ? "true" : undefined}
             key={message.id}
             role="row"
@@ -368,7 +368,7 @@ const TransactionalFeedRows = ({
                 }}
                 type="button"
               >
-                <span className="block truncate font-medium text-kumo-strong">
+                <span className="block truncate text-base font-medium text-kumo-strong">
                   <Breakable value={message.to} />
                 </span>
                 <span className="mt-0.5 block truncate text-xs text-kumo-subtle">
@@ -382,7 +382,7 @@ const TransactionalFeedRows = ({
             </div>
 
             <div
-              className="hidden min-w-0 text-sm text-kumo-subtle sm:block"
+              className="hidden min-w-0 text-base text-kumo-subtle sm:block"
               role="cell"
             >
               <span className="block truncate">{templateLabel}</span>

@@ -155,8 +155,8 @@ const BinaryPolicyControl = <T extends string>({
           <label
             className={
               selected
-                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus max-sm:min-h-9 ${toneClass}`
-                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong max-sm:min-h-9"
+                ? `inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-kumo-base px-3 text-sm font-medium shadow-xs focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus has-disabled:cursor-not-allowed max-sm:min-h-9 ${toneClass}`
+                : "inline-flex min-h-8 cursor-pointer items-center justify-center rounded-md bg-transparent px-3 text-sm font-medium text-kumo-subtle focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-kumo-focus hover:text-kumo-strong has-disabled:cursor-not-allowed has-disabled:hover:text-kumo-subtle max-sm:min-h-9"
             }
             key={option.value}
           >
@@ -472,7 +472,7 @@ const DisconnectedAddressVerificationBody = ({
 
   return (
     <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-      <div className="flex flex-col gap-4 px-4 py-4">
+      <div className="flex flex-col gap-4 px-4 py-3.5">
         {apiError === null ? null : (
           <Banner
             description={apiError.description}
@@ -761,7 +761,7 @@ const ConnectedAddressVerificationBody = ({
         className={
           integration.enabled
             ? "divide-y divide-kumo-hairline"
-            : "divide-y divide-kumo-hairline opacity-55"
+            : "divide-y divide-kumo-hairline bg-kumo-recessed/60"
         }
         data-paused={integration.enabled ? undefined : ""}
       >
@@ -1208,29 +1208,25 @@ export const AddressVerificationIntegrationCard = ({
         )}
       </LayerCard>
 
-      {canManage ? (
-        <>
-          <RotateApiKeyDialog
-            finalFocus={rotateButtonRef}
-            key={rotateDialog.key}
-            onExited={rotateDialog.handleExited}
-            onOpenChange={rotateDialog.handleOpenChange}
-            open={rotateDialog.open}
-            organization={organization}
-            vendor={dialogVendor}
-          />
-          <DisconnectAddressVerificationDialog
-            finalFocus={disconnectButtonRef}
-            key={disconnectDialog.key}
-            onDisconnected={handleDisconnected}
-            onExited={disconnectDialog.handleExited}
-            onOpenChange={disconnectDialog.handleOpenChange}
-            open={disconnectDialog.open}
-            organization={organization}
-            vendor={dialogVendor}
-          />
-        </>
-      ) : null}
+      <RotateApiKeyDialog
+        finalFocus={rotateButtonRef}
+        key={rotateDialog.key}
+        onExited={rotateDialog.handleExited}
+        onOpenChange={rotateDialog.handleOpenChange}
+        open={rotateDialog.open}
+        organization={organization}
+        vendor={dialogVendor}
+      />
+      <DisconnectAddressVerificationDialog
+        finalFocus={disconnectButtonRef}
+        key={disconnectDialog.key}
+        onDisconnected={handleDisconnected}
+        onExited={disconnectDialog.handleExited}
+        onOpenChange={disconnectDialog.handleOpenChange}
+        open={disconnectDialog.open}
+        organization={organization}
+        vendor={dialogVendor}
+      />
     </>
   );
 };

@@ -137,7 +137,7 @@ const COLUMNS = helper.columns([
             {template.name}
           </Link>
           <div className="flex flex-wrap items-center gap-1.5">
-            <code className="font-mono text-xs text-kumo-subtle">
+            <code className="mq-inline-mono text-xs text-kumo-subtle">
               {template.id}
             </code>
             <InlineCopyText
