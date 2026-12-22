@@ -438,7 +438,7 @@ describe("Organization settings tabs (Direction A)", () => {
     expect(deleted).toBeTruthy();
   });
 
-  it("shows recent sign-in disclosure and Sign out & return here in DeleteOrganizationDialog on RecentSignInRequired", async () => {
+  it("shows recent sign-in disclosure and Confirm sign-in in DeleteOrganizationDialog on RecentSignInRequired", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.delete(`*/api/organizations/${BOLT.id}`, () =>
@@ -473,7 +473,7 @@ describe("Organization settings tabs (Direction A)", () => {
     fireEvent.click(confirmButton);
 
     await expect(
-      within(dialog).findByRole("button", { name: "Sign out & return here" })
+      within(dialog).findByRole("button", { name: "Confirm sign-in" })
     ).resolves.toBeDefined();
   });
 
@@ -536,16 +536,16 @@ describe("Organization settings tabs (Direction A)", () => {
     expect({
       alertText: alert.textContent,
       deleteCalled,
-      hasSignOutButton:
+      hasConfirmButton:
         within(alert).queryByRole("button", {
-          name: "Sign out & return here",
+          name: "Confirm sign-in",
         }) !== null,
       inviteStillVisible: screen.queryByText("invitee@example.com") !== null,
       resendCalled,
     }).toMatchObject({
       alertText: expect.stringContaining("last 10 minutes"),
       deleteCalled: false,
-      hasSignOutButton: true,
+      hasConfirmButton: true,
       inviteStillVisible: true,
       resendCalled: true,
     });

@@ -69,6 +69,7 @@ const BetterAuthSessionsLive = Layer.effect(
           email: session.user.email,
           id: UserIdSchema.make(session.user.id),
           ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+          sessionId: session.session.id,
           signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
         });
       }),

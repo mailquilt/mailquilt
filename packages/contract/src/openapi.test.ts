@@ -117,6 +117,8 @@ const EXPECTED_BEARER_OPERATION_SCOPES: ReadonlyMap<
 ]);
 
 const EXPECTED_SESSION_ONLY_OPERATIONS = [
+  "account.confirmStepUp",
+  "account.stepUpStatus",
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",

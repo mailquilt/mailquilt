@@ -743,7 +743,7 @@ describe("scheduling a campaign", () => {
       within(alert)
         .getByRole("link", { name: "Go to Billing" })
         .getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("surfaces TrackingDomainRequired when scheduling requires a tracking domain", async () => {

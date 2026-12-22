@@ -1,4 +1,5 @@
 import {
+  billingHighVolumeVerificationEmailContent,
   billingPaymentFailedEmailContent,
   billingReadOnlyReminderEmailContent,
   billingUsageAlertEmailContent,
@@ -373,7 +374,7 @@ export const sendBillingReadOnlyReminderEmail = (input: {
 /**
  * Sends a once-per-period 80% or 100% monthly send-volume alert email to a
  * hosted Billing Account's owner via the System Mailer with a 1-click link
- * to `/settings?tab=billing`.
+ * to `/billing`.
  */
 export const sendBillingUsageAlertEmail = (input: {
   readonly allowance: number;
@@ -389,8 +390,7 @@ export const sendBillingUsageAlertEmail = (input: {
     const mailer = yield* SystemMailer;
     const appOrigin = yield* resolveAppOrigin;
 
-    const billingUrl =
-      appOrigin === null ? null : `${appOrigin}/settings?tab=billing`;
+    const billingUrl = appOrigin === null ? null : `${appOrigin}/billing`;
 
     const rendered = billingUsageAlertEmailContent({
       allowance: input.allowance,
@@ -402,6 +402,30 @@ export const sendBillingUsageAlertEmail = (input: {
       sentCount: input.sentCount,
       softBufferLimit: input.softBufferLimit,
       threshold: input.threshold,
+    });
+
+    yield* mailer.send({ ...rendered, to: input.to });
+  });
+
+/**
+ * Sends a >10M/month high-volume verification decision email (`approved`,
+ * `declined`, or `revoked`) to a hosted Billing Account's owner via the
+ * System Mailer with a link to `/billing`.
+ */
+export const sendBillingHighVolumeVerificationEmail = (input: {
+  readonly outcome: "approved" | "declined" | "revoked";
+  readonly to: string;
+}) =>
+  Effect.gen(function* sendHighVolumeVerificationDecision() {
+    const mailer = yield* SystemMailer;
+    const appOrigin = yield* resolveAppOrigin;
+
+    const billingUrl = appOrigin === null ? null : `${appOrigin}/billing`;
+
+    const rendered = billingHighVolumeVerificationEmailContent({
+      appOrigin,
+      billingUrl,
+      outcome: input.outcome,
     });
 
     yield* mailer.send({ ...rendered, to: input.to });

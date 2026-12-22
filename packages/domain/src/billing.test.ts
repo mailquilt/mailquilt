@@ -9,6 +9,8 @@ import {
   softBufferLimitFor,
 } from "./billing.ts";
 import {
+  billingHighVolumeVerificationEmailContent,
+  billingHighVolumeVerificationEmailSubject,
   billingUsageAlertEmailContent,
   billingUsageAlertEmailSubject,
 } from "./system-email.ts";
@@ -133,11 +135,11 @@ describe("hosted billing volume allowances and usage periods", () => {
     );
   });
 
-  it("renders 80% and 100% billing usage alert emails with escaped values and /settings?tab=billing link", () => {
+  it("renders 80% and 100% billing usage alert emails with escaped values and /billing link", () => {
     const alert80 = billingUsageAlertEmailContent({
       allowance: 1_000_000,
       appOrigin: "https://app.mailquilt.example",
-      billingUrl: "https://app.mailquilt.example/settings?tab=billing",
+      billingUrl: "https://app.mailquilt.example/billing",
       organizationName: "Acme <HQ>",
       plan: "pro",
       scope: "account",
@@ -153,14 +155,14 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.include(alert80.html, "Upgrade to Scale");
     assert.include(
       alert80.html,
-      'href="https://app.mailquilt.example/settings?tab=billing"'
+      'href="https://app.mailquilt.example/billing"'
     );
     assert.include(alert80.text, "never silently auto-charges");
 
     const alert100 = billingUsageAlertEmailContent({
       allowance: 1_000_000,
       appOrigin: "https://app.mailquilt.example",
-      billingUrl: "https://app.mailquilt.example/settings?tab=billing",
+      billingUrl: "https://app.mailquilt.example/billing",
       organizationName: "Client <One>",
       plan: "agency",
       scope: "organization",
@@ -173,9 +175,53 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.notInclude(alert100.html, "<One>");
     assert.include(alert100.html, "Client &lt;One&gt;");
     assert.include(alert100.html, "+$150/mo");
-    assert.include(
-      alert100.text,
-      "https://app.mailquilt.example/settings?tab=billing"
+    assert.include(alert100.text, "https://app.mailquilt.example/billing");
+  });
+
+  it("renders high-volume verification approved, declined, and revoked emails with /billing link", () => {
+    const approved = billingHighVolumeVerificationEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      outcome: "approved",
+    });
+
+    assert.strictEqual(
+      approved.subject,
+      "Your >10M/month sending limit is approved"
     );
+    assert.strictEqual(
+      approved.subject,
+      billingHighVolumeVerificationEmailSubject("approved")
+    );
+    assert.include(
+      approved.html,
+      'href="https://app.mailquilt.example/billing"'
+    );
+    assert.include(approved.html, "Open billing");
+    assert.include(approved.text, "+10M/month capacity blocks");
+
+    const declined = billingHighVolumeVerificationEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      outcome: "declined",
+    });
+
+    assert.strictEqual(
+      declined.subject,
+      "Update on your >10M/month verification request"
+    );
+    assert.include(declined.text, "current plan and sending allowances");
+
+    const revoked = billingHighVolumeVerificationEmailContent({
+      appOrigin: "https://app.mailquilt.example",
+      billingUrl: "https://app.mailquilt.example/billing",
+      outcome: "revoked",
+    });
+
+    assert.strictEqual(
+      revoked.subject,
+      "Your >10M/month verification status has changed"
+    );
+    assert.include(revoked.text, "re-verification");
   });
 });

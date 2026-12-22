@@ -8,6 +8,9 @@ actions:
       servers:
         - url: https://mail.example.com
           description: Replace with your Mailquilt instance APP_URL (or your hosted Mailquilt URL)
+  - target: $.tags[?@.name=='account']
+    update:
+      x-displayName: Account
   - target: $.tags[?@.name=='organizations']
     update:
       x-displayName: Organizations

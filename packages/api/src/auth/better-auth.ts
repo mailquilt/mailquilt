@@ -426,7 +426,7 @@ interface MailquiltAuth {
       readonly headers: Headers;
       readonly query: { readonly disableRefresh: boolean };
     }) => Promise<{
-      readonly session: { readonly createdAt: Date };
+      readonly session: { readonly createdAt: Date; readonly id: string };
       readonly user: { readonly email: string; readonly id: string };
     } | null>;
   };

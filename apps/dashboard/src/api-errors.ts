@@ -36,8 +36,8 @@ export type ApiErrorOverrides = Readonly<
  */
 export const recentSignInMessage = (action?: string) =>
   action === undefined
-    ? `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`
-    : `${action} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Sign out and sign back in, then try again.`;
+    ? `This action requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Confirm your sign-in to continue.`
+    : `${action} requires a sign-in within the last ${RECENT_SIGN_IN_WINDOW_MINUTES} minutes. Confirm your sign-in to continue.`;
 
 /**
  * Plain-English rate limit message, naming how long to wait when the error
@@ -66,20 +66,20 @@ export const rateLimitedMessage = (error: Error) => {
 
 const defaultOrganizationLimitNextStep = (plan: Plan | null) => {
   if (plan === "agency") {
-    return "Go to Settings → Billing to add extra organizations.";
+    return "Go to Billing to add extra organizations.";
   }
 
   if (plan === null) {
-    return "Go to Settings → Billing to upgrade or add extra organizations.";
+    return "Go to Billing to upgrade or add extra organizations.";
   }
 
-  return "Go to Settings → Billing to upgrade to Agency for more organizations.";
+  return "Go to Billing to upgrade to Agency for more organizations.";
 };
 
 /**
  * Plain-English organization-limit copy, keeping plan and limit formatting in
  * one place so callers can supply a different follow-up sentence when
- * Settings → Billing isn't reachable for the user's own billing account.
+ * Billing isn't reachable for the user's own billing account.
  */
 export const organizationLimitReachedMessage = (
   error: Error,
@@ -109,7 +109,7 @@ const DEFAULT_API_ERROR_MESSAGES: Record<
   ApiErrorHandler<string>
 > = {
   BillingAccountReadOnly:
-    "This organization is read-only. Go to Settings → Billing to pick or reactivate a plan.",
+    "This organization is read-only. Go to Billing to pick or reactivate a plan.",
   InsufficientRole:
     "Only an organization owner or admin can perform this action.",
   OrganizationLimitReached: (error) => organizationLimitReachedMessage(error),

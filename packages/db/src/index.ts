@@ -1,6 +1,7 @@
 import { Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { AccountSessionsLive } from "./account-sessions.ts";
 import { ApiKeysLive } from "./api-keys.ts";
 import { AutomationsLive } from "./automations.ts";
 import { BillingAccountsLive } from "./billing-accounts.ts";
@@ -46,6 +47,7 @@ export { DatabaseLive } from "./database.ts";
  * `CredentialCipher`, which each runtime provides.
  */
 export const DatabasePortsLive = Layer.mergeAll(
+  AccountSessionsLive,
   ApiKeysLive,
   AutomationsLive,
   BillingAccountsLive,

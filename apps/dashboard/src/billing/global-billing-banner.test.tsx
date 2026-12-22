@@ -169,6 +169,11 @@ const renderBannerAt = (
         path: "/campaigns",
       }),
       createRoute({
+        component: () => <p>Billing page</p>,
+        getParentRoute: () => root,
+        path: "/billing",
+      }),
+      createRoute({
         component: () => <p>Settings page</p>,
         getParentRoute: () => root,
         path: "/settings",
@@ -250,7 +255,7 @@ describe(GlobalBillingBanner, () => {
     ).toBe("/contacts");
     expect(
       screen.getByRole("link", { name: "Reactivate plan" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("states multi-organization billing account scope on read_only Agency banners", async () => {
@@ -312,7 +317,7 @@ describe(GlobalBillingBanner, () => {
     await expect(screen.findByText(/Payment failed/u)).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Update payment" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("states multi-organization billing account scope on past_due Agency banners", async () => {
@@ -347,11 +352,17 @@ describe(GlobalBillingBanner, () => {
     ).toBeDefined();
   });
 
-  it("suppresses the global banner on /settings?tab=billing to avoid duplicate banners", async () => {
+  it("suppresses the global banner on /billing and legacy /settings?tab=billing to avoid duplicate banners", async () => {
     server.use(
       http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true)))
     );
 
+    renderBannerAt("/billing");
+
+    await expect(screen.findByText("Billing page")).resolves.toBeDefined();
+    expect(screen.queryByRole("link", { name: "Reactivate plan" })).toBeNull();
+
+    cleanup();
     renderBannerAt("/settings?tab=billing");
 
     await expect(screen.findByText("Settings page")).resolves.toBeDefined();
@@ -383,7 +394,7 @@ describe(GlobalBillingBanner, () => {
       screen
         .getByRole("link", { name: "Upgrade to Scale" })
         .getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
     expect(
       screen.queryByRole("button", { name: "Dismiss usage warning" })
     ).toBeNull();
@@ -412,7 +423,7 @@ describe(GlobalBillingBanner, () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("shows Priority 4 dismissible 80% warning, moves focus to #main on dismiss, and persists per (organizationId, periodStart)", async () => {
@@ -448,7 +459,7 @@ describe(GlobalBillingBanner, () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
     expect(
       screen.queryByRole("link", { name: "Request >10M verification" })
     ).toBeNull();
@@ -611,7 +622,7 @@ describe(GlobalBillingBanner, () => {
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Review billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
     expect(
       screen.queryByRole("link", { name: "Request >10M verification" })
     ).toBeNull();

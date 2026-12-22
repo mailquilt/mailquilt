@@ -119,7 +119,11 @@ const isNonOrganizationPath = (pathname: string) =>
   pathname === "/instance" ||
   pathname.startsWith("/instance/");
 
-const isBillingTabRoute = (pathname: string, searchStr: string) => {
+const isBillingRoute = (pathname: string, searchStr: string) => {
+  if (pathname === "/billing" || pathname === "/billing/") {
+    return true;
+  }
+
   if (pathname !== "/settings" && pathname !== "/settings/") {
     return false;
   }
@@ -205,7 +209,7 @@ const HostedOrganizationBillingBanner = ({
               {isOwner ? (
                 <LinkButton
                   className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
-                  href="/settings?tab=billing"
+                  href="/billing"
                   size="sm"
                   variant="primary"
                 >
@@ -239,7 +243,7 @@ const HostedOrganizationBillingBanner = ({
             {isOwner ? (
               <LinkButton
                 className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
-                href="/settings?tab=billing"
+                href="/billing"
                 size="sm"
                 variant="secondary"
               >
@@ -285,7 +289,7 @@ const HostedOrganizationBillingBanner = ({
             </div>
             <LinkButton
               className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
-              href="/settings?tab=billing"
+              href="/billing"
               size="sm"
               variant={usePrimaryEmphasis ? "primary" : "secondary"}
             >
@@ -336,7 +340,7 @@ const HostedOrganizationBillingBanner = ({
           <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
             <LinkButton
               className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
-              href="/settings?tab=billing"
+              href="/billing"
               size="sm"
               variant="secondary"
             >
@@ -375,7 +379,7 @@ export const GlobalBillingBanner = ({
   if (
     instanceStatus.data?.hosted !== true ||
     isNonOrganizationPath(pathname) ||
-    isBillingTabRoute(pathname, searchStr)
+    isBillingRoute(pathname, searchStr)
   ) {
     return null;
   }

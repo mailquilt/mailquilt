@@ -22,10 +22,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RouterLink } from "../layout/router-link.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
-import { OrganizationSettingsPage } from "../organizations/organization-settings-page.tsx";
 import { BOLT } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
+import { OrganizationBillingTab } from "./organization-billing-tab.tsx";
 
 const BILLING_URL = `*/api/organizations/${BOLT.id}/billing`;
 
@@ -191,14 +191,12 @@ const TEST_ACCOUNT = {
 
 const renderSettingsBilling = ({
   checkoutConfirming = false,
-  hosted = true,
   onCheckoutConfirmed,
   organization = OWNER_ORG,
   queryClient = createTestQueryClient(),
   retry = false,
 }: {
   readonly checkoutConfirming?: boolean;
-  readonly hosted?: boolean;
   readonly onCheckoutConfirmed?: () => void;
   readonly organization?: Organization;
   readonly queryClient?: ReturnType<typeof createTestQueryClient>;
@@ -208,20 +206,18 @@ const renderSettingsBilling = ({
   const root = createRootRoute({ component: Outlet });
 
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/settings?tab=billing"] }),
+    history: createMemoryHistory({ initialEntries: ["/billing"] }),
     routeTree: root.addChildren([
       createRoute({
         component: () => (
-          <OrganizationSettingsPage
-            activeTab="billing"
+          <OrganizationBillingTab
             checkoutConfirming={checkoutConfirming}
-            hosted={hosted}
             onCheckoutConfirmed={onCheckoutConfirmed}
             organization={organization}
           />
         ),
         getParentRoute: () => root,
-        path: "/settings",
+        path: "/billing",
       }),
       createRoute({
         component: () => <p>Contacts</p>,
@@ -259,13 +255,23 @@ describe("Organization Billing tab", () => {
     vi.restoreAllMocks();
   });
 
-  it("omits the Billing tab on self-hosted installs and falls back to General", async () => {
-    renderSettingsBilling({ hosted: false });
+  it("shows No billing account when the API returns no billing account", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: null,
+          billingConfigured: false,
+          hosted: false,
+          usage: null,
+        })
+      )
+    );
+
+    renderSettingsBilling();
 
     await expect(
-      screen.findByRole("region", { name: "Postal address" })
+      screen.findByText("No billing account")
     ).resolves.toBeDefined();
-    expect(screen.queryByRole("tab", { name: "Billing" })).toBeNull();
   });
 
   it("shows a focus-preserving Try again state when billing fails to load", async () => {

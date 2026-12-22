@@ -260,6 +260,18 @@ const SEARCH_CASES = [
     { tab: "members" },
   ],
   [
+    "an unknown Billing checkout status",
+    "/billing?checkout=bogus",
+    "/billing",
+    {},
+  ],
+  [
+    "a valid Billing checkout status",
+    "/billing?checkout=success",
+    "/billing?checkout=success",
+    { checkout: "success" },
+  ],
+  [
     "an unknown sign-in callback error",
     "/sign-in?error=not_a_real_error",
     "/sign-in",

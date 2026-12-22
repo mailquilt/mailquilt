@@ -24,6 +24,7 @@ import { Database } from "./database.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import {
   accounts,
+  billingAccounts,
   invitations,
   members,
   organizations,
@@ -250,6 +251,7 @@ export const InvitationsLive = Layer.effect(
 
               const [organization] = yield* db
                 .select({
+                  billingAccountOwnerUserId: billingAccounts.ownerUserId,
                   id: organizations.id,
                   name: organizations.name,
                   postalAddress: organizations.postalAddress,
@@ -262,6 +264,10 @@ export const InvitationsLive = Layer.effect(
                     organizations.trackingDomainVerifiedAt,
                 })
                 .from(organizations)
+                .leftJoin(
+                  billingAccounts,
+                  eq(billingAccounts.id, organizations.billingAccountId)
+                )
                 .where(eq(organizations.id, row.organizationId))
                 .pipe(Effect.orDie);
 
@@ -280,6 +286,8 @@ export const InvitationsLive = Layer.effect(
 
               return yield* decodeOrganization({
                 ...organization,
+                ownBillingAccount:
+                  organization.billingAccountOwnerUserId === input.userId,
                 role: row.role,
                 suspendedAt:
                   organization.suspendedAt === null
@@ -481,6 +489,7 @@ export const InvitationsLive = Layer.effect(
 
                 const decoded = yield* decodeOrganization({
                   ...organization,
+                  ownBillingAccount: false,
                   role: row.role,
                   suspendedAt:
                     organization.suspendedAt === null

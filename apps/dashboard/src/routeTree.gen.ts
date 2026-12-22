@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AuthRouteImport } from './routes/_auth'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as AppBillingRouteImport } from './routes/_app/billing'
 import { Route as AppInstanceRouteImport } from './routes/_app/instance'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
 import { Route as AppTagsRouteImport } from './routes/_app/tags'
@@ -72,6 +73,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppAccountRoute = AppAccountRouteImport.update({
   id: '/account',
   path: '/account',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBillingRoute = AppBillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
   getParentRoute: () => AppRoute,
 } as any)
 const AppInstanceRoute = AppInstanceRouteImport.update({
@@ -298,6 +304,7 @@ const AppSettingsWebhooksWebhookIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account': typeof AppAccountRoute
+  '/billing': typeof AppBillingRoute
   '/instance': typeof AppInstanceRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
@@ -344,6 +351,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/account': typeof AppAccountRoute
+  '/billing': typeof AppBillingRoute
   '/instance': typeof AppInstanceRoute
   '/suppressions': typeof AppSuppressionsRoute
   '/tags': typeof AppTagsRoute
@@ -392,6 +400,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/_auth': typeof AuthRouteWithChildren
   '/_app/account': typeof AppAccountRoute
+  '/_app/billing': typeof AppBillingRoute
   '/_app/instance': typeof AppInstanceRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
   '/_app/tags': typeof AppTagsRoute
@@ -441,6 +450,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account'
+    | '/billing'
     | '/instance'
     | '/suppressions'
     | '/tags'
@@ -487,6 +497,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/account'
+    | '/billing'
     | '/instance'
     | '/suppressions'
     | '/tags'
@@ -534,6 +545,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/_auth'
     | '/_app/account'
+    | '/_app/billing'
     | '/_app/instance'
     | '/_app/suppressions'
     | '/_app/tags'
@@ -613,6 +625,13 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/account'
       preLoaderRoute: typeof AppAccountRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/billing': {
+      id: '/_app/billing'
+      path: '/billing'
+      fullPath: '/billing'
+      preLoaderRoute: typeof AppBillingRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/instance': {
@@ -914,6 +933,7 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
+  AppBillingRoute: typeof AppBillingRoute
   AppInstanceRoute: typeof AppInstanceRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
   AppTagsRoute: typeof AppTagsRoute
@@ -953,6 +973,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppAccountRoute: AppAccountRoute,
+  AppBillingRoute: AppBillingRoute,
   AppInstanceRoute: AppInstanceRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
   AppTagsRoute: AppTagsRoute,

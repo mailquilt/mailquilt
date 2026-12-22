@@ -4,6 +4,7 @@ import type {
   BillingUsageAlert,
   BillingWebhookEvent,
   DueReadOnlyReminder,
+  HighVolumeVerificationTransition,
   PurgedBillingOrganization,
 } from "@repo/core";
 import {
@@ -1320,6 +1321,7 @@ export const BillingAccountsLive = Layer.effect(
               return yield* decodeOrganization({
                 id,
                 name,
+                ownBillingAccount: true,
                 postalAddress: null,
                 role: "owner",
                 suspendedAt: null,
@@ -2150,6 +2152,35 @@ export const BillingAccountsLive = Layer.effect(
         db
           .transaction(() =>
             Effect.gen(function* setHighVolumeInsideTransaction() {
+              const [previous] = yield* db
+                .select({
+                  highVolumeVerificationRequestedAt:
+                    billingAccounts.highVolumeVerificationRequestedAt,
+                  highVolumeVerifiedAt: billingAccounts.highVolumeVerifiedAt,
+                })
+                .from(billingAccounts)
+                .where(eq(billingAccounts.id, billingAccountId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (previous === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              let transition: HighVolumeVerificationTransition = "unchanged";
+
+              if (verified && previous.highVolumeVerifiedAt === null) {
+                transition = "approved";
+              } else if (!verified && previous.highVolumeVerifiedAt !== null) {
+                transition = "revoked";
+              } else if (
+                !verified &&
+                previous.highVolumeVerifiedAt === null &&
+                previous.highVolumeVerificationRequestedAt !== null
+              ) {
+                transition = "declined";
+              }
+
               const nowDate = DateTime.toDateUtc(now);
 
               const [updated] = yield* db
@@ -2203,12 +2234,14 @@ export const BillingAccountsLive = Layer.effect(
                       .where(eq(users.id, updated.ownerUserId))
                       .pipe(Effect.orDie))[0]?.email ?? null);
 
-              return yield* decodeInstanceRow(
+              const account = yield* decodeInstanceRow(
                 updated,
                 count,
                 ownerEmail,
                 sentCount
               ).pipe(Effect.orDie);
+
+              return { account, transition };
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

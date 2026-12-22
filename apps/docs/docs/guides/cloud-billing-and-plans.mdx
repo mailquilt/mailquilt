@@ -68,7 +68,7 @@ Mailquilt meters accepted sends atomically in PostgreSQL (`billing_usage_periods
 
 ### Owner alerts at 80% and 100%
 
-When accepted sends cross **80%** or **100%** of the active allowance (either an Agency Organization’s 1M/month cap or the Billing Account’s combined allowance), Mailquilt atomically claims the threshold once per period and emails Organization owners via the System Mailer with a direct link to `/settings?tab=billing`. Upgrading to a higher allowance clears alert flags for thresholds that are now below your new cap.
+When accepted sends cross **80%** or **100%** of the active allowance (either an Agency Organization’s 1M/month cap or the Billing Account’s combined allowance), Mailquilt atomically claims the threshold once per period and emails Organization owners via the System Mailer with a direct link to `/billing` (the legacy `/settings?tab=billing` URL redirects to `/billing`). Upgrading to a higher allowance clears alert flags for thresholds that are now below your new cap.
 
 ### In-flight Campaigns and the 10% soft buffer
 
@@ -87,7 +87,7 @@ On **Agency** Plans, per-Organization caps (1M / 1.1M soft buffer) and the combi
 Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) on Scale or Agency, a Billing Account must complete a one-time high-volume check:
 
 1. Attempting a Plan upgrade (`PUT /api/organizations/:organizationId/billing/plan`) with `extraVolumeBlocks > 0` before verification returns `409 HighVolumeVerificationRequired`.
-2. An Organization owner requests verification from **Settings → Billing** (or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
+2. An Organization owner requests verification from **Billing** (`/billing`, or `POST /api/organizations/:organizationId/billing/high-volume-verification-request`), which idempotently stamps `highVolumeVerificationRequestedAt`.
 3. An instance admin reviews pending accounts (`GET /api/instance/billing-accounts`) and marks the account verified (`PUT /api/instance/billing-accounts/:billingAccountId/high-volume-verification`), setting `highVolumeVerifiedAt`.
 4. Once verified, the owner can add 10M/month blocks cleanly through `PUT /api/organizations/:organizationId/billing/plan`.
 
@@ -95,7 +95,7 @@ Before purchasing extra 10M/month send-volume blocks (`extraVolumeBlocks > 0`) o
 
 Mailquilt Cloud uses **Creem** as Merchant of Record for checkout, customer billing portal, invoicing, and global VAT/sales tax compliance behind a vendor-neutral `BillingProvider` port:
 
-- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/settings?tab=billing&checkout=success`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
+- **Checkout & portal sessions:** Owners start checkout via `POST /api/organizations/:organizationId/billing/checkout` (redirecting back to `/billing?checkout=success`; legacy `/settings?tab=billing&checkout=success` URLs redirect cleanly to `/billing?checkout=success`) and manage payment methods, invoices, or cancellations in the Creem portal via `POST /api/organizations/:organizationId/billing/portal`.
 - **Plan & add-on upgrades:** `PUT /api/organizations/:organizationId/billing/plan` updates an active subscription via Creem with immediate proration (`proration-charge-immediately`) and synchronizes local allowances immediately.
 - **Signed webhooks (`POST /api/webhooks/creem`):**
   - Enforces a **256 KiB** payload limit (`413` if exceeded) and responds with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.

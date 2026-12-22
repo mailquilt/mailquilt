@@ -59,6 +59,33 @@ const selectOwnBillingAccount = ({
   return account?.ownerUserId === userId ? account : null;
 };
 
+const selectOwnBillingOrg = ({
+  activeId,
+  canOpenBilling,
+  organizations,
+}: {
+  readonly activeId: string;
+  readonly canOpenBilling: boolean;
+  readonly organizations: readonly Organization[];
+}) => {
+  if (canOpenBilling) {
+    return null;
+  }
+
+  return (
+    organizations.find(
+      (org) =>
+        org.ownBillingAccount === true &&
+        org.role === "owner" &&
+        org.id !== activeId
+    ) ??
+    organizations.find(
+      (org) => org.ownBillingAccount === true && org.id !== activeId
+    ) ??
+    null
+  );
+};
+
 const NewOrganizationQuota = ({
   account,
 }: {
@@ -197,6 +224,21 @@ const TopbarTriggerContent = ({
   </>
 );
 
+const filterOrganizations = (
+  organizations: readonly Organization[],
+  query: string
+) => {
+  const normalized = query.trim().toLowerCase();
+
+  if (organizations.length < SEARCH_THRESHOLD || normalized === "") {
+    return organizations;
+  }
+
+  return organizations.filter((organization) =>
+    organization.name.toLowerCase().includes(normalized)
+  );
+};
+
 const ActiveOrganizationSwitcher = ({
   active,
   variant,
@@ -245,20 +287,36 @@ const ActiveOrganizationSwitcher = ({
   const [searchQuery, setSearchQuery] = useState("");
   const canOpenBilling = ownBillingAccount !== null && active.role === "owner";
 
+  const ownBillingOrg = selectOwnBillingOrg({
+    activeId: active.id,
+    canOpenBilling,
+    organizations,
+  });
+
+  const leaveToBilling = (targetOrgId?: string) => {
+    setLeavingToBilling(true);
+    creating.setOpen(false);
+
+    if (closeDrawerOnSelect) {
+      setOpenMobile(false);
+    }
+
+    if (targetOrgId !== undefined) {
+      switchTo(targetOrgId);
+      void navigate({ to: "/billing" });
+    }
+  };
+
+  const handleSwitchToOwnBillingOrg =
+    ownBillingOrg === null ? undefined : () => leaveToBilling(ownBillingOrg.id);
+
   const besideCollapsedSidebar =
     !isTopbar && !isMobile && state === "collapsed";
 
   const pending = pendingInvitations.data ?? [];
   const pendingCount = pending.length;
   const showSearch = organizations.length >= SEARCH_THRESHOLD;
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-
-  const filteredOrganizations =
-    showSearch && normalizedQuery !== ""
-      ? organizations.filter((organization) =>
-          organization.name.toLowerCase().includes(normalizedQuery)
-        )
-      : organizations;
+  const filteredOrganizations = filterOrganizations(organizations, searchQuery);
 
   const focusMainAfterDrawerClose = () => {
     if (!closeDrawerOnSelect) {
@@ -603,14 +661,9 @@ const ActiveOrganizationSwitcher = ({
               title: `Created ${created.name}`,
             });
           }}
-          onOpenBilling={() => {
-            setLeavingToBilling(true);
-            creating.setOpen(false);
-
-            if (closeDrawerOnSelect) {
-              setOpenMobile(false);
-            }
-          }}
+          onOpenBilling={() => leaveToBilling()}
+          onSwitchToOwnBillingOrg={handleSwitchToOwnBillingOrg}
+          ownBillingOrgName={ownBillingOrg?.name}
         />
       </ActionDialog>
     </>

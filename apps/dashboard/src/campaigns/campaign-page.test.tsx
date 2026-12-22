@@ -798,7 +798,7 @@ describe("one campaign's page", () => {
       within(alert)
         .getByRole("link", { name: "Go to Billing" })
         .getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("keeps the tracking domain refusal visible after refreshOrganization returns an identical Organization, and clears it once a tracking domain is set", async () => {

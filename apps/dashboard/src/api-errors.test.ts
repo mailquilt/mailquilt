@@ -119,38 +119,38 @@ describe("api error mapping", () => {
     ).toContain("signed out");
   });
 
-  it("maps BillingAccountReadOnly to actionable Settings → Billing copy without falling back", () => {
+  it("maps BillingAccountReadOnly to actionable Billing copy without falling back", () => {
     const readOnly = matchApiError(new BillingAccountReadOnly({}), {
       fallback: FALLBACK,
     });
 
     expect(readOnly).not.toBe(FALLBACK);
     expect(readOnly).toContain("read-only");
-    expect(readOnly).toContain("Settings → Billing");
+    expect(readOnly).toContain("Go to Billing");
   });
 
   it.each([
     {
       error: new OrganizationLimitReached({ limit: 1, plan: "pro" }),
       expected:
-        "Your Pro plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.",
+        "Your Pro plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations.",
     },
     {
       error: new OrganizationLimitReached({ limit: 1, plan: "scale" }),
       expected:
-        "Your Scale plan limit of 1 organization has been reached. Go to Settings → Billing to upgrade to Agency for more organizations.",
+        "Your Scale plan limit of 1 organization has been reached. Go to Billing to upgrade to Agency for more organizations.",
     },
     {
       error: new OrganizationLimitReached({ limit: 5, plan: "agency" }),
       expected:
-        "Your Agency plan limit of 5 organizations has been reached. Go to Settings → Billing to add extra organizations.",
+        "Your Agency plan limit of 5 organizations has been reached. Go to Billing to add extra organizations.",
     },
     {
       error: Object.assign(new Error("limit"), {
         _tag: "OrganizationLimitReached",
       }),
       expected:
-        "You’ve reached your plan’s organization limit. Go to Settings → Billing to upgrade or add extra organizations.",
+        "You’ve reached your plan’s organization limit. Go to Billing to upgrade or add extra organizations.",
     },
   ])(
     "maps OrganizationLimitReached as $expected without falling back",
@@ -202,7 +202,7 @@ describe("api error mapping", () => {
         },
       })
     ).toBe(
-      "Deleting a provider connection requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
+      "Deleting a provider connection requires a sign-in within the last 10 minutes. Confirm your sign-in to continue."
     );
 
     const customTagged = Object.assign(new Error("missing"), {

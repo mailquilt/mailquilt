@@ -6,6 +6,127 @@
     "description": "Mailquilt public HTTP API. Operations declaring `bearerAuth` accept server-to-server requests with `Authorization: Bearer mq_...` using a scoped Organization API key (600 requests/minute per key; CORS disabled) as well as signed-in browser sessions. Session-only endpoints (Organization, Billing, Member, Invitation, API Key, Incoming Webhook, Provider Connection, Integration, Sending Domain, Security Event, Instance admin endpoints, `contacts.export`, and `campaigns.testSend`) require a signed-in browser session and reject API keys with `401 SignInRequired`."
   },
   "paths": {
+    "/api/account/step-up": {
+      "get": {
+        "tags": ["account"],
+        "operationId": "account.stepUpStatus",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "StepUpStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpStatusEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get step-up re-authentication methods",
+        "description": "Returns which re-authentication methods (`hasPassword` and linked `socialProviders`) the signed-in user can use to refresh their recent sign-in window.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "post": {
+        "tags": ["account"],
+        "operationId": "account.confirmStepUp",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "StepUpConfirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpConfirmedEncoded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PasswordNotSet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordNotSetEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InvalidPassword",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidPasswordEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": ["password"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Confirm step-up re-authentication",
+        "description": "Verifies the signed-in user's current password and refreshes the active session's `created_at` timestamp so sensitive actions can proceed without leaving the page. Rate-limited to 10 attempts per 15 minutes per user and 20 per IP.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations": {
       "get": {
         "tags": ["organizations"],
@@ -31605,6 +31726,9 @@
               }
             ]
           },
+          "ownBillingAccount": {
+            "type": "boolean"
+          },
           "role": {
             "type": "string",
             "enum": ["owner", "admin", "member"]
@@ -32418,6 +32542,55 @@
         },
         "required": ["_tag", "limit", "plan"],
         "additionalProperties": false
+      },
+      "PasswordNotSetEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["PasswordNotSet"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "InvalidPasswordEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InvalidPassword"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "StepUpConfirmedEncoded": {
+        "type": "object",
+        "properties": {
+          "signedInAt": {
+            "type": "string"
+          }
+        },
+        "required": ["signedInAt"],
+        "additionalProperties": false
+      },
+      "StepUpStatusEncoded": {
+        "type": "object",
+        "properties": {
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "socialProviders": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["google", "github"]
+            }
+          }
+        },
+        "required": ["hasPassword", "socialProviders"],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
@@ -32431,6 +32604,10 @@
   },
   "security": [],
   "tags": [
+    {
+      "name": "account",
+      "description": "Signed-in account self-service endpoints for in-place step-up re-authentication."
+    },
     {
       "name": "organizations",
       "description": "Top-level tenant boundaries owning Contacts, Lists, Templates, Campaigns, Provider Connections, and settings."

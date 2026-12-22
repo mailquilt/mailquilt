@@ -5,16 +5,9 @@ import {
 } from "@repo/domain";
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 import { flow, Schema } from "effect";
-import { useEffect, useRef, useState } from "react";
 
-import { failedWithoutRealData, loadingFirstTime } from "../../../api.ts";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useInstanceStatus } from "../../../instance/instance-api.ts";
-import { LoadFailed } from "../../../layout/empty-state.tsx";
-import { PageFrame } from "../../../layout/page-frame.tsx";
-import { PageHeader } from "../../../layout/page-header.tsx";
-import { PageAreaLoading } from "../../../layout/page-states.tsx";
-import { TableRegion } from "../../../layout/table-region.tsx";
 import { OrganizationSettingsPage } from "../../../organizations/organization-settings-page.tsx";
 import type { OrganizationSettingsTab } from "../../../organizations/organization-settings-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
@@ -115,73 +108,6 @@ const clearOrganizationCursors = (search: SettingsSearchValue) => {
   return { tab: search.tab } satisfies SettingsSearchValue;
 };
 
-type CheckoutConfirmState = {
-  readonly orgId: string;
-  readonly phase: "confirming" | "settled";
-} | null;
-
-const useCheckoutConfirmState = ({
-  activeOrgId,
-  activeTab,
-  checkoutSucceeded,
-  navigate,
-}: {
-  readonly activeOrgId: string | null;
-  readonly activeTab: OrganizationSettingsTab;
-  readonly checkoutSucceeded: boolean;
-  readonly navigate: ReturnType<typeof Route.useNavigate>;
-}) => {
-  const checkoutStrippedRef = useRef(false);
-  const [state, setState] = useState<CheckoutConfirmState>(null);
-
-  const shouldStart =
-    checkoutSucceeded && activeOrgId !== null && state?.orgId !== activeOrgId;
-
-  const shouldClear =
-    state !== null &&
-    (activeOrgId !== state.orgId ||
-      (state.phase === "settled" && !checkoutSucceeded) ||
-      (activeTab !== "billing" && !checkoutSucceeded));
-
-  if (shouldStart) {
-    setState({ orgId: activeOrgId, phase: "confirming" });
-  } else if (shouldClear) {
-    setState(null);
-  }
-
-  useEffect(() => {
-    if (!checkoutSucceeded) {
-      checkoutStrippedRef.current = false;
-
-      return;
-    }
-
-    if (activeOrgId === null || checkoutStrippedRef.current) {
-      return;
-    }
-
-    checkoutStrippedRef.current = true;
-    void navigate({
-      replace: true,
-      search: { tab: "billing" },
-      to: "/settings",
-    });
-  }, [activeOrgId, checkoutSucceeded, navigate]);
-
-  const checkoutConfirming =
-    activeOrgId !== null &&
-    state?.orgId === activeOrgId &&
-    state.phase === "confirming";
-
-  const markConfirmed = () => {
-    if (activeOrgId !== null) {
-      setState({ orgId: activeOrgId, phase: "settled" });
-    }
-  };
-
-  return { checkoutConfirming, markConfirmed };
-};
-
 const Settings = () => {
   const { active } = useOrganizations();
   const instanceStatus = useInstanceStatus();
@@ -196,28 +122,12 @@ const Settings = () => {
     search: rawSearch,
   });
 
-  const activeTab: OrganizationSettingsTab = search.tab ?? "general";
+  const activeTab: OrganizationSettingsTab =
+    search.tab === undefined || search.tab === "billing"
+      ? "general"
+      : search.tab;
+
   const hosted = instanceStatus.data?.hosted === true;
-  const selfHostedConfirmed = instanceStatus.data?.hosted === false;
-
-  const billingUnavailableOnSelfHosted =
-    activeTab === "billing" && selfHostedConfirmed;
-
-  useEffect(() => {
-    if (billingUnavailableOnSelfHosted) {
-      void navigate({ replace: true, search: {}, to: "/settings" });
-    }
-  }, [billingUnavailableOnSelfHosted, navigate]);
-
-  const checkoutSucceeded =
-    hosted && activeTab === "billing" && search.checkout === "success";
-
-  const { checkoutConfirming, markConfirmed } = useCheckoutConfirmState({
-    activeOrgId: active?.id ?? null,
-    activeTab,
-    checkoutSucceeded,
-    navigate,
-  });
 
   if (!active) {
     return (
@@ -228,47 +138,13 @@ const Settings = () => {
     );
   }
 
-  if (
-    activeTab === "billing" &&
-    (loadingFirstTime(instanceStatus) || billingUnavailableOnSelfHosted)
-  ) {
-    return <PageAreaLoading label="Loading settings" />;
-  }
-
-  if (activeTab === "billing" && failedWithoutRealData(instanceStatus)) {
-    return (
-      <PageFrame>
-        <div className="mq-capped">
-          <PageHeader
-            description="Plan, usage, and invoices for the billing account linked to this organization."
-            title="Settings"
-            titleDetail="Billing account"
-          />
-          <div className="mt-6">
-            <TableRegion label="Billing">
-              <LoadFailed
-                onRetry={() => {
-                  void instanceStatus.refetch();
-                }}
-                retrying={instanceStatus.isFetching}
-                title="Billing details didn’t load"
-              />
-            </TableRegion>
-          </div>
-        </div>
-      </PageFrame>
-    );
-  }
-
   const { returnToCampaign } = search;
 
   return (
     <OrganizationSettingsPage
       activeTab={activeTab}
-      checkoutConfirming={checkoutConfirming}
       hosted={hosted}
       key={active.id}
-      onCheckoutConfirmed={markConfirmed}
       onDeleted={() => {
         void navigate({ to: "/" });
       }}
@@ -316,6 +192,14 @@ export const Route = createFileRoute("/_app/settings/")({
   // WARNING: the router keeps every key validateSearch leaves out, so an address with a part it drops is replaced with the cleaned one (ADR 0012).
   beforeLoad: ({ search }) => {
     const cleaned = readSettingsSearch(search);
+
+    if (cleaned.tab === "billing") {
+      throw redirect({
+        replace: true,
+        search: cleaned.checkout === "success" ? { checkout: "success" } : {},
+        to: "/billing",
+      });
+    }
 
     if (!deepEqual(cleaned, search)) {
       throw redirect({ search: cleaned, to: "/settings" });

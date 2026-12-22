@@ -170,6 +170,109 @@ const ExceptionBadge = ({ status }: { readonly status: BillingStatus }) => {
   return null;
 };
 
+const RevokeHighVolumeVerificationDialog = ({
+  account,
+  finalFocus,
+  onExited,
+  onOpenChange,
+  open,
+}: {
+  readonly account: InstanceBillingAccount | null;
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+}) => {
+  const setHighVolume = useSetBillingAccountHighVolumeVerification();
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  const label = account ? accountPrimaryLabel(account) : "";
+
+  const isRevokingApproved =
+    account !== null && account.highVolumeVerifiedAt !== null;
+
+  const title = isRevokingApproved
+    ? "Remove >10M verification?"
+    : "Decline >10M verification request?";
+
+  const actionLabel = isRevokingApproved
+    ? "Remove verification"
+    : "Decline request";
+
+  const description = (() => {
+    if (!account) {
+      return "";
+    }
+
+    if (isRevokingApproved) {
+      return `Removes >10M/month high-volume verification from ${label} and emails the billing owner. Existing sending continues within their active plan, but adding new +10M volume blocks will require re-verification.`;
+    }
+
+    return `Declines the pending >10M/month high-volume verification request for ${label} and emails the billing owner.`;
+  })();
+
+  const errorFallback = isRevokingApproved
+    ? "Mailquilt couldn’t remove high-volume verification. Check your connection, then try again."
+    : "Mailquilt couldn’t decline the verification request. Check your connection, then try again.";
+
+  return (
+    <ActionDialog
+      actionLabel={actionLabel}
+      busy={setHighVolume.isPending}
+      description={description}
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={title}
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (!account || setHighVolume.isPending) {
+            return;
+          }
+
+          setHighVolume.mutate(
+            {
+              billingAccountId: account.id,
+              verified: false,
+            },
+            {
+              onSuccess: () => {
+                toasts.add({
+                  title: isRevokingApproved
+                    ? `Removed >10M verification for ${label}`
+                    : `Declined >10M verification request for ${label}`,
+                });
+                onOpenChange(false);
+              },
+            }
+          );
+        }}
+      >
+        {setHighVolume.isError ? (
+          <Banner
+            icon={<WarningCircleIcon />}
+            role="alert"
+            title={instanceBillingErrorMessage(
+              setHighVolume.error,
+              errorFallback
+            )}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
 const EndBetaAccessDialog = ({
   account,
   finalFocus,
@@ -423,10 +526,16 @@ export const InstanceBillingAccountsSection = () => {
   const [endBetaTarget, setEndBetaTarget] =
     useState<InstanceBillingAccount | null>(null);
 
+  const [revokeTarget, setRevokeTarget] =
+    useState<InstanceBillingAccount | null>(null);
+
   const endBetaDialog = useDialog();
+  const revokeDialog = useDialog();
   const endBetaTriggerRef = useRef<HTMLElement | null>(null);
+  const revokeTriggerRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const manageButtonRefs = useRef(new Map<string, HTMLButtonElement | null>());
+  const switchRefs = useRef(new Map<string, HTMLElement | null>());
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerPressedRef = useRef(false);
 
@@ -666,13 +775,22 @@ export const InstanceBillingAccountsSection = () => {
                                 return;
                               }
 
+                              if (!next) {
+                                revokeTriggerRef.current =
+                                  switchRefs.current.get(account.id) ?? null;
+                                setRevokeTarget(account);
+                                revokeDialog.setOpen(true);
+
+                                return;
+                              }
+
                               if (setHighVolume.isError) {
                                 setHighVolume.reset();
                               }
 
                               setPendingVerifyIds((current) => {
                                 const updated = new Map(current);
-                                updated.set(account.id, next);
+                                updated.set(account.id, true);
 
                                 return updated;
                               });
@@ -680,7 +798,7 @@ export const InstanceBillingAccountsSection = () => {
                               setHighVolume.mutate(
                                 {
                                   billingAccountId: account.id,
-                                  verified: next,
+                                  verified: true,
                                 },
                                 {
                                   onSettled: () => {
@@ -693,16 +811,35 @@ export const InstanceBillingAccountsSection = () => {
                                   },
                                   onSuccess: () => {
                                     toasts.add({
-                                      title: next
-                                        ? `Approved >10M volume for ${label}`
-                                        : `Removed >10M verification for ${label}`,
+                                      title: `Approved >10M volume for ${label}`,
                                     });
                                   },
                                 }
                               );
                             }}
+                            ref={(node) => {
+                              switchRefs.current.set(account.id, node);
+                            }}
                           />
                         </div>
+
+                        {hasPendingHighVolumeVerification(account) ? (
+                          <Button
+                            aria-label={`Decline >10M verification request for ${label}`}
+                            className="max-sm:h-9"
+                            disabled={verifyBusy}
+                            onClick={(event) => {
+                              revokeTriggerRef.current = event.currentTarget;
+                              setRevokeTarget(account);
+                              revokeDialog.setOpen(true);
+                            }}
+                            size="sm"
+                            type="button"
+                            variant="ghost"
+                          >
+                            Decline
+                          </Button>
+                        ) : null}
 
                         <Button
                           aria-controls={isExpanded ? editorId : undefined}
@@ -800,6 +937,17 @@ export const InstanceBillingAccountsSection = () => {
       title={`Billing accounts${accountsQuery.data ? ` (${accounts.length})` : ""}`}
     >
       {body}
+      <RevokeHighVolumeVerificationDialog
+        account={revokeTarget}
+        finalFocus={revokeTriggerRef}
+        key={revokeDialog.key}
+        onExited={() => {
+          setRevokeTarget(null);
+          revokeDialog.handleExited();
+        }}
+        onOpenChange={revokeDialog.handleOpenChange}
+        open={revokeDialog.open}
+      />
       <EndBetaAccessDialog
         account={endBetaTarget}
         finalFocus={endBetaTriggerRef}

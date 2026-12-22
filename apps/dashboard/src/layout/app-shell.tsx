@@ -120,22 +120,20 @@ const OrganizationNavigation = ({
   );
 };
 
-const isBillingTabSearch = (pathname: string, searchStr: string) =>
-  (pathname === "/settings" || pathname === "/settings/") &&
-  new URLSearchParams(searchStr).get("tab") === "billing";
-
 const isOrganizationSettingsPath = (pathname: string) =>
   pathname === "/settings" ||
   pathname === "/settings/" ||
   pathname.startsWith("/settings/webhooks/");
 
 const OrganizationFooterNav = () => {
-  const { pathname, searchStr } = useLocation();
+  const { pathname } = useLocation();
   const instanceStatus = useInstanceStatus();
   const showBilling = instanceStatus.data?.hosted === true;
-  const billingActive = showBilling && isBillingTabSearch(pathname, searchStr);
 
-  const settingsActive = isOrganizationSettingsPath(pathname) && !billingActive;
+  const billingActive =
+    showBilling && (pathname === "/billing" || pathname === "/billing/");
+
+  const settingsActive = isOrganizationSettingsPath(pathname);
 
   return (
     <nav
@@ -155,7 +153,7 @@ const OrganizationFooterNav = () => {
           <Sidebar.MenuButton
             active={billingActive}
             aria-label="Billing (billing account)"
-            href="/settings?tab=billing"
+            href="/billing"
             icon={<CreditCardIcon className="mq-nav-icon" />}
             tooltip="Billing (billing account)"
           >

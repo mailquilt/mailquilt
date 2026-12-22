@@ -391,11 +391,11 @@ describe("Account security page", () => {
 
     await expect(
       screen.findByText(
-        "This action requires a sign-in within the last 10 minutes. Sign out and sign back in, then try again."
+        "This action requires a sign-in within the last 10 minutes. Confirm your sign-in to continue."
       )
     ).resolves.toBeDefined();
     expect(
-      screen.getByRole("button", { name: "Sign out & return here" })
+      screen.getByRole("button", { name: "Confirm sign-in" })
     ).toBeDefined();
 
     fireEvent.click(dialogConfirm);
@@ -449,7 +449,7 @@ describe("Account security page", () => {
     expect(screen.getByText("new6-7890")).toBeDefined();
   });
 
-  it("shows recent sign-in disclosure and Sign out & return here in RegenerateCodesDialog on RECENT_SIGN_IN_REQUIRED", async () => {
+  it("shows recent sign-in disclosure and Confirm sign-in in RegenerateCodesDialog on RECENT_SIGN_IN_REQUIRED", async () => {
     server.use(
       http.post("*/api/auth/two-factor/generate-backup-codes", () =>
         HttpResponse.json(
@@ -480,7 +480,7 @@ describe("Account security page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate new codes" }));
 
     await expect(
-      screen.findByRole("button", { name: "Sign out & return here" })
+      screen.findByRole("button", { name: "Confirm sign-in" })
     ).resolves.toBeDefined();
   });
 

@@ -294,6 +294,10 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["campaigns:write"],
   },
+  "GET /api/account/step-up": {
+    access: "session-only",
+    call: (client) => client.account.stepUpStatus(),
+  },
   "GET /api/instance": {
     access: "public",
     call: (client) => client.instance.status(),
@@ -677,6 +681,13 @@ const ENDPOINT_AUTH_MATRIX = {
   "GET /health": {
     access: "public",
     call: (client) => client.health(),
+  },
+  "POST /api/account/step-up": {
+    access: "session-only",
+    call: (client) =>
+      client.account.confirmStepUp({
+        payload: { password: Redacted.make("wrong password") },
+      }),
   },
   "POST /api/instance/organizations/:organizationId/suspend": {
     access: "session-only",

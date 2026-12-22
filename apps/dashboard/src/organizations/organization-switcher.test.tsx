@@ -522,12 +522,12 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 1 of 1 organization on your Pro plan. Upgrade to Agency in Settings → Billing to create more."
+        "You’re using 1 of 1 organization on your Pro plan. Upgrade to Agency in Billing to create more."
       )
     ).resolves.toBeDefined();
 
     const billingLink = screen.getByRole("link", { name: "Open billing" });
-    expect(billingLink.getAttribute("href")).toBe("/settings?tab=billing");
+    expect(billingLink.getAttribute("href")).toBe("/billing");
 
     fireEvent.click(billingLink);
 
@@ -536,7 +536,7 @@ describe("organization switcher", () => {
         () =>
           `${router.state.location.pathname}${router.state.location.searchStr}`
       )
-      .toBe("/settings?tab=billing");
+      .toBe("/billing");
     await expect
       .poll(() => screen.queryByRole("dialog", { name: "New organization" }))
       .toBeNull();
@@ -599,12 +599,12 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 5 of 5 organizations on your Agency plan. Add extra organizations in Settings → Billing to create another."
+        "You’re using 5 of 5 organizations on your Agency plan. Add extra organizations in Billing to create another."
       )
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Open billing" }).getAttribute("href")
-    ).toBe("/settings?tab=billing");
+    ).toBe("/billing");
   });
 
   it("flags read-only billing state, mounts a fresh alert on submit error, and disables Open billing while busy", async () => {
@@ -668,7 +668,7 @@ describe("organization switcher", () => {
 
     const alertNode = await screen.findByRole("alert");
     expect(alertNode.textContent).toContain(
-      "Your billing account is read-only, so you can’t create a new organization right now. Go to Settings → Billing to pick or reactivate a plan."
+      "Your billing account is read-only, so you can’t create a new organization right now. Go to Billing to pick or reactivate a plan."
     );
     expect(noticeBanner?.isConnected).toBeFalsy();
   });
@@ -718,10 +718,85 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
+        "Your Scale plan limit of 1 organization has been reached. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
       )
     ).resolves.toBeDefined();
     expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /open billing/iu })).toBeNull();
+  });
+
+  it("offers direct switch to the user's own billing org and opens /billing", async () => {
+    const otherOrg = { ...ACME, ownBillingAccount: false };
+    const ownOrg = { ...BOLT, ownBillingAccount: true, role: "owner" as const };
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([otherOrg, ownOrg])
+      ),
+      http.get(`*/api/organizations/${otherOrg.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            ownerUserId: OTHER_OWNER_USER_ID,
+            plan: "pro",
+          })
+        )
+      ),
+      http.get(`*/api/organizations/${ownOrg.id}/billing`, () =>
+        HttpResponse.json(
+          billingPayload({
+            organizationCount: 1,
+            organizationLimit: 1,
+            ownerUserId: OWNER_USER_ID,
+            plan: "pro",
+          })
+        )
+      ),
+      http.post("*/api/organizations", () =>
+        HttpResponse.json(
+          { _tag: "OrganizationLimitReached", limit: 1, plan: "pro" },
+          { status: 409 }
+        )
+      )
+    );
+
+    const router = renderSwitcherAs(OWNER_USER_ID);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Organization: Acme Newsletter, Owner",
+      })
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "New organization" })
+    );
+    fireEvent.change(await screen.findByLabelText("Organization name"), {
+      target: { value: "Third Org" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect(
+      screen.findByText(
+        "Your Pro plan limit of 1 organization has been reached. Switch to Bolt Weekly and open Billing to upgrade to Agency for more organizations."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Switch to Bolt Weekly & open billing",
+      })
+    );
+
+    await expect.poll(() => router.state.location.pathname).toBe("/billing");
+    await expect
+      .poll(() => screen.queryByRole("dialog", { name: "New organization" }))
+      .toBeNull();
+    await expect(
+      screen.findByRole("button", { name: "Organization: Bolt Weekly, Owner" })
+    ).resolves.toBeDefined();
   });
 
   it("omits Open billing when the user is not an owner on the active organization", async () => {
@@ -755,7 +830,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Settings → Billing to upgrade to Agency for more organizations."
+        "You’re using 1 of 1 organization on your Pro plan. Switch to an organization on your own billing account and open Billing to upgrade to Agency for more organizations."
       )
     ).resolves.toBeDefined();
     expect(screen.queryByRole("link", { name: "Open billing" })).toBeNull();
@@ -817,7 +892,7 @@ describe("organization switcher", () => {
 
     await expect(
       screen.findByText(
-        "You’re using 3 of 3 organizations included in your beta access. Choose a paid plan in Settings → Billing to create more."
+        "You’re using 3 of 3 organizations included in your beta access. Choose a paid plan in Billing to create more."
       )
     ).resolves.toBeDefined();
   });

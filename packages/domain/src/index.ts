@@ -16,6 +16,16 @@ export {
 
 export { AccountAlreadyExists } from "./account-already-exists.ts";
 
+export { ConfirmStepUpInput } from "./confirm-step-up-input.ts";
+
+export { InvalidPassword } from "./invalid-password.ts";
+
+export { PasswordNotSet } from "./password-not-set.ts";
+
+export { StepUpConfirmed } from "./step-up-confirmed.ts";
+
+export { StepUpStatus } from "./step-up-status.ts";
+
 export { AddressBlocked } from "./address-blocked.ts";
 
 export {
@@ -1006,6 +1016,8 @@ export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environm
 
 export {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
+  billingHighVolumeVerificationEmailContent,
+  billingHighVolumeVerificationEmailSubject,
   billingPaymentFailedEmailContent,
   billingReadOnlyReminderEmailContent,
   billingReadOnlyReminderEmailSubject,
