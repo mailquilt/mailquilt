@@ -13,7 +13,9 @@ pnpm --filter dashboard dev  # the dashboard on http://localhost:3001
 
 ## Design
 
-The bar, the process, the brand rules and the review checklist are in [`docs/agents/design.md`](../../docs/agents/design.md); the full logo kit is in [`docs/brand/`](../../docs/brand/). This section covers how the dashboard puts them into practice.
+The bar, the process, the brand rules and the review checklist are in [`docs/agents/design.md`](../../docs/agents/design.md), settled UI/UX choices are in [`docs/agents/design-decisions.md`](../../docs/agents/design-decisions.md), and the full logo kit is in [`docs/brand/`](../../docs/brand/). This section covers how the dashboard puts them into practice.
+
+- **Status blocks and chips (`src/brand/quilt-block.tsx`):** Status indicators use `QuiltStatusBlock` (12px quilt blocks) and compact metadata labels use `SquareChip` (`.mq-chip`, 4px square radius). Kumo `<Badge>` (`rounded-full` pills) is banned across `apps/dashboard/src` by `oxlint` (`no-restricted-imports`), and `src/design-system.test.ts` verifies that every referenced `*-kumo-*` Tailwind token compiles against Kumo's theme CSS and that forbidden classes (`font-bold`, `tracking-*`, `transition-colors`, `<Input>` + `mq-inline-mono`) never creep back in.
 
 - **Theme:** `src/styles.css` sets Kumo's colour tokens for light and dark (`data-theme="mailquilt"` on `<html>`), plus the `text-display*` type sizes and the quilt radii. The frame has its own tokens (`--mq-frame-*`), the same in both modes because the frame is ink in both, and its subtree redeclares Kumo's tokens dark, so Kumo parts inside it draw as in dark mode. `--mq-scrim` is the dark wash under dialogs and sheets, and `--mq-warning-text` makes Kumo's light warning banner readable (5.9:1). Use those tokens, not one-off values. Two things to know before changing it:
   - Kumo declares its tokens on `:root` outside any cascade layer, so overrides of them must be unlayered too. Inside `@layer` they lose.

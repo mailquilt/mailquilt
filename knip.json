@@ -4,7 +4,6 @@
   "tags": ["-public"],
   "ignore": [
     ".agents/**",
-    ".claude/**",
     "apps/docs/blume.config.ts",
     "apps/docs/docs/**/meta.ts"
   ],

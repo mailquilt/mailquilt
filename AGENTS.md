@@ -39,16 +39,21 @@ On a pull request, CodeRabbit reviews once, and its findings are fixed in one pu
 
 ### Design and UI
 
-Before designing or changing any screen, read `docs/agents/design.md`. It sets the quality bar, the process, the brand rules, and the checklist every UI change passes. Design with the `frontend-design` skill, and build and review with the `kumo-design` skill. The dashboard's tokens and building blocks are described in `apps/dashboard/README.md`.
+Before designing or changing any screen, read `docs/agents/design.md`, `docs/agents/design-decisions.md`, and `apps/dashboard/README.md`. Follow this strict precedence when rules disagree:
 
-Two gates apply to every ticket, `ready-for-agent` ones included:
+1. **Mailquilt docs** (`docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md`) — always win. Never revert a settled visual or UX decision recorded in `docs/agents/design-decisions.md` without checking why it exists and getting maintainer approval.
+2. **`kumo-design` skill** — component system rules, minus Mailquilt's documented exceptions (16px touch inputs, lightweight `<pre>` over Shiki, `QuiltStatusBlock`/`SquareChip` instead of Kumo `Badge`).
+3. **General craft skills** (`frontend-design`, `emil-design-eng`) — fill gaps only; never override Mailquilt's two-tone Space Grotesk titles, quilt grammar, or established layouts.
 
-- **Stop at mockups.** Any new screen, component, menu, dialog or sheet is shown as rendered mockups (desktop and phone, light and dark, every state) and waits for the maintainer's pick before any code. Only copy, spacing and token changes inside an existing component skip this.
-- **Done means checked.** UI is done only after the evidence `docs/agents/design.md` lists has been made and inspected (the screenshot matrix, dialogs and menus open on a phone, a load recording, focus checked in a real browser) and a fresh design reviewer has worked through it. The pull request says what was checked and found. Make the evidence with the `dashboard-screens` skill.
+Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
+
+- **Stop at rendered mockups.** Any new screen, component, menu, dialog or sheet is shown as rendered PNG mockups (or a self-contained Review Studio HTML with embedded images and Before/After comparison for redesigns) across desktop and phone (`1440` and `390` px), light and dark, every state, and waits for the maintainer's pick before any code. Only copy, spacing and token changes inside an existing component skip this.
+- **No "UX now, UI later" debt.** UX changes must pass Mailquilt's UI lint rules, CSS token tests, and visual checks in the same PR. Before implementing a multi-screen fix plan, run a codebase-wide sibling sweep and an independent second-opinion critique.
+- **Done means checked (with a Blind Spots receipt).** UI is done only after running the automated DOM/contrast/height/overflow checks and capturing evidence with the `dashboard-screens` skill (including the self-contained Review Studio HTML when reviewing multiple screens), inspecting the images, and passing a fresh design review. Every audit report and UI PR explicitly lists what was checked and what was **not** visually verified.
 
 ### Running commands
 
-In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, and use `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
+In a shell without a terminal (TTY), `turbo run` can finish and then hang, because `turbo.json` uses the interactive UI. Run `./node_modules/.bin/turbo run <task> --ui=stream`, `bun run verify:pr` for repo-wide format/lint/knip/types plus dashboard build and tests (plus affected non-dashboard package tests or `bun run --filter docs build && bun run --filter docs doctor` when touching those areas), and `bun check`, `bun lint`, `bun fmt`, or call `vitest` directly from `node_modules/.bin`.
 
 ### Merging
 
@@ -60,6 +65,7 @@ This project uses **Ultracite**, a zero-config preset that enforces strict code 
 
 ## Quick Reference
 
+- **Dashboard & repo pre-push gate**: `bun run verify:pr` (format, lint, knip, type-check across all packages, dashboard build, and dashboard/design-system tests; when touching backend packages or `apps/docs`, also run those affected package tests / `docs build` & `docs doctor`)
 - **Format and fix**: `bun run fix` (`bun fmt && bun lint --fix`)
 - **Check for issues**: `bun run check` (`bun fmt --check && bun lint`)
 - **Type-check**: `./node_modules/.bin/turbo run check-types --ui=stream` (`bun check --no-script` per package)

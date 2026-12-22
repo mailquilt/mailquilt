@@ -80,7 +80,8 @@
     "check": "bun fmt --check && bun lint",
     "fix": "bun fmt && bun lint --fix",
     "knip": "bun --bun ./node_modules/.bin/knip",
-    "test": "turbo run test"
+    "test": "turbo run test",
+    "verify:pr": "bun run check && bun run knip && ./node_modules/.bin/turbo run check-types --ui=stream && bun --filter dashboard build && bun --filter dashboard test"
   },
   "devDependencies": {
     "@astrojs/compiler-rs": "catalog:",

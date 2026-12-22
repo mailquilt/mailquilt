@@ -2,6 +2,16 @@
 
 Mailquilt's first product principle is polish that matches the paid tools (`docs/product.md`). A screen that is clean but generic doesn't meet it. This page sets the bar, the process, and the checklist every UI change passes before it's called done.
 
+Settled visual and UX decisions live in `docs/agents/design-decisions.md`. Check it before proposing any redesign or removal so new passes don't undo intentional work.
+
+## Rule precedence
+
+When design skills or defaults disagree, resolve conflicts in this order:
+
+1. **Mailquilt docs** (`docs/agents/design.md`, `docs/agents/design-decisions.md`, `apps/dashboard/README.md`) — always win.
+2. **`kumo-design` skill** — component defaults and styling rules, except Mailquilt's documented overrides (`16px` touch inputs, lightweight `<pre>` over Shiki, `QuiltStatusBlock`/`SquareChip` instead of Kumo `Badge`).
+3. **General craft skills** (`frontend-design`, `emil-design-eng`) — use for layout, copy, and interaction craft, never to override Mailquilt's two-tone Space Grotesk titles, quilt grammar, or settled layouts.
+
 ## The bar
 
 - **Start from a concept, not from components.** The brand already has one: a quilt of envelope blocks, sent through your own provider. Carry it through type, layout, illustration and motion. A stock sidebar plus a checklist plus a card grid is not a design on its own.
@@ -13,9 +23,10 @@ Mailquilt's first product principle is polish that matches the paid tools (`docs
 
 ## Process
 
-1. **UX first.** Write down the screen's job, who arrives and in what state, every state it has (loading, empty, error, success, disabled), and its copy, before any styling.
-2. **Mock up anything new, then stop.** Every new screen, component, menu, dialog or sheet is shown as rendered mockups before it is built: desktop and phone (1440 and 390 px), light and dark, every state from step 1. The full set of widths in step 6 is for the build, not the mockups. Show two or three directions with a recommendation, and wait for the maintainer's pick. This holds on a `ready-for-agent` ticket too. Only copy, spacing and token changes inside an existing component skip this step.
-3. **Question every default.** For each Kumo component the design uses, check how it renders on a phone, where it sits, its type sizes, its focus and its motion. Keep a default only when it is right for this screen, and say which ones you kept. Defaults that cost a round on #6 and the redesign (#69):
+1. **UX first (with no "UI later" debt).** Write down the screen's job, who arrives and in what state, every state it has (loading, empty, error, success, disabled), and its copy, before any styling. UX changes must follow Mailquilt's visual grammar, design tokens, and UI lint rules in the same pull request — never ship visual regressions assuming a later UI audit will clean them up.
+2. **Mock up anything new, then stop.** Every new screen, component, menu, dialog or sheet is shown as **rendered PNG mockups** before it is built: desktop and phone (1440 and 390 px), light and dark, every state from step 1. Never hand the maintainer raw HTML files as mockups. For redesigns of existing screens or multi-screen comparisons, generate a **single self-contained HTML Review Studio** (all screenshots and fonts embedded as `data:` URIs so it works offline over `file://`) with **Before vs. After** views, click-to-pin feedback export, and an independent critic's verdict naming where **Before** is stronger. Wait for the maintainer's pick before writing code. This holds on a `ready-for-agent` ticket too. Only copy, spacing and token changes inside an existing component skip this step.
+3. **Pre-edit second-opinion + sibling sweep (multi-screen changes).** Before implementing a multi-screen UI/UX fix plan, run a codebase-wide sibling pattern sweep and an independent second-opinion critique on the proposed fixes to catch flawed proposals and missed sibling sites upfront.
+4. **Question every default.** For each Kumo component the design uses, check how it renders on a phone, where it sits, its type sizes, its focus and its motion. Keep a default only when it is right for this screen, and say which ones you kept. Defaults that cost a round on #6 and the redesign (#69):
    - Kumo pins `Dialog` near the top of the window, and `LayerDialog` puts its desktop card inside the phone drawer.
    - `LayerDialog` focuses its own frame when it opens, not its field, and takes no `initialFocus` or `finalFocus`, nor does Kumo's `Dialog`.
    - `LayerDialog`'s window has no z-index, so above the dark scrim it would sit under it, and its body keeps its padding when empty.
@@ -26,23 +37,37 @@ Mailquilt's first product principle is polish that matches the paid tools (`docs
    - Menu radio items stay open after a click (`closeOnClick` is off).
    - A loading `Button`'s accessible name includes its spinner's label.
    - Kumo bundles its own copy of Base UI, so importing `@base-ui/react` ships a second one.
-4. **Build** with the dashboard's tokens and building blocks (`apps/dashboard/README.md`, "Design"). Use the `frontend-design` skill for visual direction and the `kumo-design` skill for the rules of the component system.
+5. **Build** with the dashboard's tokens and building blocks (`apps/dashboard/README.md`, "Design"). Use `docs/agents/design-decisions.md` for settled patterns and the `kumo-design` skill for component rules.
    - The picked mockup is the visual spec. The build, or a later move onto Kumo, matches it screen by screen, and any visible difference fails unless it's named as better. Don't redesign while porting.
    - Use Kumo where it serves the design, at its default sizes, with the smallest override that works. Never wrap content in a Kumo container, such as `LayerCard`, just because it's there.
-5. **Review** against the `kumo-design` rules and the checklist below. Where a rule is deliberately broken, the code or this page says why. A correctness review (`code-review`) is not a design review.
-6. **Make the evidence and look at it, to find faults.** Before calling UI done, produce and inspect:
-   - screenshots at 320, 390, 768, 1024, 1440, 1920 and 2560 px wide, in light and dark, for every state, including errors. The 768–1279 px range is the one most often missed. The wide screens matter too: a layout that looks right at 1440 can stretch badly on a wide monitor, as Providers did, and nobody saw it because nothing was checked above 1920;
+   - Never use Kumo `<Badge>` (`rounded-full` pills) — use `QuiltStatusBlock` or `SquareChip`.
+6. **Review** against the `kumo-design` rules, the anti-slop rubric below, and the checklist below. Where a rule is deliberately broken, the code or `docs/agents/design-decisions.md` says why. A correctness review (`code-review`) is not a design review.
+7. **Make the evidence and look at it, to find faults.** Before calling UI done, run `bun run verify:pr` (which runs the UI lint and CSS token checks) and produce and inspect:
+   - screenshots at 320, 390, 768, 1024, 1280×720, 1440, 1920 and 2560 px wide (plus `844×390` mobile landscape and `200%` text-scale zoom for full audits), in light and dark, for every state, including errors and stress-test data (80-char emails, long names, high counts);
+   - automated DOM/geometry checks from the `dashboard-screens` skill: computed WCAG AA text contrast (`>= 4.5:1` normal / `>= 3:1` large), `>= 16px` touch inputs (portrait and landscape), horizontal toolbar/control height parity (`<= 2px` delta), `scrollWidth <= clientWidth`, and adjacent dual-border detection;
    - every dialog, sheet and menu open, on a phone and on desktop;
    - a frame-by-frame recording of the screen loading with 120 ms of network latency, in which nothing already drawn moves or changes;
    - focus and keyboard paths checked in a real browser with real clicks and keys. Component tests run in happy-dom, where a scripted click doesn't move focus as a person's does;
    - motion, such as every open and close animation and scrim fade, checked frame by frame in the working build.
 
-   While you iterate, shoot only the state you changed, at 390 and 1440 px. Shoot the full set when the build is finished, before the design review in step 7, and again for any state a review fix changes.
+   While you iterate, shoot only the state you changed, at 390 and 1440 px. Shoot the full set when the build is finished, before the design review in step 8, and again for any state a review fix changes. For multi-screen reviews, pack the captures into a single self-contained Review Studio `index.html` using `dashboard-screens` (`build-review-studio.mjs`) so the maintainer can inspect and pin feedback directly.
 
    The `dashboard-screens` skill makes all of these. Tests passing is not evidence of design, and neither are screenshots alone: on the redesign (#69) several bugs passed in screenshots and showed only in the working build.
 
-7. **Get a fresh design review.** Give a reviewer agent that hasn't seen your work this page, the brand docs, the `kumo-design` and `frontend-design` skills, the code and the evidence, but not your conclusions. Fix each finding or say why it stays. On #6 this found seven defects the author's own review had passed.
-8. **Say what was checked in the pull request:** each checklist item with what showed it, what the design review found and what changed. Images go in only when a human reviewer needs to see a visual change, such as a before and after; attach them by hand. The value is in making and inspecting them, not in attaching them.
+8. **Get a fresh design review.** Give a reviewer agent that hasn't seen your work this page, `docs/agents/design-decisions.md`, the brand docs, the `kumo-design` and `frontend-design` skills, the code and the evidence, but not your conclusions. Fix each finding or say why it stays. On #6 this found seven defects the author's own review had passed.
+9. **Say what was checked — and what was NOT verified — in the pull request:** each checklist item with what showed it, what the design review found, what changed, and an explicit **"Not Verified / Blind Spots"** list (any unseeded state, browser not run, or fix not re-photographed). Images go in only when a human reviewer needs to see a visual change, such as a before and after; attach them by hand. The value is in making and inspecting them, not in attaching them.
+
+## Mailquilt anti-slop rubric
+
+Treat "looks clean" as suspicious. Actively reject these patterns that have repeatedly crept into AI-authored UI passes here:
+
+- **Box-in-box `LayerCard` walls** wrapping ordinary sections, forms, or read-only rows inside a page that is already an inset card.
+- **Rounded pill badges (`<Badge>`, `rounded-full`)** or round status dots clashing with Mailquilt's square quilt blocks and 4px `SquareChip`s.
+- **Chunky left-border selection stripes** (`border-l-3` / `3px` solid bars) instead of `bg-kumo-tint` + subtle inset hairline.
+- **Stacked dual hairlines** (`border-y` inside `SettingsSection`, or missing `last:border-b-0` on rows above a section divider).
+- **Ragged `flex-wrap` stat grids** where 4 metrics misalign into uneven rows or 3+1 orphans on phones (use CSS Grid).
+- **Mismatched sibling control heights** on the same toolbar or input row (e.g. `44px` phone input beside a `36px` button, or `h-8` segmented tabs beside an `h-9` input).
+- **Template copy tells:** middot chains (`A · B · C`), prose em-dashes (`—`) or arrow glyphs (`→`/`←`) inside UI labels, raw internal jargon (`BYO`, `max depth 2`), or redundant headings repeated right under an active tab.
 
 ## Brand
 

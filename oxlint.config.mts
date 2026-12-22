@@ -31,6 +31,55 @@ const RESTRICT_SET_QUERY_DATA = {
   property: "setQueryData",
 } as const;
 
+const RESTRICT_DASHBOARD_UI_IMPORTS = [
+  {
+    importNames: ["Badge"],
+    message:
+      "Use QuiltStatusBlock or SquareChip from src/brand/quilt-block.tsx instead of Kumo Badge pills (docs/agents/design-decisions.md).",
+    name: "@cloudflare/kumo",
+  },
+  {
+    importNames: ["Dialog"],
+    message:
+      "Use ActionDialog from src/layout/action-dialog.tsx or LayerDialog instead of deprecated Kumo Dialog.",
+    name: "@cloudflare/kumo",
+  },
+  {
+    importNames: ["Code", "CodeBlock"],
+    message:
+      "Use styled <pre><code> or mq-inline-mono instead of deprecated Kumo Code/CodeBlock.",
+    name: "@cloudflare/kumo",
+  },
+  {
+    message:
+      "Kumo bundles its own copy of Base UI; do not import @base-ui/react directly.",
+    name: "@base-ui/react",
+  },
+] as const;
+
+const RESTRICT_BASE_UI_PATTERNS = [
+  {
+    group: ["@base-ui/react/*"],
+    message:
+      "Kumo bundles its own copy of Base UI; do not import @base-ui/react subpaths directly.",
+  },
+] as const;
+
+const RESTRICT_DASHBOARD_ICON_IMPORTS = [
+  {
+    message: "Import all dashboard icons from src/icons/icons.tsx (ADR 0013).",
+    name: "@phosphor-icons/react",
+  },
+  {
+    message: "Import all dashboard icons from src/icons/icons.tsx (ADR 0013).",
+    name: "@hugeicons/react",
+  },
+  {
+    message: "Import all dashboard icons from src/icons/icons.tsx (ADR 0013).",
+    name: "@hugeicons/core-free-icons",
+  },
+] as const;
+
 export default {
   env: core.env,
   extends: [
@@ -73,6 +122,34 @@ export default {
           "error",
           RESTRICT_PREDICATE_IS_TAGGED,
           RESTRICT_SET_QUERY_DATA,
+        ],
+      },
+    },
+    {
+      excludeFiles: ["apps/dashboard/src/icons/icons.tsx"],
+      files: ["apps/dashboard/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              ...RESTRICT_DASHBOARD_UI_IMPORTS,
+              ...RESTRICT_DASHBOARD_ICON_IMPORTS,
+            ],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
+        ],
+      },
+    },
+    {
+      files: ["apps/dashboard/src/icons/icons.tsx"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [...RESTRICT_DASHBOARD_UI_IMPORTS],
+            patterns: [...RESTRICT_BASE_UI_PATTERNS],
+          },
         ],
       },
     },
