@@ -1,0 +1,181 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const SRC_DIR = import.meta.dirname;
+
+const KUMO_STYLES_DIR = path.resolve(
+  SRC_DIR,
+  "../node_modules/@cloudflare/kumo/dist/styles"
+);
+
+const THEME_BLOCK = /@theme(?:\s+inline)?\s*\{(?<body>[^{}]*)\}/gu;
+const KUMO_COLOR_VAR = /--color-(?<token>kumo-[a-z0-9-]+)\s*:/gu;
+const KUMO_TEXT_COLOR_VAR = /--text-color-(?<token>kumo-[a-z0-9-]+)\s*:/gu;
+const JS_COMMENTS = /\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\n]*/gu;
+
+const KUMO_UTILITY_CLASS =
+  /\b(?<prefix>bg|text|border|ring|stroke|fill|divide|outline|decoration|from|to|via|placeholder|accent|caret|shadow)-(?<token>kumo-[a-z0-9-]+)\b/gu;
+
+const BANNED_UTILITY_CLASS =
+  /\b(?:font-bold|tracking-(?:tighter|tight|normal|wide|wider|widest|\[[^\]]+\])|transition-colors)\b/gu;
+
+const INPUT_TAG_START = /<(?:Input|input|Textarea|textarea|FormField)\b/gu;
+const INLINE_MONO_TOKEN = /\bmq-inline-mono\b/u;
+
+const readDashboardSourceFiles = () => {
+  const entries = readdirSync(SRC_DIR, {
+    encoding: "utf-8",
+    recursive: true,
+  });
+
+  const files: { content: string; relativePath: string }[] = [];
+
+  for (const entry of entries) {
+    if (
+      !(entry.endsWith(".ts") || entry.endsWith(".tsx")) ||
+      entry.endsWith(".test.ts") ||
+      entry.endsWith(".test.tsx") ||
+      entry === "routeTree.gen.ts"
+    ) {
+      continue;
+    }
+
+    files.push({
+      content: readFileSync(path.join(SRC_DIR, entry), "utf-8"),
+      relativePath: entry,
+    });
+  }
+
+  return files;
+};
+
+const loadDeclaredKumoTokens = () => {
+  const css = [
+    readFileSync(path.join(KUMO_STYLES_DIR, "theme-kumo.css"), "utf-8"),
+    readFileSync(path.join(KUMO_STYLES_DIR, "kumo-binding.css"), "utf-8"),
+    readFileSync(path.join(SRC_DIR, "styles.css"), "utf-8"),
+  ].join("\n");
+
+  const colorTokens = new Set<string>();
+  const textColorTokens = new Set<string>();
+
+  for (const block of css.matchAll(THEME_BLOCK)) {
+    const body = block.groups?.body ?? "";
+
+    for (const match of body.matchAll(KUMO_COLOR_VAR)) {
+      const token = match.groups?.token;
+
+      if (token) {
+        colorTokens.add(token);
+      }
+    }
+
+    for (const match of body.matchAll(KUMO_TEXT_COLOR_VAR)) {
+      const token = match.groups?.token;
+
+      if (token) {
+        textColorTokens.add(token);
+      }
+    }
+  }
+
+  return { colorTokens, textColorTokens };
+};
+
+const extractOpeningTags = (source: string) => {
+  const tags: string[] = [];
+
+  for (const match of source.matchAll(INPUT_TAG_START)) {
+    const start = match.index;
+    let index = start + match[0].length;
+    let braceDepth = 0;
+    let quote: string | null = null;
+
+    while (index < source.length) {
+      const ch = source[index];
+
+      if (quote) {
+        if (ch === "\\") {
+          index += 2;
+          continue;
+        }
+
+        if (ch === quote) {
+          quote = null;
+        }
+      } else if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+      } else if (ch === "{") {
+        braceDepth += 1;
+      } else if (ch === "}") {
+        braceDepth = Math.max(0, braceDepth - 1);
+      } else if (ch === ">" && braceDepth === 0) {
+        tags.push(source.slice(start, index + 1));
+        break;
+      }
+
+      index += 1;
+    }
+  }
+
+  return tags;
+};
+
+describe("Dashboard design-system invariants", () => {
+  it("uses only Kumo utility classes backed by declared Tailwind v4 @theme tokens", () => {
+    const { colorTokens, textColorTokens } = loadDeclaredKumoTokens();
+    const invalid: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const match of code.matchAll(KUMO_UTILITY_CLASS)) {
+        const prefix = match.groups?.prefix;
+        const token = match.groups?.token;
+
+        if (!(prefix && token)) {
+          continue;
+        }
+
+        const isValidColor = colorTokens.has(token);
+        const isValidTextOnly = prefix === "text" && textColorTokens.has(token);
+
+        if (!(isValidColor || isValidTextOnly)) {
+          invalid.push(`${file.relativePath}: ${prefix}-${token}`);
+        }
+      }
+    }
+
+    expect(invalid).toStrictEqual([]);
+  });
+
+  it("forbids font-bold, tracking-* overrides, and hover transition-colors", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      const code = file.content.replaceAll(JS_COMMENTS, "");
+
+      for (const match of code.matchAll(BANNED_UTILITY_CLASS)) {
+        violations.push(`${file.relativePath}: ${match[0]}`);
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+
+  it("never pairs inputs with mq-inline-mono (which shrinks 16px touch inputs below Safari's zoom threshold)", () => {
+    const violations: string[] = [];
+
+    for (const file of readDashboardSourceFiles()) {
+      for (const tag of extractOpeningTags(file.content)) {
+        if (INLINE_MONO_TOKEN.test(tag)) {
+          violations.push(`${file.relativePath}: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+
+    expect(violations).toStrictEqual([]);
+  });
+});
