@@ -375,14 +375,22 @@ const SEARCH_CASES = [
   ],
   [
     "a valid automation runs search",
-    `/automations/${AUTOMATION}?email=ada&status=waiting&tab=runs&versionId=${AUTOMATION_VERSION}`,
-    `/automations/${AUTOMATION}?email=ada&status=waiting&tab=runs&versionId=${AUTOMATION_VERSION}`,
+    `/automations/${AUTOMATION}?email=ada&runId=${AUTOMATION_RUN}&status=waiting&stepId=send_1&tab=runs&versionId=${AUTOMATION_VERSION}`,
+    `/automations/${AUTOMATION}?email=ada&runId=${AUTOMATION_RUN}&status=waiting&stepId=send_1&tab=runs&versionId=${AUTOMATION_VERSION}`,
     {
       email: "ada",
+      runId: AUTOMATION_RUN,
       status: "waiting",
+      stepId: "send_1",
       tab: "runs",
       versionId: AUTOMATION_VERSION,
     },
+  ],
+  [
+    "invalid runId and stepId on automation runs",
+    `/automations/${AUTOMATION}?tab=runs&runId=not-a-run&stepId=bad%20step!`,
+    `/automations/${AUTOMATION}?tab=runs`,
+    { tab: "runs" },
   ],
   [
     "an invalid transactional message ID",

@@ -21,6 +21,7 @@ import type {
   AutomationTrigger,
   BranchComparisonOperator,
   ContactField,
+  EventNameSummary,
   Organization,
   ProviderConnectionId,
   StepId,
@@ -60,6 +61,7 @@ import type {
   ReEntryPolicy,
   TriggerKind,
 } from "./automation-dag.ts";
+import { useEventNames } from "./automations-api.ts";
 import {
   SendStepEmailEditorDialog,
   SendStepPreviewDialog,
@@ -597,14 +599,90 @@ const FieldChangedTriggerControls = ({
   );
 };
 
+const MAX_EVENT_SUGGESTIONS = 8;
+
+const validPropertyKeysForEvent = (
+  eventNames: readonly EventNameSummary[],
+  triggerEventName: typeof EventName.Type | undefined
+) => {
+  if (triggerEventName === undefined) {
+    return [];
+  }
+
+  const matched = eventNames.find((entry) => entry.name === triggerEventName);
+
+  if (matched === undefined) {
+    return [];
+  }
+
+  const keys: string[] = [];
+
+  for (const key of matched.propertyKeys) {
+    if (Option.isSome(decodePropertyKey(key))) {
+      keys.push(key);
+    }
+  }
+
+  return keys;
+};
+
+const QuickPickSuggestions = ({
+  activeValue,
+  disabled,
+  label,
+  onSelect,
+  suggestions,
+}: {
+  readonly activeValue: string;
+  readonly disabled: boolean;
+  readonly label: string;
+  readonly onSelect: (value: string) => void;
+  readonly suggestions: readonly string[];
+}) => {
+  if (disabled || suggestions.length === 0) {
+    return null;
+  }
+
+  const shown = suggestions.slice(0, MAX_EVENT_SUGGESTIONS);
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-kumo-subtle">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {shown.map((item) => {
+          const isSelected = item === activeValue;
+
+          return (
+            <button
+              aria-pressed={isSelected}
+              className={`min-h-6 cursor-pointer rounded border px-2 py-0.5 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-kumo-focus ${
+                isSelected
+                  ? "border-kumo-strong bg-kumo-tint text-kumo-strong"
+                  : "border-kumo-hairline bg-kumo-base text-kumo-subtle hover:border-kumo-line hover:text-kumo-strong"
+              }`}
+              key={item}
+              onClick={() => onSelect(item)}
+              type="button"
+            >
+              {item}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 const EventRecordedTriggerControl = ({
   eventError,
+  eventNames,
   onChange,
   onEventError,
   readOnly,
   trigger,
 }: {
   readonly eventError: string | undefined;
+  readonly eventNames: readonly EventNameSummary[];
   readonly onChange: (next: AutomationTrigger) => void;
   readonly onEventError: (message: string | undefined) => void;
   readonly readOnly: boolean;
@@ -616,6 +694,11 @@ const EventRecordedTriggerControl = ({
   const eventId = useId();
   const eventLabelId = useId();
   const [eventText, setEventText] = useState(String(trigger.eventName));
+
+  const suggestions = useMemo(
+    () => eventNames.map((entry) => String(entry.name)),
+    [eventNames]
+  );
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -649,6 +732,21 @@ const EventRecordedTriggerControl = ({
         placeholder="signed_up"
         spellCheck={false}
         value={eventText}
+      />
+      <QuickPickSuggestions
+        activeValue={eventText}
+        disabled={readOnly}
+        label="Recent events"
+        onSelect={(name) => {
+          const parsed = decodeEventName(name);
+
+          if (Option.isSome(parsed)) {
+            setEventText(name);
+            onEventError(undefined);
+            onChange({ ...trigger, eventName: parsed.value });
+          }
+        }}
+        suggestions={suggestions}
       />
       {eventError === undefined ? (
         <p className="text-xs text-kumo-subtle">
@@ -738,6 +836,7 @@ const LinkClickedTriggerControl = ({
 
 const TriggerTargetControls = ({
   eventError,
+  eventNames,
   fieldValError,
   lookup,
   onChange,
@@ -749,6 +848,7 @@ const TriggerTargetControls = ({
   urlError,
 }: {
   readonly eventError: string | undefined;
+  readonly eventNames: readonly EventNameSummary[];
   readonly fieldValError: string | undefined;
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationTrigger) => void;
@@ -866,6 +966,7 @@ const TriggerTargetControls = ({
     return (
       <EventRecordedTriggerControl
         eventError={eventError}
+        eventNames={eventNames}
         onChange={onChange}
         onEventError={onEventError}
         readOnly={readOnly}
@@ -925,6 +1026,7 @@ const resolveAutomationDefaultConnection = (
 
 const TriggerInspectorBody = ({
   automationProviderConnectionId,
+  eventNames,
   lookup,
   onChange,
   onUpdateProviderConnection,
@@ -933,6 +1035,7 @@ const TriggerInspectorBody = ({
   trigger,
 }: {
   readonly automationProviderConnectionId?: ProviderConnectionId | null;
+  readonly eventNames: readonly EventNameSummary[];
   readonly lookup: AutomationLookup;
   readonly onChange: (next: AutomationTrigger) => void;
   readonly onUpdateProviderConnection?: (
@@ -1038,6 +1141,7 @@ const TriggerInspectorBody = ({
 
       <TriggerTargetControls
         eventError={eventError}
+        eventNames={eventNames}
         fieldValError={fieldValError}
         lookup={lookup}
         onChange={onChange}
@@ -2166,21 +2270,25 @@ const BranchFieldValueConditionControl = ({
 
 const BranchEventPropertyConditionControl = ({
   condition,
+  eventNames,
   onChange,
   onErrorChange,
   readOnly,
   step,
+  triggerEventName,
 }: {
   readonly condition: Extract<
     Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
     { readonly kind: "event_property" }
   >;
+  readonly eventNames: readonly EventNameSummary[];
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
   ) => void;
   readonly onErrorChange: (message: string | undefined) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly triggerEventName: typeof EventName.Type | undefined;
 }) => {
   const propKeyId = useId();
   const propKeyLabelId = useId();
@@ -2192,6 +2300,11 @@ const BranchEventPropertyConditionControl = ({
 
   const [propValText, setPropValText] = useState(
     condition.value === null ? "" : String(condition.value)
+  );
+
+  const propertySuggestions = useMemo(
+    () => validPropertyKeysForEvent(eventNames, triggerEventName),
+    [eventNames, triggerEventName]
   );
 
   return (
@@ -2233,6 +2346,25 @@ const BranchEventPropertyConditionControl = ({
           placeholder="plan"
           spellCheck={false}
           value={propKeyText}
+        />
+        <QuickPickSuggestions
+          activeValue={propKeyText}
+          disabled={readOnly}
+          label="Known properties"
+          onSelect={(key) => {
+            const parsed = decodePropertyKey(key);
+
+            if (Option.isSome(parsed)) {
+              setPropKeyText(key);
+              setPropKeyError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, propertyKey: parsed.value },
+              });
+            }
+          }}
+          suggestions={propertySuggestions}
         />
         {propKeyError === undefined ? null : (
           <p className="text-xs text-kumo-danger" role="alert">
@@ -2358,14 +2490,17 @@ const MissingSendTrackingBanner = ({
 
 const BranchConditionFields = ({
   earlierSends,
+  eventNames,
   lookup,
   onChange,
   onEnableSendTracking,
   onValidationErrorChange,
   readOnly,
   step,
+  triggerEventName,
 }: {
   readonly earlierSends: readonly AutomationSendStep[];
+  readonly eventNames: readonly EventNameSummary[];
   readonly lookup: AutomationLookup;
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
@@ -2377,6 +2512,7 @@ const BranchConditionFields = ({
   readonly onValidationErrorChange: (message: string | null) => void;
   readonly readOnly: boolean;
   readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly triggerEventName: typeof EventName.Type | undefined;
 }) => {
   const urlId = useId();
   const urlLabelId = useId();
@@ -2589,16 +2725,19 @@ const BranchConditionFields = ({
   return (
     <BranchEventPropertyConditionControl
       condition={condition}
+      eventNames={eventNames}
       onChange={onChange}
       onErrorChange={setActiveError}
       readOnly={readOnly}
       step={step}
+      triggerEventName={triggerEventName}
     />
   );
 };
 
 const BranchStepInspectorBody = ({
   definition,
+  eventNames,
   lookup,
   onChange,
   onEnableSendTracking,
@@ -2607,6 +2746,7 @@ const BranchStepInspectorBody = ({
   step,
 }: {
   readonly definition: AutomationDefinition;
+  readonly eventNames: readonly EventNameSummary[];
   readonly lookup: AutomationLookup;
   readonly onChange: (
     next: Extract<AutomationStep, { readonly kind: "branch" }>
@@ -2713,12 +2853,18 @@ const BranchStepInspectorBody = ({
 
       <BranchConditionFields
         earlierSends={earlierSends}
+        eventNames={eventNames}
         lookup={lookup}
         onChange={onChange}
         onEnableSendTracking={onEnableSendTracking}
         onValidationErrorChange={onValidationErrorChange}
         readOnly={readOnly}
         step={step}
+        triggerEventName={
+          definition.trigger.kind === "event_recorded"
+            ? definition.trigger.eventName
+            : undefined
+        }
       />
     </div>
   );
@@ -3023,11 +3169,27 @@ const inspectorHeadingFor = (
   return STEP_KIND_LABELS[selectedStep?.kind ?? "exit"];
 };
 
+const shouldLoadEventNames = (
+  target: InspectorTarget,
+  definition: AutomationDefinition,
+  selectedStep: AutomationStep | undefined
+) => {
+  if (target.kind === "trigger") {
+    return definition.trigger.kind === "event_recorded";
+  }
+
+  return (
+    selectedStep?.kind === "branch" &&
+    selectedStep.condition.kind === "event_property"
+  );
+};
+
 const InspectorContent = ({
   automationId,
   automationProviderConnectionId,
   copiedTemplateName,
   definition,
+  eventNames,
   lookup,
   onOpenEditor,
   onOpenPreview,
@@ -3047,6 +3209,7 @@ const InspectorContent = ({
   readonly automationProviderConnectionId?: ProviderConnectionId | null;
   readonly copiedTemplateName: string | undefined;
   readonly definition: AutomationDefinition;
+  readonly eventNames: readonly EventNameSummary[];
   readonly lookup: AutomationLookup;
   readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
   readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
@@ -3068,6 +3231,7 @@ const InspectorContent = ({
     return (
       <TriggerInspectorBody
         automationProviderConnectionId={automationProviderConnectionId}
+        eventNames={eventNames}
         key="trigger"
         lookup={lookup}
         onChange={onUpdateTrigger}
@@ -3140,6 +3304,7 @@ const InspectorContent = ({
     return (
       <BranchStepInspectorBody
         definition={definition}
+        eventNames={eventNames}
         key={selectedStep.id}
         lookup={lookup}
         onChange={onUpdateStep}
@@ -3661,6 +3826,11 @@ export const StepInspector = ({
       ? definition.steps.find((item) => item.id === target.stepId)
       : undefined;
 
+  const eventNamesQuery = useEventNames(
+    organization.id,
+    shouldLoadEventNames(target, definition, selectedStep)
+  );
+
   const targetKey =
     target.kind === "trigger" ? "trigger" : `step:${target.stepId}`;
 
@@ -3761,6 +3931,7 @@ export const StepInspector = ({
             automationProviderConnectionId={automationProviderConnectionId}
             copiedTemplateName={copiedTemplateName}
             definition={definition}
+            eventNames={eventNamesQuery.data ?? []}
             lookup={lookup}
             onOpenEditor={(triggerBtn) => {
               subDialogTriggerRef.current = triggerBtn;

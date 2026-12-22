@@ -10,6 +10,7 @@ import type {
   AutomationRunStepStatus,
   AutomationStep,
   AutomationVersionId,
+  AutomationVersionSummary,
   Organization,
   StepId,
 } from "@repo/domain";
@@ -38,6 +39,7 @@ import { RunStatusLabel, RunStepStatusBlock } from "./automation-status.tsx";
 import { useAutomationRuns, useAutomationRunSteps } from "./automations-api.ts";
 
 const ALL_STATUS = "__all_status__";
+const ALL_STEPS = "__all_steps__";
 const ALL_VERSIONS = "__all_versions__";
 
 const RUN_STATUSES: readonly AutomationRunStatus[] = [
@@ -227,6 +229,80 @@ const runTimingLabel = (run: AutomationRun) => {
   return null;
 };
 
+const focusReturnOrMain = (target: HTMLElement | null) => {
+  if (
+    target !== null &&
+    target.isConnected &&
+    target.closest("[inert]") === null &&
+    !target.matches(":disabled")
+  ) {
+    target.focus();
+
+    return;
+  }
+
+  document.querySelector<HTMLElement>("#main")?.focus({ preventScroll: true });
+};
+
+const RunInspectorHeader = ({
+  run,
+  runId,
+}: {
+  readonly run: AutomationRun | null;
+  readonly runId: AutomationRunId;
+}) => {
+  if (run === null) {
+    return (
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+          Run details
+        </h2>
+        <p className="mt-1 font-mono text-xs break-all text-kumo-subtle">
+          {runId}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 flex-1">
+      <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
+        <Breakable value={run.contactEmail} />
+      </h2>
+      <Link
+        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+        params={{ contactId: run.contactId }}
+        to="/contacts/$contactId"
+      >
+        <span>View contact profile</span>
+        <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+      </Link>
+      <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-kumo-subtle">
+        <RunStatusLabel status={run.status} />
+        <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+          v{run.versionNumber}
+        </span>
+        {run.hopDepth > 0 ? (
+          <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
+            Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
+          </span>
+        ) : null}
+        <span>Started {formatDay(run.startedAt)}</span>
+        {run.status === "waiting" && run.wakeAt !== null ? (
+          <span className="tabular-nums">
+            Resumes {formatDateTime(run.wakeAt)}
+          </span>
+        ) : null}
+        {run.completedAt === null ? null : (
+          <span className="tabular-nums">
+            {RUN_STATUS_ITEMS[run.status]} {formatDateTime(run.completedAt)}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const RunHistoryInspector = ({
   allSteps,
   automation,
@@ -235,6 +311,8 @@ const RunHistoryInspector = ({
   organization,
   returnFocusRef,
   run,
+  runId,
+  suppressEscape = false,
 }: {
   readonly allSteps: readonly AutomationStep[];
   readonly automation: Automation;
@@ -242,14 +320,16 @@ const RunHistoryInspector = ({
   readonly onClose: () => void;
   readonly organization: Organization;
   readonly returnFocusRef: React.RefObject<HTMLElement | null>;
-  readonly run: AutomationRun;
+  readonly run: AutomationRun | null;
+  readonly runId: AutomationRunId;
+  readonly suppressEscape?: boolean;
 }) => {
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const stepsQuery = useAutomationRunSteps(
     organization.id,
     automation.id,
-    run.id
+    runId
   );
 
   useEffect(() => {
@@ -258,6 +338,10 @@ const RunHistoryInspector = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (suppressEscape) {
+        return;
+      }
+
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
@@ -265,18 +349,18 @@ const RunHistoryInspector = ({
       ) {
         event.preventDefault();
         onClose();
-        returnFocusRef.current?.focus();
+        focusReturnOrMain(returnFocusRef.current);
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, returnFocusRef]);
+  }, [onClose, returnFocusRef, suppressEscape]);
 
   const handleClose = () => {
     onClose();
-    returnFocusRef.current?.focus();
+    focusReturnOrMain(returnFocusRef.current);
   };
 
   let historyState: "error" | "loading" | "ready" = "ready";
@@ -301,42 +385,7 @@ const RunHistoryInspector = ({
         />
 
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-kumo-hairline px-5 py-3.5 max-lg:px-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="font-display text-display-xs font-semibold break-words text-kumo-strong">
-              <Breakable value={run.contactEmail} />
-            </h2>
-            <Link
-              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-              params={{ contactId: run.contactId }}
-              to="/contacts/$contactId"
-            >
-              <span>View contact profile</span>
-              <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
-            </Link>
-            <div className="mt-2 flex flex-wrap items-center gap-2.5 text-xs text-kumo-subtle">
-              <RunStatusLabel status={run.status} />
-              <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
-                v{run.versionNumber}
-              </span>
-              {run.hopDepth > 0 ? (
-                <span className="inline-flex h-5.5 items-center rounded border border-kumo-hairline bg-kumo-elevated px-1.5 text-xs font-medium text-kumo-subtle tabular-nums">
-                  Hop {run.hopDepth}/{MAX_AUTOMATION_HOP_DEPTH}
-                </span>
-              ) : null}
-              <span>Started {formatDay(run.startedAt)}</span>
-              {run.status === "waiting" && run.wakeAt !== null ? (
-                <span className="tabular-nums">
-                  Resumes {formatDateTime(run.wakeAt)}
-                </span>
-              ) : null}
-              {run.completedAt === null ? null : (
-                <span className="tabular-nums">
-                  {RUN_STATUS_ITEMS[run.status]}{" "}
-                  {formatDateTime(run.completedAt)}
-                </span>
-              )}
-            </div>
-          </div>
+          <RunInspectorHeader run={run} runId={runId} />
 
           <Button
             aria-label="Close step history"
@@ -401,6 +450,7 @@ const mergeSeenVersions = (
 
 const collectVersionOptions = (
   publishedVersion: Automation["publishedVersion"],
+  serverVersions: readonly AutomationVersionSummary[] | undefined,
   seenVersions: Readonly<Record<string, number>>,
   runs: readonly AutomationRun[] | undefined
 ) => {
@@ -415,6 +465,10 @@ const collectVersionOptions = (
     versions.set(publishedVersion.id, publishedVersion.versionNumber);
   }
 
+  for (const version of serverVersions ?? []) {
+    versions.set(version.id, version.versionNumber);
+  }
+
   for (const run of runs ?? []) {
     versions.set(run.versionId, run.versionNumber);
   }
@@ -426,6 +480,26 @@ const collectVersionOptions = (
       (entry: readonly [AutomationVersionId, number]) => -entry[1]
     )
   );
+};
+
+const buildStepSelectItems = (
+  allSteps: readonly AutomationStep[],
+  lookup: AutomationLookup,
+  selectedStepId: StepId | undefined,
+  hasUnknownSelectedStep: boolean
+) => {
+  const entries: (readonly [string, string])[] = [
+    [ALL_STEPS, "All steps"],
+    ...allSteps.map(
+      (step) => [step.id, stepLabelById(step.id, allSteps, lookup)] as const
+    ),
+  ];
+
+  if (hasUnknownSelectedStep && selectedStepId !== undefined) {
+    entries.push([selectedStepId, selectedStepId]);
+  }
+
+  return Object.fromEntries(entries);
 };
 
 const buildVersionSelectItems = (
@@ -464,7 +538,9 @@ const collectAllSteps = (automation: Automation) => {
 };
 
 const RunsFiltersForm = ({
+  allSteps,
   emailInput,
+  hasUnknownSelectedStep,
   hasUnknownSelectedVersion,
   isRefreshing,
   onEmailInputChange,
@@ -472,10 +548,13 @@ const RunsFiltersForm = ({
   onSearchChange,
   onSubmitEmail,
   search,
+  stepItems,
   versionItems,
   versionOptions,
 }: {
+  readonly allSteps: readonly AutomationStep[];
   readonly emailInput: string;
+  readonly hasUnknownSelectedStep: boolean;
   readonly hasUnknownSelectedVersion: boolean;
   readonly isRefreshing: boolean;
   readonly onEmailInputChange: (value: string) => void;
@@ -483,6 +562,7 @@ const RunsFiltersForm = ({
   readonly onSearchChange: (next: AutomationDetailSearch) => void;
   readonly onSubmitEmail: () => void;
   readonly search: AutomationDetailSearch;
+  readonly stepItems: Readonly<Record<string, string>>;
   readonly versionItems: Readonly<Record<string, string>>;
   readonly versionOptions: readonly (readonly [AutomationVersionId, number])[];
 }) => (
@@ -506,6 +586,7 @@ const RunsFiltersForm = ({
             after: undefined,
             before: undefined,
             email: undefined,
+            runId: undefined,
           });
         }
       }}
@@ -531,6 +612,7 @@ const RunsFiltersForm = ({
             ...search,
             after: undefined,
             before: undefined,
+            runId: undefined,
             status: nextStatus,
           });
         }}
@@ -563,6 +645,7 @@ const RunsFiltersForm = ({
                 ...search,
                 after: undefined,
                 before: undefined,
+                runId: undefined,
                 versionId: undefined,
               });
 
@@ -575,6 +658,7 @@ const RunsFiltersForm = ({
               ...search,
               after: undefined,
               before: undefined,
+              runId: undefined,
               versionId: matched?.[0] ?? search.versionId,
             });
           }}
@@ -591,6 +675,58 @@ const RunsFiltersForm = ({
           {hasUnknownSelectedVersion && search.versionId !== undefined ? (
             <LabeledSelect.Option value={search.versionId}>
               Selected version
+            </LabeledSelect.Option>
+          ) : null}
+        </LabeledSelect>
+      </div>
+    ) : null}
+
+    {allSteps.length > 0 || hasUnknownSelectedStep ? (
+      <div className="w-full sm:w-48">
+        <LabeledSelect
+          aria-label="Filter by step"
+          className="w-full"
+          items={stepItems}
+          onValueChange={(value) => {
+            if (!Predicate.isString(value)) {
+              return;
+            }
+
+            if (value === ALL_STEPS) {
+              onSearchChange({
+                ...search,
+                after: undefined,
+                before: undefined,
+                runId: undefined,
+                stepId: undefined,
+              });
+
+              return;
+            }
+
+            const matched = allSteps.find((step) => step.id === value);
+
+            onSearchChange({
+              ...search,
+              after: undefined,
+              before: undefined,
+              runId: undefined,
+              stepId: matched?.id ?? search.stepId,
+            });
+          }}
+          value={search.stepId ?? ALL_STEPS}
+        >
+          <LabeledSelect.Option value={ALL_STEPS}>
+            All steps
+          </LabeledSelect.Option>
+          {allSteps.map((step) => (
+            <LabeledSelect.Option key={step.id} value={step.id}>
+              {stepItems[step.id]}
+            </LabeledSelect.Option>
+          ))}
+          {hasUnknownSelectedStep && search.stepId !== undefined ? (
+            <LabeledSelect.Option value={search.stepId}>
+              {search.stepId}
             </LabeledSelect.Option>
           ) : null}
         </LabeledSelect>
@@ -630,7 +766,17 @@ const RunsFiltersForm = ({
 const hasActiveRunFilters = (search: AutomationDetailSearch) =>
   search.email !== undefined ||
   search.status !== undefined ||
+  search.stepId !== undefined ||
   search.versionId !== undefined;
+
+const isEmptyRunsPage = (total: number, search: AutomationDetailSearch) =>
+  total === 0 && !hasActiveRunFilters(search) && search.runId === undefined;
+
+const findActiveRun = (
+  runs: readonly AutomationRun[],
+  runId: AutomationRunId | undefined
+) =>
+  runId === undefined ? null : (runs.find((run) => run.id === runId) ?? null);
 
 const RunsEmptyView = ({
   isDraft,
@@ -697,6 +843,7 @@ export const AutomationRunsView = ({
   onSearchChange,
   organization,
   search,
+  suppressEscape = false,
 }: {
   readonly automation: Automation;
   readonly lookup: AutomationLookup;
@@ -704,13 +851,10 @@ export const AutomationRunsView = ({
   readonly onSearchChange: (next: AutomationDetailSearch) => void;
   readonly organization: Organization;
   readonly search: AutomationDetailSearch;
+  readonly suppressEscape?: boolean;
 }) => {
   const [emailInput, setEmailInput] = useState(search.email ?? "");
   const [prevSearchEmail, setPrevSearchEmail] = useState(search.email);
-
-  const [selectedRunId, setSelectedRunId] = useState<AutomationRunId | null>(
-    null
-  );
 
   const [seenVersions, setSeenVersions] = useState<
     Readonly<Record<string, number>>
@@ -731,6 +875,7 @@ export const AutomationRunsView = ({
       before: search.before,
       email: search.email,
       status: search.status,
+      stepId: search.stepId,
       versionId: search.versionId,
     },
     true
@@ -751,15 +896,25 @@ export const AutomationRunsView = ({
     () =>
       collectVersionOptions(
         automation.publishedVersion,
+        runsQuery.data?.versions,
         seenVersions,
         runsQuery.data?.runs
       ),
-    [automation.publishedVersion, runsQuery.data?.runs, seenVersions]
+    [
+      automation.publishedVersion,
+      runsQuery.data?.runs,
+      runsQuery.data?.versions,
+      seenVersions,
+    ]
   );
 
   const hasUnknownSelectedVersion =
     search.versionId !== undefined &&
     !versionOptions.some(([id]) => id === search.versionId);
+
+  const hasUnknownSelectedStep =
+    search.stepId !== undefined &&
+    !allSteps.some((step) => step.id === search.stepId);
 
   const versionItems = useMemo(
     () =>
@@ -771,7 +926,16 @@ export const AutomationRunsView = ({
     [hasUnknownSelectedVersion, search.versionId, versionOptions]
   );
 
-  const hasFilters = hasActiveRunFilters(search);
+  const stepItems = useMemo(
+    () =>
+      buildStepSelectItems(
+        allSteps,
+        lookup,
+        search.stepId,
+        hasUnknownSelectedStep
+      ),
+    [allSteps, hasUnknownSelectedStep, lookup, search.stepId]
+  );
 
   if (loadingFirstTime(runsQuery)) {
     return (
@@ -799,13 +963,9 @@ export const AutomationRunsView = ({
   }
 
   const page = runsQuery.data;
+  const activeRun = findActiveRun(page.runs, search.runId);
 
-  const activeRun =
-    selectedRunId === null
-      ? null
-      : (page.runs.find((run) => run.id === selectedRunId) ?? null);
-
-  if (page.total === 0 && !hasFilters) {
+  if (isEmptyRunsPage(page.total, search)) {
     return (
       <RunsEmptyView
         isDraft={automation.status === "draft"}
@@ -825,17 +985,20 @@ export const AutomationRunsView = ({
       after: undefined,
       before: undefined,
       email: trimmed === "" ? undefined : trimmed,
+      runId: undefined,
     });
   };
 
   return (
     <div
       className="mq-runs-workspace"
-      data-inspector={activeRun === null ? "closed" : "open"}
+      data-inspector={search.runId === undefined ? "closed" : "open"}
     >
       <div className="min-w-0 p-4 pb-12 sm:px-6 sm:py-5">
         <RunsFiltersForm
+          allSteps={allSteps}
           emailInput={emailInput}
+          hasUnknownSelectedStep={hasUnknownSelectedStep}
           hasUnknownSelectedVersion={hasUnknownSelectedVersion}
           isRefreshing={runsQuery.isFetching}
           onEmailInputChange={setEmailInput}
@@ -845,6 +1008,7 @@ export const AutomationRunsView = ({
           onSearchChange={onSearchChange}
           onSubmitEmail={applyEmailSearch}
           search={search}
+          stepItems={stepItems}
           versionItems={versionItems}
           versionOptions={versionOptions}
         />
@@ -908,7 +1072,7 @@ export const AutomationRunsView = ({
 
               <div role="rowgroup">
                 {page.runs.map((run) => {
-                  const isSelected = activeRun?.id === run.id;
+                  const isSelected = search.runId === run.id;
 
                   const currentStepText = stepLabelById(
                     run.currentStepId,
@@ -934,7 +1098,7 @@ export const AutomationRunsView = ({
                           className="block w-full cursor-pointer text-left after:absolute after:inset-0 focus-visible:outline-none"
                           onClick={(event) => {
                             selectedRowRef.current = event.currentTarget;
-                            setSelectedRunId(run.id);
+                            onSearchChange({ ...search, runId: run.id });
                           }}
                           type="button"
                         >
@@ -1008,16 +1172,18 @@ export const AutomationRunsView = ({
         </TableRegion>
       </div>
 
-      {activeRun === null ? null : (
+      {search.runId === undefined ? null : (
         <RunHistoryInspector
           allSteps={allSteps}
           automation={automation}
-          key={activeRun.id}
+          key={search.runId}
           lookup={lookup}
-          onClose={() => setSelectedRunId(null)}
+          onClose={() => onSearchChange({ ...search, runId: undefined })}
           organization={organization}
           returnFocusRef={selectedRowRef}
           run={activeRun}
+          runId={search.runId}
+          suppressEscape={suppressEscape}
         />
       )}
     </div>

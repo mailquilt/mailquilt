@@ -1,5 +1,9 @@
 import { MailquiltApi } from "@repo/contract";
-import { listContactEvents, recordContactEvent } from "@repo/core";
+import {
+  listContactEvents,
+  listEventNames,
+  recordContactEvent,
+} from "@repo/core";
 import { HttpApiBuilder } from "effect/http-api";
 
 import {
@@ -32,6 +36,14 @@ export const EventsHandlers = HttpApiBuilder.group(
           })
         );
       })
+      .handle("listNames", ({ params }) =>
+        listEventNames.pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "events:read",
+          })
+        )
+      )
       .handle("listForContact", ({ params, query }) =>
         listContactEvents(params.contactId, query).pipe(
           authorizeOrganization(params.organizationId, {

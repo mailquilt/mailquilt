@@ -1,8 +1,15 @@
-import { AutomationIdSchema, Organization } from "@repo/domain";
+import {
+  AutomationIdSchema,
+  AutomationRunIdSchema,
+  EventName,
+  Organization,
+  StepIdSchema,
+} from "@repo/domain";
+import type { AutomationDefinition, AutomationTrigger } from "@repo/domain";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { useState } from "react";
+import { createRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,8 +17,10 @@ import {
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
+import type { AutomationLookup } from "./automation-dag.ts";
 import { AutomationDetailPage } from "./automation-detail-page.tsx";
 import type { AutomationDetailSearch } from "./automation-search.ts";
+import { StepInspector } from "./step-inspector.tsx";
 
 const organization = Schema.decodeUnknownSync(Organization)(ACME);
 const AUT_ID = AutomationIdSchema.make("aut_01h455vb4pex5vsknk084sn02q");
@@ -124,13 +133,24 @@ const RUN_WAITING = {
   wakeAt: "2026-11-18T09:14:00.000Z",
 };
 
-const RunsHarness = () => {
-  const [search, setSearch] = useState<AutomationDetailSearch>({ tab: "runs" });
+const DEFAULT_RUNS_SEARCH: AutomationDetailSearch = { tab: "runs" };
+
+const RunsHarness = ({
+  initialSearch = DEFAULT_RUNS_SEARCH,
+  onSearch,
+}: {
+  readonly initialSearch?: AutomationDetailSearch;
+  readonly onSearch?: (next: AutomationDetailSearch) => void;
+}) => {
+  const [search, setSearch] = useState<AutomationDetailSearch>(initialSearch);
 
   return (
     <AutomationDetailPage
       automationId={AUT_ID}
-      onSearchChange={setSearch}
+      onSearchChange={(next) => {
+        setSearch(next);
+        onSearch?.(next);
+      }}
       organization={organization}
       search={search}
     />
@@ -176,6 +196,7 @@ describe("automation runs tab", () => {
             runs: [RUN_FAILED],
             start: 0,
             total: 1,
+            versions: [],
           })
       ),
       http.get(
@@ -248,6 +269,7 @@ describe("automation runs tab", () => {
               runs: [RUN_FAILED],
               start: 0,
               total: 1,
+              versions: [],
             });
           }
 
@@ -258,6 +280,7 @@ describe("automation runs tab", () => {
               runs: [RUN_WAITING],
               start: 1,
               total: 2,
+              versions: [],
             });
           }
 
@@ -267,6 +290,7 @@ describe("automation runs tab", () => {
             runs: [RUN_FAILED],
             start: 0,
             total: 2,
+            versions: [],
           });
         }
       )
@@ -305,6 +329,7 @@ describe("automation runs tab", () => {
             runs: [],
             start: 0,
             total: 0,
+            versions: [],
           })
       )
     );
@@ -336,6 +361,7 @@ describe("automation runs tab", () => {
             runs: [exitedRun],
             start: 0,
             total: 1,
+            versions: [],
           })
       ),
       http.get(
@@ -389,6 +415,7 @@ describe("automation runs tab", () => {
             runs: [RUN_WAITING],
             start: 0,
             total: 1,
+            versions: [],
           });
         }
       )
@@ -449,6 +476,7 @@ describe("automation runs tab", () => {
             runs: [waitingNested, completedRun, RUN_FAILED, exitedRun],
             start: 0,
             total: 4,
+            versions: [],
           })
       ),
       http.get(
@@ -509,5 +537,385 @@ describe("automation runs tab", () => {
       inspectorHop: true,
       inspectorResumes: true,
     });
+  });
+
+  it("populates the version filter from runsPage.versions across all published versions", async () => {
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 1,
+            versions: [
+              {
+                id: "auv_01h455vb4pex5vsknk084sn02q",
+                publishedAt: "2026-11-10T10:00:00.000Z",
+                versionNumber: 2,
+              },
+              {
+                id: "auv_01h455vb4pex5vsknk084sn02p",
+                publishedAt: "2026-11-01T10:00:00.000Z",
+                versionNumber: 1,
+              },
+            ],
+          })
+      )
+    );
+
+    renderWithOrganizations(<RunsHarness />);
+
+    const versionSelect = await screen.findByRole("combobox", {
+      name: "Filter by version",
+    });
+
+    fireEvent.click(versionSelect);
+
+    await expect(
+      screen.findByRole("option", { name: "Version 2" })
+    ).resolves.toBeTruthy();
+    await expect(
+      screen.findByRole("option", { name: "Version 1" })
+    ).resolves.toBeTruthy();
+  });
+
+  it("forwards stepId from the step filter and clears runId on filter change", async () => {
+    const requestedUrls: string[] = [];
+    const seenSearches: AutomationDetailSearch[] = [];
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        ({ request }) => {
+          requestedUrls.push(request.url);
+          const url = new URL(request.url);
+
+          return HttpResponse.json({
+            next: null,
+            previous: null,
+            runs:
+              url.searchParams.get("stepId") === "wait_1"
+                ? [RUN_WAITING]
+                : [RUN_FAILED, RUN_WAITING],
+            start: 0,
+            total: url.searchParams.get("stepId") === "wait_1" ? 1 : 2,
+            versions: [],
+          });
+        }
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/:runId/steps`,
+        () => HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <RunsHarness
+        initialSearch={{
+          runId: AutomationRunIdSchema.make(RUN_FAILED.id),
+          tab: "runs",
+        }}
+        onSearch={(next) => {
+          seenSearches.push(next);
+        }}
+      />
+    );
+
+    const stepSelect = await screen.findByRole("combobox", {
+      name: "Filter by step",
+    });
+
+    fireEvent.click(stepSelect);
+
+    const waitOption = await screen.findByRole("option", {
+      name: /Wait:/u,
+    });
+
+    fireEvent.pointerDown(waitOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(waitOption, { pointerType: "mouse" });
+    fireEvent.click(waitOption);
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some((url) => url.includes("stepId=wait_1"))
+      ).toBeTruthy();
+    });
+    expect(seenSearches.at(-1)).toMatchObject({
+      runId: undefined,
+      stepId: "wait_1",
+      tab: "runs",
+    });
+  });
+
+  it("persists runId in search and opens deep-linked run inspector not on current page", async () => {
+    const deepLinkedRunId = "aur_01h455vb4pex5vsknk084sn02w";
+    const seenSearches: AutomationDetailSearch[] = [];
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 2,
+            versions: [],
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${deepLinkedRunId}/steps`,
+        () =>
+          HttpResponse.json([
+            {
+              detail: "Deep-linked step recorded.",
+              executedAt: "2026-11-14T15:00:00.000Z",
+              runId: deepLinkedRunId,
+              status: "completed",
+              stepId: "send_1",
+            },
+          ])
+      )
+    );
+
+    renderWithOrganizations(
+      <div id="main" tabIndex={-1}>
+        <RunsHarness
+          initialSearch={{
+            runId: AutomationRunIdSchema.make(deepLinkedRunId),
+            tab: "runs",
+          }}
+          onSearch={(next) => {
+            seenSearches.push(next);
+          }}
+        />
+      </div>
+    );
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Run step history",
+    });
+
+    await expect(
+      within(inspector).findByText("Deep-linked step recorded.")
+    ).resolves.toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("complementary", { name: "Run step history" })
+      ).toBeNull();
+    });
+    expect(seenSearches.at(-1)).toMatchObject({
+      runId: undefined,
+      tab: "runs",
+    });
+    expect(document.activeElement?.id).toBe("main");
+  });
+
+  it("writes runId into onSearch when clicking a run row", async () => {
+    const seenSearches: AutomationDetailSearch[] = [];
+
+    server.use(
+      ...baseHandlers(),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs`,
+        () =>
+          HttpResponse.json({
+            next: null,
+            previous: null,
+            runs: [RUN_FAILED],
+            start: 0,
+            total: 1,
+            versions: [],
+          })
+      ),
+      http.get(
+        `*/api/organizations/:organizationId/automations/${AUT_ID}/runs/${RUN_FAILED.id}/steps`,
+        () => HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(
+      <RunsHarness
+        onSearch={(next) => {
+          seenSearches.push(next);
+        }}
+      />
+    );
+
+    const runButton = await screen.findByRole("button", {
+      name: /tomasz\.nowak@espresso\.pl/u,
+    });
+
+    fireEvent.click(runButton);
+
+    await screen.findByRole("complementary", { name: "Run step history" });
+    expect(seenSearches.at(-1)).toMatchObject({
+      runId: RUN_FAILED.id,
+      tab: "runs",
+    });
+  });
+});
+
+const EMPTY_LOOKUP: AutomationLookup = {
+  connections: [],
+  domains: [],
+  fields: [],
+  lists: [],
+  tags: [],
+};
+
+const EVENT_DEFINITION: AutomationDefinition = {
+  entryStepId: StepIdSchema.make("branch_1"),
+  steps: [
+    {
+      condition: {
+        kind: "event_property",
+        operator: "is_set",
+        propertyKey: "plan",
+        value: null,
+      },
+      id: StepIdSchema.make("branch_1"),
+      kind: "branch",
+      noStepId: null,
+      yesStepId: null,
+    },
+  ],
+  trigger: {
+    eventName: EventName.make("order_placed"),
+    kind: "event_recorded",
+    reEntry: "once",
+  },
+};
+
+const EventTriggerInspectorHarness = () => {
+  const [definition, setDefinition] = useState(EVENT_DEFINITION);
+  const returnFocusRef = createRef<HTMLElement>();
+
+  return (
+    <StepInspector
+      automationId={AUT_ID}
+      definition={definition}
+      lookup={EMPTY_LOOKUP}
+      onClose={() => {}}
+      onDeleteStep={() => {}}
+      onMoveStep={() => {}}
+      onUpdateStep={(step) =>
+        setDefinition((prev) => ({
+          ...prev,
+          steps: prev.steps.map((item) => (item.id === step.id ? step : item)),
+        }))
+      }
+      onUpdateTrigger={(trigger: AutomationTrigger) =>
+        setDefinition((prev) => ({ ...prev, trigger }))
+      }
+      organization={organization}
+      readOnly={false}
+      returnFocusRef={returnFocusRef}
+      target={{ kind: "trigger" }}
+    />
+  );
+};
+
+const EventBranchInspectorHarness = () => {
+  const [definition, setDefinition] = useState(EVENT_DEFINITION);
+  const returnFocusRef = createRef<HTMLElement>();
+
+  return (
+    <StepInspector
+      automationId={AUT_ID}
+      definition={definition}
+      lookup={EMPTY_LOOKUP}
+      onClose={() => {}}
+      onDeleteStep={() => {}}
+      onMoveStep={() => {}}
+      onUpdateStep={(step) =>
+        setDefinition((prev) => ({
+          ...prev,
+          steps: prev.steps.map((item) => (item.id === step.id ? step : item)),
+        }))
+      }
+      onUpdateTrigger={(trigger: AutomationTrigger) =>
+        setDefinition((prev) => ({ ...prev, trigger }))
+      }
+      organization={organization}
+      readOnly={false}
+      returnFocusRef={returnFocusRef}
+      target={{ kind: "step", stepId: StepIdSchema.make("branch_1") }}
+    />
+  );
+};
+
+describe("step inspector event suggestions", () => {
+  it("fetches org event names for an event trigger and fills the input on click", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/events/names", () =>
+        HttpResponse.json([
+          {
+            lastOccurredAt: "2026-11-15T10:00:00.000Z",
+            name: "order_placed",
+            propertyKeys: ["currency", "total_cents"],
+          },
+          {
+            lastOccurredAt: "2026-11-14T10:00:00.000Z",
+            name: "trial_started",
+            propertyKeys: ["tier"],
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<EventTriggerInspectorHarness />);
+
+    const suggestion = await screen.findByRole("button", {
+      name: "trial_started",
+    });
+
+    fireEvent.click(suggestion);
+
+    const input = screen.getByLabelText("Event name");
+    expect(input).toHaveProperty("value", "trial_started");
+  });
+
+  it("shows known property keys for the trigger event and fills property name on click", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/events/names", () =>
+        HttpResponse.json([
+          {
+            lastOccurredAt: "2026-11-15T10:00:00.000Z",
+            name: "order_placed",
+            propertyKeys: ["currency", "total_cents"],
+          },
+          {
+            lastOccurredAt: "2026-11-14T10:00:00.000Z",
+            name: "trial_started",
+            propertyKeys: ["tier"],
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<EventBranchInspectorHarness />);
+
+    const propSuggestion = await screen.findByRole("button", {
+      name: "total_cents",
+    });
+
+    expect(screen.queryByRole("button", { name: "tier" })).toBeNull();
+    fireEvent.click(propSuggestion);
+
+    const input = screen.getByLabelText("Property name");
+    expect(input).toHaveProperty("value", "total_cents");
   });
 });

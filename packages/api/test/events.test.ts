@@ -10,7 +10,7 @@ import {
   MAX_EVENT_PROPERTY_KEYS,
   PAGE_SIZE,
 } from "@repo/domain";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
@@ -786,6 +786,99 @@ layer(TestApp, { timeout: "2 minutes" })("Events API", (test) => {
 
         assert.strictEqual(listed.total, 1);
         assert.strictEqual(listed.events[0]?.id, concurrentReplays[0]?.id);
+      })
+  );
+
+  test.effect(
+    "lists distinct event names and property keys from recorded events and configured incoming webhooks, scoped per organization",
+    () =>
+      Effect.gen(function* listEventNamesTest() {
+        const { client, params } = yield* ownOrganization;
+        const other = yield* ownOrganization;
+
+        const contact = yield* client.contacts.create({
+          params,
+          payload: { email: uniqueEmail() },
+        });
+
+        yield* client.events.create({
+          params,
+          payload: {
+            contactId: contact.id,
+            name: "checkout_started",
+            properties: { cart_total: 99, currency: "USD" },
+          },
+        });
+
+        yield* client.events.create({
+          params,
+          payload: {
+            contactId: contact.id,
+            name: "checkout_started",
+            properties: { coupon: "SAVE10", currency: "USD" },
+          },
+        });
+
+        yield* client.incomingWebhooks.create({
+          params,
+          payload: {
+            authHeader: "X-Hook-Secret",
+            authMode: "shared-secret",
+            captureMode: false,
+            enabled: true,
+            mapping: {
+              customFields: {},
+              dynamicTagPath: null,
+              emailPath: "$.email",
+              event: {
+                name: "webhook_booking_created",
+                properties: {
+                  meeting_type: "$.meeting.type",
+                  timezone: "$.tz",
+                },
+              },
+              listId: null,
+              tagIds: [],
+            },
+            name: "Booking hook",
+            secret: Redacted.make("whsec_event_names_test_secret_123456"),
+          },
+        });
+
+        const otherContact = yield* other.client.contacts.create({
+          params: other.params,
+          payload: { email: uniqueEmail() },
+        });
+
+        yield* other.client.events.create({
+          params: other.params,
+          payload: {
+            contactId: otherContact.id,
+            name: "other_org_secret_event",
+            properties: { secret_key: "hidden" },
+          },
+        });
+
+        const names = yield* client.events.listNames({ params });
+
+        assert.deepStrictEqual(
+          names.map((entry) => entry.name),
+          ["checkout_started", "webhook_booking_created"]
+        );
+
+        const [checkout, webhookEvent] = names;
+        assert.isNotNull(checkout?.lastOccurredAt ?? null);
+        assert.deepStrictEqual(checkout?.propertyKeys, [
+          "cart_total",
+          "coupon",
+          "currency",
+        ]);
+
+        assert.strictEqual(webhookEvent?.lastOccurredAt, null);
+        assert.deepStrictEqual(webhookEvent?.propertyKeys, [
+          "meeting_type",
+          "timezone",
+        ]);
       })
   );
 });

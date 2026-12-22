@@ -4,6 +4,7 @@ import type {
   AutomationId,
   AutomationRunId,
   AutomationSendStep,
+  AutomationSimulationRequest,
   AutomationStep,
   AutomationTestSendRequest,
   AutomationVersionId,
@@ -396,6 +397,17 @@ export const getAutomationStepCounts = (
     const automations = yield* Automations;
 
     return yield* automations.getStepCounts(automationId, versionId);
+  });
+
+/** Runs a read-only dry-run trace of an Automation for one Contact. */
+export const simulateAutomation = (
+  automationId: AutomationId,
+  request: typeof AutomationSimulationRequest.Type
+) =>
+  Effect.gen(function* simulateOrgAutomation() {
+    const automations = yield* Automations;
+
+    return yield* automations.simulate(automationId, request);
   });
 
 const pickOptionalField = <T>(

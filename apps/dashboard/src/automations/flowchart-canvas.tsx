@@ -448,6 +448,11 @@ const StepCountsFooter = ({
           exited
         </span>
       ) : null}
+      {counts.failed > 0 ? (
+        <span className="font-medium text-kumo-danger">
+          · {formatCount(counts.failed)} failed
+        </span>
+      ) : null}
     </div>
   );
 };

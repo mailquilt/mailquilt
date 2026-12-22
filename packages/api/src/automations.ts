@@ -12,6 +12,7 @@ import {
   publishAutomation,
   resumeAutomation,
   sendAutomationStepTest,
+  simulateAutomation,
   updateAutomation,
 } from "@repo/core";
 import { TEST_EMAIL_LIMIT } from "@repo/domain";
@@ -139,6 +140,15 @@ export const AutomationsHandlers = HttpApiBuilder.group(
           authorizeOrganizationWrite(params.organizationId, {
             role: "member",
             scope: "automations:write",
+          })
+        )
+      )
+      .handle("simulate", ({ params, payload }) =>
+        simulateAutomation(params.automationId, payload).pipe(
+          authorizeOrganization(params.organizationId, {
+            extraScopes: ["contacts:read"],
+            role: "member",
+            scope: "automations:read",
           })
         )
       )

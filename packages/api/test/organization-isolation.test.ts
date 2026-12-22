@@ -579,6 +579,10 @@ const TENANT_ENDPOINTS = {
       params: { contactId, organizationId },
       query: {},
     }),
+  "GET /api/organizations/:organizationId/events/names": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.events.listNames({ params: { organizationId } }),
   "POST /api/organizations/:organizationId/events": (
     client: Client,
     { contactId, organizationId }: Target
@@ -960,6 +964,12 @@ const TENANT_ENDPOINTS = {
       client.automations.getStepCounts({
         params: { automationId, organizationId },
         query: {},
+      }),
+  "POST /api/organizations/:organizationId/automations/:automationId/simulate":
+    (client: Client, { automationId, contactId, organizationId }: Target) =>
+      client.automations.simulate({
+        params: { automationId, organizationId },
+        payload: { contactId },
       }),
   "POST /api/organizations/:organizationId/automations/:automationId/test-send":
     (client: Client, { automationId, organizationId }: Target) =>
@@ -2365,6 +2375,26 @@ layer(TestApp, { timeout: "2 minutes" })(
             })
             .pipe(Effect.flip);
 
+          const simulateForeignAutomation = yield* outsider.automations
+            .simulate({
+              params: {
+                ...ownParams,
+                automationId: target.automationId,
+              },
+              payload: { contactId: own.contactId },
+            })
+            .pipe(Effect.flip);
+
+          const simulateWithForeignContact = yield* outsider.automations
+            .simulate({
+              params: {
+                ...ownParams,
+                automationId: own.automationId,
+              },
+              payload: { contactId: target.contactId },
+            })
+            .pipe(Effect.flip);
+
           assert.strictEqual(
             foreignRunOnOwnAutomation._tag,
             "AutomationRunNotFound"
@@ -2372,6 +2402,14 @@ layer(TestApp, { timeout: "2 minutes" })(
           assert.strictEqual(
             foreignTestSendConnection._tag,
             "ProviderConnectionNotFound"
+          );
+          assert.strictEqual(
+            simulateForeignAutomation._tag,
+            "AutomationNotFound"
+          );
+          assert.strictEqual(
+            simulateWithForeignContact._tag,
+            "ContactNotFound"
           );
           assert.strictEqual((yield* outbox.sent).length, sentBefore);
         })

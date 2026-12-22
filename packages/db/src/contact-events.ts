@@ -5,6 +5,7 @@ import {
   ContactEventPage,
   ContactNotFound,
   EVENT_IDEMPOTENCY_TTL_HOURS,
+  EventNameSummary,
   newContactId,
   newEventId,
 } from "@repo/domain";
@@ -19,9 +20,19 @@ import { contactEventIdempotency, contactEvents, contacts } from "./schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
 
+const MAX_EVENT_NAMES = 200;
+
+const MAX_PROPERTY_KEYS_PER_EVENT = 25;
+
+const RECENT_EVENTS_FOR_KEYS = 50;
+
 const decodeContactEvent = Schema.decodeUnknownEffect(ContactEvent);
 
 const decodeContactEventPage = Schema.decodeUnknownEffect(ContactEventPage);
+
+const decodeEventNameSummaries = Schema.decodeUnknownEffect(
+  Schema.Array(EventNameSummary)
+);
 
 interface ContactEventRow {
   readonly contactId: string;
@@ -203,6 +214,171 @@ export const ContactEventsLive = Layer.effect(
       });
 
     return {
+      listNames: () =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* readEventNames() {
+                const organization = yield* currentOrganizationId;
+
+                const { rows: eventRows } = yield* db
+                  .execute<{
+                    readonly last_occurred_at: Date;
+                    readonly name: string;
+                    readonly property_keys: string[] | null;
+                  }>(sql`
+                    with top_events as (
+                      select
+                        name,
+                        max(occurred_at) as last_occurred_at
+                      from contact_events
+                      where organization_id = ${organization}
+                      group by name
+                      order by max(occurred_at) desc, name asc
+                      limit ${MAX_EVENT_NAMES}
+                    ),
+                    recent_keys as (
+                      select
+                        te.name,
+                        array_agg(distinct k.key order by k.key) as property_keys
+                      from top_events te
+                      left join lateral (
+                        select ce.properties
+                        from contact_events ce
+                        where ce.organization_id = ${organization}
+                          and ce.name = te.name
+                        order by ce.occurred_at desc
+                        limit ${RECENT_EVENTS_FOR_KEYS}
+                      ) recent on true
+                      left join lateral jsonb_object_keys(recent.properties) as k(key) on true
+                      where k.key is not null
+                      group by te.name
+                    )
+                    select
+                      te.name,
+                      te.last_occurred_at,
+                      coalesce(rk.property_keys, '{}'::text[]) as property_keys
+                    from top_events te
+                    left join recent_keys rk on rk.name = te.name
+                    order by te.last_occurred_at desc, te.name asc
+                  `)
+                  .pipe(Effect.orDie);
+
+                const { rows: webhookRows } = yield* db
+                  .execute<{
+                    readonly name: string | null;
+                    readonly property_keys: string[] | null;
+                  }>(sql`
+                    select
+                      iw.mapping->'event'->>'name' as name,
+                      coalesce(
+                        (
+                          select array_agg(k.key order by k.key)
+                          from jsonb_object_keys(
+                            case
+                              when jsonb_typeof(iw.mapping->'event'->'properties') = 'object'
+                                then iw.mapping->'event'->'properties'
+                              else '{}'::jsonb
+                            end
+                          ) as k(key)
+                        ),
+                        '{}'::text[]
+                      ) as property_keys
+                    from incoming_webhooks iw
+                    where iw.organization_id = ${organization}
+                      and iw.mapping->'event' is not null
+                      and jsonb_typeof(iw.mapping->'event') = 'object'
+                  `)
+                  .pipe(Effect.orDie);
+
+                const byName = new Map<
+                  string,
+                  { lastOccurredAt: Date | null; propertyKeys: Set<string> }
+                >();
+
+                for (const row of eventRows) {
+                  const keys = new Set<string>(
+                    Array.isArray(row.property_keys) ? row.property_keys : []
+                  );
+
+                  byName.set(row.name, {
+                    lastOccurredAt: row.last_occurred_at,
+                    propertyKeys: keys,
+                  });
+                }
+
+                for (const row of webhookRows) {
+                  if (row.name === null || row.name === "") {
+                    continue;
+                  }
+
+                  let entry = byName.get(row.name);
+
+                  if (entry === undefined) {
+                    entry = {
+                      lastOccurredAt: null,
+                      propertyKeys: new Set<string>(),
+                    };
+                    byName.set(row.name, entry);
+                  }
+
+                  if (Array.isArray(row.property_keys)) {
+                    for (const key of row.property_keys) {
+                      entry.propertyKeys.add(key);
+                    }
+                  }
+                }
+
+                const sorted = [...byName.entries()]
+                  .toSorted(([nameA, a], [nameB, b]) => {
+                    if (
+                      a.lastOccurredAt === null &&
+                      b.lastOccurredAt !== null
+                    ) {
+                      return 1;
+                    }
+
+                    if (
+                      a.lastOccurredAt !== null &&
+                      b.lastOccurredAt === null
+                    ) {
+                      return -1;
+                    }
+
+                    if (
+                      a.lastOccurredAt !== null &&
+                      b.lastOccurredAt !== null
+                    ) {
+                      const diff =
+                        b.lastOccurredAt.getTime() - a.lastOccurredAt.getTime();
+
+                      if (diff !== 0) {
+                        return diff;
+                      }
+                    }
+
+                    return nameA.localeCompare(nameB);
+                  })
+                  .slice(0, MAX_EVENT_NAMES)
+                  .map(([name, entry]) => ({
+                    lastOccurredAt:
+                      entry.lastOccurredAt === null
+                        ? null
+                        : DateTime.fromDateUnsafe(entry.lastOccurredAt),
+                    name,
+                    propertyKeys: [...entry.propertyKeys]
+                      .toSorted()
+                      .slice(0, MAX_PROPERTY_KEYS_PER_EVENT),
+                  }));
+
+                return yield* decodeEventNameSummaries(sorted).pipe(
+                  Effect.orDie
+                );
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
       pageForContact: (contactId, filter) =>
         db
           .transaction(

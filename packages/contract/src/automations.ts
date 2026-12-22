@@ -6,11 +6,14 @@ import {
   AutomationRunPage,
   AutomationRunStatusSchema,
   AutomationRunStep,
+  AutomationSimulationRequest,
+  AutomationSimulationResult,
   AutomationStepCount,
   AutomationSummary,
   AutomationTestSendRequest,
   AutomationVersionIdSchema,
   ContactSearch,
+  StepIdSchema,
   TestEmailSent,
 } from "@repo/domain";
 import { Schema } from "effect";
@@ -28,6 +31,7 @@ import {
   AutomationVersionNotFoundError,
   BillingAccountReadOnlyError,
   ContactFieldNotFoundError,
+  ContactNotFoundError,
   DnsLookupFailedError,
   InsufficientScopeError,
   ListNotFoundError,
@@ -60,6 +64,7 @@ const AutomationRunsQuery = Schema.Struct({
   before: Schema.optionalKey(AutomationRunIdSchema),
   email: Schema.optionalKey(ContactSearch),
   status: Schema.optionalKey(AutomationRunStatusSchema),
+  stepId: Schema.optionalKey(StepIdSchema),
   versionId: Schema.optionalKey(AutomationVersionIdSchema),
 }).check(singleCursorFilter);
 
@@ -336,6 +341,26 @@ export class AutomationsApi extends HttpApiGroup.make("automations")
         params: automationParams,
         payload: AutomationTestSendRequest,
         success: TestEmailSent,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "simulate",
+      "/organizations/:organizationId/automations/:automationId/simulate",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          RateLimitedError,
+          AutomationNotFoundError,
+          AutomationVersionNotFoundError,
+          ContactNotFoundError,
+        ],
+        params: automationParams,
+        payload: AutomationSimulationRequest,
+        success: AutomationSimulationResult,
       }
     )
   ) {}

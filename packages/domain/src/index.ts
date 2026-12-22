@@ -341,6 +341,13 @@ export type {
 
 export { ContactEventPage } from "./contact-event-page.ts";
 
+/**
+ * Distinct Event name summary returned by `GET .../events/names`.
+ *
+ * @public
+ */
+export { EventNameSummary } from "./event-name-summary.ts";
+
 export { ContactGdprExport } from "./contact-gdpr-export.ts";
 
 export { ContactSuppression } from "./contact-suppression.ts";
@@ -1056,6 +1063,25 @@ export type {
 export { AutomationSummary } from "./automation-summary.ts";
 
 export { AutomationVersion } from "./automation-version.ts";
+
+/**
+ * Published Automation version summary included in `AutomationRunPage.versions`.
+ *
+ * @public
+ */
+export { AutomationVersionSummary } from "./automation-version-summary.ts";
+
+/**
+ * Dry-run simulation request, step outcome, step trace, and result schemas.
+ *
+ * @public
+ */
+export {
+  AutomationSimulationOutcomeSchema,
+  AutomationSimulationRequest,
+  AutomationSimulationResult,
+  AutomationSimulationStep,
+} from "./automation-simulation.ts";
 
 export { AutomationRun, AutomationRunStatusSchema } from "./automation-run.ts";
 

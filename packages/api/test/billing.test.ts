@@ -1366,6 +1366,7 @@ layer(
 
   test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management and read-only previews", () => {
     const EXEMPT_MUTATING_ENDPOINTS = new Set([
+      "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",

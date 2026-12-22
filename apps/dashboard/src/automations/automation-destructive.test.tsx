@@ -255,6 +255,7 @@ const commonHandlers = (
         runs: [],
         start: 0,
         total: 0,
+        versions: [],
       })
   ),
   http.get(
