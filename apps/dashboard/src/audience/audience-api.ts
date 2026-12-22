@@ -33,6 +33,7 @@ import {
 } from "@tanstack/react-query";
 import { Effect, Stream } from "effect";
 
+import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
@@ -1046,6 +1047,33 @@ export const useAddToList = (organizationId: OrganizationId) => {
         })
       ),
     onSuccess: refresh,
+  });
+};
+
+/** Resends the double opt-in confirmation email for a pending List Subscription. */
+export const useResendListConfirmation = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      contactId,
+      listId,
+    }: {
+      readonly contactId: ContactId;
+      readonly listId: ListId;
+    }) =>
+      callApi((client) =>
+        client.lists.resendConfirmation({
+          params: { contactId, listId, organizationId },
+        })
+      ),
+    onError: (error, { contactId }) => {
+      if (isApiErrorTag(error, "SubscriptionNotPending")) {
+        void queryClient.invalidateQueries({
+          queryKey: contactKey(organizationId, contactId),
+        });
+      }
+    },
   });
 };
 

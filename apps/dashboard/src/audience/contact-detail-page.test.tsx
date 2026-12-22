@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
@@ -1130,5 +1130,254 @@ describe("Contact detail page", () => {
         /Blocks campaigns, automations, and transactional messages\./u
       )
     ).toBeTruthy();
+  });
+
+  it("shows Resend confirmation only on pending subscriptions and sends the request with a confirmation toast", async () => {
+    let calledUrl: string | undefined;
+
+    setupHandlers();
+
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
+        ({ request }) => {
+          calledUrl = new URL(request.url).pathname;
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderPage();
+
+    await screen.findByRole("heading", { level: 1 });
+
+    const resendButtons = screen.getAllByRole("button", {
+      name: /Resend confirmation/u,
+    });
+
+    expect({
+      count: resendButtons.length,
+      flashResend: screen.queryByRole("button", {
+        name: "Resend confirmation for Flash sales",
+      }),
+      weeklyResend: screen.queryByRole("button", {
+        name: "Resend confirmation for Weekly roast notes",
+      }),
+      wholesaleResend:
+        screen.queryByRole("button", {
+          name: "Resend confirmation for Wholesale buyers",
+        }) !== null,
+    }).toStrictEqual({
+      count: 1,
+      flashResend: null,
+      weeklyResend: null,
+      wholesaleResend: true,
+    });
+
+    fireEvent.click(resendButtons[0] ?? document.body);
+
+    const toastTitle = await screen.findByText("Confirmation email queued");
+
+    expect({
+      calledUrl,
+      toastText: toastTitle.parentElement?.textContent?.replaceAll(
+        "\u200B",
+        ""
+      ),
+    }).toStrictEqual({
+      calledUrl: `/api/organizations/${ACME.id}/lists/${WHOLESALE_LIST.id}/subscriptions/${CONTACT_ID}/resend-confirmation`,
+      toastText:
+        "Confirmation email queuedA new confirmation link is on its way to maya.lin@fernhillcoffee.com.",
+    });
+  });
+
+  it("tracks busy state per pending list when resending confirmation", async () => {
+    const releaseRequest = Effect.runSync(Deferred.make<undefined>());
+
+    const pendingContact = {
+      ...ACTIVE_CONTACT,
+      subscriptions: [
+        {
+          consentSource: null,
+          consentedAt: null,
+          createdAt: "2026-11-12T09:00:00.000Z",
+          listId: WHOLESALE_LIST.id,
+          listName: WHOLESALE_LIST.name,
+          status: "pending",
+          updatedAt: "2026-11-12T09:00:00.000Z",
+        },
+        {
+          consentSource: null,
+          consentedAt: null,
+          createdAt: "2026-11-13T09:00:00.000Z",
+          listId: FLASH_LIST.id,
+          listName: FLASH_LIST.name,
+          status: "pending",
+          updatedAt: "2026-11-13T09:00:00.000Z",
+        },
+      ],
+    };
+
+    setupHandlers({ contact: pendingContact });
+
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
+        async () => {
+          await Effect.runPromise(Deferred.await(releaseRequest));
+
+          return new HttpResponse(null, { status: 204 });
+        }
+      )
+    );
+
+    renderPage();
+
+    const wholesaleButton = await screen.findByRole("button", {
+      name: "Resend confirmation for Wholesale buyers",
+    });
+
+    const flashButton = screen.getByRole("button", {
+      name: "Resend confirmation for Flash sales",
+    });
+
+    fireEvent.click(wholesaleButton);
+
+    expect({
+      flashBusy: flashButton.getAttribute("aria-busy"),
+      flashLabel: flashButton.textContent,
+      wholesaleBusy: wholesaleButton.getAttribute("aria-busy"),
+      wholesaleLabel: wholesaleButton.textContent,
+    }).toStrictEqual({
+      flashBusy: "false",
+      flashLabel: "Resend confirmation for Flash sales",
+      wholesaleBusy: "true",
+      wholesaleLabel: "Sending…",
+    });
+
+    Effect.runSync(Deferred.succeed(releaseRequest, undefined));
+
+    await expect(
+      screen.findByText("Confirmation email queued")
+    ).resolves.toBeTruthy();
+  });
+
+  it("shows a problem toast and refreshes the contact when resend fails with 409 SubscriptionNotPending", async () => {
+    let contactFetches = 0;
+
+    setupHandlers();
+
+    server.use(
+      http.get(
+        "*/api/organizations/:organizationId/contacts/:contactId",
+        () => {
+          contactFetches += 1;
+
+          if (contactFetches === 1) {
+            return HttpResponse.json(ACTIVE_CONTACT);
+          }
+
+          return HttpResponse.json({
+            ...ACTIVE_CONTACT,
+            subscriptions: ACTIVE_CONTACT.subscriptions.map((sub) =>
+              sub.listId === WHOLESALE_LIST.id
+                ? { ...sub, status: "subscribed" }
+                : sub
+            ),
+          });
+        }
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
+        () =>
+          HttpResponse.json({ _tag: "SubscriptionNotPending" }, { status: 409 })
+      )
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Resend confirmation for Wholesale buyers",
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "This contact is no longer pending confirmation on that list."
+      )
+    ).resolves.toBeTruthy();
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", {
+          name: "Resend confirmation for Wholesale buyers",
+        })
+      ).toBeNull();
+    });
+  });
+
+  it("shows a rate-limit toast when resend fails with 429 RateLimited", async () => {
+    setupHandlers();
+
+    server.use(
+      http.post(
+        "*/api/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
+        () =>
+          HttpResponse.json(
+            { _tag: "RateLimited", retryAfterSeconds: 30 },
+            { status: 429 }
+          )
+      )
+    );
+
+    renderPage();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Resend confirmation for Wholesale buyers",
+      })
+    );
+
+    await expect(
+      screen.findByText(
+        "Too many confirmation requests. Wait a moment and try again."
+      )
+    ).resolves.toBeTruthy();
+  });
+
+  it("hides Resend confirmation when the pending contact is opted out or suppressed", async () => {
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        optedOutAt: "2026-12-19T10:00:00.000Z",
+      },
+    });
+
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.queryByRole("button", { name: /Resend confirmation/u })
+    ).toBeNull();
+
+    cleanup();
+
+    setupHandlers({
+      contact: {
+        ...ACTIVE_CONTACT,
+        suppression: {
+          createdAt: "2026-12-19T10:00:00.000Z",
+          id: "sup_01h455vb4pex5vsknk084sn02q",
+          reason: "hard-bounce",
+        },
+      },
+    });
+
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(
+      screen.queryByRole("button", { name: /Resend confirmation/u })
+    ).toBeNull();
   });
 });

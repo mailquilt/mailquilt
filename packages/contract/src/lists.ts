@@ -24,6 +24,7 @@ import {
   SignInRequiredError,
   SignupFormSlugRequiredError,
   SignupFormSlugTakenError,
+  SubscriptionNotPendingError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -145,6 +146,26 @@ export class ListsApi extends HttpApiGroup.make("lists")
           ),
         }),
         success: AddedToList,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "resendConfirmation",
+      "/organizations/:organizationId/lists/:listId/subscriptions/:contactId/resend-confirmation",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientScopeError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+          ListNotFoundError,
+          ContactNotFoundError,
+          SubscriptionNotPendingError,
+        ],
+        params: { ...listParams, contactId: ContactIdSchema },
+        success: HttpApiSchema.NoContent,
       }
     )
   )

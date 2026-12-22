@@ -1,5 +1,7 @@
 import type {
   Campaign,
+  CampaignDeliveryIssuePage,
+  CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignLists,
   CampaignId,
@@ -133,6 +135,13 @@ export interface CampaignFilter {
   readonly before?: CampaignId;
 }
 
+/** Which category and page of Campaign delivery issues to list (ADR 0008). */
+export interface CampaignDeliveryIssueFilter {
+  readonly after?: ContactId;
+  readonly before?: ContactId;
+  readonly type: CampaignDeliveryIssueType;
+}
+
 interface QueuedRecipient {
   readonly contactId: ContactId;
   readonly email: string | null;
@@ -248,6 +257,15 @@ export class Campaigns extends Context.Service<
     readonly report: (
       id: CampaignId
     ) => Effect.Effect<CampaignReport, CampaignNotFound, CurrentOrganization>;
+    /** One page of recipients affected by a delivery issue for one Campaign. */
+    readonly deliveryIssues: (
+      id: CampaignId,
+      filter: CampaignDeliveryIssueFilter
+    ) => Effect.Effect<
+      CampaignDeliveryIssuePage,
+      CampaignNotFound,
+      CurrentOrganization
+    >;
     /** One page of Campaigns, newest first. */
     readonly page: (
       filter: CampaignFilter
@@ -639,6 +657,17 @@ export const getCampaignReport = (id: CampaignId) =>
     const campaigns = yield* Campaigns;
 
     return yield* campaigns.report(id);
+  });
+
+/** One page of recipients affected by a delivery issue for a Campaign. */
+export const getCampaignDeliveryIssues = (
+  id: CampaignId,
+  filter: CampaignDeliveryIssueFilter
+) =>
+  Effect.gen(function* getOrganizationCampaignDeliveryIssues() {
+    const campaigns = yield* Campaigns;
+
+    return yield* campaigns.deliveryIssues(id, filter);
   });
 
 /** One page of the Organization's Campaigns, newest first. */

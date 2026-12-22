@@ -1,7 +1,9 @@
 import { Button } from "@cloudflare/kumo";
 import type {
   Organization,
+  OrganizationId,
   Suppression,
+  SuppressionId,
   SuppressionReason,
 } from "@repo/domain";
 import {
@@ -9,18 +11,28 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
+import { DateTime } from "effect";
 import { useEffect, useRef, useState } from "react";
 
-import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { FileArrowUpIcon, LockSimpleIcon, PlusIcon } from "../icons/icons.tsx";
+import { matchApiError } from "../api-errors.ts";
+import { callApi, failedWithoutRealData, loadingFirstTime } from "../api.ts";
+import {
+  DownloadSimpleIcon,
+  FileArrowUpIcon,
+  LockSimpleIcon,
+  PlusIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion, Toolbar } from "../layout/table-region.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { useSuppressionPage } from "./audience-api.ts";
+import { downloadCsvFile } from "./csv-download.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
 import { EmailSearchInput } from "./email-search-input.tsx";
@@ -44,6 +56,157 @@ const REASONS: readonly SuppressionReason[] = [
 
 const hasActiveFilter = (search: SuppressionSearch) =>
   search.search !== undefined || search.reason !== undefined;
+
+const exportSuppressionsFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t export suppressions. Check your connection, then try again.",
+    overrides: {
+      InsufficientScope:
+        "You don’t have permission to export suppressions in this organization.",
+      OrganizationNotFound: "This organization is no longer available.",
+      RateLimited: "Too many requests. Wait a moment and try exporting again.",
+    },
+  });
+
+interface SuppressionsPageQuery {
+  after?: SuppressionId;
+  reason?: SuppressionReason;
+  search?: string;
+}
+
+const buildSuppressionsPageQuery = (
+  after: SuppressionId | undefined,
+  filters: {
+    readonly reason?: SuppressionReason;
+    readonly search?: string;
+  }
+) => {
+  const query: SuppressionsPageQuery = {};
+
+  if (after !== undefined) {
+    query.after = after;
+  }
+
+  if (filters.reason !== undefined) {
+    query.reason = filters.reason;
+  }
+
+  if (filters.search !== undefined) {
+    query.search = filters.search;
+  }
+
+  return query;
+};
+
+const fetchAllSuppressions = async (
+  organizationId: OrganizationId,
+  filters: {
+    readonly reason?: SuppressionReason;
+    readonly search?: string;
+  },
+  signal: AbortSignal
+) => {
+  const collected: Suppression[] = [];
+  const seenCursors = new Set<SuppressionId>();
+  let after: SuppressionId | undefined;
+
+  while (true) {
+    if (signal.aborted) {
+      throw new DOMException("Export aborted", "AbortError");
+    }
+
+    const query = buildSuppressionsPageQuery(after, filters);
+
+    // oxlint-disable-next-line no-await-in-loop -- cursor pagination requires each page's next cursor before requesting the following page.
+    const page = await callApi(
+      (client) =>
+        client.suppressions.list({
+          params: { organizationId },
+          query,
+        }),
+      signal
+    );
+
+    for (const item of page.suppressions) {
+      collected.push(item);
+    }
+
+    if (
+      page.next === null ||
+      page.suppressions.length === 0 ||
+      seenCursors.has(page.next)
+    ) {
+      break;
+    }
+
+    seenCursors.add(page.next);
+    after = page.next;
+  }
+
+  return collected;
+};
+
+const exportSuppressionsCsv = async ({
+  controller,
+  onError,
+  onFinished,
+  onSuccess,
+  organizationId,
+  reason,
+  search,
+}: {
+  readonly controller: AbortController;
+  readonly onError: (message: string) => void;
+  readonly onFinished: (controller: AbortController) => void;
+  readonly onSuccess: (count: number) => void;
+  readonly organizationId: OrganizationId;
+  readonly reason?: SuppressionReason;
+  readonly search?: string;
+}) => {
+  try {
+    const items = await fetchAllSuppressions(
+      organizationId,
+      { reason, search },
+      controller.signal
+    );
+
+    if (controller.signal.aborted) {
+      return;
+    }
+
+    const filename =
+      reason === undefined ? "suppressions.csv" : `suppressions-${reason}.csv`;
+
+    downloadCsvFile(
+      filename,
+      ["email", "reason", "created_at"],
+      items.map((item) => [
+        item.email,
+        item.reason,
+        DateTime.formatIso(item.createdAt),
+      ])
+    );
+
+    onSuccess(items.length);
+  } catch (error) {
+    if (
+      controller.signal.aborted ||
+      (error instanceof DOMException && error.name === "AbortError")
+    ) {
+      return;
+    }
+
+    const message =
+      error instanceof Error
+        ? exportSuppressionsFailureMessage(error)
+        : "Mailquilt couldn’t export suppressions. Check your connection, then try again.";
+
+    onError(message);
+  } finally {
+    onFinished(controller);
+  }
+};
 
 const withoutCursors = (search: SuppressionSearch) => {
   const { after: _a, before: _b, ...rest } = search;
@@ -206,6 +369,93 @@ const SuppressionsTable = ({ rows }: { rows: readonly SuppressionRow[] }) => {
   );
 };
 
+const SuppressionsExportButton = ({
+  disabled,
+  organizationId,
+  reason,
+  search,
+}: {
+  readonly disabled: boolean;
+  readonly organizationId: OrganizationId;
+  readonly reason?: SuppressionReason;
+  readonly search?: string;
+}) => {
+  const exportAbortRef = useRef<AbortController | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const confirmToast = useConfirmationToast();
+
+  const exportProblemToast = useProblemToast(
+    `suppressions-export-${organizationId}`,
+    `${organizationId}-${reason ?? ""}-${search ?? ""}`
+  );
+
+  useEffect(
+    () => () => {
+      const active = exportAbortRef.current;
+
+      if (active !== null) {
+        exportAbortRef.current = null;
+        active.abort();
+      }
+    },
+    []
+  );
+
+  const handleExportCsv = () => {
+    if (disabled || exportAbortRef.current !== null) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    exportAbortRef.current = controller;
+    setExporting(true);
+    exportProblemToast.clear();
+
+    void exportSuppressionsCsv({
+      controller,
+      onError: (message) => {
+        if (exportAbortRef.current !== controller) {
+          return;
+        }
+
+        exportProblemToast.show({ title: message });
+      },
+      onFinished: (activeController) => {
+        if (exportAbortRef.current === activeController) {
+          exportAbortRef.current = null;
+          setExporting(false);
+        }
+      },
+      onSuccess: (count) => {
+        if (exportAbortRef.current !== controller) {
+          return;
+        }
+
+        confirmToast.add({
+          title: `Exported ${formatCount(count)} suppressed ${count === 1 ? "address" : "addresses"}`,
+        });
+      },
+      organizationId,
+      reason,
+      search,
+    });
+  };
+
+  return (
+    <BusyButton
+      busy={exporting}
+      busyLabel="Exporting…"
+      disabled={disabled}
+      onClick={handleExportCsv}
+      variant="secondary"
+    >
+      <DownloadSimpleIcon aria-hidden="true" className="size-4" />
+      Export CSV
+    </BusyButton>
+  );
+};
+
 /**
  * The Organization's Suppressions, newest first, as a table: each address,
  * why it's Suppressed and since when. Members Suppress addresses by hand or
@@ -300,6 +550,16 @@ export const SuppressionsPage = ({
   const total = failed ? 0 : (page.data?.total ?? 0);
   const filtered = hasActiveFilter(shownSearch);
   const completelyEmpty = !failed && total === 0 && !filtered;
+
+  const exportCsv = (
+    <SuppressionsExportButton
+      disabled={total === 0 || page.isPlaceholderData}
+      key={organization.id}
+      organizationId={organization.id}
+      reason={search.reason}
+      search={search.search}
+    />
+  );
 
   const toolbar = (
     <Toolbar>
@@ -448,6 +708,7 @@ export const SuppressionsPage = ({
       actions={
         completelyEmpty ? undefined : (
           <div className="flex flex-wrap-reverse gap-2 *:whitespace-nowrap max-sm:*:grow max-sm:*:justify-center">
+            {exportCsv}
             {importCsv}
             {suppress}
           </div>

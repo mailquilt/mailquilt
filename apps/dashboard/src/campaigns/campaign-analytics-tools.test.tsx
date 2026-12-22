@@ -2,7 +2,7 @@ import { CampaignIdSchema, Organization } from "@repo/domain";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -97,6 +97,20 @@ const renderCampaignPage = (inOrganization = organization) =>
   );
 
 describe("campaign report, preview toolbar, test send, and tracking toggles", () => {
+  beforeEach(() => {
+    server.use(
+      http.get(`${CAMPAIGN}/issues`, () =>
+        HttpResponse.json({
+          issues: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+  });
+
   it("shows the delivery and engagement ledger for a sent campaign with tracking enabled", async () => {
     server.use(
       ...ready(),

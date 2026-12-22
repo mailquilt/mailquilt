@@ -169,6 +169,20 @@ export { CampaignLinkClick } from "./campaign-link-click.ts";
 
 export { CampaignReport } from "./campaign-report.ts";
 
+/**
+ * Per-recipient delivery issue row included in `CampaignDeliveryIssuePage.issues`.
+ *
+ * @public
+ */
+export {
+  CampaignDeliveryIssue,
+  CampaignDeliveryIssueTypeSchema,
+} from "./campaign-delivery-issue.ts";
+
+export type { CampaignDeliveryIssueType } from "./campaign-delivery-issue.ts";
+
+export { CampaignDeliveryIssuePage } from "./campaign-delivery-issue-page.ts";
+
 export { NoSubscribedContacts } from "./no-subscribed-contacts.ts";
 
 /**
@@ -562,6 +576,8 @@ export type {
 export { ListNotFound } from "./list-not-found.ts";
 
 export { List, ListName } from "./list.ts";
+
+export { SubscriptionNotPending } from "./subscription-not-pending.ts";
 
 export { OrganizationNotFound } from "./organization-not-found.ts";
 

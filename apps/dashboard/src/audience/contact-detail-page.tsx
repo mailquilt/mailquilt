@@ -20,6 +20,7 @@ import type {
   ContactSuppression,
   EventId,
   List,
+  ListId,
   Organization,
   Subscription,
   SuppressionReason,
@@ -49,7 +50,7 @@ import type { PageCursor } from "../layout/cursor-pager.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
-import { useConfirmationToast } from "../layout/toast.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { AddToListDialog } from "./add-to-list-dialog.tsx";
 import {
@@ -58,6 +59,7 @@ import {
   useContactEvents,
   useContactFields,
   useLists,
+  useResendListConfirmation,
   useTags,
   useUpdateContact,
 } from "./audience-api.ts";
@@ -612,12 +614,32 @@ const AddressFlagsCard = ({
   );
 };
 
+const resendConfirmationFailureMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t resend the confirmation email. Check your connection, then try again.",
+    overrides: {
+      ContactNotFound:
+        "This contact no longer exists. Reload the page, then try again.",
+      InsufficientScope:
+        "You don’t have permission to manage list subscriptions in this organization.",
+      ListNotFound:
+        "This list no longer exists. Reload the page, then try again.",
+      OrganizationNotFound: "This organization is no longer available.",
+      RateLimited:
+        "Too many confirmation requests. Wait a moment and try again.",
+      SubscriptionNotPending:
+        "This contact is no longer pending confirmation on that list.",
+    },
+  });
+
 const SubscriptionsCard = ({
   contact,
   emptyAddButton,
   hasLists,
   onAddToList,
   onUnsubscribe,
+  organization,
 }: {
   contact: Contact;
   emptyAddButton: React.RefObject<HTMLButtonElement | null>;
@@ -627,92 +649,152 @@ const SubscriptionsCard = ({
     subscription: Subscription,
     trigger: HTMLButtonElement
   ) => void;
-}) => (
-  <LayerCard>
-    <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-      <span className="inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
-        Subscriptions
-        <span className="font-normal text-kumo-subtle tabular-nums">
-          {formatCount(contact.subscriptions.length)}
+  organization: Organization;
+}) => {
+  const resend = useResendListConfirmation(organization.id);
+  const confirmToast = useConfirmationToast();
+
+  const problemToast = useProblemToast(
+    `contact-resend-confirmation-${contact.id}`,
+    contact.id
+  );
+
+  const [resendingListId, setResendingListId] = useState<ListId | null>(null);
+
+  const handleResendConfirmation = (subscription: Subscription) => {
+    if (resendingListId !== null) {
+      return;
+    }
+
+    problemToast.clear();
+    setResendingListId(subscription.listId);
+
+    resend.mutate(
+      { contactId: contact.id, listId: subscription.listId },
+      {
+        onError: (error) => {
+          problemToast.show({ title: resendConfirmationFailureMessage(error) });
+        },
+        onSettled: () => {
+          setResendingListId((current) =>
+            current === subscription.listId ? null : current
+          );
+        },
+        onSuccess: () => {
+          confirmToast.add({
+            description: `A new confirmation link is on its way to ${wrappableAddress(contact.email)}.`,
+            title: "Confirmation email queued",
+          });
+        },
+      }
+    );
+  };
+
+  return (
+    <LayerCard>
+      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-kumo-strong">
+          Subscriptions
+          <span className="font-normal text-kumo-subtle tabular-nums">
+            {formatCount(contact.subscriptions.length)}
+          </span>
         </span>
-      </span>
-      <span className="text-sm font-normal text-kumo-subtle">
-        Consent status per list
-      </span>
-    </LayerCard.Secondary>
-    <LayerCard.Primary className="gap-0 p-0">
-      {contact.subscriptions.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-kumo-strong">
-              Not on any lists yet
-            </p>
-            <p className="text-sm text-kumo-subtle">
-              Add this contact to a list so they can receive campaigns sent to
-              it.
-            </p>
+        <span className="text-sm font-normal text-kumo-subtle">
+          Consent status per list
+        </span>
+      </LayerCard.Secondary>
+      <LayerCard.Primary className="gap-0 p-0">
+        {contact.subscriptions.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-kumo-strong">
+                Not on any lists yet
+              </p>
+              <p className="text-sm text-kumo-subtle">
+                Add this contact to a list so they can receive campaigns sent to
+                it.
+              </p>
+            </div>
+            {hasLists ? (
+              <Button
+                icon={PlusIcon}
+                onClick={onAddToList}
+                ref={emptyAddButton}
+                size="sm"
+                variant="primary"
+              >
+                Add to list
+              </Button>
+            ) : (
+              <LinkButton href="/lists" size="sm" variant="primary">
+                Create a list
+              </LinkButton>
+            )}
           </div>
-          {hasLists ? (
-            <Button
-              icon={PlusIcon}
-              onClick={onAddToList}
-              ref={emptyAddButton}
-              size="sm"
-              variant="primary"
-            >
-              Add to list
-            </Button>
-          ) : (
-            <LinkButton href="/lists" size="sm" variant="primary">
-              Create a list
-            </LinkButton>
-          )}
-        </div>
-      ) : (
-        <ul className="divide-y divide-kumo-hairline">
-          {contact.subscriptions.map((subscription) => (
-            <li
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
-              key={subscription.listId}
-            >
-              <div className="min-w-0 flex-1">
-                <Link
-                  className="rounded-xs text-sm font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
-                  params={{ listId: subscription.listId }}
-                  to="/lists/$listId"
-                >
-                  {subscription.listName}
-                </Link>
-                <p className="text-sm text-kumo-subtle">
-                  {subscriptionSubtitle(subscription)}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <SubscriptionStatusLabel status={subscription.status} />
-                {subscription.status === "subscribed" ||
-                subscription.status === "pending" ? (
-                  <Button
-                    onClick={(event) =>
-                      onUnsubscribe(subscription, event.currentTarget)
-                    }
-                    size="sm"
-                    variant="ghost"
+        ) : (
+          <ul className="divide-y divide-kumo-hairline">
+            {contact.subscriptions.map((subscription) => (
+              <li
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+                key={subscription.listId}
+              >
+                <div className="min-w-0 flex-1">
+                  <Link
+                    className="rounded-xs text-sm font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                    params={{ listId: subscription.listId }}
+                    to="/lists/$listId"
                   >
-                    Unsubscribe
-                    <span className="sr-only">
-                      {" "}
-                      from {subscription.listName}
-                    </span>
-                  </Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </LayerCard.Primary>
-  </LayerCard>
-);
+                    {subscription.listName}
+                  </Link>
+                  <p className="text-sm text-kumo-subtle">
+                    {subscriptionSubtitle(subscription)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
+                  <SubscriptionStatusLabel status={subscription.status} />
+                  {subscription.status === "pending" &&
+                  contact.optedOutAt === null &&
+                  contact.suppression === null ? (
+                    <BusyButton
+                      busy={resendingListId === subscription.listId}
+                      busyLabel="Sending…"
+                      onClick={() => handleResendConfirmation(subscription)}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Resend confirmation
+                      <span className="sr-only">
+                        {" "}
+                        for {subscription.listName}
+                      </span>
+                    </BusyButton>
+                  ) : null}
+                  {subscription.status === "subscribed" ||
+                  subscription.status === "pending" ? (
+                    <Button
+                      onClick={(event) =>
+                        onUnsubscribe(subscription, event.currentTarget)
+                      }
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Unsubscribe
+                      <span className="sr-only">
+                        {" "}
+                        from {subscription.listName}
+                      </span>
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </LayerCard.Primary>
+    </LayerCard>
+  );
+};
 
 const EngagementSwatch = ({
   tone,
@@ -1226,6 +1308,7 @@ const ContactDetailContent = ({
           hasLists={hasLists}
           onAddToList={() => openAddToList(emptyAddToListButton.current)}
           onUnsubscribe={openUnsubscribe}
+          organization={organization}
         />
         <ContactTagsCard
           contact={contact}

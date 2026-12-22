@@ -10,6 +10,7 @@ import {
   currentOrganizationId,
 } from "@repo/core";
 import type {
+  CampaignDeliveryIssueType,
   CampaignDraft,
   CampaignId,
   ListId,
@@ -20,6 +21,7 @@ import type {
 } from "@repo/domain";
 import {
   Campaign,
+  CampaignDeliveryIssuePage,
   CampaignIdSchema,
   CampaignNotDraft,
   CampaignNotFound,
@@ -47,7 +49,17 @@ import {
   SegmentDefinitionSchema,
   SegmentNotFound,
 } from "@repo/domain";
-import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Option, Schema } from "effect";
@@ -73,6 +85,7 @@ import {
   providerConnections,
   segments as segmentsTable,
   smtpBounceMailboxes,
+  suppressions,
 } from "./schema.ts";
 import {
   campaignRecipientsSql,
@@ -87,6 +100,64 @@ const decodePage = Schema.decodeUnknownEffect(CampaignPage);
 const decodeOverview = Schema.decodeUnknownEffect(CampaignOverview);
 
 const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
+
+const decodeDeliveryIssuePage = Schema.decodeUnknownEffect(
+  CampaignDeliveryIssuePage
+);
+
+const issuePredicateFor = (type: CampaignDeliveryIssueType) => {
+  if (type === "hard-bounce") {
+    return isNotNull(campaignRecipients.hardBouncedAt);
+  }
+
+  if (type === "soft-bounce") {
+    return isNotNull(campaignRecipients.softBouncedAt);
+  }
+
+  if (type === "complaint") {
+    return isNotNull(campaignRecipients.complainedAt);
+  }
+
+  return eq(campaignRecipients.status, "failed");
+};
+
+const issueRecordedAt = (
+  type: CampaignDeliveryIssueType,
+  row: {
+    readonly complainedAt: Date | null;
+    readonly hardBouncedAt: Date | null;
+    readonly processedAt: Date | null;
+    readonly softBouncedAt: Date | null;
+  }
+) => {
+  if (type === "hard-bounce") {
+    return optionalDate(row.hardBouncedAt);
+  }
+
+  if (type === "soft-bounce") {
+    return optionalDate(row.softBouncedAt);
+  }
+
+  if (type === "complaint") {
+    return optionalDate(row.complainedAt);
+  }
+
+  return optionalDate(row.processedAt);
+};
+
+const issueReason = (
+  type: CampaignDeliveryIssueType,
+  row: {
+    readonly failureDetail: string | null;
+    readonly failureReason: string | null;
+  }
+) => {
+  if (type === "failed") {
+    return row.failureDetail ?? row.failureReason;
+  }
+
+  return row.failureDetail;
+};
 
 const decodeSegmentDefinition = Schema.decodeUnknownEffect(
   SegmentDefinitionSchema
@@ -1303,6 +1374,83 @@ export const CampaignsLive = Layer.effect(
             unsubscribed: row.unsubscribed ?? 0,
           }).pipe(Effect.orDie);
         }),
+
+      deliveryIssues: (id, filter) =>
+        db
+          .transaction(
+            () =>
+              Effect.gen(function* campaignDeliveryIssues() {
+                const organization = yield* currentOrganizationId;
+
+                const [found] = yield* db
+                  .select({ id: campaigns.id })
+                  .from(campaigns)
+                  .where(inOrganization(organization, id))
+                  .pipe(Effect.orDie);
+
+                if (found === undefined) {
+                  return yield* new CampaignNotFound();
+                }
+
+                const { items, ...page } = yield* newestFirstPage(db, {
+                  cursor: filter,
+                  id: campaignRecipients.contactId,
+                  matching: and(
+                    eq(campaignRecipients.campaignId, id),
+                    issuePredicateFor(filter.type)
+                  ),
+                  rows: (where, order, limit) =>
+                    db
+                      .select({
+                        complainedAt: campaignRecipients.complainedAt,
+                        email: sql<
+                          string | null
+                        >`coalesce(${campaignRecipients.email}, ${contacts.email})`,
+                        failureDetail: campaignRecipients.failureDetail,
+                        failureReason: campaignRecipients.failureReason,
+                        hardBouncedAt: campaignRecipients.hardBouncedAt,
+                        id: campaignRecipients.contactId,
+                        processedAt: campaignRecipients.processedAt,
+                        softBouncedAt: campaignRecipients.softBouncedAt,
+                        suppressed: sql<boolean>`exists (
+                          select 1 from ${suppressions}
+                          where ${suppressions.organizationId} = ${campaignRecipients.organizationId}
+                            and lower(${suppressions.email}) = lower(coalesce(${campaignRecipients.email}, ${contacts.email}))
+                        )`,
+                      })
+                      .from(campaignRecipients)
+                      .leftJoin(
+                        contacts,
+                        and(
+                          eq(
+                            contacts.organizationId,
+                            campaignRecipients.organizationId
+                          ),
+                          eq(contacts.id, campaignRecipients.contactId)
+                        )
+                      )
+                      .where(where)
+                      .orderBy(order)
+                      .limit(limit),
+                  scope: eq(campaignRecipients.organizationId, organization),
+                  table: campaignRecipients,
+                });
+
+                return yield* decodeDeliveryIssuePage({
+                  ...page,
+                  issues: items.map((item) => ({
+                    contactId: item.id,
+                    email: item.email,
+                    reason: issueReason(filter.type, item),
+                    recordedAt: issueRecordedAt(filter.type, item),
+                    suppressed: item.suppressed,
+                    type: filter.type,
+                  })),
+                }).pipe(Effect.orDie);
+              }),
+            { accessMode: "read only", isolationLevel: "repeatable read" }
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       overview: () =>
         Effect.gen(function* campaignOverview() {

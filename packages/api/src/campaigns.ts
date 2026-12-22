@@ -7,6 +7,7 @@ import {
   deleteCampaign,
   duplicateCampaign,
   getCampaign,
+  getCampaignDeliveryIssues,
   getCampaignOverview,
   getCampaignReport,
   listCampaigns,
@@ -78,6 +79,14 @@ export const CampaignsHandlers = HttpApiBuilder.group(
       )
       .handle("report", ({ params }) =>
         getCampaignReport(params.campaignId).pipe(
+          authorizeOrganization(params.organizationId, {
+            role: "member",
+            scope: "campaigns:read",
+          })
+        )
+      )
+      .handle("issues", ({ params, query }) =>
+        getCampaignDeliveryIssues(params.campaignId, query).pipe(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "campaigns:read",

@@ -3812,7 +3812,107 @@
           }
         },
         "summary": "Get a Contact import",
-        "description": "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `optedOut`, and `suppressed`).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+        "description": "Returns a Contact import job's status, source platform, detected files, consent preview summary, headers, sample rows, and processing counts (`created`, `updated`, `skipped`, `tagged`, `unsubscribed`, `pending`, `optedOut`, and `suppressed`).\n\nRequires a signed-in session or an Organization API key with the `contacts:read` scope."
+      },
+      "delete": {
+        "tags": ["contactImports"],
+        "operationId": "contactImports.discard",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "importId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^imp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ContactImportNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactImportNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ContactImportNotStartable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactImportNotStartableEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Discard a pending Contact import",
+        "description": "Discards a `pending_mapping` Contact import and deletes its staged rows. Refuses with `409 ContactImportNotStartable` if the import has already started or finished.\n\nRequires a signed-in session or an Organization API key with the `contacts:write` scope."
       }
     },
     "/api/organizations/{organizationId}/contact-imports/{importId}/verification-estimate": {
@@ -7133,6 +7233,120 @@
         },
         "summary": "Add Contacts to a List",
         "description": "Subscribes up to 50 Contacts to a List (`pending` when double opt-in is enabled, `subscribed` otherwise) without overwriting existing Subscriptions.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
+      }
+    },
+    "/api/organizations/{organizationId}/lists/{listId}/subscriptions/{contactId}/resend-confirmation": {
+      "post": {
+        "tags": ["lists"],
+        "operationId": "lists.resendConfirmation",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "listId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | ListNotFound | ContactNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ListNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ContactNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SubscriptionNotPending",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionNotPendingEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resend double opt-in confirmation",
+        "description": "Queues a fresh double opt-in confirmation email for a Contact whose Subscription to the List is still `pending`. Refuses with `409 SubscriptionNotPending` otherwise.\n\nRequires a signed-in session or an Organization API key with the `lists:write` scope."
       }
     },
     "/api/organizations/{organizationId}/lists/{listId}/signup-form": {
@@ -16903,6 +17117,125 @@
         "description": "Returns delivery and engagement totals for a Campaign (`sent`, `failed`, `delivered`, `bounced`, `hardBounced`, `softBounced`, `complained`, `unsubscribed`, `opened`, `clicked`, `feedbackTracked`, and `opensInflatedByPrivacyProtection`) along with per-link click aggregates (`links`, ordered by `uniqueClicks` descending, then `totalClicks` descending, then `url` ascending).\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
       }
     },
+    "/api/organizations/{organizationId}/campaigns/{campaignId}/issues": {
+      "get": {
+        "tags": ["campaigns"],
+        "operationId": "campaigns.issues",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "campaignId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^cmp_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": false
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["hard-bounce", "soft-bounce", "complaint", "failed"]
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CampaignDeliveryIssuePage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignDeliveryIssuePageEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientScope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientScopeEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound | CampaignNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CampaignNotFoundEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List Campaign delivery issues",
+        "description": "Returns a cursor-paged list of recipients affected by a delivery issue (`hard-bounce`, `soft-bounce`, `complaint`, or `failed`) for a Campaign, ordered by `contactId` descending, including any recorded reason, current Suppression state, and timestamp.\n\nRequires a signed-in session or an Organization API key with the `campaigns:read` scope."
+      }
+    },
     "/api/organizations/{organizationId}/campaigns/{campaignId}/duplicate": {
       "post": {
         "tags": ["campaigns"],
@@ -25840,6 +26173,106 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "CampaignDeliveryIssuePageEncoded": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignDeliveryIssueEncoded"
+            }
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["issues", "next", "previous", "start", "total"],
+        "additionalProperties": false
+      },
+      "CampaignDeliveryIssueEncoded": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^cnt_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": ["hard-bounce", "soft-bounce", "complaint", "failed"]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "recordedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "contactId",
+          "email",
+          "type",
+          "reason",
+          "suppressed",
+          "recordedAt"
+        ],
+        "additionalProperties": false
+      },
       "CampaignReportEncoded": {
         "type": "object",
         "properties": {
@@ -28994,6 +29427,17 @@
         ],
         "additionalProperties": false
       },
+      "SubscriptionNotPendingEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["SubscriptionNotPending"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
       "AddedToListEncoded": {
         "type": "object",
         "properties": {
@@ -30158,6 +30602,11 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "optedOutCount": {
             "type": "integer",
             "minimum": 0,
@@ -30221,6 +30670,7 @@
           "skippedCount",
           "taggedCount",
           "unsubscribedCount",
+          "pendingCount",
           "optedOutCount",
           "suppressedCount",
           "errorMessage",
@@ -30473,6 +30923,11 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "pendingCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "optedOutCount": {
             "type": "integer",
             "minimum": 0,
@@ -30532,6 +30987,7 @@
           "skippedCount",
           "taggedCount",
           "unsubscribedCount",
+          "pendingCount",
           "optedOutCount",
           "suppressedCount",
           "errorMessage",

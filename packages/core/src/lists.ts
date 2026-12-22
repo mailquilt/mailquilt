@@ -8,6 +8,7 @@ import type {
   ListInUse,
   ListNotFound,
   ProviderConnectionNotFound,
+  SubscriptionNotPending,
 } from "@repo/domain";
 import { List } from "@repo/domain";
 import { Context, Effect } from "effect";
@@ -116,6 +117,20 @@ export class Lists extends Context.Service<
     ) => Effect.Effect<
       AddedToList,
       ListNotFound | ContactNotFound,
+      CurrentOrganization
+    >;
+    /**
+     * Checks that the List and Contact exist in the Organization and that the
+     * Subscription is still `pending`, running `onPending` inside the same
+     * transaction when eligible.
+     */
+    readonly resendConfirmation: (
+      listId: ListId,
+      contactId: ContactId,
+      onPending: () => Effect.Effect<void>
+    ) => Effect.Effect<
+      void,
+      ListNotFound | ContactNotFound | SubscriptionNotPending,
       CurrentOrganization
     >;
   }
@@ -249,4 +264,25 @@ export const addToList = (list: ListId, contacts: readonly ContactId[]) =>
     }
 
     return result;
+  });
+
+/**
+ * Re-queues a double opt-in confirmation email for a Contact whose
+ * Subscription to the List is still `pending`.
+ */
+export const resendListConfirmation = (listId: ListId, contactId: ContactId) =>
+  Effect.gen(function* resendConfirmation() {
+    const lists = yield* Lists;
+    const queue = yield* Queue;
+    const organizationId = yield* currentOrganizationId;
+
+    yield* lists.resendConfirmation(listId, contactId, () =>
+      queue.enqueue([
+        new SendConfirmationEmail({
+          contactId,
+          listId,
+          organizationId,
+        }),
+      ])
+    );
   });

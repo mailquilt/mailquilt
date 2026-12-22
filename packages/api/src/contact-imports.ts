@@ -1,5 +1,6 @@
 import { MailquiltApi } from "@repo/contract";
 import {
+  discardContactImport,
   estimateContactImportVerification,
   getContactImport,
   listContactImports,
@@ -47,6 +48,14 @@ export const ContactImportsHandlers = HttpApiBuilder.group(
           authorizeOrganization(params.organizationId, {
             role: "member",
             scope: "contacts:read",
+          })
+        )
+      )
+      .handle("discard", ({ params }) =>
+        discardContactImport(params.importId).pipe(
+          authorizeOrganizationWrite(params.organizationId, {
+            role: "member",
+            scope: "contacts:write",
           })
         )
       )

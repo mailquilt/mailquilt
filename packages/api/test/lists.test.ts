@@ -1,4 +1,5 @@
 import { assert, layer } from "@effect/vitest";
+import { QueueInbox } from "@repo/core/testing";
 import { ContactIdSchema, ListIdSchema } from "@repo/domain";
 import { Array as Arr, Effect } from "effect";
 import { SqlClient } from "effect/sql";
@@ -414,6 +415,114 @@ layer(TestApp, { timeout: "2 minutes" })("Lists", (test) => {
         });
 
         assert.strictEqual(allCampaigns.total, 3);
+      })
+  );
+
+  test.effect(
+    "resends a double opt-in confirmation only for pending Subscriptions",
+    () =>
+      Effect.gen(function* resendConfirmation() {
+        const { client, params } = yield* ownOrganization;
+        const inbox = yield* QueueInbox;
+
+        const doubleOptInList = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: true, name: "Confirmed news" },
+        });
+
+        const singleOptInList = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: false, name: "Instant news" },
+        });
+
+        const pendingContact = yield* client.contacts.create({
+          params,
+          payload: {
+            email: "pending@example.com",
+            listIds: [doubleOptInList.id],
+          },
+        });
+
+        const subscribedContact = yield* client.contacts.create({
+          params,
+          payload: {
+            email: "subscribed@example.com",
+            listIds: [singleOptInList.id],
+          },
+        });
+
+        const notOnListContact = yield* client.contacts.create({
+          params,
+          payload: { email: "unlisted@example.com" },
+        });
+
+        yield* inbox.takeAll;
+
+        yield* client.lists.resendConfirmation({
+          params: {
+            ...params,
+            contactId: pendingContact.id,
+            listId: doubleOptInList.id,
+          },
+        });
+
+        const queued = yield* inbox.takeAll;
+        assert.lengthOf(queued, 1);
+        assert.strictEqual(queued[0]?._tag, "SendConfirmationEmail");
+
+        if (queued[0]?._tag === "SendConfirmationEmail") {
+          assert.strictEqual(queued[0].organizationId, params.organizationId);
+          assert.strictEqual(queued[0].listId, doubleOptInList.id);
+          assert.strictEqual(queued[0].contactId, pendingContact.id);
+        }
+
+        const alreadySubscribed = yield* client.lists
+          .resendConfirmation({
+            params: {
+              ...params,
+              contactId: subscribedContact.id,
+              listId: singleOptInList.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(alreadySubscribed._tag, "SubscriptionNotPending");
+
+        const missingSubscription = yield* client.lists
+          .resendConfirmation({
+            params: {
+              ...params,
+              contactId: notOnListContact.id,
+              listId: doubleOptInList.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingSubscription._tag, "SubscriptionNotPending");
+
+        const missingContact = yield* client.lists
+          .resendConfirmation({
+            params: {
+              ...params,
+              contactId: NO_SUCH_CONTACT,
+              listId: doubleOptInList.id,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingContact._tag, "ContactNotFound");
+
+        const missingList = yield* client.lists
+          .resendConfirmation({
+            params: {
+              ...params,
+              contactId: pendingContact.id,
+              listId: NO_SUCH_LIST,
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(missingList._tag, "ListNotFound");
       })
   );
 });

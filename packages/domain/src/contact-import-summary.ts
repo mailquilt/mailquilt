@@ -27,6 +27,7 @@ export class ContactImportSummary extends Schema.Class<ContactImportSummary>(
   skippedCount: Count,
   taggedCount: Count,
   unsubscribedCount: Count,
+  pendingCount: Count,
   optedOutCount: Count,
   suppressedCount: Count,
   errorMessage: Schema.NullOr(Schema.String),

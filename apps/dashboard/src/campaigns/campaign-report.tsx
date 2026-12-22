@@ -20,6 +20,7 @@ import { loadingFirstTime } from "../api.ts";
 import { formatCount } from "../audience/format.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
+import { CampaignDeliveryIssues } from "./campaign-delivery-issues.tsx";
 import { useCampaignReport } from "./campaigns-api.ts";
 
 const ONE_HUNDRED = 100;
@@ -772,6 +773,7 @@ export const CampaignReportSection = ({
   }
 
   let body: React.ReactNode;
+  let deliveryIssues: React.ReactNode = null;
 
   if (loadingFirstTime(report)) {
     body = (
@@ -791,6 +793,13 @@ export const CampaignReportSection = ({
       />
     );
   } else {
+    const hasDeliveryIssues =
+      report.data.hardBounced +
+        report.data.softBounced +
+        report.data.complained +
+        report.data.failed >
+      0;
+
     body = (
       <ReportLedger
         campaign={campaign}
@@ -799,17 +808,28 @@ export const CampaignReportSection = ({
         report={report.data}
       />
     );
+    deliveryIssues = hasDeliveryIssues ? (
+      <CampaignDeliveryIssues
+        campaignId={campaign.id}
+        key={`${organizationId}:${campaign.id}`}
+        organizationId={organizationId}
+        report={report.data}
+      />
+    ) : null;
   }
 
   return (
-    <section
-      aria-label="Campaign report"
-      className="mb-8 outline-none"
-      ref={sectionRef}
-      tabIndex={-1}
-    >
-      {body}
-    </section>
+    <>
+      <section
+        aria-label="Campaign report"
+        className="mb-8 outline-none"
+        ref={sectionRef}
+        tabIndex={-1}
+      >
+        {body}
+      </section>
+      {deliveryIssues}
+    </>
   );
 };
 

@@ -146,6 +146,7 @@ const TERMINAL_CLIENT_ERROR_TAGS = new Set([
   "SignInRequired",
   "SignupFormSlugRequired",
   "SignupFormSlugTaken",
+  "SubscriptionNotPending",
   "SuppressionNotFound",
   "SuppressionNotRemovable",
   "SystemMailerFromEnvironment",

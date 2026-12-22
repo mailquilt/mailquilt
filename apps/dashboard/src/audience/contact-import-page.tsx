@@ -74,6 +74,7 @@ import {
   useTags,
   useUploadContactImport,
 } from "./audience-api.ts";
+import { useDiscardContactImport } from "./contact-imports-api.ts";
 import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatDay, formatRows, formatSize } from "./format.ts";
 import {
@@ -403,6 +404,116 @@ const skippedRowsErrorMessage = (error: Error | null) =>
           OrganizationNotFound: "This organization is no longer available.",
         },
       });
+
+const discardImportErrorMessage = (error: Error) =>
+  matchApiError(error, {
+    fallback:
+      "Mailquilt couldn’t discard this import. Check your connection, then try again.",
+    overrides: {
+      ContactImportNotFound:
+        "This import is no longer available. It may have already been discarded or expired.",
+      ContactImportNotStartable:
+        "This import has already been started and can’t be discarded.",
+      InsufficientScope:
+        "You don’t have permission to discard contact imports.",
+      OrganizationNotFound: "This organization is no longer available.",
+    },
+  });
+
+const DiscardImportDialog = ({
+  finalFocus,
+  importId,
+  onDiscarded,
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+}: {
+  readonly finalFocus: React.RefObject<HTMLElement | null>;
+  readonly importId: ContactImportId | undefined;
+  readonly onDiscarded?: () => void;
+  readonly onExited?: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization;
+}) => {
+  const discard = useDiscardContactImport(organization.id);
+  const toasts = useConfirmationToast();
+  const formId = useId();
+
+  return (
+    <ActionDialog
+      actionLabel="Discard import"
+      busy={discard.isPending}
+      description="Discard this uploaded file? The staged rows will be permanently removed and nothing will be imported."
+      destructive
+      finalFocus={finalFocus}
+      formId={formId}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      title="Discard import?"
+    >
+      <form
+        className="flex flex-col gap-3"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (importId === undefined || discard.isPending) {
+            return;
+          }
+
+          discard.mutate(importId, {
+            onSuccess: () => {
+              onOpenChange(false);
+              toasts.add({ title: "Import discarded" });
+              onDiscarded?.();
+            },
+          });
+        }}
+      >
+        {discard.isError ? (
+          <Banner
+            role="alert"
+            title={discardImportErrorMessage(discard.error)}
+            variant="error"
+          />
+        ) : null}
+      </form>
+    </ActionDialog>
+  );
+};
+
+const recentImportRowSummary = (item: {
+  readonly createdCount: number;
+  readonly pendingCount: number;
+  readonly processedRows: number;
+  readonly skippedCount: number;
+  readonly status: ContactImport["status"];
+  readonly totalRows: number;
+  readonly updatedCount: number;
+}) => {
+  if (item.status === "completed" || item.status === "failed") {
+    const pendingSuffix =
+      item.pendingCount > 0
+        ? ` · ${formatCount(item.pendingCount)} pending confirmation`
+        : "";
+
+    const skippedSuffix =
+      item.skippedCount > 0
+        ? ` · ${formatCount(item.skippedCount)} skipped`
+        : "";
+
+    return `${formatRows(item.totalRows)} · ${formatCount(item.createdCount)} created · ${formatCount(item.updatedCount)} updated${pendingSuffix}${skippedSuffix}`;
+  }
+
+  if (item.status === "pending_mapping") {
+    return formatRows(item.totalRows);
+  }
+
+  return `${formatCount(item.processedRows)} of ${formatRows(item.totalRows)}`;
+};
 
 const validateFile = (file: File, platform: PlatformOption) => {
   const isCsv = CSV_EXTENSION.test(file.name) || file.type === "text/csv";
@@ -953,6 +1064,12 @@ const RecentImportsCard = ({
   }>({});
 
   const importsQuery = useContactImports(organization.id, cursor);
+  const discardDialog = useDialog();
+  const discardTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const [discardTargetId, setDiscardTargetId] = useState<
+    ContactImportId | undefined
+  >();
 
   const countBadge =
     importsQuery.data === undefined || importsQuery.data.total === 0 ? null : (
@@ -998,16 +1115,7 @@ const RecentImportsCard = ({
             const chip = importStatusChipFor(item.status);
             const platform = platformOptionFor(item.sourcePlatform);
             const name = item.filename ?? "Uploaded file";
-
-            let rowSummary: string;
-
-            if (item.status === "completed" || item.status === "failed") {
-              rowSummary = `${formatRows(item.totalRows)} · ${formatCount(item.createdCount)} created · ${formatCount(item.updatedCount)} updated${item.skippedCount > 0 ? ` · ${formatCount(item.skippedCount)} skipped` : ""}`;
-            } else if (item.status === "pending_mapping") {
-              rowSummary = formatRows(item.totalRows);
-            } else {
-              rowSummary = `${formatCount(item.processedRows)} of ${formatRows(item.totalRows)}`;
-            }
+            const rowSummary = recentImportRowSummary(item);
 
             return (
               <li
@@ -1025,7 +1133,22 @@ const RecentImportsCard = ({
                     {platform.name} · {formatDay(item.createdAt)} · {rowSummary}
                   </p>
                 </div>
-                <div className="shrink-0">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {item.status === "pending_mapping" ? (
+                    <Button
+                      aria-label={`Discard ${name}`}
+                      onClick={(event) => {
+                        discardTriggerRef.current = event.currentTarget;
+                        setDiscardTargetId(item.id);
+                        discardDialog.setOpen(true);
+                      }}
+                      size="sm"
+                      type="button"
+                      variant="secondary"
+                    >
+                      Discard
+                    </Button>
+                  ) : null}
                   <Button
                     onClick={() => onOpenImport(item.id)}
                     size="sm"
@@ -1059,17 +1182,28 @@ const RecentImportsCard = ({
   };
 
   return (
-    <LayerCard>
-      <LayerCard.Secondary className="flex-wrap justify-between gap-2">
-        <h2 className="text-sm font-semibold text-kumo-strong">
-          Recent imports
-        </h2>
-        {countBadge}
-      </LayerCard.Secondary>
-      <LayerCard.Primary className="gap-0 overflow-hidden p-0">
-        {body()}
-      </LayerCard.Primary>
-    </LayerCard>
+    <>
+      <LayerCard>
+        <LayerCard.Secondary className="flex-wrap justify-between gap-2">
+          <h2 className="text-sm font-semibold text-kumo-strong">
+            Recent imports
+          </h2>
+          {countBadge}
+        </LayerCard.Secondary>
+        <LayerCard.Primary className="gap-0 overflow-hidden p-0">
+          {body()}
+        </LayerCard.Primary>
+      </LayerCard>
+      <DiscardImportDialog
+        finalFocus={discardTriggerRef}
+        importId={discardTargetId}
+        key={discardDialog.key}
+        onExited={discardDialog.handleExited}
+        onOpenChange={discardDialog.handleOpenChange}
+        open={discardDialog.open}
+        organization={organization}
+      />
+    </>
   );
 };
 
@@ -1882,7 +2016,9 @@ const StepMapping = ({
   const start = useStartContactImport(organization.id);
   const tagsQuery = useTags(organization.id);
   const createFieldDialog = useDialog();
+  const discardDialog = useDialog();
   const createFieldButtonRef = useRef<HTMLButtonElement>(null);
+  const discardButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const columnPickerRefs = useRef(new Map<number, HTMLButtonElement | null>());
 
@@ -2485,6 +2621,20 @@ const StepMapping = ({
               disabled={start.isPending}
               onClick={() => {
                 if (!start.isPending) {
+                  discardDialog.setOpen(true);
+                }
+              }}
+              ref={discardButtonRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              Discard import
+            </Button>
+            <Button
+              disabled={start.isPending}
+              onClick={() => {
+                if (!start.isPending) {
                   onCancel();
                 }
               }}
@@ -2507,6 +2657,17 @@ const StepMapping = ({
           </div>
         </div>
       </form>
+
+      <DiscardImportDialog
+        finalFocus={discardButtonRef}
+        importId={job.id}
+        key={discardDialog.key}
+        onDiscarded={onCancel}
+        onExited={discardDialog.handleExited}
+        onOpenChange={discardDialog.handleOpenChange}
+        open={discardDialog.open}
+        organization={organization}
+      />
 
       <InlineCreateFieldDialog
         finalFocus={returnFocusRef}
@@ -3004,6 +3165,22 @@ const StepProgress = ({
               </span>
             </div>
           </div>
+
+          {job.pendingCount > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-kumo-hairline bg-kumo-base px-4 py-3">
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs text-kumo-subtle">
+                  Pending confirmation
+                </span>
+                <span className="text-xs text-kumo-subtle">
+                  Waiting for double opt-in confirmation
+                </span>
+              </div>
+              <span className="text-sm font-semibold text-kumo-strong tabular-nums">
+                {formatCount(job.pendingCount)}
+              </span>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-hairline bg-kumo-canvas px-4 py-2.5 text-sm text-kumo-subtle">
             <span className="tabular-nums">

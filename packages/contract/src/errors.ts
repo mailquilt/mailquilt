@@ -82,6 +82,7 @@ import {
   SignupFormSlugRequired,
   SignupFormSlugTaken,
   StorageUnavailable,
+  SubscriptionNotPending,
   SuppressionNotFound,
   SuppressionNotRemovable,
   SystemMailerFromEnvironment,
@@ -296,6 +297,11 @@ export const ScheduleInPastError = ScheduleInPast.pipe(
 
 export const DatabaseUnreachableError = DatabaseUnreachable.pipe(
   HttpApiSchema.status(503)
+);
+
+/** The Contact does not have a pending double opt-in Subscription to this List. */
+export const SubscriptionNotPendingError = SubscriptionNotPending.pipe(
+  HttpApiSchema.status(409)
 );
 
 export const SuppressionNotFoundError = SuppressionNotFound.pipe(

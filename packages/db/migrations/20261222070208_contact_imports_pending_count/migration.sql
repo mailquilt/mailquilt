@@ -1,0 +1,2 @@
+ALTER TABLE "contact_imports" ADD COLUMN "pending_count" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "contact_imports" ADD CONSTRAINT "contact_imports_pending_count_check" CHECK ("pending_count" >= 0);
