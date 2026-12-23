@@ -22,6 +22,8 @@
       "@interfere/landmines": "0.1.1",
       "@mailquilt/core": "1.0.0",
       "@mailquilt/editor": "1.0.0",
+      "@mailquilt/renderer": "1.0.0",
+      "@mailquilt/templates": "1.0.0",
       "@opentelemetry/api": "1.10.0",
       "@phosphor-icons/react": "2.1.10",
       "@playwright/test": "1.66.0",

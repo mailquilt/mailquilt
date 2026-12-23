@@ -16,5 +16,6 @@ minimumReleaseAgeExcludes = [
   "@mailquilt/core",
   "@mailquilt/editor",
   "@mailquilt/renderer",
+  "@mailquilt/templates",
   "prosemirror-transform",
 ]

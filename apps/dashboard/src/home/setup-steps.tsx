@@ -1,4 +1,4 @@
-import { LinkButton } from "@cloudflare/kumo";
+import { Button, LinkButton } from "@cloudflare/kumo";
 import { OrganizationIdSchema } from "@repo/domain";
 import type { OnboardingGoal, Organization, SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
@@ -27,6 +27,7 @@ import { hasOrgRole } from "../organizations/roles.ts";
 import { YOUR_ROLE } from "../organizations/roles.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTransactionalPage } from "../transactional/transactional-api.ts";
+import { TestContactDialog } from "./test-contact-dialog.tsx";
 
 interface SetupStep {
   readonly about: string;
@@ -297,32 +298,53 @@ const DomainDone = ({
     <DomainReady canManage={canManage} domain={readyDomain} />
   ) : null;
 
+const ExploreStartersLink = ({
+  goal,
+}: {
+  readonly goal: OnboardingGoal | null;
+}) => (
+  <Link
+    className={`${INLINE_LINK} mt-2.5 text-sm`}
+    search={{ starters: goal === "transactional_api" ? "transactional" : 1 }}
+    to="/templates"
+  >
+    Explore starter templates while you wait
+  </Link>
+);
+
 const DomainAction = ({
   canManage,
+  goal,
   unready,
 }: {
   canManage: boolean;
+  goal: OnboardingGoal | null;
   unready?: SendingDomain;
 }) => {
   if (unready === undefined) {
-    return canManage ? (
-      <LinkButton
-        className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href="/domains/new"
-        icon={PlusIcon}
-        variant="primary"
-      >
-        Add your domain
-      </LinkButton>
-    ) : (
-      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-        Ask an organization admin or owner to add a sending domain.
-      </p>
+    return (
+      <div className="mt-3.5 flex flex-col items-start">
+        {canManage ? (
+          <LinkButton
+            className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/domains/new"
+            icon={PlusIcon}
+            variant="primary"
+          >
+            Add your domain
+          </LinkButton>
+        ) : (
+          <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+            Ask an organization admin or owner to add a sending domain.
+          </p>
+        )}
+        <ExploreStartersLink goal={goal} />
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="flex flex-col items-start">
       <p className="max-w-[36rem] text-base text-pretty text-kumo-default">
         <span className="font-medium text-kumo-strong">{unready.domain}</span>{" "}
         {canManage
@@ -336,7 +358,8 @@ const DomainAction = ({
       >
         See its DNS records
       </LinkButton>
-    </>
+      <ExploreStartersLink goal={goal} />
+    </div>
   );
 };
 
@@ -401,9 +424,13 @@ const Step4Done = ({
 const Step4Action = ({
   canManage,
   goal,
+  onAddTestContact,
+  testContactTriggerRef,
 }: {
   readonly canManage: boolean;
   readonly goal: OnboardingGoal | null;
+  readonly onAddTestContact: () => void;
+  readonly testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
   if (goal === "transactional_api") {
     return canManage ? (
@@ -422,28 +449,39 @@ const Step4Action = ({
     );
   }
 
-  if (goal === "start_newsletter") {
-    return (
+  const primaryAction =
+    goal === "start_newsletter" ? (
       <LinkButton
-        className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
         href="/lists"
         icon={PlusIcon}
         variant="primary"
       >
         Go to Lists
       </LinkButton>
+    ) : (
+      <LinkButton
+        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/contacts/import"
+        icon={PlusIcon}
+        variant="primary"
+      >
+        Import contacts
+      </LinkButton>
     );
-  }
 
   return (
-    <LinkButton
-      className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-      href="/contacts/import"
-      icon={PlusIcon}
-      variant="primary"
-    >
-      Import contacts
-    </LinkButton>
+    <div className="mt-3.5 flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+      {primaryAction}
+      <Button
+        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        onClick={onAddTestContact}
+        ref={testContactTriggerRef}
+        variant="secondary"
+      >
+        Add a test contact
+      </Button>
+    </div>
   );
 };
 
@@ -581,21 +619,31 @@ const STEP_LOOK: Record<
   },
 };
 
-const ProviderAction = ({ canManage }: { canManage: boolean }) =>
-  canManage ? (
-    <LinkButton
-      className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-      href="/providers/new"
-      icon={PlusIcon}
-      variant="primary"
-    >
-      Connect provider
-    </LinkButton>
-  ) : (
-    <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-      Ask an organization admin or owner to connect a sending provider.
-    </p>
-  );
+const ProviderAction = ({
+  canManage,
+  goal,
+}: {
+  canManage: boolean;
+  goal: OnboardingGoal | null;
+}) => (
+  <div className="mt-3.5 flex flex-col items-start">
+    {canManage ? (
+      <LinkButton
+        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        href="/providers/new"
+        icon={PlusIcon}
+        variant="primary"
+      >
+        Connect provider
+      </LinkButton>
+    ) : (
+      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+        Ask an organization admin or owner to connect a sending provider.
+      </p>
+    )}
+    <ExploreStartersLink goal={goal} />
+  </div>
+);
 
 const shouldShowYoullNeed = ({
   canManage,
@@ -705,8 +753,10 @@ const StepNextAction = ({
   index,
   missingPostalAddress,
   onAddPostalAddress,
+  onAddTestContact,
   postalTriggerRef,
   state,
+  testContactTriggerRef,
   unreadyDomain,
 }: {
   canManage: boolean;
@@ -714,8 +764,10 @@ const StepNextAction = ({
   index: number;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
+  onAddTestContact: () => void;
   postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
   state: StepState;
+  testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
   unreadyDomain?: SendingDomain;
 }) => {
   if (state !== "next") {
@@ -723,15 +775,24 @@ const StepNextAction = ({
   }
 
   if (index === 1) {
-    return <ProviderAction canManage={canManage} />;
+    return <ProviderAction canManage={canManage} goal={goal} />;
   }
 
   if (index === 2) {
-    return <DomainAction canManage={canManage} unready={unreadyDomain} />;
+    return (
+      <DomainAction canManage={canManage} goal={goal} unready={unreadyDomain} />
+    );
   }
 
   if (index === 3) {
-    return <Step4Action canManage={canManage} goal={goal} />;
+    return (
+      <Step4Action
+        canManage={canManage}
+        goal={goal}
+        onAddTestContact={onAddTestContact}
+        testContactTriggerRef={testContactTriggerRef}
+      />
+    );
   }
 
   if (index === 4) {
@@ -760,12 +821,14 @@ const StepRow = ({
   last,
   missingPostalAddress,
   onAddPostalAddress,
+  onAddTestContact,
   onGoalChange,
   postalTriggerRef,
   readyDomain,
   selectedGoal,
   state,
   step,
+  testContactTriggerRef,
   unreadyDomain,
 }: {
   apiKeyCount?: number;
@@ -776,10 +839,12 @@ const StepRow = ({
   hasOrganization: boolean;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
+  onAddTestContact: () => void;
   onGoalChange: (goal: OnboardingGoal | null) => void;
   postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readyDomain?: string;
   selectedGoal: OnboardingGoal | null;
+  testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
   unreadyDomain?: SendingDomain;
   index: number;
   last: boolean;
@@ -845,8 +910,10 @@ const StepRow = ({
           index={index}
           missingPostalAddress={missingPostalAddress}
           onAddPostalAddress={onAddPostalAddress}
+          onAddTestContact={onAddTestContact}
           postalTriggerRef={postalTriggerRef}
           state={state}
+          testContactTriggerRef={testContactTriggerRef}
           unreadyDomain={unreadyDomain}
         />
       </div>
@@ -1432,12 +1499,42 @@ const SetupPostalDialogHost = ({
   );
 };
 
+const SetupTestContactDialogHost = ({
+  onExited,
+  onOpenChange,
+  open,
+  organization,
+  triggerRef,
+}: {
+  readonly onExited: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly organization: Organization | null;
+  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  if (organization === null) {
+    return null;
+  }
+
+  return (
+    <TestContactDialog
+      finalFocus={triggerRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
+      open={open}
+      organization={organization}
+    />
+  );
+};
+
 /** The five steps from a new account to the first send, adapted to the optional onboarding goal. */
 export const SetupSteps = () => {
   const { active } = useOrganizations();
   const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal | null>(null);
   const postalDialog = useDialog();
+  const testContactDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const testContactTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const hasOrganization = active !== null;
   const canManage = active !== null && hasOrgRole(active.role, "admin");
@@ -1493,12 +1590,14 @@ export const SetupSteps = () => {
             last={index === steps.length - 1}
             missingPostalAddress={missingPostalAddress}
             onAddPostalAddress={() => postalDialog.setOpen(true)}
+            onAddTestContact={() => testContactDialog.setOpen(true)}
             onGoalChange={setSelectedGoal}
             postalTriggerRef={postalTriggerRef}
             readyDomain={readyDomain}
             selectedGoal={selectedGoal}
             state={stateOf(step, index, doneCount)}
             step={step}
+            testContactTriggerRef={testContactTriggerRef}
             unreadyDomain={unreadyDomain}
           />
         ))}
@@ -1510,6 +1609,14 @@ export const SetupSteps = () => {
         open={postalDialog.open}
         organization={active}
         triggerRef={postalTriggerRef}
+      />
+      <SetupTestContactDialogHost
+        key={testContactDialog.key}
+        onExited={testContactDialog.handleExited}
+        onOpenChange={testContactDialog.handleOpenChange}
+        open={testContactDialog.open}
+        organization={active}
+        triggerRef={testContactTriggerRef}
       />
     </>
   );

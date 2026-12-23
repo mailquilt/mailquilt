@@ -1,4 +1,4 @@
-import { MAX_CSV_IMPORT_ROWS, PAGE_SIZE } from "@repo/domain";
+import { ContactEmail, MAX_CSV_IMPORT_ROWS, PAGE_SIZE } from "@repo/domain";
 import type {
   ConfirmationEmailInput,
   Contact,
@@ -31,7 +31,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
@@ -1024,6 +1024,95 @@ export const useCreateList = (organizationId: OrganizationId) => {
       callApi((client) =>
         client.lists.create({ params: { organizationId }, payload: { name } })
       ),
+    onSuccess: refresh,
+  });
+};
+
+const TEST_RECIPIENTS_LIST_NAME = "Test recipients";
+
+const findTestRecipientsList = (lists: readonly List[]) =>
+  lists.find((list) => list.name.trim().toLowerCase() === "test recipients");
+
+const findContactByEmail = (contacts: readonly Contact[], email: string) => {
+  const target = email.trim().toLowerCase();
+
+  return contacts.find(
+    (contact) => contact.email.trim().toLowerCase() === target
+  );
+};
+
+const addOrReuseTestContact = async (
+  organizationId: OrganizationId,
+  rawEmail: string
+) => {
+  const email = Schema.decodeSync(ContactEmail)(rawEmail);
+
+  const lists = await callApi((client) =>
+    client.lists.list({ params: { organizationId } })
+  );
+
+  let list = findTestRecipientsList(lists);
+
+  if (list === undefined) {
+    list = await callApi((client) =>
+      client.lists.create({
+        params: { organizationId },
+        payload: { doubleOptIn: false, name: TEST_RECIPIENTS_LIST_NAME },
+      })
+    );
+  }
+
+  const targetList = list;
+
+  const contact = await callApi((client) =>
+    client.contacts
+      .create({
+        params: { organizationId },
+        payload: { email, listIds: [targetList.id] },
+      })
+      .pipe(
+        Effect.catchTag("ContactAlreadyExists", () =>
+          Effect.gen(function* reuseExistingContact() {
+            const page = yield* client.contacts.list({
+              params: { organizationId },
+              query: { search: email },
+            });
+
+            const existing = findContactByEmail(page.contacts, email);
+
+            if (existing === undefined) {
+              return yield* Effect.fail(
+                new Error(
+                  "That email already exists, but Mailquilt couldn’t find it to subscribe."
+                )
+              );
+            }
+
+            yield* client.lists.addContacts({
+              params: { listId: targetList.id, organizationId },
+              payload: { contactIds: [existing.id] },
+            });
+
+            return existing;
+          })
+        )
+      )
+  );
+
+  return { contact, list: targetList };
+};
+
+/**
+ * Idempotently creates or reuses a single-opt-in `"Test recipients"` List,
+ * creates (or reuses) the Contact for `email`, and subscribes them immediately
+ * so Step 4 completes and a test campaign can be sent right away.
+ */
+export const useAddTestContact = (organizationId: OrganizationId) => {
+  const refresh = useRefreshAudience(organizationId);
+
+  return useMutation({
+    mutationFn: (rawEmail: string) =>
+      addOrReuseTestContact(organizationId, rawEmail),
     onSuccess: refresh,
   });
 };
