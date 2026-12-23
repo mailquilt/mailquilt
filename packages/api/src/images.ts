@@ -1,13 +1,16 @@
 import { MailquiltApi } from "@repo/contract";
 import {
   deleteImage,
+  getCachedPublicImage,
   getPublicImage,
+  ImageCache,
   listImages,
-  serveImage,
+  makeImageCache,
+  serveImageStream,
   uploadImage,
 } from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -18,6 +21,9 @@ import {
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
 const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
+
+const IMAGE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const IMAGE_CSP = "default-src 'none'; sandbox";
 
 /** An Organization's uploaded images, for its members or scoped API keys (ADR 0007). */
 export const ImagesHandlers = HttpApiBuilder.group(
@@ -73,9 +79,43 @@ const matchesIfNoneMatch = (header: string | undefined, etag: string) => {
   return false;
 };
 
+const notModifiedResponse = (etag: string) =>
+  HttpServerResponse.empty({
+    headers: {
+      "cache-control": IMAGE_CACHE_CONTROL,
+      "content-security-policy": IMAGE_CSP,
+      etag,
+    },
+    status: 304,
+  });
+
+const imageHeaders = (filename: string, etag: string) => ({
+  "cache-control": IMAGE_CACHE_CONTROL,
+  "content-disposition": `inline; filename="${filename}"`,
+  "content-security-policy": IMAGE_CSP,
+  etag,
+  "x-content-type-options": "nosniff",
+});
+
+const headResponse = (
+  contentType: string,
+  byteSize: number,
+  filename: string,
+  etag: string
+) =>
+  HttpServerResponse.empty({
+    headers: {
+      ...imageHeaders(filename, etag),
+      "content-length": String(byteSize),
+      "content-type": contentType,
+    },
+    status: 200,
+  });
+
 const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
   const params = yield* HttpRouter.params;
   const request = yield* HttpServerRequest.HttpServerRequest;
+  const headOnly = request.method === "HEAD";
   const organizationId = decodeOrganizationId(params.organizationId);
   const imageId = decodeImageId(params.imageId);
 
@@ -84,19 +124,49 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
   }
 
   const etag = `"${imageId.value}"`;
-  const ifNoneMatch = request.headers["if-none-match"];
 
-  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+  const isNotModified = matchesIfNoneMatch(
+    request.headers["if-none-match"],
+    etag
+  );
+
+  const cached = yield* getCachedPublicImage(
+    organizationId.value,
+    imageId.value
+  );
+
+  if (Option.isSome(cached)) {
+    if (isNotModified) {
+      return notModifiedResponse(etag);
+    }
+
+    if (headOnly) {
+      return headResponse(
+        cached.value.contentType,
+        cached.value.byteSize,
+        cached.value.filename,
+        etag
+      );
+    }
+
+    return HttpServerResponse.uint8Array(cached.value.body, {
+      contentType: cached.value.contentType,
+      headers: imageHeaders(cached.value.filename, etag),
+      status: 200,
+    });
+  }
+
+  if (isNotModified || headOnly) {
     return yield* getPublicImage(organizationId.value, imageId.value).pipe(
-      Effect.as(
-        HttpServerResponse.empty({
-          headers: {
-            "cache-control": "public, max-age=31536000, immutable",
-            "content-security-policy": "default-src 'none'; sandbox",
-            etag,
-          },
-          status: 304,
-        })
+      Effect.map((record) =>
+        isNotModified
+          ? notModifiedResponse(etag)
+          : headResponse(
+              record.contentType,
+              record.byteSize,
+              record.filename,
+              etag
+            )
       ),
       Effect.catchTag("ImageNotFound", () =>
         Effect.succeed(HttpServerResponse.empty({ status: 404 }))
@@ -104,19 +174,20 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
     );
   }
 
-  return yield* serveImage(organizationId.value, imageId.value).pipe(
+  return yield* serveImageStream(organizationId.value, imageId.value).pipe(
     Effect.map((image) =>
-      HttpServerResponse.uint8Array(image.body, {
-        contentType: image.contentType,
-        headers: {
-          "cache-control": "public, max-age=31536000, immutable",
-          "content-disposition": `inline; filename="${image.filename}"`,
-          "content-security-policy": "default-src 'none'; sandbox",
-          etag,
-          "x-content-type-options": "nosniff",
-        },
-        status: 200,
-      })
+      image.kind === "buffered"
+        ? HttpServerResponse.uint8Array(image.body, {
+            contentType: image.contentType,
+            headers: imageHeaders(image.filename, etag),
+            status: 200,
+          })
+        : HttpServerResponse.stream(image.body, {
+            contentLength: image.byteSize,
+            contentType: image.contentType,
+            headers: imageHeaders(image.filename, etag),
+            status: 200,
+          })
     ),
     Effect.catchTag("ImageNotFound", () =>
       Effect.succeed(HttpServerResponse.empty({ status: 404 }))
@@ -128,13 +199,35 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
 });
 
 /**
- * Public email-embeddable image serving route. Checks both `organizationId`
- * and `imageId` together so Organization B cannot serve Organization A's image
- * under Organization B's path, and always sets `X-Content-Type-Options: nosniff`,
- * `Content-Disposition`, the sniffed `Content-Type`, and a sandboxed CSP.
+ * Route-scoped middleware that provides a shared bounded `ImageCache` per
+ * router instance unless a caller already supplied one in request context.
+ */
+export const DefaultImageCacheMiddleware = HttpRouter.middleware(
+  Effect.sync(() => {
+    const cache = makeImageCache();
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.serviceOption(ImageCache).pipe(
+        Effect.flatMap((existing) =>
+          Option.isSome(existing)
+            ? httpEffect
+            : httpEffect.pipe(Effect.provideService(ImageCache, cache))
+        )
+      );
+  })
+).layer;
+
+/**
+ * Public email-embeddable image serving routes (`GET` and `HEAD`). Checks both
+ * `organizationId` and `imageId` together so Organization B cannot serve
+ * Organization A's image under Organization B's path, and always sets
+ * `X-Content-Type-Options: nosniff`, `Content-Disposition`, the sniffed
+ * `Content-Type`, and a sandboxed CSP.
  */
 export const ImageServeRoutes = HttpRouter.add(
   "GET",
   "/images/:organizationId/:imageId",
   serveUploadedImage
-);
+).pipe(Layer.provide(DefaultImageCacheMiddleware));

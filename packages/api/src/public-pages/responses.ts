@@ -8,7 +8,7 @@ import {
 } from "effect/http";
 
 import { SIGNUP_TYPO_SCRIPT_HASH } from "../signup/typo-script.ts";
-import { THEME_SCRIPT_HASH } from "./shell.ts";
+import { PublicPagesStylesheet, THEME_SCRIPT_HASH } from "./shell.ts";
 import type { PublicPageFooter } from "./shell.ts";
 
 const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
@@ -91,14 +91,16 @@ export const tokenParam = HttpServerRequest.schemaSearchParams(
   Effect.orElseSucceed(() => "")
 );
 
-/** Reads deployment mode and abuse-contact presence for public page footers. */
+/** Reads deployment mode, abuse-contact presence, and stylesheet path for public pages. */
 export const publicPageFooter = Effect.gen(function* readPublicPageFooter() {
   const { hosted } = yield* DeploymentMode;
   const { email } = yield* AbuseContact;
+  const stylesheet = yield* PublicPagesStylesheet;
 
   return {
     hosted,
     showAbuseLink: Option.isSome(email),
+    stylesheet,
   } satisfies PublicPageFooter;
 });
 

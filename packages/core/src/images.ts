@@ -26,6 +26,11 @@ import {
   currentOrganizationId,
 } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import {
+  DEFAULT_IMAGE_CACHE_MAX_ITEM_BYTES,
+  ImageCache,
+} from "./image-cache.ts";
+import type { CachedImage, LoadedPublicImage } from "./image-cache.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import type { StorageError } from "./storage-error.ts";
@@ -75,6 +80,22 @@ interface ServedImage {
   readonly contentType: ImageContentType;
   readonly filename: string;
 }
+
+type ServedImagePayload =
+  | {
+      readonly kind: "buffered";
+      readonly body: Uint8Array;
+      readonly byteSize: number;
+      readonly contentType: ImageContentType;
+      readonly filename: string;
+    }
+  | {
+      readonly kind: "stream";
+      readonly body: Stream.Stream<Uint8Array, StorageUnavailable>;
+      readonly byteSize: number;
+      readonly contentType: ImageContentType;
+      readonly filename: string;
+    };
 
 /** Port: uploaded image metadata for the current Organization. */
 export class Images extends Context.Service<
@@ -280,8 +301,10 @@ export const listImages = (filter: ImageFilter) =>
 /** Deletes an uploaded image belonging to the current Organization. */
 export const deleteImage = (id: ImageId) =>
   Effect.gen(function* deleteOrganizationImage() {
+    const organizationId = yield* currentOrganizationId;
     const images = yield* Images;
     const storage = yield* Storage;
+    const cache = yield* Effect.serviceOption(ImageCache);
 
     const record = yield* images.get(id);
 
@@ -289,7 +312,34 @@ export const deleteImage = (id: ImageId) =>
       .delete(record.storageKey)
       .pipe(Effect.catchTag("StorageError", handleStorageError("delete")));
 
+    if (Option.isSome(cache)) {
+      cache.value.evict(organizationId, id);
+    }
+
     yield* images.remove(id);
+
+    if (Option.isSome(cache)) {
+      cache.value.evict(organizationId, id);
+    }
+  });
+
+/**
+ * Looks up a public image in the in-memory `ImageCache` without touching
+ * Postgres or object storage. Returns `Option.none()` on a miss or when no
+ * cache is mounted.
+ */
+export const getCachedPublicImage = (
+  organizationId: OrganizationId,
+  imageId: ImageId
+) =>
+  Effect.gen(function* readCachedPublicImage() {
+    const cache = yield* Effect.serviceOption(ImageCache);
+
+    if (Option.isNone(cache)) {
+      return Option.none<CachedImage>();
+    }
+
+    return Option.fromUndefinedOr(cache.value.get(organizationId, imageId));
   });
 
 /**
@@ -310,15 +360,31 @@ export const getPublicImage = (
       .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
   });
 
-/**
- * Loads an uploaded image for public email-embeddable serving. Scopes the
- * database lookup to `organizationId` so an image belonging to Organization A
- * cannot be served under Organization B's path.
- */
-export const serveImage = (organizationId: OrganizationId, imageId: ImageId) =>
-  Effect.gen(function* serveOrganizationImage() {
+const openImageStream = (record: ImageRecord, imageId: ImageId) =>
+  Effect.gen(function* streamOrganizationImage() {
     const storage = yield* Storage;
-    const record = yield* getPublicImage(organizationId, imageId);
+
+    if (storage.getStream !== undefined) {
+      const streamed = yield* storage
+        .getStream(record.storageKey)
+        .pipe(Effect.catchTag("StorageError", handleStorageError("read")));
+
+      if (Option.isNone(streamed)) {
+        return yield* new ImageNotFound({ id: imageId });
+      }
+
+      return {
+        body: streamed.value.body.pipe(
+          Stream.catchTag("StorageError", (storageError) =>
+            Stream.fromEffect(handleStorageError("read")(storageError))
+          )
+        ),
+        byteSize: record.byteSize,
+        contentType: record.contentType,
+        filename: record.filename,
+        kind: "stream",
+      } satisfies ServedImagePayload;
+    }
 
     const stored = yield* storage
       .get(record.storageKey)
@@ -330,7 +396,131 @@ export const serveImage = (organizationId: OrganizationId, imageId: ImageId) =>
 
     return {
       body: stored.value.body,
+      byteSize: stored.value.body.byteLength,
       contentType: record.contentType,
       filename: record.filename,
+      kind: "buffered",
+    } satisfies ServedImagePayload;
+  });
+
+/**
+ * Loads an uploaded image for public email-embeddable serving using the
+ * bounded `ImageCache` (single-flight coalesced) for cacheable objects and
+ * falling back to `Storage.getStream` for objects larger than the per-item
+ * cache limit so large images are never buffered in RAM.
+ */
+export const serveImageStream = (
+  organizationId: OrganizationId,
+  imageId: ImageId
+) =>
+  Effect.gen(function* serveOrganizationImageStream() {
+    const storage = yield* Storage;
+    const cache = yield* Effect.serviceOption(ImageCache);
+
+    const maxItemBytes = Option.isSome(cache)
+      ? cache.value.maxItemBytes
+      : DEFAULT_IMAGE_CACHE_MAX_ITEM_BYTES;
+
+    const load = () =>
+      Effect.gen(function* loadFromOrigin() {
+        const record = yield* getPublicImage(organizationId, imageId);
+
+        if (record.byteSize > maxItemBytes && storage.getStream !== undefined) {
+          return { kind: "large", record } satisfies LoadedPublicImage;
+        }
+
+        const stored = yield* storage
+          .get(record.storageKey)
+          .pipe(Effect.catchTag("StorageError", handleStorageError("read")));
+
+        if (Option.isNone(stored)) {
+          return yield* new ImageNotFound({ id: imageId });
+        }
+
+        return {
+          image: {
+            body: stored.value.body,
+            byteSize: stored.value.body.byteLength,
+            contentType: record.contentType,
+            filename: record.filename,
+          },
+          kind: "buffered",
+        } satisfies LoadedPublicImage;
+      });
+
+    const loaded = Option.isSome(cache)
+      ? yield* cache.value.getOrLoad(organizationId, imageId, load)
+      : yield* load();
+
+    if (loaded.kind === "buffered") {
+      return {
+        body: loaded.image.body,
+        byteSize: loaded.image.byteSize,
+        contentType: loaded.image.contentType,
+        filename: loaded.image.filename,
+        kind: "buffered",
+      } satisfies ServedImagePayload;
+    }
+
+    return yield* openImageStream(loaded.record, imageId);
+  });
+
+/**
+ * Loads an uploaded image for public email-embeddable serving. Scopes the
+ * database lookup to `organizationId` so an image belonging to Organization A
+ * cannot be served under Organization B's path.
+ */
+export const serveImage = (organizationId: OrganizationId, imageId: ImageId) =>
+  Effect.gen(function* serveOrganizationImage() {
+    const storage = yield* Storage;
+    const cache = yield* Effect.serviceOption(ImageCache);
+
+    const load = () =>
+      Effect.gen(function* loadBufferedImage() {
+        const record = yield* getPublicImage(organizationId, imageId);
+
+        const stored = yield* storage
+          .get(record.storageKey)
+          .pipe(Effect.catchTag("StorageError", handleStorageError("read")));
+
+        if (Option.isNone(stored)) {
+          return yield* new ImageNotFound({ id: imageId });
+        }
+
+        return {
+          image: {
+            body: stored.value.body,
+            byteSize: stored.value.body.byteLength,
+            contentType: record.contentType,
+            filename: record.filename,
+          },
+          kind: "buffered",
+        } satisfies LoadedPublicImage;
+      });
+
+    const loaded = Option.isSome(cache)
+      ? yield* cache.value.getOrLoad(organizationId, imageId, load)
+      : yield* load();
+
+    if (loaded.kind === "buffered") {
+      return {
+        body: loaded.image.body,
+        contentType: loaded.image.contentType,
+        filename: loaded.image.filename,
+      } satisfies ServedImage;
+    }
+
+    const stored = yield* storage
+      .get(loaded.record.storageKey)
+      .pipe(Effect.catchTag("StorageError", handleStorageError("read")));
+
+    if (Option.isNone(stored)) {
+      return yield* new ImageNotFound({ id: imageId });
+    }
+
+    return {
+      body: stored.value.body,
+      contentType: loaded.record.contentType,
+      filename: loaded.record.filename,
     } satisfies ServedImage;
   });

@@ -4,15 +4,18 @@ import {
   StorageError,
   StorageUnconfigured,
 } from "@repo/core";
+import type { StoredObjectStream } from "@repo/core";
 import { S3Client } from "bun";
 import {
   Config,
   Duration,
   Effect,
+  Function as Fn,
   Layer,
   Option,
   Redacted,
   Schema,
+  Stream,
 } from "effect";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -176,6 +179,68 @@ export const s3StorageLayer = (config: S3StorageConfig) =>
                       : "application/octet-stream",
                 });
               } catch (error) {
+                if (isNotFoundS3Error(error)) {
+                  return Option.none();
+                }
+
+                throw error;
+              }
+            },
+          })
+        ),
+
+      getStream: (key) =>
+        withRequestTimeout(
+          "GET",
+          Effect.tryPromise({
+            catch: (cause) => toStorageError("GET", cause),
+            try: async () => {
+              const file = client.file(key);
+              const reader = file.stream().getReader();
+
+              try {
+                const first = await reader.read();
+
+                const contentType =
+                  file.type.length > 0 ? file.type : "application/octet-stream";
+
+                if (first.done) {
+                  reader.releaseLock();
+
+                  return Option.some<StoredObjectStream>({
+                    body: Stream.empty,
+                    contentType,
+                  });
+                }
+
+                const tail = Stream.unwrap(
+                  Effect.acquireRelease(Effect.succeed(reader), (active) =>
+                    Effect.promise(() => active.cancel()).pipe(Effect.ignore)
+                  ).pipe(
+                    Effect.map((active) =>
+                      Stream.unfold(active, (current) =>
+                        Effect.tryPromise({
+                          catch: (cause) => toStorageError("GET", cause),
+                          try: async () => {
+                            const next = await current.read();
+
+                            return next.done
+                              ? undefined
+                              : ([next.value, current] as const);
+                          },
+                        })
+                      )
+                    )
+                  )
+                );
+
+                return Option.some<StoredObjectStream>({
+                  body: Stream.concat(Stream.succeed(first.value), tail),
+                  contentType,
+                });
+              } catch (error) {
+                await reader.cancel().catch(Fn.constVoid);
+
                 if (isNotFoundS3Error(error)) {
                   return Option.none();
                 }

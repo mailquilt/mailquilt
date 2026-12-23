@@ -5,6 +5,7 @@ import {
   API_ROUTER_CONFIG,
   ApiLive,
   AuthConfigFromEnv,
+  PublicPagesStylesheet,
   RuntimeMetricsSamplerLive,
   SecurityHeadersMiddleware,
 } from "@repo/api";
@@ -52,7 +53,9 @@ import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import {
   HTTP_SHUTDOWN_TIMEOUT,
+  HttpCompressionMiddleware,
   makeDashboardLive,
+  resolvePublicPagesStylesheetPath,
   runBootSequence,
   scrubbedHttpLogger,
   withBootFailureLogging,
@@ -204,18 +207,26 @@ type RequestPorts =
   | Layer.Success<typeof ConfigLive>
   | Layer.Success<typeof RuntimePortsLive>;
 
+const PublicPagesStylesheetLive = Layer.sync(PublicPagesStylesheet, () =>
+  resolvePublicPagesStylesheetPath(DASHBOARD_DIR)
+);
+
 const ServerLive = HttpRouter.serve(
   Layer.mergeAll(
     ApiLive.pipe(
       HttpRouter.provideRequest(
-        Layer.effectContext(
-          Effect.context<RequestPorts>().pipe(
-            Effect.map(Context.omit(Scope.Scope))
-          )
+        Layer.mergeAll(
+          Layer.effectContext(
+            Effect.context<RequestPorts>().pipe(
+              Effect.map(Context.omit(Scope.Scope))
+            )
+          ),
+          PublicPagesStylesheetLive
         )
       )
     ),
     makeDashboardLive(DASHBOARD_DIR),
+    HttpCompressionMiddleware,
     SecurityHeadersMiddleware
   ),
   {

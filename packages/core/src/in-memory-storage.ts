@@ -1,7 +1,7 @@
-import { Context, Effect, Layer, Option, Ref } from "effect";
+import { Context, Effect, Layer, Option, Ref, Stream } from "effect";
 
 import { Storage } from "./storage.ts";
-import type { StoredObject } from "./storage.ts";
+import type { StoredObject, StoredObjectStream } from "./storage.ts";
 
 /** Inspection handle for `InMemoryStorageLive` in tests. */
 export class InMemoryStorage extends Context.Service<
@@ -33,6 +33,19 @@ export const InMemoryStorageLive = Layer.effectContext(
           return next;
         }),
       get: getObject,
+      getStream: (key) =>
+        getObject(key).pipe(
+          Effect.map(
+            Option.map(
+              (stored) =>
+                ({
+                  body: Stream.make(new Uint8Array(stored.body)),
+                  contentLength: stored.body.byteLength,
+                  contentType: stored.contentType,
+                }) satisfies StoredObjectStream
+            )
+          )
+        ),
       put: (key, body, contentType) =>
         Ref.update(store, (map) => {
           const next = new Map(map);

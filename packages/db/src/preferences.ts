@@ -95,7 +95,7 @@ export const PreferencesLive = Layer.effect(
           const proof = rawProof ?? EMPTY_CONSENT_PROOF;
           const organization = yield* currentOrganizationId;
 
-          yield* db.transaction(() =>
+          return yield* db.transaction(() =>
             Effect.gen(function* subscribeInsideTransaction() {
               const [contact] = yield* db
                 .select({ id: contacts.id })
@@ -109,7 +109,7 @@ export const PreferencesLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return;
+                return false;
               }
 
               const { rows } = yield* db.execute<{
@@ -161,7 +161,7 @@ export const PreferencesLive = Layer.effect(
               const [outcome] = rows;
 
               if (outcome === undefined) {
-                return;
+                return true;
               }
 
               const events: {
@@ -217,6 +217,8 @@ export const PreferencesLive = Layer.effect(
               if (outcome.did_subscribe && onSubscribed !== undefined) {
                 yield* onSubscribed();
               }
+
+              return true;
             })
           );
         }).pipe(Effect.orDie),
@@ -225,8 +227,24 @@ export const PreferencesLive = Layer.effect(
         Effect.gen(function* unsubscribe() {
           const organization = yield* currentOrganizationId;
 
-          yield* db.transaction(() =>
+          return yield* db.transaction(() =>
             Effect.gen(function* unsubscribeInsideTransaction() {
+              // WARNING: lock the Contact row first to preserve contacts -> subscriptions lock order and verify existence without a redundant pre-read.
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return false;
+              }
+
               const { rows } = yield* db.execute<{ readonly list_id: string }>(
                 sql`
                 update subscriptions set status = 'unsubscribed', updated_at = now()
@@ -249,6 +267,8 @@ export const PreferencesLive = Layer.effect(
                   userAgent: proof.userAgent,
                 });
               }
+
+              return true;
             })
           );
         }).pipe(Effect.orDie),

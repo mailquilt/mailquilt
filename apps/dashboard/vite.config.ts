@@ -6,7 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { build as viteBuild, defineConfig } from "vite";
 import type { Plugin } from "vite";
 
 import { iconAlias } from "./icon-alias.ts";
@@ -16,7 +16,8 @@ const DEV_API_URL = "http://localhost:3000";
 
 const PUBLIC_PAGES_STYLESHEET = "public-pages.css";
 
-const APP_STYLESHEET = /^assets\/styles-[\w-]+\.css$/u;
+const PUBLIC_PAGES_SOURCE =
+  "../../packages/api/src/public-pages/public-pages.css";
 
 const externalizeRuntimeInlineScripts = () =>
   ({
@@ -73,16 +74,82 @@ const externalizeRuntimeInlineScripts = () =>
     name: "mailquilt-externalize-runtime-inline-scripts",
   }) satisfies Plugin;
 
-// WARNING: pages the server renders, such as unsubscribe, link the dashboard's stylesheet under this fixed name (packages/api/src/public-pages/shell.ts); rename both together.
+// WARNING: pages the server renders, such as unsubscribe, link this minimal stylesheet under this fixed name (packages/api/src/public-pages/shell.ts); rename both together.
 const publicPagesStylesheet = () =>
   ({
+    buildApp: {
+      handler: async (builder) => {
+        const clientEnv = builder.environments.client;
+
+        if (!clientEnv) {
+          throw new Error(
+            "mailquilt-public-pages-stylesheet: missing Vite client environment"
+          );
+        }
+
+        const rootDir = builder.config.root;
+        const clientDir = path.resolve(rootDir, clientEnv.config.build.outDir);
+
+        const result = await viteBuild({
+          build: {
+            cssMinify: true,
+            emptyOutDir: false,
+            rollupOptions: {
+              input: path.resolve(rootDir, PUBLIC_PAGES_SOURCE),
+            },
+            write: false,
+          },
+          configFile: false,
+          logLevel: "silent",
+          plugins: [tailwindcss()],
+          root: rootDir,
+        });
+
+        const outputs = Array.isArray(result) ? result : [result];
+        let cssSource: string | Uint8Array | undefined;
+
+        for (const output of outputs) {
+          if (!("output" in output)) {
+            continue;
+          }
+
+          for (const chunk of output.output) {
+            if (chunk.type === "asset" && chunk.fileName.endsWith(".css")) {
+              cssSource = chunk.source;
+              break;
+            }
+          }
+
+          if (cssSource !== undefined) {
+            break;
+          }
+        }
+
+        if (cssSource === undefined) {
+          throw new Error(
+            `mailquilt-public-pages-stylesheet: failed to compile ${PUBLIC_PAGES_SOURCE}`
+          );
+        }
+
+        await writeFile(
+          path.join(clientDir, PUBLIC_PAGES_STYLESHEET),
+          cssSource
+        );
+      },
+      order: "post",
+    },
     configureServer: (server) => {
       server.middlewares.use(
         `/${PUBLIC_PAGES_STYLESHEET}`,
         async (_, response, next) => {
           try {
+            const sourcePath = path.resolve(
+              server.config.root,
+              PUBLIC_PAGES_SOURCE
+            );
+
             const result = await server.transformRequest(
-              "/src/styles.css?direct"
+              `/@fs/${sourcePath.replace(/^\/+/u, "")}?direct`
             );
 
             response.setHeader("Content-Type", "text/css");
@@ -93,28 +160,7 @@ const publicPagesStylesheet = () =>
         }
       );
     },
-    generateBundle(_, bundle) {
-      if (this.environment.name !== "client") {
-        return;
-      }
-
-      const stylesheet = Object.values(bundle).find(
-        (output) =>
-          output.type === "asset" && APP_STYLESHEET.test(output.fileName)
-      );
-
-      if (stylesheet?.type !== "asset") {
-        this.error(
-          `mailquilt-public-pages-stylesheet: could not find built stylesheet matching ${APP_STYLESHEET.source}`
-        );
-      }
-
-      this.emitFile({
-        fileName: PUBLIC_PAGES_STYLESHEET,
-        source: stylesheet.source,
-        type: "asset",
-      });
-    },
+    enforce: "post",
     name: "mailquilt-public-pages-stylesheet",
   }) satisfies Plugin;
 

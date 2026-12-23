@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
 import { BunHttpPlatform, BunServices } from "@effect/platform-bun";
 import { assert, describe, it } from "@effect/vitest";
@@ -26,7 +27,9 @@ import { OtlpSerialization, OtlpTracer } from "effect/observability";
 import { TestConsole } from "effect/testing";
 
 import {
+  HttpCompressionMiddleware,
   makeDashboardLive,
+  resolvePublicPagesStylesheetPath,
   runBootSequence,
   scrubbedHttpLogger,
   withBootFailureLogging,
@@ -968,9 +971,89 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
       assert.strictEqual(
         cssOnPublicHost.headers.get("cache-control"),
-        "no-cache"
+        "public, max-age=300"
       );
       assert.strictEqual(await cssOnPublicHost.text(), "body{}");
+
+      const hashedCssPath = resolvePublicPagesStylesheetPath(dir);
+
+      assert.match(hashedCssPath, /^\/public-pages\.[a-f0-9]{12}\.css$/u);
+
+      const hashedCssOnPublicHost = await app.handler(
+        new Request(`https://pages.mailquilt.test${hashedCssPath}`, {
+          headers: { "accept-encoding": "br, gzip" },
+        })
+      );
+
+      assert.strictEqual(hashedCssOnPublicHost.status, 200);
+      assert.strictEqual(
+        hashedCssOnPublicHost.headers.get("cache-control"),
+        "public, max-age=31536000, immutable"
+      );
+      assert.strictEqual(
+        hashedCssOnPublicHost.headers.get("content-encoding"),
+        "br"
+      );
+      assert.strictEqual(
+        hashedCssOnPublicHost.headers.get("vary"),
+        "Accept-Encoding"
+      );
+
+      const hashedCssEtag = hashedCssOnPublicHost.headers.get("etag");
+
+      assert.isNotNull(hashedCssEtag);
+      assert.strictEqual(
+        brotliDecompressSync(
+          new Uint8Array(await hashedCssOnPublicHost.arrayBuffer())
+        ).toString("utf-8"),
+        "body{}"
+      );
+
+      const hashedCssNotModified = await app.handler(
+        new Request(`https://pages.mailquilt.test${hashedCssPath}`, {
+          headers: {
+            "accept-encoding": "gzip",
+            "if-none-match": hashedCssEtag ?? "",
+          },
+        })
+      );
+
+      assert.strictEqual(hashedCssNotModified.status, 304);
+      assert.strictEqual(
+        hashedCssNotModified.headers.get("etag"),
+        hashedCssEtag
+      );
+      assert.strictEqual(
+        hashedCssNotModified.headers.get("vary"),
+        "Accept-Encoding"
+      );
+
+      const gzipCss = await app.handler(
+        new Request("https://pages.mailquilt.test/public-pages.css", {
+          headers: { "accept-encoding": "gzip" },
+        })
+      );
+
+      assert.strictEqual(gzipCss.status, 200);
+      assert.strictEqual(gzipCss.headers.get("content-encoding"), "gzip");
+      assert.strictEqual(
+        gunzipSync(new Uint8Array(await gzipCss.arrayBuffer())).toString(
+          "utf-8"
+        ),
+        "body{}"
+      );
+
+      const assetEtag = assetOnAppHost.headers.get("etag");
+
+      assert.isNotNull(assetEtag);
+
+      const assetNotModified = await app.handler(
+        new Request("https://app.mailquilt.test/assets/app.js", {
+          headers: { "if-none-match": assetEtag ?? "" },
+        })
+      );
+
+      assert.strictEqual(assetNotModified.status, 304);
 
       const faviconOnPublicHost = await app.handler(
         new Request("https://pages.mailquilt.test/favicon.svg")
@@ -1208,6 +1291,85 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
       );
 
       assert.strictEqual(malformedOnAppHost.status, 404);
+    } finally {
+      await app.dispose();
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  it("compresses eligible dynamic responses via HttpCompressionMiddleware while preserving security headers and skipping precompressed static assets", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "mailquilt-compress-"));
+    const cssText = "body{color:red}".repeat(200);
+    const largeHtml = `<html><body>${"Mailquilt ".repeat(300)}</body></html>`;
+
+    writeFileSync(path.join(dir, "index.html"), "<html>dashboard</html>");
+    writeFileSync(path.join(dir, "public-pages.css"), cssText);
+
+    const origins = Layer.mergeAll(
+      Layer.succeed(PublicUrl, { origin: "https://app.mailquilt.test" }),
+      Layer.succeed(PublicPagesUrl, {
+        origin: "https://pages.mailquilt.test",
+        separateDomain: false,
+      })
+    );
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "GET",
+          "/dynamic-page",
+          HttpServerResponse.text(largeHtml, {
+            contentType: "text/html; charset=utf-8",
+          })
+        ),
+        makeDashboardLive(dir).pipe(Layer.provide(origins)),
+        HttpCompressionMiddleware,
+        SecurityHeadersMiddleware
+      ).pipe(
+        Layer.provide(Layer.mergeAll(BunHttpPlatform.layer, BunServices.layer))
+      ),
+      {
+        disableLogger: true,
+        middleware: scrubbedHttpLogger,
+        routerConfig: API_ROUTER_CONFIG,
+      }
+    );
+
+    try {
+      const dynamicRes = await app.handler(
+        new Request("https://app.mailquilt.test/dynamic-page", {
+          headers: { "accept-encoding": "gzip" },
+        })
+      );
+
+      assert.strictEqual(dynamicRes.status, 200);
+      assert.strictEqual(dynamicRes.headers.get("content-encoding"), "gzip");
+      assert.strictEqual(
+        dynamicRes.headers.get("x-content-type-options"),
+        "nosniff"
+      );
+      assert.strictEqual(dynamicRes.headers.get("x-frame-options"), "DENY");
+      assert.strictEqual(
+        gunzipSync(new Uint8Array(await dynamicRes.arrayBuffer())).toString(
+          "utf-8"
+        ),
+        largeHtml
+      );
+
+      const staticCssRes = await app.handler(
+        new Request("https://app.mailquilt.test/public-pages.css", {
+          headers: { "accept-encoding": "br, gzip" },
+        })
+      );
+
+      assert.strictEqual(staticCssRes.status, 200);
+      assert.strictEqual(staticCssRes.headers.get("content-encoding"), "br");
+      assert.strictEqual(
+        brotliDecompressSync(
+          new Uint8Array(await staticCssRes.arrayBuffer())
+        ).toString("utf-8"),
+        cssText
+      );
     } finally {
       await app.dispose();
       rmSync(dir, { force: true, recursive: true });

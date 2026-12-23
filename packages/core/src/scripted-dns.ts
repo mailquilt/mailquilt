@@ -1,6 +1,8 @@
 import { Context, Effect, Layer, Predicate, Ref, Result } from "effect";
 import { Dns, Host, NetAddress } from "effect/net";
 
+import { invalidateDomainMxCache } from "./address-checks.ts";
+
 type Answer = readonly Dns.DnsRecord[] | Dns.DnsErrorReason;
 
 const DEFAULT_MX_PRIORITY = 10;
@@ -166,8 +168,22 @@ export const makeScriptedDns = (options?: {
 
       return Context.make(Dns.Dns, dns).pipe(
         Context.add(DnsZone, {
-          clear,
-          fail: (name, reason) => put(name, reason),
+          clear: (name) =>
+            clear(name).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  invalidateDomainMxCache(dns, name);
+                })
+              )
+            ),
+          fail: (name, reason) =>
+            put(name, reason).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  invalidateDomainMxCache(dns, name);
+                })
+              )
+            ),
           lookupCount: (name, type) =>
             Ref.get(counts).pipe(
               Effect.map(
@@ -175,7 +191,14 @@ export const makeScriptedDns = (options?: {
               )
             ),
           resetCounts: Ref.set(counts, new Map()),
-          set: (name, records) => put(name, records),
+          set: (name, records) =>
+            put(name, records).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  invalidateDomainMxCache(dns, name);
+                })
+              )
+            ),
         })
       );
     })

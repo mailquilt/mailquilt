@@ -1,0 +1,263 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/components/button.js";
+@source "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/chunks/button-*.js";
+@source not "../../../../apps/dashboard/node_modules/@cloudflare/kumo/dist/chunks/button-group-*.js";
+
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --text-xs: 12px;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 13px;
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: 14px;
+  --text-base--line-height: 1.5;
+  --text-lg: 16px;
+  --text-lg--line-height: 1.5;
+
+  --text-display-lg: 2.5rem;
+  --text-display-lg--line-height: 1.05;
+  --text-display-md: 2rem;
+  --text-display-md--line-height: 1.125;
+
+  --text-color-kumo-default: #27272a;
+  --text-color-kumo-strong: #111113;
+  --text-color-kumo-subtle: #6b6b73;
+  --text-color-kumo-inverse: #ffffff;
+  --text-color-kumo-brand: #d4380f;
+  --text-color-kumo-link: #111113;
+  --text-color-kumo-danger: oklch(50.5% 0.213 27.518);
+
+  --color-kumo-canvas: #fafafa;
+  --color-kumo-base: #ffffff;
+  --color-kumo-elevated: #fafafa;
+  --color-kumo-recessed: #f4f4f5;
+  --color-kumo-tint: #f4f4f5;
+  --color-kumo-control: #ffffff;
+  --color-kumo-fill: #e4e4e7;
+  --color-kumo-fill-hover: #f4f4f5;
+  --color-kumo-interact: #d4d4d8;
+  --color-kumo-hairline: #e4e4e7;
+  --color-kumo-line: rgb(17 17 19 / 0.14);
+  --color-kumo-brand: #111113;
+  --color-kumo-brand-hover: #3f3f46;
+  --color-kumo-focus: #111113;
+  --color-kumo-danger: oklch(63.7% 0.237 25.331);
+  --color-kumo-contrast: oklch(8.5% 0 0);
+}
+
+:root[data-theme="mailquilt"] {
+  color-scheme: light;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --text-xs: 12px;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 13px;
+  --text-sm--line-height: calc(1.25 / 0.875);
+  --text-base: 14px;
+  --text-base--line-height: 1.5;
+  --text-lg: 16px;
+  --text-lg--line-height: 1.5;
+  --text-display-lg: 2.5rem;
+  --text-display-lg--line-height: 1.05;
+  --text-display-md: 2rem;
+  --text-display-md--line-height: 1.125;
+  --mq-accent: #d4380f;
+  --mq-accent-text: #d4380f;
+  --mq-block-ink: #111113;
+  --mq-body: #52525b;
+  --mq-control-border: #bebec7;
+  --mq-focus-border: rgb(17 17 19 / 0.55);
+  --mq-focus-halo: rgb(17 17 19 / 0.08);
+  --mq-danger-button: #b91c1c;
+  --mq-danger-button-hover: #991b1b;
+
+  --text-color-kumo-default: #27272a;
+  --text-color-kumo-strong: #111113;
+  --text-color-kumo-subtle: #6b6b73;
+  --text-color-kumo-placeholder: #6b6b73;
+  --text-color-kumo-inverse: #ffffff;
+  --text-color-kumo-brand: #d4380f;
+  --text-color-kumo-link: #111113;
+  --text-color-kumo-danger: oklch(50.5% 0.213 27.518);
+
+  --color-kumo-canvas: #fafafa;
+  --color-kumo-base: #ffffff;
+  --color-kumo-elevated: #fafafa;
+  --color-kumo-recessed: #f4f4f5;
+  --color-kumo-tint: #f4f4f5;
+  --color-kumo-control: #ffffff;
+  --color-kumo-fill: #e4e4e7;
+  --color-kumo-fill-hover: #f4f4f5;
+  --color-kumo-interact: #d4d4d8;
+  --color-kumo-hairline: #e4e4e7;
+  --color-kumo-line: rgb(17 17 19 / 0.14);
+  --color-kumo-brand: #111113;
+  --color-kumo-brand-hover: #3f3f46;
+  --color-kumo-focus: #111113;
+  --color-kumo-danger: oklch(63.7% 0.237 25.331);
+}
+
+:root[data-theme="mailquilt"][data-mode="dark"] {
+  color-scheme: dark;
+  --mq-accent-text: #ec6236;
+  --mq-block-ink: #e4e4e7;
+  --mq-body: #a1a1aa;
+  --mq-control-border: #4a4a55;
+  --mq-focus-border: rgb(240 246 252 / 0.6);
+  --mq-focus-halo: rgb(240 246 252 / 0.12);
+
+  --text-color-kumo-default: #e4e4e7;
+  --text-color-kumo-strong: #f0f6fc;
+  --text-color-kumo-subtle: #8b949e;
+  --text-color-kumo-placeholder: #8b949e;
+  --text-color-kumo-inverse: #111113;
+  --text-color-kumo-brand: #ec6236;
+  --text-color-kumo-link: #f0f6fc;
+  --text-color-kumo-danger: oklch(70.4% 0.191 22.216);
+
+  --color-kumo-canvas: #111113;
+  --color-kumo-base: #18181b;
+  --color-kumo-elevated: #1c1c1f;
+  --color-kumo-recessed: #0c0c0e;
+  --color-kumo-tint: #27272a;
+  --color-kumo-control: #18181b;
+  --color-kumo-fill: #27272a;
+  --color-kumo-fill-hover: #2e2e33;
+  --color-kumo-interact: #3f3f46;
+  --color-kumo-hairline: #27272a;
+  --color-kumo-line: #3f3f46;
+  --color-kumo-brand: #f0f6fc;
+  --color-kumo-brand-hover: #d4d4d8;
+  --color-kumo-focus: #f0f6fc;
+  --color-kumo-danger: oklch(57.7% 0.245 27.325);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before {
+    box-sizing: border-box;
+    border: 0 solid;
+  }
+
+  html {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  button,
+  input {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background-color: transparent;
+  }
+
+  svg {
+    display: block;
+  }
+
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    )[style*="--color-kumo-brand"] {
+    --kumo-button-emphasis-bg: var(--color-kumo-brand) !important;
+    --kumo-button-emphasis-ring: var(--color-kumo-brand) !important;
+    --kumo-button-emphasis-gradient-start: var(--color-kumo-brand) !important;
+    --kumo-button-emphasis-gradient-end: var(--color-kumo-brand) !important;
+    color: var(--text-color-kumo-inverse) !important;
+  }
+
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    )[style*="--color-kumo-brand"]:not(
+      :disabled,
+      [aria-disabled="true"],
+      [aria-busy="true"]
+    ):hover {
+    --kumo-button-emphasis-bg: var(--color-kumo-brand-hover) !important;
+    --kumo-button-emphasis-gradient-start: var(
+      --color-kumo-brand-hover
+    ) !important;
+    --kumo-button-emphasis-gradient-end: var(
+      --color-kumo-brand-hover
+    ) !important;
+  }
+
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    )[style*="--color-kumo-danger"] {
+    --kumo-button-emphasis-bg: var(--mq-danger-button) !important;
+    --kumo-button-emphasis-ring: var(--mq-danger-button) !important;
+    --kumo-button-emphasis-gradient-start: var(--mq-danger-button) !important;
+    --kumo-button-emphasis-gradient-end: var(--mq-danger-button) !important;
+    color: #ffffff !important;
+  }
+
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    )[style*="--color-kumo-danger"]:not(
+      :disabled,
+      [aria-disabled="true"],
+      [aria-busy="true"]
+    ):hover {
+    --kumo-button-emphasis-bg: var(--mq-danger-button-hover) !important;
+    --kumo-button-emphasis-gradient-start: var(
+      --mq-danger-button-hover
+    ) !important;
+    --kumo-button-emphasis-gradient-end: var(
+      --mq-danger-button-hover
+    ) !important;
+  }
+
+  [data-theme="mailquilt"]
+    :is(
+      [data-kumo-component="Button"],
+      [data-kumo-component="LinkButton"]
+    ):focus-visible {
+    outline: 2px solid var(--color-kumo-focus) !important;
+    outline-offset: 2px !important;
+  }
+
+  :where(a[href], button)[data-kumo-component]:where(:not(:disabled)):where(
+      :not([disabled])
+    ):where(:not([aria-disabled="true"])) {
+    cursor: pointer;
+  }
+
+  html,
+  body {
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  [data-theme="mailquilt"] a:focus-visible {
+    outline: 2px solid var(--color-kumo-focus);
+    outline-offset: 2px;
+  }
+}
