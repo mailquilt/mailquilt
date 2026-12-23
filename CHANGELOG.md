@@ -4,6 +4,52 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-23
+
+Five-provider **System Mailer** parity via a unified `sendThrough` seam ([ADR 0015](docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)), end-to-end hosted onboarding with lifecycle emails and trial controls, starter Template & Automation blueprint browsers (`@mailquilt/templates`, `@mailquilt/renderer`), top-level `/billing` and `/transactional` workflows, **197 OpenAPI operations** (+17 new endpoints, 0 removed), 6 additive DB migrations, and a repo-wide dashboard UI/UX, accessibility, and safety pass.
+
+### Added
+
+- **Five-provider System Mailer parity & unified `sendThrough` seam ([ADR 0015](docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md); #651, #660, #661)**
+  - Extended the System Mailer beyond SMTP and Amazon SES to support **Mailgun**, **Postmark**, and **SendGrid** through the shared `sendThrough` adapter dispatch seam while keeping `instance:system_mailer` settings and row-bound credentials separate from Organization `provider_connections`.
+  - Expanded `instance_system_mailer_provider_check` (`20261223153242_system_mailer_all_providers`), added `POST /instance/settings/system-mailer/test` for in-place test emails, added `SYSTEM_MAILER_MAILGUN_*`, `SYSTEM_MAILER_POSTMARK_*`, and `SYSTEM_MAILER_SENDGRID_*` to `compose.hosted.yaml`, and added a provider account-email shortcut in the dashboard.
+
+- **Hosted onboarding, trials, lifecycle emails & activation telemetry ([ADR 0024](docs/adr/0024-anonymous-usage-telemetry.md), [ADR 0028](docs/adr/0028-hosted-billing-attaches-to-a-billing-account-rather-than-an-organization.md); #639, #641, #643, #644, #645, #646, #649, #650, #651, #652, #654, #655)**
+  - Started the hosted 14-day trial when a user creates their first Organization (allowing up to 2 trial Organizations), added one-time 7-day trial extension (`POST /organizations/:organizationId/billing/extend-trial`, `billing_accounts.trial_extended_at`), tracked `billing_accounts.first_send_at`, enforced trial send-cap blocking, and dropped the `billing_usage_periods` foreign key to `organizations` (`20261223091749_onboarding_foundations`) so deleting an excess Organization (now allowed while `read_only`) preserves send-cap metering.
+  - Allowed creating Campaign drafts without a Provider Connection yet and persisted Amazon SES sandbox/production access (`provider_connections.ses_production_access_enabled`) for accurate diagnostics.
+  - Added hosted onboarding lifecycle emails (Welcome, Stalled Setup, Trial Ending) with RFC 8058 one-click unsubscribe (`onboarding_email_preferences`, `onboarding_lifecycle_emails`, `GET`/`PUT /account/onboarding-emails`, public unsubscribe routes, and optional `OPERATOR_POSTAL_ADDRESS` footer env var).
+  - Overhauled hosted `/sign-up` with social auth, trial terms, legal links, and auto-sign-in after email verification; added optional Step 1 onboarding goal selection (`organizations.onboarding_goal`, `PUT /organizations/:organizationId/onboarding-goal`), 2-track non-sequential Home Setup, CSV suppressions reminder, upgraded Home Overview, shared `PostalAddressDialog`, and self-hosted instance readiness checks.
+  - Added hosted-only onboarding activation telemetry events with opaque non-PII `user_id` and `billing_account_id` properties strictly when `MAILQUILT_HOSTED=true` (zero effect on self-hosted installs).
+
+- **Starter Template browser & Automation blueprints (#647, #657, #659)**
+  - Added `@mailquilt/templates` and `@mailquilt/renderer` to power unified split-pane browser dialogs for starter Templates and Automation starter blueprints, plus a Step 4 test-contact quick-win (`testContact` on Contact creation).
+
+- **Developer, Automation, Campaign, Audience & Billing workflows (#603, #608, #611, #612, #613, #615, #616, #617, #619, #622, #623, #624, #625, #626, #642, #654)**
+  - **Billing & account security:** Promoted `/billing` to a top-level route, added in-place step-up re-authentication (`GET`/`POST /account/step-up`), and added `>10M` volume decision emails.
+  - **Transactional Messages:** Added the top-level `/transactional` route with a cursor-paged activity feed (`GET /organizations/:organizationId/transactional`), message inspector, developer quickstart, in-browser transactional test send, and dedicated Transactional default Provider badges.
+  - **Automations & Events:** Added Automation dry-run simulator (`POST .../automations/:automationId/simulate`), builder test-send (`POST .../automations/:automationId/test-send`) and step reordering, run version/step filters with failed counts, and Event name discovery (`GET /organizations/:organizationId/events/names`).
+  - **Campaigns:** Added a Template Picker, draft Campaign deletion (`DELETE /organizations/:organizationId/campaigns/:campaignId`), pre-flight checklist, delivery issues drill-down (`GET .../campaigns/:campaignId/issues`), resend confirmation, and a shared unsaved-changes leave guard.
+  - **Audience, Webhooks & Deliverability:** Added `incoming_webhook_deliveries` and delivery logs (`GET .../incoming-webhooks/:webhookId/deliveries`), Contact Import history, `contact_imports.pending_count`, discard (`DELETE .../contact-imports/:importId`), and skipped CSV export, Suppressions filtering and CSV export, double opt-in confirmation resend (`POST .../lists/:listId/subscriptions/:contactId/resend-confirmation`), Organization rename (`PUT /organizations/:organizationId/name`), provider-first `/providers/new`, and bundled hosted tracking CNAME setup in Step 4 DNS.
+
+- **Public API**
+  - OpenAPI 3.1 contract and interactive docs expanded to **197 operations** (+17 new endpoints, 0 removed; `GET /api/openapi.json`).
+
+### Changed
+
+- **Dashboard UI/UX unification, accessibility & safety fixes (#596–#602, #604–#607, #609, #614, #618, #620, #621, #627, #628, #658)**
+  - Unified the quilt UI language and responsive layouts across dashboard routes, standardized mobile button sizing and `aria-disabled` states, added destructive Automation step delete/exit confirmations with Undo, persisted visual documents on Automation send steps, preserved unsubscribes on 0-list imports, fixed the verification pause toggle and 10-minute re-auth recovery, surfaced webhook setup/health diagnostics, handled `BillingAccountReadOnly` and `OrganizationLimitReached` states, and aligned `feedbackTracked` / Sample-first gating on Mailgun, Postmark, and SendGrid with `webhookConfigured` ([ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md)).
+  - Polished public signup, confirmation, unsubscribe, and preferences pages, billing downgrade previews, Agency scope copy, and Settings/Billing sidebar navigation.
+
+- **API contract compatibility notes**
+  - Zero removed endpoints and zero destructive or narrowing database migrations. `Organization.onboardingGoal` (`null | OnboardingGoal`) was added as a field on Organization responses, and `deleteOrganization` no longer returns `BillingAccountReadOnlyError`.
+
+- **Build, CI & docs (#610, #629, #648, #653, #656)**
+  - Added manifest-first layer caching to `Dockerfile`, sharded CI test jobs against shared test Postgres containers, added zero-DB visual capture and UI design-ledger tooling, and updated documentation, roadmap, and `llms.txt`.
+
+### Security
+
+- **Patched `domutils` advisory (#640):** Overrode `domutils` to `4.1.2` in root `package.json` to resolve GHSA advisories.
+
 ## [0.6.0] - 2026-12-21
 
 Native **Mailgun**, **Postmark**, and **SendGrid** sending providers, three-channel SMTP delivery feedback and honest reporting ([ADR 0030](docs/adr/0030-smtp-delivery-feedback-and-metrics.md)), MillionVerifier and Bouncer BYO address verification, split self-host and hosted Compose overlays, and pinned workspace dependency upgrades.

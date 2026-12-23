@@ -194,7 +194,7 @@ Shipped after Paid Hosted Launch (`v0.4.0`), in priority order driven by hosted 
 
 - Markdown editor
 - Saved blocks; brand kit (logo, colors, fonts)
-- Starter Template gallery
+- Starter Template gallery _(shipped in `v0.7.0`: `@mailquilt/templates` split-pane browser for starter Templates and Automation blueprints)_
 - Link checker; size and spam checks
 - Public web archive with an RSS feed (rendered on the server so search engines can index it)
 

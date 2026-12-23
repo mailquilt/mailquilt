@@ -345,7 +345,7 @@ describe("marketing JSON-LD schema graph", () => {
   });
 });
 
-describe("v0.6.0 marketing and roadmap facts", () => {
+describe("v0.7.0 marketing and roadmap facts", () => {
   it("lists all five supported Providers and omits the retired Cloudflare Email Beta screenshot asset", () => {
     expect(SUPPORTED_PROVIDERS.map((provider) => provider.name)).toStrictEqual([
       "Amazon SES",
