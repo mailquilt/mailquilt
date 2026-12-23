@@ -5,16 +5,23 @@ import type {
   ProviderConnectionId,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useAddSendingDomain } from "../domains/domains-api.ts";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import {
+  systemMailerPayloadFrom,
+  useInstanceSettings,
+  useInstanceStatus,
+  useUpdateSystemMailer,
+} from "../instance/instance-api.ts";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { AccountContext } from "../layout/session-gates.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
@@ -219,6 +226,23 @@ export const ConnectPage = ({
 }: {
   organization: Organization;
 }) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+  const account = useContext(AccountContext);
+  const canCheckInstance = canManage && account?.instanceAdmin === true;
+  const instanceStatus = useInstanceStatus({ enabled: canCheckInstance });
+
+  const canCheckSystemMailer =
+    canCheckInstance && instanceStatus.data?.hosted === false;
+
+  const instanceSettings = useInstanceSettings({
+    enabled: canCheckSystemMailer,
+  });
+
+  const updateSystemMailer = useUpdateSystemMailer();
+
+  const offerAccountEmails =
+    canCheckSystemMailer && instanceSettings.data?.systemMailer === null;
+
   const create = useCreateConnection(organization.id);
   const addDomain = useAddSendingDomain(organization.id);
   const toasts = useConfirmationToast();
@@ -230,7 +254,7 @@ export const ConnectPage = ({
   const [autoAddDomain, setAutoAddDomain] = useState(true);
   const [pendingWebhook, setPendingWebhook] = useState<PendingWebhook>();
 
-  if (!hasOrgRole(organization.role, "admin")) {
+  if (!canManage) {
     return (
       <FormPage
         description="Only an organization owner or admin can connect a provider."
@@ -259,7 +283,11 @@ export const ConnectPage = ({
     >
       <ConnectionForm
         autoAddDomain={autoAddDomain}
-        busy={create.isPending || addDomain.isPending}
+        busy={
+          create.isPending ||
+          addDomain.isPending ||
+          updateSystemMailer.isPending
+        }
         busyLabel="Connecting…"
         cancelHref="/providers"
         chooseProvider
@@ -268,6 +296,7 @@ export const ConnectPage = ({
         failureMessage={(provider, authMode) =>
           connectionFailureMessage(create.error, provider, authMode)
         }
+        offerAccountEmails={offerAccountEmails}
         onAutoAddDomainChange={setAutoAddDomain}
         onDiscoveredDomain={setDiscoveredDomain}
         onProviderChange={() => {
@@ -286,7 +315,7 @@ export const ConnectPage = ({
         senderDescription={senderDescription}
         senderExample={SENDER_EXAMPLE}
         sendingRate
-        onSubmit={(connection, { clearSetupSession }) =>
+        onSubmit={(connection, { clearSetupSession, saveAsAccountEmails }) =>
           create.mutate(connection, {
             onError: (error) => {
               if (
@@ -323,56 +352,85 @@ export const ConnectPage = ({
                 });
               };
 
-              const fromDomain = created.from.email
-                .slice(created.from.email.lastIndexOf("@") + 1)
-                .toLowerCase();
+              const finishAndMaybeAddDomain = () => {
+                const fromDomain = created.from.email
+                  .slice(created.from.email.lastIndexOf("@") + 1)
+                  .toLowerCase();
 
-              if (
-                discoveredDomain !== undefined &&
-                autoAddDomain &&
-                discoveredDomain.domain === fromDomain
-              ) {
-                const payload: AutoAddDomainPayload = {
-                  dkimSelectors: discoveredDomain.dkimSelectors,
-                  domain: discoveredDomain.domain,
-                };
+                if (
+                  discoveredDomain !== undefined &&
+                  autoAddDomain &&
+                  discoveredDomain.domain === fromDomain
+                ) {
+                  const payload: AutoAddDomainPayload = {
+                    dkimSelectors: discoveredDomain.dkimSelectors,
+                    domain: discoveredDomain.domain,
+                  };
 
-                if (discoveredDomain.returnPath !== null) {
-                  payload.returnPath = discoveredDomain.returnPath;
+                  if (discoveredDomain.returnPath !== null) {
+                    payload.returnPath = discoveredDomain.returnPath;
+                  }
+
+                  addDomain.mutate(payload, {
+                    onError: (error) => {
+                      if (!isApiErrorTag(error, "SendingDomainAlreadyExists")) {
+                        toasts.add({
+                          description: `${created.name} was connected, but ${discoveredDomain.domain} couldn’t be added to Domains automatically. Add it from the Domains page.`,
+                          title: "Domain not added",
+                        });
+                      }
+
+                      finish();
+                    },
+                    onSuccess: (added) => {
+                      toasts.add({
+                        action: {
+                          label: "View domain",
+                          onClick: () =>
+                            navigate({
+                              params: { sendingDomainId: added.id },
+                              to: "/domains/$sendingDomainId",
+                            }),
+                        },
+                        description: `${added.domain} was added with ${added.dkimSelectors.length} discovered DKIM ${added.dkimSelectors.length === 1 ? "selector" : "selectors"}.`,
+                        title: "Domain added",
+                      });
+                      finish();
+                    },
+                  });
+
+                  return;
                 }
 
-                addDomain.mutate(payload, {
-                  onError: (error) => {
-                    if (!isApiErrorTag(error, "SendingDomainAlreadyExists")) {
-                      toasts.add({
-                        description: `${created.name} was connected, but ${discoveredDomain.domain} couldn’t be added to Domains automatically. Add it from the Domains page.`,
-                        title: "Domain not added",
-                      });
-                    }
+                finish();
+              };
 
-                    finish();
-                  },
-                  onSuccess: (added) => {
+              const eligibleForAccountEmails =
+                saveAsAccountEmails &&
+                (connection.provider === "smtp" ||
+                  (connection.provider === "ses" &&
+                    connection.ses.authMode === "access-key"));
+
+              if (eligibleForAccountEmails) {
+                updateSystemMailer.mutate(systemMailerPayloadFrom(connection), {
+                  onError: () => {
                     toasts.add({
-                      action: {
-                        label: "View domain",
-                        onClick: () =>
-                          navigate({
-                            params: { sendingDomainId: added.id },
-                            to: "/domains/$sendingDomainId",
-                          }),
-                      },
-                      description: `${added.domain} was added with ${added.dkimSelectors.length} discovered DKIM ${added.dkimSelectors.length === 1 ? "selector" : "selectors"}.`,
-                      title: "Domain added",
+                      title:
+                        "Provider connected, but Account emails couldn’t be saved. Configure it in Instance settings.",
+                      tone: "warning",
                     });
-                    finish();
+                    finishAndMaybeAddDomain();
+                  },
+                  onSuccess: () => {
+                    toasts.add({ title: "Saved Account emails too" });
+                    finishAndMaybeAddDomain();
                   },
                 });
 
                 return;
               }
 
-              finish();
+              finishAndMaybeAddDomain();
             },
           })
         }

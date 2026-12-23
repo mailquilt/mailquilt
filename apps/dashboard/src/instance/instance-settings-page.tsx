@@ -54,6 +54,8 @@ import { submitForm } from "../forms/submit-form.ts";
 import {
   CaretLeftIcon,
   CaretRightIcon,
+  CheckIcon,
+  InfoIcon,
   MagnifyingGlassIcon,
   WarningCircleIcon,
   WarningIcon,
@@ -74,9 +76,9 @@ import {
   ConnectionForm,
   serverFailureMessage,
 } from "../providers/connection-form.tsx";
-import type { ConnectionFormResult } from "../providers/connection-form.tsx";
 import { sesRegionLabel } from "../providers/ses-regions.ts";
 import {
+  systemMailerPayloadFrom,
   useInstanceOrganizations,
   useInstanceSettings,
   useInstanceStatus,
@@ -87,7 +89,6 @@ import {
   useUpdateSystemMailer,
   useUpdateTelemetry,
 } from "./instance-api.ts";
-import type { SystemMailerToSave } from "./instance-api.ts";
 import { InstanceBillingAccountsSection } from "./instance-billing-accounts-section.tsx";
 import { TelemetryDocsLink } from "./telemetry-docs-link.tsx";
 
@@ -112,6 +113,7 @@ const SignUpSection = ({
   const toasts = useConfirmationToast();
   const [edited, setEdited] = useState<SignUpPolicy | null>(null);
   const chosen = edited ?? current;
+  const unchanged = edited === null || edited === current;
   const formId = useId();
 
   return (
@@ -121,9 +123,10 @@ const SignUpSection = ({
         <BusyButton
           busy={update.isPending}
           busyLabel="Saving…"
+          disabled={unchanged && !update.isPending}
           form={formId}
           type="submit"
-          variant="primary"
+          variant={unchanged && !update.isPending ? "secondary" : "primary"}
         >
           Save changes
         </BusyButton>
@@ -136,7 +139,7 @@ const SignUpSection = ({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!update.isPending) {
+          if (!update.isPending && !unchanged) {
             update.mutate(chosen, {
               onSuccess: (_, saved) => {
                 setEdited((now) => (now === saved ? null : now));
@@ -295,44 +298,6 @@ const mailerFailureMessage = (
       }),
     provider
   );
-
-const systemMailerPayloadFrom = (result: ConnectionFormResult) => {
-  if (
-    result.provider === "mailgun" ||
-    result.provider === "postmark" ||
-    result.provider === "sendgrid"
-  ) {
-    throw new Error(
-      `${result.provider} is not supported as an account-email provider.`
-    );
-  }
-
-  if (result.provider === "ses") {
-    const ses = { region: result.ses.region };
-
-    return (
-      "credentials" in result && result.credentials !== undefined
-        ? {
-            credentials: result.credentials,
-            from: result.from,
-            provider: "ses",
-            ses,
-          }
-        : { from: result.from, provider: "ses", ses }
-    ) satisfies SystemMailerToSave;
-  }
-
-  return (
-    result.credentials === undefined
-      ? { from: result.from, provider: "smtp", smtp: result.smtp }
-      : {
-          credentials: result.credentials,
-          from: result.from,
-          provider: "smtp",
-          smtp: result.smtp,
-        }
-  ) satisfies SystemMailerToSave;
-};
 
 const SystemMailerTestSchema = Schema.Struct({ to: MailAddress });
 
@@ -1248,6 +1213,148 @@ const InstanceOrganizationsSection = () => {
   );
 };
 
+const ReadinessDoneBlock = () => (
+  <span
+    aria-hidden="true"
+    className="flex size-3.5 shrink-0 items-center justify-center rounded-quilt bg-(--mq-block-ink) text-kumo-inverse"
+  >
+    <CheckIcon className="size-2.5" weight="bold" />
+  </span>
+);
+
+const ReadinessRow = ({
+  chip,
+  description,
+  icon,
+  title,
+}: {
+  readonly chip: React.ReactNode;
+  readonly description: React.ReactNode;
+  readonly icon: React.ReactNode;
+  readonly title: React.ReactNode;
+}) => (
+  <li className="flex items-start justify-between gap-4 py-3.5 last:border-b-0">
+    <div className="flex min-w-0 items-start gap-3">
+      <span className="flex h-lh shrink-0 items-center">{icon}</span>
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-kumo-strong">{title}</p>
+        <p className="mt-0.5 text-sm leading-5 text-pretty text-kumo-subtle">
+          {description}
+        </p>
+      </div>
+    </div>
+    <div className="shrink-0 pt-0.5">{chip}</div>
+  </li>
+);
+
+const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
+  if (mailer === null) {
+    return null;
+  }
+
+  return mailer.provider === "ses"
+    ? `Amazon SES (${mailer.ses.region})`
+    : `SMTP (${mailer.smtp.host})`;
+};
+
+const InstanceReadinessSection = ({
+  imageUploadsEnabled,
+  mailer,
+}: {
+  readonly imageUploadsEnabled: boolean;
+  readonly mailer: SystemMailerSettings | null;
+}) => {
+  const mailerDetail = readinessMailerDetail(mailer);
+
+  return (
+    <SettingsSection
+      about="Operational checks for this self-hosted deployment."
+      title="Instance readiness"
+    >
+      <ul className="divide-y divide-kumo-hairline">
+        <ReadinessRow
+          chip={
+            mailer === null ? (
+              <SquareChip tone="warn">Not set</SquareChip>
+            ) : (
+              <SquareChip tone="strong">Ready</SquareChip>
+            )
+          }
+          description={
+            mailer === null ? (
+              "Not configured. Configure a provider above for password resets, campaign pause alerts, and team invitations."
+            ) : (
+              <>
+                Configured via {mailerDetail}. Password resets, campaign pause
+                alerts, and team invitations are active.
+              </>
+            )
+          }
+          icon={
+            mailer === null ? (
+              <QuiltStatusBlock tone="slot-warn" />
+            ) : (
+              <ReadinessDoneBlock />
+            )
+          }
+          title="Account emails"
+        />
+        <ReadinessRow
+          chip={
+            imageUploadsEnabled ? (
+              <SquareChip tone="strong">Enabled</SquareChip>
+            ) : (
+              <SquareChip>Optional</SquareChip>
+            )
+          }
+          description={
+            imageUploadsEnabled ? (
+              "Enabled via S3-compatible object storage."
+            ) : (
+              <>
+                Off. Set <code className="mq-inline-mono">S3_*</code>{" "}
+                environment variables to upload images directly in the visual
+                editor; external image URLs still work.
+              </>
+            )
+          }
+          icon={
+            imageUploadsEnabled ? (
+              <ReadinessDoneBlock />
+            ) : (
+              <QuiltStatusBlock tone="slot" />
+            )
+          }
+          title="Template image uploads (S3)"
+        />
+        <ReadinessRow
+          chip={<SquareChip>Reminder</SquareChip>}
+          description={
+            <>
+              Store your <code className="mq-inline-mono">.env</code> alongside
+              Postgres backups. Losing{" "}
+              <code className="mq-inline-mono">ENCRYPTION_KEYS</code> makes
+              saved provider credentials unreadable and invalidates live
+              unsubscribe links.
+            </>
+          }
+          icon={
+            <InfoIcon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-kumo-subtle"
+            />
+          }
+          title={
+            <>
+              Back up <code className="mq-inline-mono">ENCRYPTION_KEYS</code>
+            </>
+          }
+        />
+      </ul>
+    </SettingsSection>
+  );
+};
+
 const telemetryErrorMessage = (error: Error) =>
   matchApiError(error, {
     fallback:
@@ -1321,7 +1428,7 @@ const TelemetrySection = ({
               aria-describedby={descId}
               aria-labelledby={labelId}
               checked={checked}
-              className="relative after:absolute after:-inset-x-2 after:-inset-y-2.5"
+              className="relative h-6 w-11 after:absolute after:-inset-x-2 after:-inset-y-2.5 [&>div]:w-5.5 data-[checked]:[&>div]:left-5.5"
               id={switchId}
               onCheckedChange={(next) => {
                 if (update.isPending) {
@@ -1362,9 +1469,11 @@ const TelemetrySection = ({
 
 const Settings = ({
   hosted,
+  imageUploadsEnabled,
   settings,
 }: {
   hosted: boolean;
+  imageUploadsEnabled: boolean;
   settings: InstanceSettings;
 }) => {
   const { state } = useLocation();
@@ -1396,8 +1505,8 @@ const Settings = ({
               </h2>
               <p className="mt-1 text-sm text-pretty text-(--mq-body)">
                 Running solo? Head straight to Home to name your organization.
-                If you plan to invite a team, configure Account emails below
-                first.
+                Configure Account emails below whenever you want password
+                resets, campaign pause alerts, or team invitations.
               </p>
             </div>
           </div>
@@ -1435,6 +1544,12 @@ const Settings = ({
           systemMailerConfigured={settings.systemMailer !== null}
         />
         <SystemMailerSection mailer={settings.systemMailer} />
+        {hosted ? null : (
+          <InstanceReadinessSection
+            imageUploadsEnabled={imageUploadsEnabled}
+            mailer={settings.systemMailer}
+          />
+        )}
         <TelemetrySection telemetry={settings.telemetry} />
         <InstanceOrganizationsSection />
         {hosted ? <InstanceBillingAccountsSection /> : null}
@@ -1517,6 +1632,9 @@ export const InstanceSettingsPage = () => {
         ) : (
           <Settings
             hosted={instanceStatus.data?.hosted === true}
+            imageUploadsEnabled={
+              instanceStatus.data?.imageUploadsEnabled === true
+            }
             settings={settings.data}
           />
         )}

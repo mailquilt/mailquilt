@@ -1074,10 +1074,158 @@ describe("Instance settings", () => {
 
     expect(cardHeading).toBeDefined();
     expect(
+      screen.getByText(
+        "Running solo? Head straight to Home to name your organization. Configure Account emails below whenever you want password resets, campaign pause alerts, or team invitations."
+      )
+    ).toBeDefined();
+    expect(
       screen
         .getByRole("link", { name: "Continue to Home" })
         .getAttribute("href")
     ).toBe("/");
-    expect(screen.getByText("Account emails")).toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "Account emails" })
+    ).toBeDefined();
+  });
+
+  it("keeps Who can sign up Save changes secondary and disabled until changed", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Who can sign up" })
+    );
+
+    const save = section.getByRole("button", { name: "Save changes" });
+
+    const buttonState = () => ({
+      disabled: save.hasAttribute("disabled"),
+      primary: (save.getAttribute("style") ?? "").includes(
+        "--color-kumo-brand"
+      ),
+    });
+
+    expect(buttonState()).toStrictEqual({ disabled: true, primary: false });
+
+    fireEvent.click(section.getByRole("radio", { name: /^Anyone/u }));
+    expect(buttonState()).toStrictEqual({ disabled: false, primary: true });
+
+    fireEvent.click(section.getByRole("radio", { name: /^Invite only/u }));
+    expect(buttonState()).toStrictEqual({ disabled: true, primary: false });
+  });
+
+  it("shows Instance readiness rows on self-hosted installs for unconfigured, SES, and SMTP states, and hides on hosted", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const unconfigured = within(
+      await screen.findByRole("region", { name: "Instance readiness" })
+    );
+
+    const unconfiguredSnapshot = {
+      accountDetail:
+        unconfigured.queryByText(
+          "Not configured. Configure a provider above for password resets, campaign pause alerts, and team invitations."
+        ) !== null,
+      notSet: unconfigured.queryByText("Not set") !== null,
+      optional: unconfigured.queryByText("Optional") !== null,
+      reminder: unconfigured.queryByText("Reminder") !== null,
+    };
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: true,
+          magicLinkEnabled: true,
+          publicPagesOrigin: null,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      )
+    );
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@example.com", name: "Mailquilt" },
+        provider: "ses",
+        ses: { region: "us-east-1" },
+        source: "settings",
+      },
+    });
+    renderPage();
+
+    const sesReady = within(
+      await screen.findByRole("region", { name: "Instance readiness" })
+    );
+
+    const sesSnapshot = {
+      enabled: sesReady.queryByText("Enabled") !== null,
+      ready: sesReady.queryByText("Ready") !== null,
+      region: sesReady.queryByText(/Amazon SES \(us-east-1\)/u) !== null,
+    };
+
+    cleanup();
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: SAVED,
+    });
+    renderPage();
+
+    const smtpReady = within(
+      await screen.findByRole("region", { name: "Instance readiness" })
+    );
+
+    const smtpHasHost =
+      smtpReady.queryByText(/SMTP \(smtp\.example\.com\)/u) !== null;
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: true,
+          magicLinkEnabled: true,
+          publicPagesOrigin: "https://mail.mailquilt.app",
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: true, google: true },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "track.mailquilt.app",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/instance/billing-accounts", () => HttpResponse.json([]))
+    );
+    answerSettings({ signUp: "open", systemMailer: SAVED });
+    renderPage();
+
+    await screen.findByRole("region", { name: "Usage telemetry" });
+
+    expect({
+      hostedHasReadiness:
+        screen.queryByRole("region", { name: "Instance readiness" }) !== null,
+      sesSnapshot,
+      smtpHasHost,
+      unconfiguredSnapshot,
+    }).toStrictEqual({
+      hostedHasReadiness: false,
+      sesSnapshot: { enabled: true, ready: true, region: true },
+      smtpHasHost: true,
+      unconfiguredSnapshot: {
+        accountDetail: true,
+        notSet: true,
+        optional: true,
+        reminder: true,
+      },
+    });
   });
 });

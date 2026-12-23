@@ -23,6 +23,7 @@ import {
   refreshSession,
   turnstileFetchOptions,
 } from "../auth/auth-client.ts";
+import type { ConnectionToSave } from "../providers/providers-api.ts";
 
 const STATUS_KEY = ["instance"] as const;
 
@@ -35,8 +36,9 @@ const INSTANCE_ORGS_KEY = ["instance", "organizations"] as const;
 const INSTANCE_BILLING_ACCOUNTS_KEY = ["instance", "billing-accounts"] as const;
 
 /** Whether first-run setup has run, and who may sign up. Anyone may ask. */
-export const useInstanceStatus = () =>
+export const useInstanceStatus = (options?: { readonly enabled?: boolean }) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     retry: 1,
     queryFn: ({ signal }) =>
       callApi((client) => client.instance.status(), signal),
@@ -124,8 +126,9 @@ export const useMarkSetUp = () => {
 };
 
 /** The install's settings. Only the instance admin gets them. */
-export const useInstanceSettings = () =>
+export const useInstanceSettings = (options?: { readonly enabled?: boolean }) =>
   useQuery({
+    enabled: options?.enabled ?? true,
     queryFn: ({ signal }) =>
       callApi((client) => client.instance.settings(), signal),
     queryKey: SETTINGS_KEY,
@@ -190,6 +193,45 @@ export type SystemMailerToSave =
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials?: typeof SesCredentials.Type;
     };
+
+/** Converts an SMTP or access-key SES provider connection payload into a System Mailer payload. */
+export const systemMailerPayloadFrom = (result: ConnectionToSave) => {
+  if (
+    result.provider === "mailgun" ||
+    result.provider === "postmark" ||
+    result.provider === "sendgrid"
+  ) {
+    throw new Error(
+      `${result.provider} is not supported as an account-email provider.`
+    );
+  }
+
+  if (result.provider === "ses") {
+    const ses = { region: result.ses.region };
+
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            provider: "ses",
+            ses,
+          }
+        : { from: result.from, provider: "ses", ses }
+    ) satisfies SystemMailerToSave;
+  }
+
+  return (
+    result.credentials === undefined
+      ? { from: result.from, provider: "smtp", smtp: result.smtp }
+      : {
+          credentials: result.credentials,
+          from: result.from,
+          provider: "smtp",
+          smtp: result.smtp,
+        }
+  ) satisfies SystemMailerToSave;
+};
 
 /**
  * Saves the System Mailer. Credentials left out keep the saved ones; `null`
