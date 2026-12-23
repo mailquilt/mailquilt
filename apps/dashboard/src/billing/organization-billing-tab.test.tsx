@@ -2448,3 +2448,229 @@ describe("checkout confirmation polling", () => {
     await expect(screen.findByText("Plan updated")).resolves.toBeDefined();
   });
 });
+
+describe("trial extension CTA", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows Need more time strip on trialing billing page for eligible 0-send owner, updates to extended once, and keeps trial end date consistent with Monthly sends", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              firstSendAt: null,
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              status: "trialing",
+              trialEndsAt: "2026-12-24T12:00:00.000Z",
+              trialExtendedAt: null,
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000,
+                organizationBreakdown: null,
+                periodEnd: "2026-12-23T12:00:00.000Z",
+                periodStart: "2026-12-10T12:00:00.000Z",
+                sentCount: 0,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
+      ),
+      http.post(`${BILLING_URL}/extend-trial`, () =>
+        HttpResponse.json(
+          billingPayload(
+            {
+              firstSendAt: null,
+              hasProviderCustomer: false,
+              hasProviderSubscription: false,
+              monthlySendLimit: 10_000,
+              status: "trialing",
+              trialEndsAt: "2026-12-31T12:00:00.000Z",
+              trialExtendedAt: "2026-12-23T12:00:00.000Z",
+            },
+            {
+              usage: {
+                alert80SentAt: null,
+                alert100SentAt: null,
+                combinedAllowance: null,
+                combinedSentCount: null,
+                combinedSoftBufferLimit: null,
+                highVolumeVerificationRequestedAt: null,
+                monthlyAllowance: 10_000,
+                organizationBreakdown: null,
+                periodEnd: "2026-12-30T12:00:00.000Z",
+                periodStart: "2026-12-10T12:00:00.000Z",
+                sentCount: 0,
+                softBufferLimit: 11_000,
+              },
+            }
+          )
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(screen.findByText("Need more time?")).resolves.toBeDefined();
+    expect(screen.getByText(/Dec 10 – Dec 24, 2026/u)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Extend 7 days" }));
+
+    await expect(
+      screen.findByText("Trial extended by 7 days")
+    ).resolves.toBeDefined();
+    expect({
+      extendedOnceShown: screen.queryByText(/extended once/u) !== null,
+      monthlySendsRangeShown:
+        screen.queryByText(/Dec 10 – Dec 31, 2026/u) !== null,
+      stripHidden: screen.queryByText("Need more time?") === null,
+    }).toStrictEqual({
+      extendedOnceShown: true,
+      monthlySendsRangeShown: true,
+      stripHidden: true,
+    });
+  });
+
+  it("shows inline error banner on TrialExtensionNotEligible", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            firstSendAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T12:00:00.000Z",
+            trialExtendedAt: null,
+          })
+        )
+      ),
+      http.post(`${BILLING_URL}/extend-trial`, () =>
+        HttpResponse.json(
+          {
+            _tag: "TrialExtensionNotEligible",
+            detail:
+              "This trial has already been extended once. Choose a plan in Billing to continue sending.",
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Extend 7 days" })
+    );
+
+    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+      "textContent",
+      "This trial has already been extended once. Choose a plan in Billing to continue sending."
+    );
+  });
+
+  it("shows Extend 7 days on trial-ended read_only billing page for eligible 0-send owner", async () => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            deleteAfter: "2027-01-21T00:00:00.000Z",
+            firstSendAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            readOnlySince: "2026-12-22T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-22T00:00:00.000Z",
+            trialExtendedAt: null,
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling();
+
+    await expect(
+      screen.findByText("14-day free trial (ended)")
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
+  });
+
+  it.each([
+    {
+      label: "already sent",
+      org: OWNER_ORG,
+      overrides: {
+        firstSendAt: "2026-12-12T00:00:00.000Z",
+        hasProviderCustomer: false,
+        hasProviderSubscription: false,
+        status: "trialing" as const,
+        trialEndsAt: "2026-12-24T12:00:00.000Z",
+        trialExtendedAt: null,
+      },
+    },
+    {
+      label: "already extended",
+      org: OWNER_ORG,
+      overrides: {
+        firstSendAt: null,
+        hasProviderCustomer: false,
+        hasProviderSubscription: false,
+        status: "trialing" as const,
+        trialEndsAt: "2026-12-31T12:00:00.000Z",
+        trialExtendedAt: "2026-12-23T00:00:00.000Z",
+      },
+    },
+    {
+      label: "has provider subscription",
+      org: OWNER_ORG,
+      overrides: {
+        firstSendAt: null,
+        hasProviderCustomer: true,
+        hasProviderSubscription: true,
+        status: "trialing" as const,
+        trialEndsAt: "2026-12-24T12:00:00.000Z",
+        trialExtendedAt: null,
+      },
+    },
+    {
+      label: "member role",
+      org: MEMBER_ORG,
+      overrides: {
+        firstSendAt: null,
+        hasProviderCustomer: false,
+        hasProviderSubscription: false,
+        status: "trialing" as const,
+        trialEndsAt: "2026-12-24T12:00:00.000Z",
+        trialExtendedAt: null,
+      },
+    },
+  ])("hides Extend 7 days when $label", async ({ org, overrides }) => {
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json(
+          billingPayload({
+            monthlySendLimit: 10_000,
+            ...overrides,
+          })
+        )
+      )
+    );
+
+    renderSettingsBilling({ organization: org });
+    await expect(screen.findByText("14-day free trial")).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+  });
+});

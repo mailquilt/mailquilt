@@ -3,7 +3,9 @@ import { Banner, Button, Input } from "@cloudflare/kumo";
 import { MAX_CONTACT_SEARCH_LENGTH } from "@repo/domain";
 import type {
   Organization,
+  ProviderConnection,
   ProviderConnectionId,
+  SendingDomain,
   TemplateId,
   TransactionalMessage,
   TransactionalMessageId,
@@ -16,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
+import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CaretRightIcon,
   CodeIcon,
@@ -46,6 +49,7 @@ import {
   TransactionalQuickstartCard,
   TransactionalQuickstartDialog,
 } from "./transactional-quickstart.tsx";
+import type { SentTransactionalTest } from "./transactional-quickstart.tsx";
 import type { TransactionalSearch } from "./transactional-search.ts";
 
 const ALL_STATUS = "__all_status__";
@@ -457,33 +461,55 @@ const mergeFreshSelected = (
 };
 
 const TransactionalPageBody = ({
-  defaultFromEmail,
+  defaultTransactionalProvider,
   displayedMessages,
+  domains,
+  domainsLoaded,
+  domainsPending,
   failed,
-  isEmpty,
+  onClearSentTest,
+  onRetryPrerequisites,
   onSearch,
   onSelectMessage,
+  onSentTest,
+  onViewSentTestInLog,
   organizationId,
   page,
+  providersFailed,
+  providersPending,
+  retryingPrerequisites,
   search,
   selectedMessageId,
   selectedRowRef,
+  sentTest,
+  showQuickstart,
   templateItems,
   templateOptions,
   templatesById,
   total,
 }: {
-  readonly defaultFromEmail: string | undefined;
+  readonly defaultTransactionalProvider: ProviderConnection | undefined;
   readonly displayedMessages: readonly TransactionalMessage[];
+  readonly domains: readonly SendingDomain[] | undefined;
+  readonly domainsLoaded: boolean;
+  readonly domainsPending: boolean;
   readonly failed: boolean;
-  readonly isEmpty: boolean;
+  readonly onClearSentTest: () => void;
+  readonly onRetryPrerequisites: () => void;
   readonly onSearch: (next: TransactionalSearch) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
+  readonly onSentTest: (sent: SentTransactionalTest) => void;
+  readonly onViewSentTestInLog: (messageId: TransactionalMessageId) => void;
   readonly organizationId: Organization["id"];
   readonly page: ReturnType<typeof useTransactionalPage>;
+  readonly providersFailed: boolean;
+  readonly providersPending: boolean;
+  readonly retryingPrerequisites: boolean;
   readonly search: TransactionalSearch;
   readonly selectedMessageId: TransactionalMessageId | undefined;
   readonly selectedRowRef: React.RefObject<HTMLElement | null>;
+  readonly sentTest: SentTransactionalTest | null;
+  readonly showQuickstart: boolean;
   readonly templateItems: Readonly<Record<string, string>>;
   readonly templateOptions: readonly (readonly [TemplateId, string])[];
   readonly templatesById: ReadonlyMap<TemplateId, string>;
@@ -503,12 +529,23 @@ const TransactionalPageBody = ({
     );
   }
 
-  if (isEmpty) {
+  if (showQuickstart) {
     return (
       <TableRegion bordered label="Transactional messages">
         <TransactionalQuickstartCard
-          defaultFromEmail={defaultFromEmail}
+          defaultProvider={defaultTransactionalProvider}
+          domains={domains}
+          domainsLoaded={domainsLoaded}
+          domainsPending={domainsPending}
+          onClearSent={onClearSentTest}
+          onRetryPrerequisites={onRetryPrerequisites}
+          onSent={onSentTest}
+          onViewInLog={onViewSentTestInLog}
           organizationId={organizationId}
+          providersFailed={providersFailed}
+          providersPending={providersPending}
+          retryingPrerequisites={retryingPrerequisites}
+          sentTest={sentTest}
         />
       </TableRegion>
     );
@@ -590,6 +627,7 @@ const useTransactionalReferenceMaps = (
   selectedTemplateId: TemplateId | undefined
 ) => {
   const providersQuery = useProviderConnections(organizationId);
+  const domainsQuery = useSendingDomains(organizationId);
   const templatesQuery = useTemplatePage(organizationId, {});
 
   const defaultTransactionalProvider = useMemo(
@@ -636,13 +674,53 @@ const useTransactionalReferenceMaps = (
 
   return {
     defaultTransactionalProvider,
+    domains: domainsQuery.data,
+    domainsLoaded: domainsQuery.isSuccess,
+    domainsPending: loadingFirstTime(domainsQuery),
     missingDefaultProvider:
       providersQuery.isSuccess && defaultTransactionalProvider === undefined,
     providersById,
+    providersFailed: failedWithoutRealData(providersQuery),
     providersLoaded: providersQuery.isSuccess,
+    providersPending: loadingFirstTime(providersQuery),
+    retryPrerequisites: () => {
+      if (providersQuery.isError) {
+        void providersQuery.refetch();
+      }
+
+      if (domainsQuery.isError) {
+        void domainsQuery.refetch();
+      }
+    },
+    retryingPrerequisites: providersQuery.isFetching || domainsQuery.isFetching,
     templateItems,
     templateOptions,
     templatesById,
+  };
+};
+
+const searchFilterKey = (search: TransactionalSearch) =>
+  JSON.stringify({
+    search: search.search,
+    status: search.status,
+    templateId: search.templateId,
+  });
+
+const computeTransactionalView = (input: {
+  readonly data: unknown;
+  readonly failed: boolean;
+  readonly filtered: boolean;
+  readonly quickstartHold: boolean;
+  readonly total: number;
+}) => {
+  const { data, failed, filtered, quickstartHold, total } = input;
+  const loaded = !failed && data !== undefined;
+  const isEmpty = loaded && total === 0 && !filtered;
+  const showQuickstart = loaded && (isEmpty || quickstartHold);
+
+  return {
+    showQuickstart,
+    titleDetail: total === 0 || showQuickstart ? undefined : formatCount(total),
   };
 };
 
@@ -664,6 +742,8 @@ export const TransactionalLookupPage = ({
   const quickstart = useDialog();
   const quickstartButtonRef = useRef<HTMLButtonElement>(null);
   const selectedRowRef = useRef<HTMLElement | null>(null);
+  const [sentTest, setSentTest] = useState<SentTransactionalTest | null>(null);
+  const [quickstartHold, setQuickstartHold] = useState(false);
 
   const page = useTransactionalPage(organization.id, search);
 
@@ -672,32 +752,17 @@ export const TransactionalLookupPage = ({
     search.messageId
   );
 
-  const {
-    defaultTransactionalProvider,
-    missingDefaultProvider,
-    providersById,
-    providersLoaded,
-    templateItems,
-    templateOptions,
-    templatesById,
-  } = useTransactionalReferenceMaps(organization.id, search.templateId);
+  const refs = useTransactionalReferenceMaps(
+    organization.id,
+    search.templateId
+  );
 
   const [shownSearch, setShownSearch] = useState(search);
-
-  const filterKey = JSON.stringify({
-    search: search.search,
-    status: search.status,
-    templateId: search.templateId,
-  });
 
   if (
     page.data !== undefined &&
     !page.isPlaceholderData &&
-    JSON.stringify({
-      search: shownSearch.search,
-      status: shownSearch.status,
-      templateId: shownSearch.templateId,
-    }) !== filterKey
+    searchFilterKey(shownSearch) !== searchFilterKey(search)
   ) {
     setShownSearch(search);
   }
@@ -723,8 +788,29 @@ export const TransactionalLookupPage = ({
     return <PageAreaLoading label="Loading transactional messages" />;
   }
 
-  const isEmpty =
-    !failed && page.data !== undefined && total === 0 && !filtered;
+  const { showQuickstart, titleDetail } = computeTransactionalView({
+    data: page.data,
+    failed,
+    filtered,
+    quickstartHold,
+    total,
+  });
+
+  const handleSentTest = (sent: SentTransactionalTest) => {
+    setQuickstartHold(true);
+    setSentTest(sent);
+  };
+
+  const handleViewSentTestInLog = (messageId: TransactionalMessageId) => {
+    setQuickstartHold(false);
+    setSentTest(null);
+    selectMessage(messageId);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>("#main")
+        ?.focus({ preventScroll: true });
+    });
+  };
 
   return (
     <div
@@ -735,7 +821,7 @@ export const TransactionalLookupPage = ({
         <PageFrame>
           <PageHeader
             actions={
-              isEmpty ? undefined : (
+              showQuickstart ? undefined : (
                 <Button
                   icon={CodeIcon}
                   onClick={() => quickstart.setOpen(true)}
@@ -748,26 +834,39 @@ export const TransactionalLookupPage = ({
             }
             description="Inspect one-to-one API emails, delivery status, and provider responses."
             title="Transactional"
-            titleDetail={total === 0 ? undefined : formatCount(total)}
+            titleDetail={titleDetail}
           />
 
-          {missingDefaultProvider ? <NoDefaultProviderBanner /> : null}
+          {refs.missingDefaultProvider && !showQuickstart ? (
+            <NoDefaultProviderBanner />
+          ) : null}
 
           <TransactionalPageBody
-            defaultFromEmail={defaultTransactionalProvider?.from.email}
+            defaultTransactionalProvider={refs.defaultTransactionalProvider}
             displayedMessages={displayedMessages}
+            domains={refs.domains}
+            domainsLoaded={refs.domainsLoaded}
+            domainsPending={refs.domainsPending}
             failed={failed}
-            isEmpty={isEmpty}
+            onClearSentTest={() => setSentTest(null)}
+            onRetryPrerequisites={() => refs.retryPrerequisites()}
             onSearch={onSearch}
             onSelectMessage={(id) => selectMessage(id)}
+            onSentTest={handleSentTest}
+            onViewSentTestInLog={handleViewSentTestInLog}
             organizationId={organization.id}
             page={page}
+            providersFailed={refs.providersFailed}
+            providersPending={refs.providersPending}
+            retryingPrerequisites={refs.retryingPrerequisites}
             search={search}
             selectedMessageId={selectedMessageId}
             selectedRowRef={selectedRowRef}
-            templateItems={templateItems}
-            templateOptions={templateOptions}
-            templatesById={templatesById}
+            sentTest={sentTest}
+            showQuickstart={showQuickstart}
+            templateItems={refs.templateItems}
+            templateOptions={refs.templateOptions}
+            templatesById={refs.templatesById}
             total={total}
           />
         </PageFrame>
@@ -778,16 +877,16 @@ export const TransactionalLookupPage = ({
           blockedByDialog={quickstart.open}
           key={selectedMessageId}
           onClose={() => selectMessage(undefined)}
-          providersById={providersById}
-          providersLoaded={providersLoaded}
+          providersById={refs.providersById}
+          providersLoaded={refs.providersLoaded}
           query={selectedMessageQuery}
           returnFocusRef={selectedRowRef}
-          templatesById={templatesById}
+          templatesById={refs.templatesById}
         />
       )}
 
       <TransactionalQuickstartDialog
-        defaultFromEmail={defaultTransactionalProvider?.from.email}
+        defaultFromEmail={refs.defaultTransactionalProvider?.from.email}
         finalFocus={quickstartButtonRef}
         key={quickstart.key}
         onExited={quickstart.handleExited}

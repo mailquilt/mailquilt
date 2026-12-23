@@ -48,6 +48,9 @@ export const billingActionErrorMessage = (error: Error, fallback: string) =>
         err instanceof PlanVolumeLimitReached
           ? planVolumeLimitMessage(err)
           : "Your monthly send cap has been reached. Review Billing to upgrade or add capacity.",
+      TrialExtensionNotEligible: (err) =>
+        detailOf(err) ??
+        "This trial isn’t eligible for an extension. Choose a plan in Billing to continue sending.",
     },
   });
 

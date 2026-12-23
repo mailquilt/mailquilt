@@ -1,11 +1,13 @@
 import type {
   OrganizationId,
+  SendTransactionalMessagePayload,
   TransactionalMessage,
   TransactionalMessageId,
   TransactionalMessagePage,
 } from "@repo/domain";
 import {
   keepPreviousData,
+  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -143,5 +145,29 @@ export const useTransactionalMessage = (
         : false;
     },
     retry: (count, error) => !isTerminalClientError(error) && count < 2,
+  });
+};
+
+/**
+ * Sends a single-recipient Transactional Message via the authenticated member
+ * session endpoint and invalidates cached activity-feed pages on success.
+ */
+export const useSendTransactionalTest = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload: SendTransactionalMessagePayload) =>
+      callApi((client) =>
+        client.transactional.send({
+          headers: {},
+          params: { organizationId },
+          payload,
+        })
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: [...transactionalKey(organizationId), "pages"],
+      });
+    },
   });
 };

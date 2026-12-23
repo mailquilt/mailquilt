@@ -2,6 +2,7 @@ import type {
   BillingAccount,
   BillingInterval,
   BillingStatus,
+  Organization,
   Plan,
 } from "@repo/domain";
 import { DateTime } from "effect";
@@ -268,6 +269,71 @@ export const formatShortBillingDate = (dt: DateTime.Utc) =>
 /** Whole days remaining until `dt` (clamped at 0). */
 export const daysRemainingUntil = (dt: DateTime.Utc, nowMs = Date.now()) =>
   Math.max(0, Math.ceil((DateTime.toEpochMillis(dt) - nowMs) / MS_PER_DAY));
+
+/**
+ * Whether `account` is a hosted trial (active or trial-ended `read_only`
+ * inside its 30-day recovery window) with zero sends and no prior extension.
+ */
+export const isTrialAccountEligibleForExtension = (
+  account: Pick<
+    BillingAccount,
+    | "deleteAfter"
+    | "firstSendAt"
+    | "hasProviderSubscription"
+    | "status"
+    | "trialEndsAt"
+    | "trialExtendedAt"
+  >,
+  nowMs = Date.now()
+) => {
+  if (account.firstSendAt !== null || account.trialExtendedAt !== null) {
+    return false;
+  }
+
+  if (account.hasProviderSubscription) {
+    return false;
+  }
+
+  if (account.status === "trialing") {
+    return true;
+  }
+
+  if (account.status === "read_only") {
+    return (
+      account.trialEndsAt !== null &&
+      account.deleteAfter !== null &&
+      DateTime.toEpochMillis(account.deleteAfter) > nowMs
+    );
+  }
+
+  return false;
+};
+
+/** Whether the current user may claim the one-time 7-day trial extension. */
+export const canExtendTrial = (
+  account: Pick<
+    BillingAccount,
+    | "deleteAfter"
+    | "firstSendAt"
+    | "hasProviderSubscription"
+    | "status"
+    | "trialEndsAt"
+    | "trialExtendedAt"
+  >,
+  role: Organization["role"],
+  nowMs = Date.now()
+) => role === "owner" && isTrialAccountEligibleForExtension(account, nowMs);
+
+/** Whether `account` is an expired trial in `read_only` (distinct from a canceled paid plan). */
+export const isTrialEndedReadOnly = (
+  account: Pick<
+    BillingAccount,
+    "hasProviderSubscription" | "status" | "trialEndsAt"
+  >
+) =>
+  account.status === "read_only" &&
+  !account.hasProviderSubscription &&
+  account.trialEndsAt !== null;
 
 /** Formats the monthly send allowance of a Billing Account in plain words. */
 export const formatSendAllowance = (
