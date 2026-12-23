@@ -209,6 +209,11 @@ const PROVIDER_NAME = {
 } as const;
 
 const SENDER_DESCRIPTION = {
+  mailgun: "Use an address on your verified Mailgun sending domain.",
+  postmark:
+    "Use an address on a sender signature or domain verified in Postmark.",
+  sendgrid:
+    "Use an address on a verified sender or authenticated domain in SendGrid.",
   ses: "Use an address or domain verified in this SES Region.",
   smtp: "Use an address on a domain your server may send for.",
 } as const;
@@ -318,19 +323,6 @@ const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
     <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
       Set by <code className="mq-inline-mono">SYSTEM_MAILER_*</code> environment
       variables on the server. Change them there and restart Mailquilt.
-    </p>
-  </>
-);
-
-const ConfiguredViaApi = ({ mailer }: { mailer: SystemMailerSettings }) => (
-  <>
-    <SystemMailerSummaryCard mailer={mailer} />
-    <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
-      Configured via the API. Update it through{" "}
-      <code className="mq-inline-mono">
-        PUT /api/instance/settings/system-mailer
-      </code>
-      .
     </p>
   </>
 );
@@ -621,18 +613,10 @@ const SystemMailerSection = ({
       />
     );
 
-  if (
-    mailer !== null &&
-    (mailer.source === "environment" ||
-      (mailer.provider !== "smtp" && mailer.provider !== "ses"))
-  ) {
+  if (mailer !== null && mailer.source === "environment") {
     return (
       <SettingsSection about={about} title="Account emails">
-        {mailer.source === "environment" ? (
-          <SetByEnvironment mailer={mailer} />
-        ) : (
-          <ConfiguredViaApi mailer={mailer} />
-        )}
+        <SetByEnvironment mailer={mailer} />
         <div className="flex justify-start">
           <Button
             onClick={() => testDialog.setOpen(true)}
@@ -710,11 +694,7 @@ const SystemMailerSection = ({
               },
             });
           }}
-          senderDescription={(provider) =>
-            provider === "ses"
-              ? SENDER_DESCRIPTION.ses
-              : SENDER_DESCRIPTION.smtp
-          }
+          senderDescription={(provider) => SENDER_DESCRIPTION[provider]}
           senderExample={{ email: "accounts@example.com", name: "Acme" }}
           submitLabel={mailer === null ? "Save provider" : "Save changes"}
         />

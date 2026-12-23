@@ -5,9 +5,14 @@ import type {
   InstanceOrganization,
   InstanceSettings,
   InstanceStatus,
+  MailgunCredentials,
+  MailgunTarget,
   OrganizationId,
   PersonName,
+  PostmarkCredentials,
+  PostmarkTarget,
   Sender,
+  SendGridCredentials,
   SesCredentials,
   SignUpPolicy,
   SmtpCredentials,
@@ -192,18 +197,73 @@ export type SystemMailerToSave =
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials?: typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly from: typeof Sender.Type;
+      readonly mailgun: typeof MailgunTarget.Type;
+      readonly credentials?: typeof MailgunCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly from: typeof Sender.Type;
+      readonly postmark: typeof PostmarkTarget.Type;
+      readonly credentials?: typeof PostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly from: typeof Sender.Type;
+      readonly credentials?: typeof SendGridCredentials.Type;
     };
 
-/** Converts an SMTP or access-key SES provider connection payload into a System Mailer payload. */
+/** Converts a provider connection payload into a System Mailer payload. */
 export const systemMailerPayloadFrom = (result: ConnectionToSave) => {
-  if (
-    result.provider === "mailgun" ||
-    result.provider === "postmark" ||
-    result.provider === "sendgrid"
-  ) {
-    throw new Error(
-      `${result.provider} is not supported as an account-email provider.`
-    );
+  if (result.provider === "mailgun") {
+    const mailgun = {
+      domain: result.mailgun.domain,
+      region: result.mailgun.region,
+    };
+
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            mailgun,
+            provider: "mailgun",
+          }
+        : { from: result.from, mailgun, provider: "mailgun" }
+    ) satisfies SystemMailerToSave;
+  }
+
+  if (result.provider === "postmark") {
+    const postmark = {
+      messageStream: result.postmark.messageStream,
+      streamType: result.postmark.streamType,
+    };
+
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            postmark,
+            provider: "postmark",
+          }
+        : { from: result.from, postmark, provider: "postmark" }
+    ) satisfies SystemMailerToSave;
+  }
+
+  if (result.provider === "sendgrid") {
+    return (
+      "credentials" in result && result.credentials !== undefined
+        ? {
+            credentials: result.credentials,
+            from: result.from,
+            provider: "sendgrid",
+          }
+        : { from: result.from, provider: "sendgrid" }
+    ) satisfies SystemMailerToSave;
   }
 
   if (result.provider === "ses") {

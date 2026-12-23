@@ -29,6 +29,7 @@ import {
   clearProviderDraft,
   ConnectionForm,
   connectionFailureMessage,
+  isAccountEmailEligible,
 } from "./connection-form.tsx";
 import type { ConnectionFormResult } from "./connection-form.tsx";
 import { sesSetupSessionFailure } from "./provider-assistants.tsx";
@@ -406,10 +407,7 @@ export const ConnectPage = ({
               };
 
               const eligibleForAccountEmails =
-                saveAsAccountEmails &&
-                (connection.provider === "smtp" ||
-                  (connection.provider === "ses" &&
-                    connection.ses.authMode === "access-key"));
+                saveAsAccountEmails && isAccountEmailEligible(connection);
 
               if (eligibleForAccountEmails) {
                 updateSystemMailer.mutate(systemMailerPayloadFrom(connection), {

@@ -387,7 +387,386 @@ describe("Instance settings", () => {
     expect(screen.queryByLabelText("Host")).toBeNull();
   });
 
-  it("shows API-saved Mailgun, Postmark, and SendGrid system mailers as read-only summaries with test send", async () => {
+  it("shows all five providers on /instance without Recommended chips or org-only webhook controls", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    const radios = [
+      section.getByRole("radio", { name: /^Amazon SES/u }),
+      section.getByRole("radio", { name: /^Postmark/u }),
+      section.getByRole("radio", { name: /^Mailgun/u }),
+      section.getByRole("radio", { name: /^SendGrid/u }),
+      section.getByRole("radio", { name: /^SMTP server/u }),
+    ];
+
+    const ordered = radios.every((radio, index) => {
+      if (index === 0) {
+        return true;
+      }
+
+      const previous = radios[index - 1];
+
+      return (
+        previous !== undefined &&
+        previous.compareDocumentPosition(radio) ===
+          Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    });
+
+    expect({
+      ordered,
+      recommended: section.queryByText("Recommended"),
+      sandboxNote: section.queryByText("Still in AWS SES sandbox?"),
+      webhooks: section.queryByText("Bounces and complaints"),
+    }).toStrictEqual({
+      ordered: true,
+      recommended: null,
+      sandboxNote: null,
+      webhooks: null,
+    });
+  });
+
+  it("saves Postmark, Mailgun, and SendGrid system mailers from /instance with clean payloads", async () => {
+    const savedPayloads: unknown[] = [];
+
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
+        const body = await request.json();
+        savedPayloads.push(body);
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: SAVED,
+          telemetry: TELEMETRY,
+        });
+      })
+    );
+    renderPage();
+
+    const section = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(section.getByRole("radio", { name: /^Postmark/u }));
+
+    const postmarkChecks = {
+      messageStream:
+        section.getByLabelText<HTMLInputElement>("Message stream ID").value,
+      senderHint:
+        section.queryByText(
+          "Use an address on a sender signature or domain verified in Postmark."
+        ) !== null,
+      streamBroadcast: section.queryByRole("radio", { name: "Broadcast" }),
+      streamType: section.queryByText("Stream type"),
+      webhooks: section.queryByText("Bounces and complaints"),
+    };
+
+    fireEvent.change(
+      section.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: "pm-token-123" } }
+    );
+    type("From email", "accounts@example.com");
+    fireEvent.click(section.getByRole("button", { name: "Save provider" }));
+
+    await screen.findByText("Saved account-email settings");
+
+    cleanup();
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const mailgunSection = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(mailgunSection.getByRole("radio", { name: /^Mailgun/u }));
+
+    const mailgunChecks = {
+      discoveredCopy: mailgunSection.queryByText(
+        /Pick a discovered domain above/u
+      ),
+      senderHint:
+        mailgunSection.queryByText(
+          "Use an address on your verified Mailgun sending domain."
+        ) !== null,
+      webhooks: mailgunSection.queryByText("Bounces and complaints"),
+    };
+
+    fireEvent.click(mailgunSection.getByRole("radio", { name: "EU" }));
+    fireEvent.change(
+      mailgunSection.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "mg-key-456" } }
+    );
+    type("Sending domain", "mg.example.com");
+    type("From email", "accounts@mg.example.com");
+    fireEvent.click(
+      mailgunSection.getByRole("button", { name: "Save provider" })
+    );
+
+    await screen.findByText("Saved account-email settings");
+
+    cleanup();
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    renderPage();
+
+    const sendGridSection = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    fireEvent.click(sendGridSection.getByRole("radio", { name: /^SendGrid/u }));
+
+    const sendGridChecks = {
+      senderHint:
+        sendGridSection.queryByText(
+          "Use an address on a verified sender or authenticated domain in SendGrid."
+        ) !== null,
+      webhooks: sendGridSection.queryByText("Bounces and complaints"),
+    };
+
+    fireEvent.change(
+      sendGridSection.getByLabelText("SendGrid API key", { selector: "input" }),
+      { target: { value: "SG.key-789" } }
+    );
+    type("From email", "accounts@example.com");
+    fireEvent.click(
+      sendGridSection.getByRole("button", { name: "Save provider" })
+    );
+
+    await screen.findByText("Saved account-email settings");
+
+    expect({
+      mailgunChecks,
+      postmarkChecks,
+      savedPayloads,
+      sendGridChecks,
+    }).toStrictEqual({
+      mailgunChecks: {
+        discoveredCopy: null,
+        senderHint: true,
+        webhooks: null,
+      },
+      postmarkChecks: {
+        messageStream: "outbound",
+        senderHint: true,
+        streamBroadcast: null,
+        streamType: null,
+        webhooks: null,
+      },
+      savedPayloads: [
+        {
+          credentials: { serverToken: "pm-token-123" },
+          from: { email: "accounts@example.com", name: null },
+          postmark: { messageStream: "outbound", streamType: "transactional" },
+          provider: "postmark",
+        },
+        {
+          credentials: { apiKey: "mg-key-456" },
+          from: { email: "accounts@mg.example.com", name: null },
+          mailgun: { domain: "mg.example.com", region: "eu" },
+          provider: "mailgun",
+        },
+        {
+          credentials: { apiKey: "SG.key-789" },
+          from: { email: "accounts@example.com", name: null },
+          provider: "sendgrid",
+        },
+      ],
+      sendGridChecks: {
+        senderHint: true,
+        webhooks: null,
+      },
+    });
+  });
+
+  it("edits saved Postmark, Mailgun, and SendGrid system mailers keeping credentials and omitting webhook warnings", async () => {
+    const savedPayloads: unknown[] = [];
+
+    server.use(
+      http.put(`${SETTINGS}/system-mailer`, async ({ request }) => {
+        savedPayloads.push(await request.json());
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: SAVED,
+          telemetry: TELEMETRY,
+        });
+      })
+    );
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@example.com", name: "Example Mail" },
+        postmark: {
+          messageStream: "transactional-custom",
+          streamType: "transactional",
+        },
+        provider: "postmark",
+        source: "settings",
+      },
+    });
+    renderPage();
+
+    const postmarkSection = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    const postmarkInitial = {
+      messageStream:
+        postmarkSection.getByLabelText<HTMLInputElement>("Message stream ID")
+          .value,
+      streamType: postmarkSection.queryByText("Stream type"),
+      testButton:
+        postmarkSection.queryByRole("button", { name: "Send test email" }) !==
+        null,
+      tokenInput: postmarkSection.queryByLabelText("Server API token", {
+        selector: "input",
+      }),
+      webhooks: postmarkSection.queryByText("Bounces and complaints"),
+    };
+
+    type("Message stream ID", "outbound-2");
+
+    const postmarkChanged = {
+      enterNewChecked: postmarkSection
+        .getByRole("radio", { name: "Enter a new one" })
+        .getAttribute("aria-checked"),
+      resetWarning: postmarkSection.queryByText(
+        "Webhook registration will reset"
+      ),
+    };
+
+    type("Message stream ID", "transactional-custom");
+    fireEvent.click(
+      postmarkSection.getByRole("radio", { name: "Keep the saved one" })
+    );
+    fireEvent.change(postmarkSection.getByLabelText("From name (optional)"), {
+      target: { value: "Postmark Renamed" },
+    });
+    fireEvent.click(
+      postmarkSection.getByRole("button", { name: "Save changes" })
+    );
+    await screen.findByText("Saved account-email settings");
+
+    cleanup();
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@mg.example.com", name: "Mailgun Mail" },
+        mailgun: { domain: "mg.example.com", region: "us" },
+        provider: "mailgun",
+        source: "settings",
+      },
+    });
+    renderPage();
+
+    const mailgunSection = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    const mailgunKeyInput = mailgunSection.queryByLabelText("Mailgun API key", {
+      selector: "input",
+    });
+
+    type("Sending domain", "mg2.example.com");
+
+    const mailgunChanged = {
+      enterNewChecked: mailgunSection
+        .getByRole("radio", { name: "Enter a new one" })
+        .getAttribute("aria-checked"),
+      resetWarning: mailgunSection.queryByText(
+        "Webhook registration will reset"
+      ),
+    };
+
+    type("Sending domain", "mg.example.com");
+    fireEvent.click(
+      mailgunSection.getByRole("radio", { name: "Keep the saved one" })
+    );
+    fireEvent.change(mailgunSection.getByLabelText("From name (optional)"), {
+      target: { value: "Mailgun Renamed" },
+    });
+    fireEvent.click(
+      mailgunSection.getByRole("button", { name: "Save changes" })
+    );
+    await screen.findByText("Saved account-email settings");
+
+    cleanup();
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@example.com", name: "SendGrid Mail" },
+        provider: "sendgrid",
+        source: "settings",
+      },
+    });
+    renderPage();
+
+    const sendGridSection = within(
+      await screen.findByRole("region", { name: "Account emails" })
+    );
+
+    const sendGridKeyInput = sendGridSection.queryByLabelText(
+      "SendGrid API key",
+      { selector: "input" }
+    );
+
+    fireEvent.change(sendGridSection.getByLabelText("From name (optional)"), {
+      target: { value: "SendGrid Renamed" },
+    });
+    fireEvent.click(
+      sendGridSection.getByRole("button", { name: "Save changes" })
+    );
+    await screen.findByText("Saved account-email settings");
+
+    expect({
+      mailgunChanged,
+      mailgunKeyInput,
+      postmarkChanged,
+      postmarkInitial,
+      savedPayloads,
+      sendGridKeyInput,
+    }).toStrictEqual({
+      mailgunChanged: { enterNewChecked: "true", resetWarning: null },
+      mailgunKeyInput: null,
+      postmarkChanged: { enterNewChecked: "true", resetWarning: null },
+      postmarkInitial: {
+        messageStream: "transactional-custom",
+        streamType: null,
+        testButton: true,
+        tokenInput: null,
+        webhooks: null,
+      },
+      savedPayloads: [
+        {
+          from: { email: "accounts@example.com", name: "Postmark Renamed" },
+          postmark: {
+            messageStream: "transactional-custom",
+            streamType: "transactional",
+          },
+          provider: "postmark",
+        },
+        {
+          from: { email: "accounts@mg.example.com", name: "Mailgun Renamed" },
+          mailgun: { domain: "mg.example.com", region: "us" },
+          provider: "mailgun",
+        },
+        {
+          from: { email: "accounts@example.com", name: "SendGrid Renamed" },
+          provider: "sendgrid",
+        },
+      ],
+      sendGridKeyInput: null,
+    });
+  });
+
+  it("shows environment-configured Postmark, Mailgun, and SendGrid system mailers as read-only with readiness rows", async () => {
     answerSettings({
       signUp: "invite-only",
       systemMailer: {
@@ -397,22 +776,91 @@ describe("Instance settings", () => {
           streamType: "transactional",
         },
         provider: "postmark",
-        source: "settings",
+        source: "environment",
       },
     });
     renderPage();
 
-    await expect(
-      screen.findByText("PUT /api/instance/settings/system-mailer")
-    ).resolves.toBeDefined();
-    expect(document.querySelector("dl")?.textContent).toContain(
-      "ProviderPostmarkMessage streamoutboundStream typeTransactionalServer tokenConfigured"
-    );
-    expect(
-      screen.getByRole("button", { name: "Send test email" })
-    ).toBeDefined();
-    expect(screen.queryByLabelText("Server API token")).toBeNull();
-    expect(screen.queryByLabelText("Host")).toBeNull();
+    await screen.findByText("SYSTEM_MAILER_*");
+
+    const postmark = {
+      dl: document.querySelector("dl")?.textContent ?? "",
+      readiness:
+        screen.getByRole("region", { name: "Instance readiness" })
+          .textContent ?? "",
+      testButton:
+        screen.queryByRole("button", { name: "Send test email" }) !== null,
+      tokenInput: screen.queryByLabelText("Server API token"),
+    };
+
+    cleanup();
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@mg.example.com", name: null },
+        mailgun: { domain: "mg.example.com", region: "eu" },
+        provider: "mailgun",
+        source: "environment",
+      },
+    });
+    renderPage();
+
+    await screen.findByText("SYSTEM_MAILER_*");
+
+    const mailgun = {
+      dl: document.querySelector("dl")?.textContent ?? "",
+      readiness:
+        screen.getByRole("region", { name: "Instance readiness" })
+          .textContent ?? "",
+    };
+
+    cleanup();
+
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@example.com", name: null },
+        provider: "sendgrid",
+        source: "environment",
+      },
+    });
+    renderPage();
+
+    await screen.findByText("SYSTEM_MAILER_*");
+
+    const sendgrid = {
+      dl: document.querySelector("dl")?.textContent ?? "",
+      readiness:
+        screen.getByRole("region", { name: "Instance readiness" })
+          .textContent ?? "",
+    };
+
+    expect({
+      mailgunDlHas: mailgun.dl.includes(
+        "ProviderMailgunRegionEUDomainmg.example.comAPI keyConfigured"
+      ),
+      mailgunReadinessHas: /Mailgun \(EU, mg\.example\.com\)/u.test(
+        mailgun.readiness
+      ),
+      postmarkDlHas: postmark.dl.includes(
+        "ProviderPostmarkMessage streamoutboundStream typeTransactionalServer tokenConfigured"
+      ),
+      postmarkReadinessHas: /Postmark \(outbound\)/u.test(postmark.readiness),
+      postmarkTestButton: postmark.testButton,
+      postmarkTokenInput: postmark.tokenInput,
+      sendgridDlHas: sendgrid.dl.includes("ProviderSendGridAPI keyConfigured"),
+      sendgridReadinessHas: sendgrid.readiness.includes("SendGrid"),
+    }).toStrictEqual({
+      mailgunDlHas: true,
+      mailgunReadinessHas: true,
+      postmarkDlHas: true,
+      postmarkReadinessHas: true,
+      postmarkTestButton: true,
+      postmarkTokenInput: null,
+      sendgridDlHas: true,
+      sendgridReadinessHas: true,
+    });
   });
 
   it("lists organizations and lets an instance admin suspend and unsuspend them", async () => {
