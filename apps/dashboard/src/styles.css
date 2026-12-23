@@ -539,6 +539,8 @@ html[data-theme="mailquilt"]:has(.mq-frame-wrapper) {
   --mq-patch-grey: #8b949e;
   --mq-patch-pale: #57575f;
   --mq-control-border: #4a4a55;
+  --mq-warn: #fbbf24;
+  --mq-warning-text: #fde68a;
 
   --text-color-kumo-default: var(--mq-frame-default);
   --text-color-kumo-strong: var(--mq-frame-text);

@@ -65,11 +65,16 @@ const replaceMessageInPage = (
 /** One cursor-paged slice of an Organization's Transactional Messages, newest first. */
 export const useTransactionalPage = (
   organizationId: OrganizationId,
-  search: TransactionalSearch
+  search: TransactionalSearch,
+  options?: {
+    readonly enabled?: boolean;
+    readonly retryWhenFailed?: boolean;
+  }
 ) => {
   const query = listQueryFromSearch(search);
 
   return useQuery({
+    enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       callApi(
@@ -81,7 +86,7 @@ export const useTransactionalPage = (
         signal
       ),
     queryKey: [...transactionalKey(organizationId), "pages", query],
-    retry: retryUnlessSignedOut,
+    retry: options?.retryWhenFailed === false ? false : retryUnlessSignedOut,
   });
 };
 

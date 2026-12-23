@@ -174,14 +174,21 @@ const isCurrent = (pathname: string, href: string) =>
 const countBadge = (count: number | undefined) =>
   count === undefined || count === 0 ? undefined : formatCount(count);
 
-export const Navigation = ({ counts }: { counts: NavCounts }) => {
+export const Navigation = ({
+  counts,
+  hasOrganization = true,
+}: {
+  counts: NavCounts;
+  hasOrganization?: boolean;
+}) => {
   const { pathname } = useLocation();
   const { isMobile, state } = useSidebar();
   const collapsed = !isMobile && state === "collapsed";
+  const groups = hasOrganization ? NAV : NAV.slice(0, 1);
 
   return (
     <nav aria-label="Main">
-      {NAV.map((group, index) => (
+      {groups.map((group, index) => (
         <Sidebar.Group key={group.label ?? index}>
           {group.label === undefined ? null : (
             <Sidebar.GroupLabel>{group.label}</Sidebar.GroupLabel>
@@ -318,6 +325,11 @@ export const Navigation = ({ counts }: { counts: NavCounts }) => {
           </Sidebar.Menu>
         </Sidebar.Group>
       ))}
+      {!hasOrganization && !collapsed ? (
+        <p className="px-3 pt-2 text-xs leading-relaxed text-pretty text-kumo-subtle">
+          Name your organization to open Audience, Send, and Deliverability.
+        </p>
+      ) : null}
     </nav>
   );
 };

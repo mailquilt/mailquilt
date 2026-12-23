@@ -66,6 +66,7 @@ const toNullableUtc = (date: Date | null) =>
 const decodeOrganizationRow = (row: {
   readonly id: string;
   readonly name: string;
+  readonly onboardingGoal: string | null;
   readonly ownBillingAccount?: boolean | undefined;
   readonly postalAddress: string | null;
   readonly role: string;
@@ -84,6 +85,7 @@ const decodeOrganizationRow = (row: {
     const payload = {
       id: row.id,
       name: row.name,
+      onboardingGoal: row.onboardingGoal,
       postalAddress: row.postalAddress,
       role: row.role,
       suspendedAt: toNullableUtc(row.suspendedAt),
@@ -107,6 +109,7 @@ const ORGANIZATION_COLUMNS = {
   billingAccountId: organizations.billingAccountId,
   id: organizations.id,
   name: organizations.name,
+  onboardingGoal: organizations.onboardingGoal,
   postalAddress: organizations.postalAddress,
   suspendedAt: organizations.suspendedAt,
   suspendedReason: organizations.suspendedReason,
@@ -158,14 +161,16 @@ export const OrganizationsLive = Layer.effect(
       });
 
     return {
-      create: (owner, name) =>
+      create: (owner, name, onboardingGoal = null) =>
         db
           .transaction(() =>
             Effect.gen(function* createWithOwner() {
               const id = yield* withRandom(newOrganizationId);
               const memberId = yield* withRandom(newMemberId);
 
-              yield* db.insert(organizations).values({ id, name });
+              yield* db
+                .insert(organizations)
+                .values({ id, name, onboardingGoal });
               yield* db.insert(members).values({
                 id: memberId,
                 organizationId: id,
@@ -176,6 +181,7 @@ export const OrganizationsLive = Layer.effect(
               return yield* decodeOrganization({
                 id,
                 name,
+                onboardingGoal,
                 ownBillingAccount: false,
                 postalAddress: null,
                 role: "owner",
@@ -264,6 +270,49 @@ export const OrganizationsLive = Layer.effect(
                 const [row] = yield* db
                   .update(organizations)
                   .set({ name, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updateOnboardingGoal: (onboardingGoal) =>
+        Effect.gen(function* updateOrganizationOnboardingGoal() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateGoalInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ onboardingGoal, updatedAt: sql`now()` })
                   .where(eq(organizations.id, organizationId))
                   .returning(ORGANIZATION_COLUMNS)
                   .pipe(Effect.orDie);

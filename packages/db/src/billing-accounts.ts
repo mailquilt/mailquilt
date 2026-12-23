@@ -1371,7 +1371,12 @@ export const BillingAccountsLive = Layer.effect(
       });
 
     return {
-      createHostedOrganization: (ownerUserId, name, now) =>
+      createHostedOrganization: (
+        ownerUserId,
+        name,
+        now,
+        onboardingGoal = null
+      ) =>
         db
           .transaction(() =>
             Effect.gen(function* createOrgOnBillingAccount() {
@@ -1411,6 +1416,7 @@ export const BillingAccountsLive = Layer.effect(
                   billingAccountId: account.id,
                   id,
                   name,
+                  onboardingGoal,
                 })
                 .pipe(Effect.orDie);
 
@@ -1427,6 +1433,7 @@ export const BillingAccountsLive = Layer.effect(
               return yield* decodeOrganization({
                 id,
                 name,
+                onboardingGoal,
                 ownBillingAccount: true,
                 postalAddress: null,
                 role: "owner",

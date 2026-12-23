@@ -281,6 +281,14 @@ const TENANT_ENDPOINTS = {
       params: { organizationId },
       payload: { name: "Intruder Org" },
     }),
+  "PUT /api/organizations/:organizationId/onboarding-goal": (
+    client: Client,
+    { organizationId }: Target
+  ) =>
+    client.organizations.updateOnboardingGoal({
+      params: { organizationId },
+      payload: { onboardingGoal: "transactional_api" },
+    }),
   "PUT /api/organizations/:organizationId/postal-address": (
     client: Client,
     { organizationId }: Target

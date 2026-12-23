@@ -386,3 +386,84 @@ export const GlobalBillingBanner = ({
 
   return <HostedOrganizationBillingBanner organization={organization} />;
 };
+
+const formatTrialDaysRemaining = (days: number) => {
+  if (days <= 0) {
+    return "Your trial ends today";
+  }
+
+  return days === 1
+    ? "Your trial ends in 1 day"
+    : `Your trial ends in ${days} days`;
+};
+
+/**
+ * Compact notice shown on Home during the final 3 days of a hosted trial so
+ * owners can pick a plan without a heavy full-width banner dominating the setup
+ * checklist. Fills its parent column.
+ */
+export const TrialEndingNotice = ({
+  className,
+  organization,
+}: {
+  readonly className?: string;
+  readonly organization: Organization;
+}) => {
+  const instanceStatus = useInstanceStatus();
+
+  const billing = useOrganizationBilling(organization.id, {
+    ...BILLING_BANNER_QUERY_OPTIONS,
+    enabled: instanceStatus.data?.hosted === true,
+  });
+
+  if (
+    instanceStatus.data?.hosted !== true ||
+    billing.data?.hosted !== true ||
+    billing.data.billingAccount?.status !== "trialing" ||
+    billing.data.billingAccount.trialEndsAt === null
+  ) {
+    return null;
+  }
+
+  const daysLeft = daysRemainingUntil(billing.data.billingAccount.trialEndsAt);
+
+  if (daysLeft > 3) {
+    return null;
+  }
+
+  const isOwner = organization.role === "owner";
+
+  return (
+    <aside
+      aria-label="Trial ending soon"
+      className={`flex flex-col items-start gap-2.5 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) px-4 py-3 text-sm text-(--mq-warning-text) sm:flex-row sm:items-center sm:justify-between${className ? ` ${className}` : ""}`}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span className="flex h-lh shrink-0 items-center">
+          <span
+            aria-hidden="true"
+            className="size-2 shrink-0 rounded-xs bg-(--mq-warn)"
+          />
+        </span>
+        <p className="min-w-0 leading-snug text-pretty">
+          <span className="font-semibold">
+            {formatTrialDaysRemaining(daysLeft)}.
+          </span>{" "}
+          {isOwner
+            ? "Choose a plan to keep sending after your trial."
+            : "Ask an organization owner to choose a plan to keep sending."}
+        </p>
+      </div>
+      {isOwner ? (
+        <LinkButton
+          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          href="/billing"
+          size="sm"
+          variant="secondary"
+        >
+          Choose a plan
+        </LinkButton>
+      ) : null}
+    </aside>
+  );
+};

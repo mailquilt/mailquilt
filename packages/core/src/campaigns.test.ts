@@ -220,6 +220,7 @@ const organizationsLayer = Layer.succeed(Organizations, {
   unsuspend: unused,
   updateAddressCheckSettings: unused,
   updateName: unused,
+  updateOnboardingGoal: unused,
   updatePostalAddress: unused,
   updateTrackingDomain: unused,
 });

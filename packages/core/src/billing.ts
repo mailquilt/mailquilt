@@ -4,6 +4,7 @@ import type {
   BillingInterval,
   BillingStatus,
   InstanceBillingAccount,
+  OnboardingGoal,
   Organization,
   OrganizationBillingUsage,
   OrganizationId,
@@ -155,7 +156,8 @@ export class BillingAccounts extends Context.Service<
     readonly createHostedOrganization: (
       ownerUserId: UserId,
       name: string,
-      now: DateTime.Utc
+      now: DateTime.Utc,
+      onboardingGoal?: OnboardingGoal | null
     ) => Effect.Effect<
       Organization,
       BillingAccountReadOnly | OrganizationLimitReached

@@ -69,6 +69,7 @@ import { AccountContext } from "../layout/session-gates.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { useOptionalOrganizations } from "../organizations/organizations.tsx";
 import {
   ConnectionForm,
   serverFailureMessage,
@@ -1367,10 +1368,49 @@ const Settings = ({
   settings: InstanceSettings;
 }) => {
   const { state } = useLocation();
+  const organizationsState = useOptionalOrganizations();
+
+  const showSelfHostedExitCard =
+    !hosted &&
+    organizationsState !== null &&
+    organizationsState.status === "ready" &&
+    organizationsState.organizations.length === 0;
 
   return (
     <>
-      {state.justSetUp ? (
+      {showSelfHostedExitCard ? (
+        <section
+          aria-labelledby="self-hosted-ready-heading"
+          className="mb-8 flex flex-col items-start gap-4 rounded-xl bg-kumo-tint px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-lh shrink-0 items-center">
+              <span aria-hidden="true" className="mq-done-block" />
+            </span>
+            <div className="min-w-0">
+              <h2
+                className="font-display text-base font-semibold text-kumo-strong"
+                id="self-hosted-ready-heading"
+              >
+                Your admin account is ready
+              </h2>
+              <p className="mt-1 text-sm text-pretty text-(--mq-body)">
+                Running solo? Head straight to Home to name your organization.
+                If you plan to invite a team, configure Account emails below
+                first.
+              </p>
+            </div>
+          </div>
+          <LinkButton
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href="/"
+            variant="primary"
+          >
+            Continue to Home
+          </LinkButton>
+        </section>
+      ) : null}
+      {!showSelfHostedExitCard && state.justSetUp ? (
         <div className="mb-8 flex gap-3 rounded-xl bg-kumo-tint px-4 py-3.5 text-base text-(--mq-body)">
           <span aria-hidden="true" className="mq-done-block" />
           <p>

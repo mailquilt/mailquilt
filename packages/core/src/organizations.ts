@@ -2,6 +2,7 @@ import type {
   AddressCheckSettings,
   BillingAccountId,
   InstanceOrganization,
+  OnboardingGoal,
   Organization,
   OrganizationId,
   Role,
@@ -61,7 +62,8 @@ export class Organizations extends Context.Service<
     /** Creates an Organization with `owner` as its first member. */
     readonly create: (
       owner: UserId,
-      name: string
+      name: string,
+      onboardingGoal?: OnboardingGoal | null
     ) => Effect.Effect<Organization>;
     /** Every Organization `user` belongs to, oldest membership first. */
     readonly listFor: (user: UserId) => Effect.Effect<readonly Organization[]>;
@@ -73,6 +75,14 @@ export class Organizations extends Context.Service<
     /** Renames the current Organization, rechecking acting admin/owner under lock. */
     readonly updateName: (
       name: string
+    ) => Effect.Effect<
+      Organization,
+      OrganizationNotFound | InsufficientRole,
+      CurrentOrganization | CurrentUser
+    >;
+    /** Sets or clears the current Organization's onboarding goal, rechecking acting admin/owner under lock. */
+    readonly updateOnboardingGoal: (
+      onboardingGoal: OnboardingGoal | null
     ) => Effect.Effect<
       Organization,
       OrganizationNotFound | InsufficientRole,
@@ -209,11 +219,15 @@ export const requireOrganizationNotSuspended = Effect.gen(
 );
 
 /** Creates an Organization owned by the signed-in person. */
-export const createOrganization = (name: string) =>
+export const createOrganization = (
+  name: string,
+  onboardingGoal?: OnboardingGoal | null
+) =>
   Effect.gen(function* createOwnedOrganization() {
     const user = yield* CurrentUser;
     const organizations = yield* Organizations;
     const { hosted } = yield* DeploymentMode;
+    const normalizedGoal = onboardingGoal ?? null;
 
     const created = hosted
       ? yield* Effect.gen(function* createHostedOrg() {
@@ -223,10 +237,11 @@ export const createOrganization = (name: string) =>
           return yield* billingAccounts.createHostedOrganization(
             user.id,
             name,
-            now
+            now,
+            normalizedGoal
           );
         })
-      : yield* organizations.create(user.id, name);
+      : yield* organizations.create(user.id, name, normalizedGoal);
 
     yield* whenTelemetryEnabled(
       Effect.gen(function* recordOrganizationCreated() {
@@ -256,6 +271,16 @@ export const createOrganization = (name: string) =>
           properties: { is_first_org: owned.length <= 1 },
           userId: hosted ? user.id : undefined,
         });
+
+        if (normalizedGoal !== null) {
+          yield* captureTelemetry({
+            billingAccountId,
+            event: "onboarding_goal_set",
+            organizationId: created.id,
+            properties: { goal: normalizedGoal },
+            userId: hosted ? user.id : undefined,
+          });
+        }
       })
     );
 
@@ -330,6 +355,59 @@ export const updateOrganizationName = (name: string) =>
     const organizations = yield* Organizations;
 
     return yield* organizations.updateName(name);
+  });
+
+/** Sets or clears the current Organization's optional onboarding goal (admin or owner). */
+export const updateOnboardingGoal = (onboardingGoal: OnboardingGoal | null) =>
+  Effect.gen(function* saveOnboardingGoal() {
+    const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const user = yield* CurrentUser;
+    const { hosted } = yield* DeploymentMode;
+
+    const before = yield* whenTelemetryEnabled(
+      organizations.current.pipe(Effect.option)
+    );
+
+    const updated = yield* organizations.updateOnboardingGoal(onboardingGoal);
+
+    const changed =
+      Option.isSome(before) &&
+      (Option.isNone(before.value) ||
+        before.value.value.onboardingGoal !== onboardingGoal);
+
+    if (onboardingGoal !== null && changed) {
+      yield* whenTelemetryEnabled(
+        Effect.gen(function* recordOnboardingGoalSet() {
+          let billingAccountId: BillingAccountId | undefined;
+
+          if (hosted) {
+            const billingAccounts = yield* BillingAccounts;
+            const now = yield* DateTime.now;
+
+            const record = yield* billingAccounts
+              .forCurrentOrganization(now, user.id)
+              .pipe(
+                catchNonInterruptCause(() => Effect.succeed(Option.none()))
+              );
+
+            if (Option.isSome(record)) {
+              billingAccountId = record.value.account.id;
+            }
+          }
+
+          yield* captureTelemetry({
+            billingAccountId,
+            event: "onboarding_goal_set",
+            organizationId,
+            properties: { goal: onboardingGoal },
+            userId: hosted ? user.id : undefined,
+          });
+        })
+      );
+    }
+
+    return updated;
   });
 
 /** Saves the postal address every Campaign of the Organization ends with. */

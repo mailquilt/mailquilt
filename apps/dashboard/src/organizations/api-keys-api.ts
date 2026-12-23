@@ -7,16 +7,29 @@ import { callApi } from "../api.ts";
 const apiKeysKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "api-keys"] as const;
 
-export const useApiKeys = (organizationId: OrganizationId, enabled = true) =>
-  useQuery({
+export const useApiKeys = (
+  organizationId: OrganizationId,
+  enabled = true,
+  options?: {
+    readonly retryWhenFailed?: boolean;
+  }
+) => {
+  const baseOptions = {
     enabled,
-    queryFn: ({ signal }) =>
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       callApi(
         (client) => client.apiKeys.list({ params: { organizationId } }),
         signal
       ),
     queryKey: apiKeysKey(organizationId),
-  });
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
 
 export const useCreateApiKey = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();
