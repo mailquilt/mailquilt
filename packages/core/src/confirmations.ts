@@ -31,7 +31,11 @@ import { InvalidToken } from "./invalid-token.ts";
 import { preferencesPath } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
-import { sendingRateOf, sendThrough } from "./provider.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "./provider.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
 import type { SyncBounceKind } from "./send-bounced.ts";
@@ -333,6 +337,7 @@ export const sendConfirmationEmail = (
 
     const rate = yield* sendingRateOf(opened.value);
     let waited = false;
+    let shouldReloadCredentials = false;
 
     if (Option.isSome(rate)) {
       const interval = Duration.millis(MINUTE_MILLIS / rate.value);
@@ -353,40 +358,69 @@ export const sendConfirmationEmail = (
       const reserved = yield* DateTime.now;
 
       if (DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+        const waitDuration = DateTime.distance(reserved, slot.value);
+
+        yield* Effect.sleep(waitDuration);
         waited = true;
+        shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+          waitDuration,
+          CREDENTIAL_RELOAD_WAIT_THRESHOLD
+        );
       }
     }
 
-    let current = pending;
-    let active = opened.value;
-
-    if (waited || queriedRemoteRate) {
+    const recheckPending = Effect.gen(function* recheckPendingConfirmation() {
       const rechecked = yield* confirmations.pendingFor(
         message.listId,
         message.contactId
       );
 
       if (Option.isNone(rechecked)) {
-        return;
+        return Option.none();
       }
 
-      current = rechecked.value;
-
-      if (current.providerConnectionId === null) {
-        return yield* Effect.logWarning(
+      if (rechecked.value.providerConnectionId === null) {
+        yield* Effect.logWarning(
           "Confirmation email couldn't be sent: the organization has no provider connection"
         );
+
+        return Option.none();
       }
 
-      const reloaded = yield* loadConnection(current.providerConnectionId);
+      if (
+        !shouldReloadCredentials &&
+        rechecked.value.providerConnectionId === opened.value.connection.id
+      ) {
+        return Option.some({
+          active: opened.value,
+          current: rechecked.value,
+        });
+      }
+
+      const reloaded = yield* loadConnection(
+        rechecked.value.providerConnectionId
+      );
 
       if (Option.isNone(reloaded)) {
-        return;
+        return Option.none();
       }
 
-      active = reloaded.value;
+      return Option.some({
+        active: reloaded.value,
+        current: rechecked.value,
+      });
+    });
+
+    const refreshed =
+      waited || queriedRemoteRate
+        ? yield* recheckPending
+        : Option.some({ active: opened.value, current: pending });
+
+    if (Option.isNone(refreshed)) {
+      return;
     }
+
+    const { active, current } = refreshed.value;
 
     const confirmUrl = yield* confirmationUrl({
       contactId: message.contactId,

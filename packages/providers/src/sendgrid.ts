@@ -2,7 +2,6 @@ import { createPublicKey, verify } from "node:crypto";
 
 import {
   InvalidSendGridWebhook,
-  OutboundGuard,
   SendDeferred,
   SendGridProvider,
 } from "@repo/core";
@@ -45,6 +44,8 @@ import {
 } from "effect/http";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 
+import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+
 const SENDGRID_HOST = "api.sendgrid.com";
 
 const SENDGRID_BASE_URL = `https://${SENDGRID_HOST}`;
@@ -56,8 +57,6 @@ export const SENDGRID_SEND_TIMEOUT = Duration.seconds(15);
 
 /** Strict per-request timeout for SendGrid scope, domain, and webhook setup calls. */
 export const SENDGRID_INSPECT_TIMEOUT = Duration.seconds(10);
-
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 const MAX_WEBHOOK_SKEW_SECONDS = 900;
 
@@ -151,31 +150,6 @@ const bearerAuthHeader = (apiKey: Redacted.Redacted<string>) =>
 
 const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
   response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
-
-const boundedBodyText = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > MAX_RESPONSE_BYTES
-          ? Effect.fail(
-              new SendFailed({
-                detail: "SendGrid response exceeded maximum allowed size.",
-                reason: "failed",
-              })
-            )
-          : Effect.succeed(Uint8Array.from([...read, ...chunk]))
-    ),
-    Effect.mapError((streamFailure) =>
-      streamFailure._tag === "SendFailed"
-        ? streamFailure
-        : new SendFailed({
-            detail: "SendGrid response stream ended unexpectedly.",
-            reason: "failed",
-          })
-    ),
-    Effect.map((bytes) => new TextDecoder("utf-8").decode(bytes))
-  );
 
 const ScopesResponseSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -644,17 +618,9 @@ export const sendGridProviderLayer = Layer.effect(
   SendGridProvider,
   Effect.gen(function* makeSendGridProvider() {
     const http = yield* HttpClient.HttpClient;
-    const guard = yield* OutboundGuard;
+    const checkCachedHost = yield* makeCachedHostCheck("SendGrid");
 
-    const checkHost = guard.check(SENDGRID_HOST, HTTPS_PORT).pipe(
-      Effect.mapError(
-        () =>
-          new SendFailed({
-            detail: "SendGrid host was refused by the outbound guard.",
-            reason: "blocked",
-          })
-      )
-    );
+    const checkHost = checkCachedHost(SENDGRID_HOST, HTTPS_PORT);
 
     // WARNING: never include raw `HttpClientError` messages or API keys in returned errors.
     const executeInspectRequest = (
@@ -687,7 +653,7 @@ export const sendGridProviderLayer = Layer.effect(
         );
 
         if (response.status >= 200 && response.status < 300) {
-          const text = yield* boundedBodyText(response);
+          const text = yield* boundedBodyText(response, "SendGrid");
 
           return { status: response.status, text };
         }

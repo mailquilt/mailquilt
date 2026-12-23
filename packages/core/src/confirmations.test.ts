@@ -426,6 +426,95 @@ describe(sendConfirmationEmail, () => {
   );
 
   it.effect(
+    "rechecks pendingFor but skips redundant withCredentials reload on short slot waits (< 5s) when connection is unchanged",
+    () =>
+      Effect.gen(function* skipsCredentialReloadOnShortWait() {
+        let sentCount = 0;
+        let pendingReads = 0;
+        let credentialLoads = 0;
+
+        const confirmationsLayer = Layer.succeed(Confirmations, {
+          confirm: unused,
+          confirmationOf: unused,
+          pendingFor: () =>
+            Effect.sync(() => {
+              pendingReads += 1;
+
+              return Option.some(pendingWith(CONN_A));
+            }),
+          recordDelivery: () => Effect.void,
+          recordSyncBounce: unused,
+        });
+
+        const connectionsLayer = Layer.succeed(ProviderConnections, {
+          all: unusedEffect,
+          create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
+          makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
+          markSesSnsConfirmed: unused,
+          remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(DateTime.add(now, { seconds: 2 }))),
+          update: unused,
+          updateMailgunWebhookConfig: unused,
+          updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
+          withCredentials: () =>
+            Effect.sync(() => {
+              credentialLoads += 1;
+
+              return sesConnection(CONN_A);
+            }),
+          withSmtpWebhookSecret: unused,
+        });
+
+        const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
+          maxSendRate: () => Effect.succeed(Option.some(14)),
+          send: () =>
+            Effect.sync(() => {
+              sentCount += 1;
+
+              return { messageId: "ses-1" };
+            }),
+        });
+
+        const smtpLayer = Layer.succeed(SmtpProvider, {
+          send: unused,
+          verify: unused,
+        });
+
+        const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers,
+              confirmationsLayer,
+              connectionsLayer,
+              smtpLayer,
+              sesLayer,
+              Layer.mock(MailgunProvider, {}),
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("3 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(pendingReads, 2);
+        assert.strictEqual(credentialLoads, 1);
+        assert.strictEqual(sentCount, 1);
+      })
+  );
+
+  it.effect(
     "persists the returned provider messageId after sending a confirmation email",
     () =>
       Effect.gen(function* persistsProviderMessageId() {

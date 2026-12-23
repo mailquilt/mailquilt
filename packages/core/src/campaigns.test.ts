@@ -807,6 +807,127 @@ describe("campaign sending and resume reliability", () => {
       })
   );
 
+  it.effect(
+    "skips reloading credentials in waitForSendSlot when the slot sleep is under 5 seconds",
+    () =>
+      Effect.gen(function* skipsReloadOnShortSleep() {
+        let credentialLoads = 0;
+        let slotCalls = 0;
+        const sentPasswords: string[] = [];
+
+        const fiber = yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: () => Effect.succeed("consents" as const),
+                countRecipients: unused,
+                create: unused,
+                delete: unused,
+                deliveryIssues: unused,
+                duplicate: unused,
+                evaluateSample: unused,
+                get: () => Effect.succeed(makeCampaign("sending")),
+                missSchedule: unused,
+                overview: unused,
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
+                recordOutcome: () => Effect.succeed(Option.none()),
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                defaultForTransactional: unusedEffect,
+                get: unused,
+                makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
+                markSesSnsConfirmed: unused,
+                remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
+                takeSendSlot: (_id, _interval, now) => {
+                  slotCalls += 1;
+
+                  return Effect.succeed(
+                    Option.some(
+                      slotCalls === 1 ? now : DateTime.add(now, { seconds: 2 })
+                    )
+                  );
+                },
+                update: unused,
+                updateMailgunWebhookConfig: unused,
+                updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
+                withCredentials: () =>
+                  Effect.sync(() => {
+                    credentialLoads += 1;
+
+                    return smtpOpened("secret-v1");
+                  }),
+                withSmtpWebhookSecret: unused,
+              }),
+              Layer.succeed(SmtpProvider, {
+                send: (settings) =>
+                  Effect.sync(() => {
+                    const pass = settings.credentials.pipe(
+                      Option.map(({ password }) => Redacted.value(password)),
+                      Option.getOrElse(() => "")
+                    );
+
+                    sentPasswords.push(pass);
+
+                    return { messageId: "msg-1" };
+                  }),
+                verify: unused,
+              }),
+              Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
+                maxSendRate: unused,
+                send: unused,
+              }),
+              Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(PostmarkProvider, {
+                configureWebhooks: unused,
+                createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("3 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(credentialLoads, 1);
+        assert.deepStrictEqual(sentPasswords, ["secret-v1", "secret-v1"]);
+      })
+  );
+
   it.effect("clamps rate-limit retryAfterSeconds to at least 1 second", () =>
     Effect.gen(function* clampsZeroRetryAfter() {
       const zeroLimiter = Layer.succeed(RateLimiter, {

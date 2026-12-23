@@ -1,0 +1,180 @@
+import { OutboundGuard } from "@repo/core";
+import { SendFailed } from "@repo/domain";
+import { Cause, Clock, Deferred, Effect, Exit, Stream } from "effect";
+import type { HttpClientResponse } from "effect/http";
+
+const MAX_RESPONSE_BYTES = 64 * 1024;
+
+const OUTBOUND_GUARD_CACHE_TTL_MS = 60 * 1000;
+
+/**
+ * Deduplicates concurrent calls sharing the same key so only one fiber runs
+ * `compute` at a time. Waiters share the leader's `Exit` (success, typed
+ * failure, or defect); if the leader is interrupted, waiting fibers retry so
+ * another fiber becomes the leader.
+ */
+export const singleFlight = <A, E>(
+  inFlight: Map<string, Deferred.Deferred<Exit.Exit<A, E>>>,
+  key: string,
+  compute: Effect.Effect<A, E>
+) =>
+  Effect.gen(function* runSingleFlight() {
+    let settled = false;
+
+    while (!settled) {
+      const existing = inFlight.get(key);
+
+      if (existing !== undefined) {
+        const exit = yield* Deferred.await(existing);
+
+        if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
+          continue;
+        }
+
+        settled = true;
+
+        return yield* exit;
+      }
+
+      const leaderResult = yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* runLeader() {
+          if (inFlight.has(key)) {
+            return { _tag: "retry" as const };
+          }
+
+          const deferred = Deferred.makeUnsafe<Exit.Exit<A, E>>();
+
+          inFlight.set(key, deferred);
+
+          const exit = yield* Effect.exit(restore(compute));
+
+          inFlight.delete(key);
+          yield* Deferred.succeed(deferred, exit);
+
+          return { _tag: "done" as const, exit };
+        })
+      );
+
+      if (leaderResult._tag === "done") {
+        settled = true;
+
+        return yield* leaderResult.exit;
+      }
+    }
+
+    return yield* Effect.die("Unreachable single-flight state");
+  });
+
+/**
+ * Wraps `OutboundGuard.check` for a fixed vendor API host with a 60-second
+ * positive TTL cache and single-flight deduplication keyed by `(host, port)`.
+ * Refusals are never cached, and timestamps come from `Clock.currentTimeMillis`
+ * so `TestClock` tests remain deterministic.
+ */
+export const makeCachedHostCheck = (vendorLabel: string) =>
+  Effect.gen(function* buildCachedHostCheck() {
+    const guard = yield* OutboundGuard;
+    const allowedUntil = new Map<string, number>();
+
+    const inFlight = new Map<
+      string,
+      Deferred.Deferred<Exit.Exit<void, SendFailed>>
+    >();
+
+    return (host: string, port: number) =>
+      Effect.gen(function* checkCachedHost() {
+        const key = `${host}:${port}`;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const expiresAtMs = allowedUntil.get(key);
+
+        if (expiresAtMs !== undefined && nowMs < expiresAtMs) {
+          return;
+        }
+
+        yield* singleFlight(
+          inFlight,
+          key,
+          Effect.gen(function* verifyHost() {
+            const lockedNowMs = yield* Clock.currentTimeMillis;
+            const rechecked = allowedUntil.get(key);
+
+            if (rechecked !== undefined && lockedNowMs < rechecked) {
+              return;
+            }
+
+            yield* guard.check(host, port).pipe(
+              Effect.mapError(
+                () =>
+                  new SendFailed({
+                    detail: `${vendorLabel} host was refused by the outbound guard.`,
+                    reason: "blocked",
+                  })
+              )
+            );
+
+            const checkedAtMs = yield* Clock.currentTimeMillis;
+
+            allowedUntil.set(key, checkedAtMs + OUTBOUND_GUARD_CACHE_TTL_MS);
+          })
+        );
+      });
+  });
+
+const emptyBodyAccumulator = () => {
+  const chunks: Uint8Array[] = [];
+
+  return { chunks, totalBytes: 0 };
+};
+
+const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number) => {
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  return combined;
+};
+
+/**
+ * Reads an HTTP response body into UTF-8 text in O(N) time by buffering chunks
+ * and concatenating once, failing as soon as the byte count exceeds 64 KiB.
+ */
+export const boundedBodyText = (
+  response: HttpClientResponse.HttpClientResponse,
+  vendorLabel: string
+) =>
+  response.stream.pipe(
+    Stream.runFoldEffect(emptyBodyAccumulator, (state, chunk) => {
+      const nextTotal = state.totalBytes + chunk.length;
+
+      if (nextTotal > MAX_RESPONSE_BYTES) {
+        return Effect.fail(
+          new SendFailed({
+            detail: `${vendorLabel} response exceeded maximum allowed size.`,
+            reason: "failed",
+          })
+        );
+      }
+
+      state.chunks.push(chunk);
+
+      return Effect.succeed({
+        chunks: state.chunks,
+        totalBytes: nextTotal,
+      });
+    }),
+    Effect.mapError((streamFailure) =>
+      streamFailure._tag === "SendFailed"
+        ? streamFailure
+        : new SendFailed({
+            detail: `${vendorLabel} response stream ended unexpectedly.`,
+            reason: "failed",
+          })
+    ),
+    Effect.map(({ chunks, totalBytes }) =>
+      new TextDecoder("utf-8").decode(concatChunks(chunks, totalBytes))
+    )
+  );

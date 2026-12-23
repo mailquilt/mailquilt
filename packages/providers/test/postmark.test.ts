@@ -418,6 +418,7 @@ describe("Postmark provider adapter", () => {
         const timedOut = yield* Fiber.await(sendFiber);
         assert.isTrue(Exit.isFailure(timedOut));
 
+        yield* TestClock.adjust(Duration.seconds(60));
         yield* fake.blockHost("api.postmarkapp.com");
 
         const blocked = yield* provider.send(settings, email).pipe(Effect.flip);

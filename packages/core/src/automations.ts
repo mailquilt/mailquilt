@@ -59,7 +59,11 @@ import { plainTextOf } from "./plain-text.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
-import { sendingRateOf, sendThrough } from "./provider.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -918,12 +922,8 @@ const executeSendStep = (
       return false;
     }
 
-    const queriedRemoteRate =
-      initial.opened.provider === "ses" &&
-      initial.opened.connection.emailsPerMinute === null;
-
     const rate = yield* sendingRateOf(initial.opened);
-    let waited = false;
+    let shouldReloadCredentials = false;
 
     if (Option.isSome(rate)) {
       const interval = Duration.millis(MINUTE_MILLIS / rate.value);
@@ -950,8 +950,13 @@ const executeSendStep = (
       const reserved = yield* DateTime.now;
 
       if (DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
-        waited = true;
+        const waitDuration = DateTime.distance(reserved, slot.value);
+
+        yield* Effect.sleep(waitDuration);
+        shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+          waitDuration,
+          CREDENTIAL_RELOAD_WAIT_THRESHOLD
+        );
       }
     }
 
@@ -980,7 +985,7 @@ const executeSendStep = (
 
     let active = initial.opened;
 
-    if (waited || queriedRemoteRate) {
+    if (shouldReloadCredentials) {
       const reloaded = yield* loadConnection(connectionId);
 
       if (reloaded._tag === "unavailable") {
