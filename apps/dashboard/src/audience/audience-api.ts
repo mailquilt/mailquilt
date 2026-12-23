@@ -285,12 +285,13 @@ export const useLists = (
   options?: {
     readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
     readonly staleTime?: number;
   }
-) =>
-  useQuery({
+) => {
+  const baseOptions = {
     enabled: options?.enabled ?? true,
-    queryFn: ({ signal }) =>
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       callApi(
         (client) => client.lists.list({ params: { organizationId } }),
         signal
@@ -298,7 +299,14 @@ export const useLists = (
     queryKey: listsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime ?? 0,
-  });
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
 
 /** One List in the Organization, or `null` when it doesn't exist. */
 export const useList = (organizationId: OrganizationId, listId: ListId) =>
@@ -1051,7 +1059,8 @@ const findContactByEmail = (contacts: readonly Contact[], email: string) => {
 
 const addOrReuseTestContact = async (
   organizationId: OrganizationId,
-  rawEmail: string
+  rawEmail: string,
+  targetListId?: ListId
 ) => {
   const email = Schema.decodeSync(ContactEmail)(rawEmail);
 
@@ -1059,7 +1068,16 @@ const addOrReuseTestContact = async (
     client.lists.list({ params: { organizationId } })
   );
 
-  let list = findTestRecipientsList(lists);
+  let list =
+    targetListId === undefined
+      ? findTestRecipientsList(lists)
+      : lists.find((item) => item.id === targetListId);
+
+  if (list === undefined && targetListId !== undefined) {
+    throw testContactError(
+      "That list no longer exists. Choose another list and try again."
+    );
+  }
 
   if (list === undefined) {
     list = await callApi((client) =>
@@ -1120,7 +1138,7 @@ const addOrReuseTestContact = async (
             if (result.leftUnsubscribed > 0) {
               return yield* Effect.fail(
                 testContactError(
-                  "This contact previously unsubscribed from Test recipients. Resubscribe them manually or use another email address."
+                  `This contact previously unsubscribed from ${targetList.name}. Resubscribe them manually or use another email address.`
                 )
               );
             }
@@ -1128,7 +1146,7 @@ const addOrReuseTestContact = async (
             if (result.leftPending > 0) {
               return yield* Effect.fail(
                 testContactError(
-                  "This contact is still pending confirmation on Test recipients. Confirm their subscription or use another email address."
+                  `This contact is still pending confirmation on ${targetList.name}. Confirm their subscription or use another email address.`
                 )
               );
             }
@@ -1151,8 +1169,8 @@ export const useAddTestContact = (organizationId: OrganizationId) => {
   const refresh = useRefreshAudience(organizationId);
 
   return useMutation({
-    mutationFn: (rawEmail: string) =>
-      addOrReuseTestContact(organizationId, rawEmail),
+    mutationFn: (input: { readonly email: string; readonly listId?: ListId }) =>
+      addOrReuseTestContact(organizationId, input.email, input.listId),
     onSuccess: refresh,
   });
 };
@@ -1214,13 +1232,16 @@ export const useSuppressionPage = (
   organizationId: OrganizationId,
   search: SuppressionSearch,
   options?: {
+    readonly enabled?: boolean;
     readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
     readonly staleTime?: number;
   }
-) =>
-  useQuery({
+) => {
+  const baseOptions = {
+    enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
-    queryFn: ({ signal }) =>
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       callApi(
         (client) =>
           client.suppressions.list({
@@ -1232,7 +1253,14 @@ export const useSuppressionPage = (
     queryKey: [...suppressionsKey(organizationId), search],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
     staleTime: options?.staleTime ?? 0,
-  });
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
 
 const suppressAddresses = (
   organizationId: OrganizationId,

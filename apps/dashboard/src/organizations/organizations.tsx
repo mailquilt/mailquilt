@@ -630,6 +630,32 @@ const useKeepOrganization = () => {
 };
 
 /**
+ * Saves the Organization's onboarding goal (`null` for the default campaigns
+ * track, `"transactional_api"` for the API track) and writes the saved
+ * Organization into the cached list immediately so Home switches tracks
+ * without waiting for a reload.
+ */
+export const useUpdateOnboardingGoal = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+  const queryKey = organizationsQueryKey(useAccount().id);
+  const keep = useKeepOrganization();
+
+  return useMutation({
+    mutationFn: (onboardingGoal: OnboardingGoal | null) =>
+      callApi((client) =>
+        client.organizations.updateOnboardingGoal({
+          params: { organizationId },
+          payload: { onboardingGoal },
+        })
+      ),
+    onSuccess: async (saved) => {
+      await keep(saved);
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+};
+
+/**
  * Renames the Organization and writes the saved Organization into the cached
  * list immediately so the sidebar switcher and page headers reflect the new
  * name without a reload.

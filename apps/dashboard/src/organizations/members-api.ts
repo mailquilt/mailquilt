@@ -39,15 +39,33 @@ const membersKey = (organizationId: OrganizationId) =>
 const invitationsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "invitations"] as const;
 
-export const useMembers = (organizationId: OrganizationId) =>
-  useQuery({
-    queryFn: ({ signal }) =>
+export const useMembers = (
+  organizationId: OrganizationId,
+  options?: {
+    readonly enabled?: boolean;
+    readonly refetchOnWindowFocus?: boolean;
+    readonly retryWhenFailed?: boolean;
+    readonly staleTime?: number;
+  }
+) => {
+  const baseOptions = {
+    enabled: options?.enabled ?? true,
+    queryFn: ({ signal }: { readonly signal: AbortSignal }) =>
       callApi(
         (client) => client.members.list({ params: { organizationId } }),
         signal
       ),
     queryKey: membersKey(organizationId),
-  });
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
+    staleTime: options?.staleTime ?? 0,
+  };
+
+  return useQuery(
+    options?.retryWhenFailed === false
+      ? { ...baseOptions, retry: false }
+      : baseOptions
+  );
+};
 
 export const useUpdateMemberRole = (organizationId: OrganizationId) => {
   const queryClient = useQueryClient();

@@ -1,5 +1,7 @@
+import { OnboardingGoalSchema } from "@repo/domain";
+import type { OnboardingGoal, Role } from "@repo/domain";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -104,6 +106,15 @@ describe("setup steps", () => {
   beforeEach(() => {
     server.use(
       http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/members", () =>
+        HttpResponse.json([])
+      ),
       http.get("*/api/instance", () =>
         HttpResponse.json({
           hosted: false,
@@ -352,7 +363,7 @@ describe("setup steps", () => {
     renderWithOrganizations(<SetupSteps />);
 
     const importLink = await screen.findByRole("link", {
-      name: "Import contacts",
+      name: "Import CSV",
     });
 
     expect(importLink.getAttribute("href")).toBe("/contacts/import");
@@ -378,12 +389,11 @@ describe("setup steps", () => {
 
     expect({
       href: campaignLink.getAttribute("href"),
-      mentionsTemplate:
-        screen.queryByText(/a template or email HTML/u) !== null,
+      mentionsDomain: screen.queryByText(/a verified sending domain/u) !== null,
       oldCopyGone: screen.queryByText(/and your email as HTML/u) === null,
     }).toStrictEqual({
       href: "/campaigns/new",
-      mentionsTemplate: true,
+      mentionsDomain: true,
       oldCopyGone: true,
     });
     cleanup();
@@ -796,22 +806,22 @@ describe("setup steps", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Start a newsletter/u }));
 
     const newsletterSteps = [
-      screen.queryByText("Add your first subscriber or signup form") !== null,
-      screen.queryByText("Send your first issue") !== null,
+      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Send your first campaign") !== null,
     ];
 
     fireEvent.click(screen.getByRole("radio", { name: /Client brands/u }));
 
     const clientSteps = [
-      screen.queryByText("Import client contacts") !== null,
-      screen.queryByText("Send your first client campaign") !== null,
+      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Send your first campaign") !== null,
     ];
 
     fireEvent.click(screen.getByRole("radio", { name: /Transactional API/u }));
 
     const transactionalSteps = [
       screen.queryByText("Create an API key") !== null,
-      screen.queryByText("Send your first transactional email") !== null,
+      screen.queryByText("Send your first API email") !== null,
     ];
 
     expect({
@@ -1961,5 +1971,298 @@ describe("setup steps", () => {
     expect(
       screen.queryByRole("button", { name: "Add a test contact" })
     ).toBeNull();
+  });
+
+  it("unlocks Step 4 with a single primary CTA and no Waiting on DNS chip while Step 3 waits on DNS", async () => {
+    let domains: readonly object[] = [ACME_DOMAIN_HELD];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json(domains)),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const dnsLink = await screen.findByRole("link", {
+      name: "See its DNS records",
+    });
+
+    const importLink = screen.getByRole("link", { name: "Import CSV" });
+
+    expect({
+      dnsIsPrimary: dnsLink.className.includes("--kumo-button-emphasis-bg"),
+      importIsPrimary: importLink.className.includes(
+        "--kumo-button-emphasis-bg"
+      ),
+      suppressionsHref: screen
+        .getByRole("link", { name: "Import suppressions" })
+        .getAttribute("href"),
+      waitingChipGone: screen.queryByText(/Waiting on DNS/u) === null,
+    }).toStrictEqual({
+      dnsIsPrimary: false,
+      importIsPrimary: true,
+      suppressionsHref: "/suppressions",
+      waitingChipGone: true,
+    });
+
+    cleanup();
+    domains = [];
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const addDomainLink = await screen.findByRole("link", {
+      name: "Add your domain",
+    });
+
+    const importSecondaryLink = screen.getByRole("link", {
+      name: "Import CSV",
+    });
+
+    expect({
+      addDomainIsPrimary: addDomainLink.className.includes(
+        "--kumo-button-emphasis-bg"
+      ),
+      importIsPrimary: importSecondaryLink.className.includes(
+        "--kumo-button-emphasis-bg"
+      ),
+    }).toStrictEqual({
+      addDomainIsPrimary: true,
+      importIsPrimary: false,
+    });
+  });
+
+  it("switches between Campaigns and API setup via the quiet track-switch footer and hides it for members", async () => {
+    let org: Omit<typeof ACME, "onboardingGoal" | "role"> & {
+      readonly onboardingGoal: OnboardingGoal | null;
+      readonly role: Role;
+    } = { ...ACME };
+
+    const sentGoals: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([org])),
+      http.put(
+        "*/api/organizations/:organizationId/onboarding-goal",
+        async ({ request }) => {
+          const body = Schema.decodeUnknownSync(
+            Schema.Struct({
+              onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
+            })
+          )(await request.json());
+
+          sentGoals.push(body);
+          org = { ...org, onboardingGoal: body.onboardingGoal };
+
+          return HttpResponse.json(org);
+        }
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Switch to API setup" })
+    );
+
+    await expect(
+      screen.findByRole("button", { name: "Switch to campaign setup" })
+    ).resolves.toBeDefined();
+    expect(sentGoals).toStrictEqual([{ onboardingGoal: "transactional_api" }]);
+
+    cleanup();
+    org = { ...ACME, onboardingGoal: "transactional_api", role: "member" };
+
+    let apiKeysCalled = false;
+    server.use(
+      http.get("*/api/organizations/:organizationId/api-keys", () => {
+        apiKeysCalled = true;
+
+        return HttpResponse.json({ _tag: "InsufficientRole" }, { status: 403 });
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText(
+        "Ask an organization admin or owner to create an API key in Settings."
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Switch to campaign setup" })
+    ).toBeNull();
+    expect(apiKeysCalled).toBeFalsy();
+  });
+
+  it("lets the user pick an existing list in TestContactDialog and counts published signup forms as Step 4 done", async () => {
+    const EXISTING_LIST_ID = "lst_01h455vb4pex5vsknk084sn02z";
+    const contactPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([
+          {
+            confirmationEmail: {
+              body: "Confirm",
+              buttonLabel: "Confirm",
+              providerConnectionId: null,
+              subject: "Confirm",
+            },
+            createdAt: "2026-11-01T09:00:00.000Z",
+            doubleOptIn: false,
+            id: EXISTING_LIST_ID,
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "VIP Readers",
+            signupFormUrl: null,
+            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+          },
+        ])
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/contacts",
+        async ({ request }) => {
+          contactPayloads.push(await request.json());
+
+          return HttpResponse.json(
+            {
+              addressFlags: [],
+              consentSource: "member",
+              createdAt: "2026-12-05T10:00:00.000Z",
+              email: "ada@example.com",
+              engagement: {
+                clicked: 0,
+                lastClickedAt: null,
+                lastOpenedAt: null,
+                lastSentAt: null,
+                opened: 0,
+                sent: 0,
+                unsubscribed: 0,
+              },
+              fields: {},
+              id: "ctc_01h455vb4pex5vsknk084sn02q",
+              optedOutAt: null,
+              subscriptions: [],
+              suppression: null,
+              tags: [],
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    await screen.findByRole("dialog", { name: "Add a test contact" });
+
+    const listSelect = screen.getByLabelText("List");
+
+    fireEvent.click(listSelect);
+
+    const vipOption = await screen.findByRole("option", {
+      name: "VIP Readers",
+    });
+
+    fireEvent.pointerDown(vipOption, { pointerType: "mouse" });
+    fireEvent.pointerUp(vipOption, { pointerType: "mouse" });
+    fireEvent.click(vipOption);
+    fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
+
+    await expect
+      .poll(() => contactPayloads)
+      .toStrictEqual([
+        {
+          email: "ada@example.com",
+          listIds: [EXISTING_LIST_ID],
+          testContact: true,
+        },
+      ]);
+
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([
+          {
+            confirmationEmail: {
+              body: "Confirm",
+              buttonLabel: "Confirm",
+              providerConnectionId: null,
+              subject: "Confirm",
+            },
+            createdAt: "2026-11-01T09:00:00.000Z",
+            doubleOptIn: false,
+            id: EXISTING_LIST_ID,
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "VIP Readers",
+            signupFormUrl: "https://forms.acme.example/vip",
+            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+          },
+        ])
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByText(/Signup form published\./u)
+    ).resolves.toBeDefined();
+  });
+
+  it("renders the phone-only desktop handoff copy-link helper on Step 3 and copies the URL", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const copyButton = await screen.findByRole("button", {
+      name: "Copy link to finish DNS on desktop",
+    });
+
+    expect(copyButton.className).toContain("hidden");
+    expect(copyButton.className).toContain("max-sm:inline-flex");
+
+    fireEvent.click(copyButton);
+
+    await expect(
+      screen.findByRole("button", { name: "Copied" })
+    ).resolves.toBeDefined();
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      window.location.href
+    );
   });
 });

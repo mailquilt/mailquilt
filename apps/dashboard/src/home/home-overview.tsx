@@ -1,15 +1,17 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import type {
+  ApiKey,
   CampaignOverview,
   CampaignSummary,
   List,
   Organization,
   ProviderConnection,
   SendingDomain,
+  TransactionalMessage,
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import { Array as Arr, Order } from "effect";
-import { useRef } from "react";
+import { Array as Arr, DateTime, Order } from "effect";
+import { useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
@@ -20,8 +22,9 @@ import {
 import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import type { SuppressionSearch } from "../audience/suppression-search.ts";
+import { useAutomations } from "../automations/automations-api.ts";
 import { TrialEndingNotice } from "../billing/global-billing-banner.tsx";
-import { SquareChip } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
 import { formatSince, formatTime } from "../campaigns/campaign-dates.ts";
 import type { CampaignSearch } from "../campaigns/campaign-search.ts";
 import { CampaignBlock } from "../campaigns/campaign-status.tsx";
@@ -37,28 +40,100 @@ import {
 } from "../domains/dns-records.ts";
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
-import { PlusIcon, WarningIcon } from "../icons/icons.tsx";
+import {
+  CaretRightIcon,
+  PlusIcon,
+  WarningIcon,
+  XIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { useApiKeys } from "../organizations/api-keys-api.ts";
+import { useMembers } from "../organizations/members-api.ts";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { useTransactionalPage } from "../transactional/transactional-api.ts";
+import type { TransactionalSearch } from "../transactional/transactional-search.ts";
 
 const EMPTY_CONTACT_SEARCH: ContactSearch = {};
 const EMPTY_CAMPAIGN_SEARCH: CampaignSearch = {};
 const EMPTY_SUPPRESSION_SEARCH: SuppressionSearch = {};
+const EMPTY_TRANSACTIONAL_SEARCH: TransactionalSearch = {};
 
 const MAX_RECENT_CAMPAIGNS = 5;
+const MAX_RECENT_TRANSACTIONAL = 5;
+const MAX_API_KEYS = 3;
 const MAX_LISTS = 5;
 const MAX_DOMAINS = 4;
 const ONE_HUNDRED = 100;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
+const THIRTY_DAYS_MS = 30 * MS_PER_DAY;
+
+const OPTIONAL_QUERY_OPTIONS = {
+  refetchOnWindowFocus: false,
+  retryWhenFailed: false,
+  staleTime: 30_000,
+} as const;
 
 const HOME_DESCRIPTION = "Audience, recent sends, and sending setup.";
+
+const TRANSACTIONAL_HOME_DESCRIPTION =
+  "API sends, delivery rate, and sending setup.";
+
 const LIST_STATUSES = ["subscribed", "pending", "unsubscribed"] as const;
+
+const ROW_LINK =
+  "inline-flex min-h-6 items-center rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus";
+
+const whatsNextStorageKey = (organizationId: string) =>
+  `mailquilt.home-whats-next-dismissed.${organizationId}`;
+
+const isWhatsNextDismissed = (organizationId: string) => {
+  try {
+    return localStorage.getItem(whatsNextStorageKey(organizationId)) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const dismissWhatsNext = (organizationId: string) => {
+  try {
+    localStorage.setItem(whatsNextStorageKey(organizationId), "1");
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const formatShortAgo = (value: DateTime.Utc) => {
+  const diff = Math.max(0, Date.now() - DateTime.toEpochMillis(value));
+
+  if (diff < MS_PER_MINUTE) {
+    return "Just now";
+  }
+
+  if (diff < MS_PER_HOUR) {
+    return `${Math.floor(diff / MS_PER_MINUTE)}m ago`;
+  }
+
+  if (diff < MS_PER_DAY) {
+    return `${Math.floor(diff / MS_PER_HOUR)}h ago`;
+  }
+
+  if (diff < THIRTY_DAYS_MS) {
+    return `${Math.floor(diff / MS_PER_DAY)}d ago`;
+  }
+
+  return formatDay(value);
+};
 
 const SECTION_LINK =
   "inline-flex min-h-7 shrink-0 items-center rounded-sm text-sm font-medium text-kumo-subtle underline decoration-kumo-line underline-offset-4 hover:text-kumo-strong hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
@@ -432,7 +507,7 @@ const RecentCampaignRow = ({
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <Link
-            className="rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            className={ROW_LINK}
             params={{ campaignId: campaign.id }}
             to="/campaigns/$campaignId"
           >
@@ -514,7 +589,7 @@ const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
             >
               <div className="flex items-baseline justify-between gap-3">
                 <Link
-                  className="min-w-0 truncate rounded-sm text-base font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  className="inline-flex min-h-6 min-w-0 items-center truncate rounded-sm text-base font-medium text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
                   params={{ listId: list.id }}
                   to="/lists/$listId"
                 >
@@ -533,16 +608,50 @@ const ListsSection = ({ lists }: { readonly lists: readonly List[] }) => {
   );
 };
 
+const DefaultProviderChips = ({
+  connection,
+}: {
+  readonly connection: ProviderConnection;
+}) => {
+  if (connection.defaultForCampaigns && connection.defaultForTransactional) {
+    return (
+      <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
+        <SquareChip tone="strong">Default</SquareChip>
+      </div>
+    );
+  }
+
+  if (!connection.defaultForCampaigns && !connection.defaultForTransactional) {
+    return null;
+  }
+
+  return (
+    <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
+      {connection.defaultForCampaigns ? (
+        <SquareChip tone="strong">Campaigns default</SquareChip>
+      ) : null}
+      {connection.defaultForTransactional ? (
+        <SquareChip>Transactional default</SquareChip>
+      ) : null}
+    </div>
+  );
+};
+
 const SendingSetupSection = ({
   connections,
   domains,
+  preferTransactional = false,
 }: {
   readonly connections: readonly ProviderConnection[];
   readonly domains: readonly SendingDomain[];
+  readonly preferTransactional?: boolean;
 }) => {
-  const defaultProvider =
-    connections.find((connection) => connection.defaultForCampaigns) ??
-    connections.at(0);
+  const defaultProvider = preferTransactional
+    ? (connections.find((connection) => connection.defaultForTransactional) ??
+      connections.find((connection) => connection.defaultForCampaigns) ??
+      connections.at(0))
+    : (connections.find((connection) => connection.defaultForCampaigns) ??
+      connections.at(0));
 
   const visibleDomains = domains.slice(0, MAX_DOMAINS);
 
@@ -568,27 +677,14 @@ const SendingSetupSection = ({
           {defaultProvider === undefined ? null : (
             <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kumo-hairline py-3.5 last:border-b-0">
               <div className="flex min-w-0 flex-col gap-0.5">
-                <Link
-                  className="min-w-0 rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                  to="/providers"
-                >
+                <Link className={ROW_LINK} to="/providers">
                   {defaultProvider.name}
                 </Link>
                 <span className="text-sm break-words text-kumo-subtle">
                   <RateSummary connection={defaultProvider} />
                 </span>
               </div>
-              {defaultProvider.defaultForCampaigns ||
-              defaultProvider.defaultForTransactional ? (
-                <div className="flex max-w-full min-w-0 flex-wrap justify-start gap-1.5 sm:justify-end">
-                  {defaultProvider.defaultForCampaigns ? (
-                    <SquareChip tone="strong">Campaigns default</SquareChip>
-                  ) : null}
-                  {defaultProvider.defaultForTransactional ? (
-                    <SquareChip>Transactional default</SquareChip>
-                  ) : null}
-                </div>
-              ) : null}
+              <DefaultProviderChips connection={defaultProvider} />
             </li>
           )}
 
@@ -602,7 +698,7 @@ const SendingSetupSection = ({
                 key={domain.id}
               >
                 <Link
-                  className="min-w-0 rounded-sm text-base font-medium break-words text-kumo-strong hover:underline focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  className={ROW_LINK}
                   params={{ sendingDomainId: domain.id }}
                   to="/domains/$sendingDomainId"
                 >
@@ -618,6 +714,289 @@ const SendingSetupSection = ({
       )}
     </section>
   );
+};
+
+interface WhatsNextItem {
+  readonly description: string;
+  readonly id: string;
+  readonly search?: { readonly tab: "members" };
+  readonly title: string;
+  readonly to: "/automations" | "/settings" | "/settings/tracking-domain";
+}
+
+const WhatsNextStrip = ({
+  items,
+  onDismiss,
+}: {
+  readonly items: readonly WhatsNextItem[];
+  readonly onDismiss: () => void;
+}) => {
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      aria-labelledby="home-whats-next-heading"
+      className="rounded-lg border border-kumo-hairline bg-kumo-recessed px-5 py-4 max-sm:px-4"
+    >
+      <div className="flex items-start justify-between gap-3 sm:items-center">
+        <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+          <h2
+            className="text-sm font-semibold text-kumo-strong"
+            id="home-whats-next-heading"
+          >
+            What’s next
+          </h2>
+          <p className="text-sm text-kumo-subtle">
+            Optional steps after your first send
+          </p>
+        </div>
+        <Button
+          aria-label="Dismiss what’s next"
+          className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
+          onClick={onDismiss}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <XIcon aria-hidden="true" className="size-4" />
+        </Button>
+      </div>
+      <div className="mt-3 grid grid-cols-1 gap-0 max-sm:divide-y max-sm:divide-kumo-hairline sm:grid-cols-3 sm:gap-6">
+        {items.map((item) => (
+          <Link
+            className="group flex min-h-11 min-w-0 items-center justify-between gap-3 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:py-1.5"
+            key={item.id}
+            search={item.search}
+            to={item.to}
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm font-semibold text-kumo-strong group-hover:underline">
+                {item.title}
+              </span>
+              <span className="text-sm leading-snug text-kumo-subtle">
+                {item.description}
+              </span>
+            </div>
+            <CaretRightIcon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-kumo-subtle group-hover:text-kumo-strong"
+            />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+};
+
+const transactionalStatusMeta = (message: TransactionalMessage) => {
+  if (message.hardBouncedAt !== null) {
+    return {
+      isError: true,
+      label: "Bounced",
+      tone: "danger" as const,
+    };
+  }
+
+  if (message.status === "failed") {
+    return {
+      isError: true,
+      label: "Failed",
+      tone: "danger" as const,
+    };
+  }
+
+  if (message.status === "sending") {
+    return {
+      isError: false,
+      label: "Sending",
+      pulse: true,
+      tone: "accent" as const,
+    };
+  }
+
+  if (message.status === "queued") {
+    return {
+      isError: false,
+      label: "Queued",
+      tone: "slot" as const,
+    };
+  }
+
+  return {
+    isError: false,
+    label: "Delivered",
+    tone: "ink" as const,
+  };
+};
+
+const RecentTransactionalRow = ({
+  message,
+}: {
+  readonly message: TransactionalMessage;
+}) => {
+  const status = transactionalStatusMeta(message);
+  const timestamp = message.failedAt ?? message.sentAt ?? message.createdAt;
+
+  return (
+    <li className="flex items-center justify-between gap-4 border-b border-kumo-hairline py-3.5 last:border-b-0 max-sm:flex-wrap max-sm:gap-2.5">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <span className="flex h-lh shrink-0 items-center">
+          <QuiltStatusBlock pulse={status.pulse} tone={status.tone} />
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Link
+            className={ROW_LINK}
+            search={{ messageId: message.id }}
+            to="/transactional"
+          >
+            {message.subject}
+          </Link>
+          <span className="text-sm leading-snug break-words text-kumo-subtle">
+            <Breakable value={message.to} />
+          </span>
+        </div>
+      </div>
+
+      <div className="shrink-0 text-right tabular-nums">
+        <p
+          className={`text-sm font-medium ${status.isError ? "text-kumo-danger" : "text-kumo-strong"}`}
+        >
+          {status.label}
+        </p>
+        <p className="text-sm text-kumo-subtle">{formatShortAgo(timestamp)}</p>
+      </div>
+    </li>
+  );
+};
+
+const ApiAccessSection = ({
+  apiKeys,
+  failed,
+}: {
+  readonly apiKeys: readonly ApiKey[] | undefined;
+  readonly failed: boolean;
+}) => {
+  const activeKeys = (apiKeys ?? []).filter((key) => key.revokedAt === null);
+  const shown = activeKeys.slice(0, MAX_API_KEYS);
+
+  if (failed || apiKeys === undefined) {
+    if (!failed) {
+      return null;
+    }
+
+    return (
+      <section aria-labelledby="home-api-access-heading" className="min-w-0">
+        <div className="flex items-baseline justify-between gap-4 pb-3">
+          <h2
+            className="font-display text-display-xs font-semibold text-kumo-strong"
+            id="home-api-access-heading"
+          >
+            API access
+          </h2>
+          <Link
+            className={SECTION_LINK}
+            search={{ tab: "api-keys" }}
+            to="/settings"
+          >
+            Manage
+          </Link>
+        </div>
+        <p className="border-t border-kumo-hairline py-5 text-sm text-kumo-subtle">
+          Couldn’t load API keys right now.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby="home-api-access-heading" className="min-w-0">
+      <div className="flex items-baseline justify-between gap-4 pb-3">
+        <h2
+          className="font-display text-display-xs font-semibold text-kumo-strong"
+          id="home-api-access-heading"
+        >
+          API access
+        </h2>
+        <Link
+          className={SECTION_LINK}
+          search={{ tab: "api-keys" }}
+          to="/settings"
+        >
+          Manage
+        </Link>
+      </div>
+      {activeKeys.length === 0 ? (
+        <div className="border-t border-kumo-hairline py-5">
+          <p className="text-sm text-kumo-subtle">No active API keys yet.</p>
+          <Link
+            className="mt-2 inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-kumo-focus"
+            search={{ tab: "api-keys" }}
+            to="/settings"
+          >
+            Create API key
+          </Link>
+        </div>
+      ) : (
+        <div className="border-t border-kumo-hairline">
+          <p className="pt-3 text-sm text-kumo-subtle">
+            {plural(activeKeys.length, "active key", "active keys")}
+          </p>
+          <ul>
+            {shown.map((apiKey) => (
+              <li
+                className="flex flex-col gap-0.5 border-b border-kumo-hairline py-3 last:border-b-0"
+                key={apiKey.id}
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-base font-medium text-kumo-strong">
+                    {apiKey.name}
+                  </span>
+                  <span className="shrink-0 text-sm text-kumo-subtle tabular-nums">
+                    {apiKey.lastUsedAt === null
+                      ? "Never used"
+                      : `Used ${formatShortAgo(apiKey.lastUsedAt)}`}
+                  </span>
+                </div>
+                <span className="mq-inline-mono text-xs text-kumo-subtle">
+                  {apiKey.prefix}…
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+};
+
+const transactionalStatsOf = (
+  messages: readonly TransactionalMessage[],
+  hasMorePages: boolean
+) => {
+  const cutoff = Date.now() - THIRTY_DAYS_MS;
+  let sent30d = 0;
+  let failed30d = 0;
+
+  for (const message of messages) {
+    if (DateTime.toEpochMillis(message.createdAt) < cutoff) {
+      continue;
+    }
+
+    if (message.hardBouncedAt !== null || message.status === "failed") {
+      failed30d += 1;
+    } else if (message.status === "sent") {
+      sent30d += 1;
+    }
+  }
+
+  return {
+    failed30d,
+    hasMorePages,
+    sent30d,
+    settled30d: sent30d + failed30d,
+  };
 };
 
 const EMPTY_DELIVERED = {
@@ -727,97 +1106,248 @@ const overviewDataOf = ({
   };
 };
 
-/**
- * Post-onboarding Home dashboard shown once all five setup steps are complete:
- * open hairline ledger strip, conditional alert banners, and open editorial
- * sections for recent campaigns, lists, and sending setup, all backed by the
- * Organization's existing API endpoints.
- */
-export const HomeOverview = ({
+const whatsNextItemsFor = ({
+  automations,
+  canManage,
+  members,
   organization,
 }: {
+  readonly automations: readonly object[] | undefined;
+  readonly canManage: boolean;
+  readonly members: readonly object[] | undefined;
   readonly organization: Organization;
 }) => {
-  const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
-  const campaigns = useCampaignPage(organization.id, EMPTY_CAMPAIGN_SEARCH);
-  const campaignOverview = useCampaignOverview(organization.id);
-  const listsQuery = useLists(organization.id);
-  const postalDialog = useDialog();
-  const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const items: WhatsNextItem[] = [];
 
-  const suppressions = useSuppressionPage(
-    organization.id,
-    EMPTY_SUPPRESSION_SEARCH
+  if (automations !== undefined && automations.length === 0) {
+    items.push({
+      description: "Send a welcome email when someone joins.",
+      id: "automations",
+      title: "Set up an automation",
+      to: "/automations",
+    });
+  }
+
+  if (organization.trackingDomain === null && canManage) {
+    items.push({
+      description: "Track opens and clicks on your subdomain.",
+      id: "tracking-domain",
+      title: "Add a custom tracking domain",
+      to: "/settings/tracking-domain",
+    });
+  }
+
+  if (
+    organization.role === "owner" &&
+    members !== undefined &&
+    members.length <= 1
+  ) {
+    items.push({
+      description: "Share drafts, reports, and domain setup.",
+      id: "members",
+      search: { tab: "members" },
+      title: "Invite a teammate",
+      to: "/settings",
+    });
+  }
+
+  return items;
+};
+
+const TransactionalHomeOverview = ({
+  apiKeys,
+  apiKeysFailed,
+  blockedDomains,
+  canManage,
+  connections,
+  domainDetail,
+  domains,
+  organization,
+  readyCount,
+  transactionalPage,
+}: {
+  readonly apiKeys: readonly ApiKey[] | undefined;
+  readonly apiKeysFailed: boolean;
+  readonly blockedDomains: readonly SendingDomain[];
+  readonly canManage: boolean;
+  readonly connections: readonly ProviderConnection[];
+  readonly domainDetail: string;
+  readonly domains: readonly SendingDomain[];
+  readonly organization: Organization;
+  readonly readyCount: number;
+  readonly transactionalPage:
+    | {
+        readonly messages: readonly TransactionalMessage[];
+        readonly next: string | null;
+      }
+    | undefined;
+}) => {
+  const txMessages = transactionalPage?.messages ?? [];
+
+  const txStats = transactionalStatsOf(
+    txMessages,
+    transactionalPage?.next !== null && transactionalPage?.next !== undefined
   );
 
-  const connectionsQuery = useProviderConnections(organization.id);
-  const domainsQuery = useSendingDomains(organization.id);
+  const recentTransactional = txMessages.slice(0, MAX_RECENT_TRANSACTIONAL);
 
-  const queries = [
-    contacts,
-    campaigns,
-    campaignOverview,
-    listsQuery,
-    suppressions,
-    connectionsQuery,
-    domainsQuery,
-  ] as const;
+  const deliveryRateValue =
+    txStats.settled30d === 0
+      ? "—"
+      : deliveryRate(txStats.sent30d, txStats.settled30d);
 
-  const loading = queries.some(isWaitingForQuery);
-  const failedWithoutData = queries.some(failedWithoutRealData);
+  const sliceDetail = txStats.hasMorePages ? "Latest 50 in 30d" : null;
 
-  if (loading) {
-    return <PageAreaLoading label="Loading your overview" />;
-  }
+  return (
+    <PageFrame>
+      <PageHeader
+        actions={
+          <>
+            {canManage ? (
+              <LinkButton href="/settings?tab=api-keys" variant="secondary">
+                API keys
+              </LinkButton>
+            ) : null}
+            <LinkButton href="/transactional" variant="primary">
+              Send test email
+            </LinkButton>
+          </>
+        }
+        description={TRANSACTIONAL_HOME_DESCRIPTION}
+        title={organization.name}
+        titleDetail="Overview"
+      />
 
-  if (failedWithoutData) {
-    return (
-      <PageFrame>
-        <PageHeader
-          description={HOME_DESCRIPTION}
-          title={organization.name}
-          titleDetail="Overview"
+      <div className="flex flex-col gap-6">
+        <TrialEndingNotice organization={organization} />
+        {connections.length === 0 ? (
+          <MissingProviderBanner canManage={canManage} />
+        ) : null}
+        <DomainAlertBanner
+          blocked={blockedDomains}
+          canManage={canManage}
+          connections={connections}
+          domainCount={domains.length}
         />
-        <LoadFailed
-          onRetry={() => retryErroredQueries(queries)}
-          retrying={queries.some((query) => query.isFetching)}
-          title="Your overview didn’t load"
-        />
-      </PageFrame>
-    );
-  }
 
-  const {
-    audienceDetail,
-    blockedDomains,
-    campaignTotal,
-    connections,
-    contactTotal,
-    delivered,
-    deliveredDetail,
-    domainDetail,
-    domains,
-    listNames,
-    lists,
-    providerNames,
-    readyCount,
-    recentCampaigns,
-    schedule,
-  } = overviewDataOf({
-    campaignOverview: campaignOverview.data,
-    campaigns: campaigns.data,
-    connections: connectionsQuery.data ?? [],
-    contactsTotal: contacts.data?.total ?? 0,
-    domains: domainsQuery.data ?? [],
-    lists: listsQuery.data ?? [],
-    suppressedTotal: suppressions.data?.total ?? 0,
+        <div className="mq-ledger-open">
+          <KpiCell
+            detail={sliceDetail ?? "Via HTTP API"}
+            label={txStats.hasMorePages ? "Sent (recent)" : "Sent (30d)"}
+            value={formatCount(txStats.sent30d)}
+          />
+          <KpiCell
+            detail={sliceDetail ?? "Last 30 days"}
+            label="Delivery rate"
+            value={deliveryRateValue}
+          />
+          <KpiCell
+            detail={sliceDetail ?? "Bounces and drops"}
+            label="Failed"
+            value={formatCount(txStats.failed30d)}
+          />
+          <KpiCell
+            detail={domainDetail}
+            detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
+            label="Sending domains"
+            value={`${formatCount(readyCount)} / ${formatCount(domains.length)}`}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-11">
+          <section
+            aria-labelledby="home-recent-transactional-heading"
+            className="min-w-0"
+          >
+            <div className="flex items-baseline justify-between gap-4 pb-3">
+              <h2
+                className="font-display text-display-xs font-semibold text-kumo-strong"
+                id="home-recent-transactional-heading"
+              >
+                Recent transactional
+              </h2>
+              <Link className={SECTION_LINK} to="/transactional">
+                View all messages
+              </Link>
+            </div>
+            {recentTransactional.length === 0 ? (
+              <p className="border-t border-kumo-hairline py-6 text-base text-kumo-subtle">
+                No transactional messages yet.
+              </p>
+            ) : (
+              <ul className="border-t border-kumo-hairline">
+                {recentTransactional.map((message) => (
+                  <RecentTransactionalRow key={message.id} message={message} />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <div className="flex min-w-0 flex-col gap-8">
+            {canManage ? (
+              <ApiAccessSection apiKeys={apiKeys} failed={apiKeysFailed} />
+            ) : null}
+            <SendingSetupSection
+              connections={connections}
+              domains={domains}
+              preferTransactional
+            />
+          </div>
+        </div>
+      </div>
+    </PageFrame>
+  );
+};
+
+const CampaignHomeOverview = ({
+  automations,
+  canManage,
+  data,
+  members,
+  organization,
+  showPostalBanner,
+}: {
+  readonly automations: readonly object[] | undefined;
+  readonly canManage: boolean;
+  readonly data: ReturnType<typeof overviewDataOf>;
+  readonly members: readonly object[] | undefined;
+  readonly organization: Organization;
+  readonly showPostalBanner: boolean;
+}) => {
+  const postalDialog = useDialog();
+  const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const recentCampaignsHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  const [dismissedWhatsNextFor, setDismissedWhatsNextFor] = useState<
+    ReadonlySet<string>
+  >(() =>
+    isWhatsNextDismissed(organization.id)
+      ? new Set([organization.id])
+      : new Set()
+  );
+
+  const whatsNextItems = whatsNextItemsFor({
+    automations,
+    canManage,
+    members,
+    organization,
   });
 
-  const canManage = hasOrgRole(organization.role, "admin");
+  const showWhatsNext =
+    !dismissedWhatsNextFor.has(organization.id) &&
+    !isWhatsNextDismissed(organization.id) &&
+    whatsNextItems.length > 0;
 
-  const showPostalBanner =
-    organization.postalAddress === null &&
-    (organization.onboardingGoal !== "transactional_api" || campaignTotal > 0);
+  const handleDismissWhatsNext = () => {
+    dismissWhatsNext(organization.id);
+    setDismissedWhatsNextFor((current) => {
+      const next = new Set(current);
+      next.add(organization.id);
+
+      return next;
+    });
+    recentCampaignsHeadingRef.current?.focus();
+  };
 
   return (
     <PageFrame>
@@ -839,7 +1369,7 @@ export const HomeOverview = ({
 
       <div className="flex flex-col gap-6">
         <TrialEndingNotice organization={organization} />
-        {connections.length === 0 ? (
+        {data.connections.length === 0 ? (
           <MissingProviderBanner canManage={canManage} />
         ) : null}
         {showPostalBanner ? (
@@ -850,35 +1380,42 @@ export const HomeOverview = ({
           />
         ) : null}
         <DomainAlertBanner
-          blocked={blockedDomains}
+          blocked={data.blockedDomains}
           canManage={canManage}
-          connections={connections}
-          domainCount={domains.length}
+          connections={data.connections}
+          domainCount={data.domains.length}
         />
 
         <div className="mq-ledger-open">
           <KpiCell
-            detail={audienceDetail}
+            detail={data.audienceDetail}
             label="Audience"
-            value={formatCount(contactTotal)}
+            value={formatCount(data.contactTotal)}
           />
           <KpiCell
-            detail={deliveredDetail}
+            detail={data.deliveredDetail}
             label="Emails sent"
-            value={formatCount(delivered.sent)}
+            value={formatCount(data.delivered.sent)}
           />
           <KpiCell
-            detail={schedule.detail}
-            label={schedule.label}
-            value={schedule.value}
+            detail={data.schedule.detail}
+            label={data.schedule.label}
+            value={data.schedule.value}
           />
           <KpiCell
-            detail={domainDetail}
-            detailTone={blockedDomains.length > 0 ? "danger" : "subtle"}
+            detail={data.domainDetail}
+            detailTone={data.blockedDomains.length > 0 ? "danger" : "subtle"}
             label="Sending domains"
-            value={`${formatCount(readyCount)} / ${formatCount(domains.length)}`}
+            value={`${formatCount(data.readyCount)} / ${formatCount(data.domains.length)}`}
           />
         </div>
+
+        {showWhatsNext ? (
+          <WhatsNextStrip
+            items={whatsNextItems}
+            onDismiss={handleDismissWhatsNext}
+          />
+        ) : null}
 
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:gap-11">
           <section
@@ -887,27 +1424,29 @@ export const HomeOverview = ({
           >
             <div className="flex items-baseline justify-between gap-4 pb-3">
               <h2
-                className="font-display text-display-xs font-semibold text-kumo-strong"
+                className="font-display text-display-xs font-semibold text-kumo-strong outline-none"
                 id="home-recent-campaigns-heading"
+                ref={recentCampaignsHeadingRef}
+                tabIndex={-1}
               >
                 Recent campaigns
               </h2>
               <Link className={SECTION_LINK} to="/campaigns">
-                View all {formatCount(campaignTotal)}
+                View all {formatCount(data.campaignTotal)}
               </Link>
             </div>
-            {recentCampaigns.length === 0 ? (
+            {data.recentCampaigns.length === 0 ? (
               <p className="border-t border-kumo-hairline py-6 text-base text-kumo-subtle">
                 No campaigns yet.
               </p>
             ) : (
               <ul className="border-t border-kumo-hairline">
-                {recentCampaigns.map((campaign) => (
+                {data.recentCampaigns.map((campaign) => (
                   <RecentCampaignRow
                     campaign={campaign}
                     key={campaign.id}
-                    listNames={listNames}
-                    providerNames={providerNames}
+                    listNames={data.listNames}
+                    providerNames={data.providerNames}
                   />
                 ))}
               </ul>
@@ -915,8 +1454,11 @@ export const HomeOverview = ({
           </section>
 
           <div className="flex min-w-0 flex-col gap-8">
-            <ListsSection lists={lists} />
-            <SendingSetupSection connections={connections} domains={domains} />
+            <ListsSection lists={data.lists} />
+            <SendingSetupSection
+              connections={data.connections}
+              domains={data.domains}
+            />
           </div>
         </div>
       </div>
@@ -929,5 +1471,233 @@ export const HomeOverview = ({
         organization={organization}
       />
     </PageFrame>
+  );
+};
+
+const overviewModeOf = (
+  organization: Organization,
+  campaignTotalKnown: number | undefined,
+  transactionalTotal: number
+) => {
+  const isTransactionalGoal =
+    organization.onboardingGoal === "transactional_api";
+
+  return {
+    isTransactionalGoal,
+    isTransactionalMode:
+      campaignTotalKnown === 0 &&
+      (isTransactionalGoal || transactionalTotal > 0),
+  };
+};
+
+const overviewQueryDefaults = ({
+  connections,
+  contactsTotal,
+  domains,
+  lists,
+  suppressedTotal,
+}: {
+  readonly connections: readonly ProviderConnection[] | undefined;
+  readonly contactsTotal: number | undefined;
+  readonly domains: readonly SendingDomain[] | undefined;
+  readonly lists: readonly List[] | undefined;
+  readonly suppressedTotal: number | undefined;
+}) => ({
+  connections: connections ?? [],
+  contactsTotal: contactsTotal ?? 0,
+  domains: domains ?? [],
+  lists: lists ?? [],
+  suppressedTotal: suppressedTotal ?? 0,
+});
+
+const isOverviewLoading = ({
+  apiKeysWaiting,
+  coreLoading,
+  transactionalWaiting,
+}: {
+  readonly apiKeysWaiting: boolean;
+  readonly coreLoading: boolean;
+  readonly transactionalWaiting: boolean;
+}) => coreLoading || transactionalWaiting || apiKeysWaiting;
+
+const useHomeOverviewData = (organization: Organization) => {
+  const canManage = hasOrgRole(organization.role, "admin");
+  const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
+  const campaigns = useCampaignPage(organization.id, EMPTY_CAMPAIGN_SEARCH);
+  const campaignOverview = useCampaignOverview(organization.id);
+  const listsQuery = useLists(organization.id);
+
+  const suppressions = useSuppressionPage(
+    organization.id,
+    EMPTY_SUPPRESSION_SEARCH
+  );
+
+  const connectionsQuery = useProviderConnections(organization.id);
+  const domainsQuery = useSendingDomains(organization.id);
+
+  const campaignTotalKnown =
+    campaignOverview.data?.total ?? campaigns.data?.total;
+
+  const isGoalTx = organization.onboardingGoal === "transactional_api";
+
+  const transactionalQuery = useTransactionalPage(
+    organization.id,
+    EMPTY_TRANSACTIONAL_SEARCH,
+    {
+      enabled: isGoalTx || campaignTotalKnown === 0,
+      retryWhenFailed: false,
+    }
+  );
+
+  const { isTransactionalGoal, isTransactionalMode } = overviewModeOf(
+    organization,
+    campaignTotalKnown,
+    transactionalQuery.data?.total ?? 0
+  );
+
+  const apiKeysQuery = useApiKeys(
+    organization.id,
+    canManage && isTransactionalMode,
+    { retryWhenFailed: false }
+  );
+
+  const waitingForTransactional =
+    campaignTotalKnown === 0 && isWaitingForQuery(transactionalQuery);
+
+  const waitingForApiKeys =
+    canManage && isTransactionalMode && isWaitingForQuery(apiKeysQuery);
+
+  const shouldLoadWhatsNext =
+    campaignTotalKnown !== undefined &&
+    !waitingForTransactional &&
+    !isTransactionalMode;
+
+  const automationsQuery = useAutomations(organization.id, {
+    enabled: shouldLoadWhatsNext,
+    ...OPTIONAL_QUERY_OPTIONS,
+  });
+
+  const membersQuery = useMembers(organization.id, {
+    enabled: shouldLoadWhatsNext && organization.role === "owner",
+    ...OPTIONAL_QUERY_OPTIONS,
+  });
+
+  const queries = [
+    contacts,
+    campaigns,
+    campaignOverview,
+    listsQuery,
+    suppressions,
+    connectionsQuery,
+    domainsQuery,
+  ] as const;
+
+  const defaults = overviewQueryDefaults({
+    connections: connectionsQuery.data,
+    contactsTotal: contacts.data?.total,
+    domains: domainsQuery.data,
+    lists: listsQuery.data,
+    suppressedTotal: suppressions.data?.total,
+  });
+
+  return {
+    apiKeys: apiKeysQuery.data,
+    apiKeysFailed: apiKeysQuery.isError,
+    automations: automationsQuery.data,
+    campaignOverview: campaignOverview.data,
+    campaigns: campaigns.data,
+    canManage,
+    ...defaults,
+    failed: queries.some(failedWithoutRealData),
+    isTransactionalGoal,
+    isTransactionalMode,
+    loading: isOverviewLoading({
+      apiKeysWaiting: waitingForApiKeys,
+      coreLoading: queries.some(isWaitingForQuery),
+      transactionalWaiting: waitingForTransactional,
+    }),
+    members: membersQuery.data,
+    queries,
+    transactionalPage: transactionalQuery.data,
+  };
+};
+
+/**
+ * Post-onboarding Home dashboard shown once all five setup steps are complete:
+ * open hairline ledger strip, conditional alert banners, and open editorial
+ * sections for recent sends, lists or API access, and sending setup, all
+ * backed by the Organization's existing API endpoints.
+ */
+export const HomeOverview = ({
+  organization,
+}: {
+  readonly organization: Organization;
+}) => {
+  const state = useHomeOverviewData(organization);
+
+  if (state.loading) {
+    return <PageAreaLoading label="Loading your overview" />;
+  }
+
+  if (state.failed) {
+    return (
+      <PageFrame>
+        <PageHeader
+          description={
+            state.isTransactionalGoal
+              ? TRANSACTIONAL_HOME_DESCRIPTION
+              : HOME_DESCRIPTION
+          }
+          title={organization.name}
+          titleDetail="Overview"
+        />
+        <LoadFailed
+          onRetry={() => retryErroredQueries(state.queries)}
+          retrying={state.queries.some((query) => query.isFetching)}
+          title="Your overview didn’t load"
+        />
+      </PageFrame>
+    );
+  }
+
+  const data = overviewDataOf({
+    campaignOverview: state.campaignOverview,
+    campaigns: state.campaigns,
+    connections: state.connections,
+    contactsTotal: state.contactsTotal,
+    domains: state.domains,
+    lists: state.lists,
+    suppressedTotal: state.suppressedTotal,
+  });
+
+  if (state.isTransactionalMode) {
+    return (
+      <TransactionalHomeOverview
+        apiKeys={state.apiKeys}
+        apiKeysFailed={state.apiKeysFailed}
+        blockedDomains={data.blockedDomains}
+        canManage={state.canManage}
+        connections={data.connections}
+        domainDetail={data.domainDetail}
+        domains={data.domains}
+        organization={organization}
+        readyCount={data.readyCount}
+        transactionalPage={state.transactionalPage}
+      />
+    );
+  }
+
+  return (
+    <CampaignHomeOverview
+      automations={state.automations}
+      canManage={state.canManage}
+      data={data}
+      members={state.members}
+      organization={organization}
+      showPostalBanner={
+        organization.postalAddress === null &&
+        (!state.isTransactionalGoal || data.campaignTotal > 0)
+      }
+    />
   );
 };

@@ -2,25 +2,27 @@ import { Button, LinkButton } from "@cloudflare/kumo";
 import { OrganizationIdSchema } from "@repo/domain";
 import type { OnboardingGoal, Organization, SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { useContactPage } from "../audience/audience-api.ts";
+import { useContactPage, useLists } from "../audience/audience-api.ts";
 import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useCampaignOverview } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
-import { PlusIcon } from "../icons/icons.tsx";
+import { MonitorIcon, PlusIcon } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { useApiKeys } from "../organizations/api-keys-api.ts";
 import { CreateOrganizationForm } from "../organizations/create-organization-form.tsx";
 import { OrganizationPatch } from "../organizations/organization-patch.tsx";
 import {
   useCreateOrganization,
   useOrganizations,
+  useUpdateOnboardingGoal,
 } from "../organizations/organizations.tsx";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
@@ -28,6 +30,13 @@ import { YOUR_ROLE } from "../organizations/roles.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTransactionalPage } from "../transactional/transactional-api.ts";
 import { TestContactDialog } from "./test-contact-dialog.tsx";
+
+const trackOf = (goal: OnboardingGoal | null) =>
+  goal === "transactional_api"
+    ? ("transactional_api" as const)
+    : ("campaigns" as const);
+
+type SetupTrack = ReturnType<typeof trackOf>;
 
 interface SetupStep {
   readonly about: string;
@@ -65,32 +74,10 @@ const SHARED_STEPS: readonly [SetupStep, SetupStep, SetupStep] = [
   },
 ];
 
-const TRACK_TAIL_STEPS: Record<
-  OnboardingGoal | "default",
-  readonly [SetupStep, SetupStep]
-> = {
-  client_brands: [
+const TRACK_TAIL_STEPS: Record<SetupTrack, readonly [SetupStep, SetupStep]> = {
+  campaigns: [
     {
-      about:
-        "Bring over one client’s audience. You can create another organization for each brand.",
-      built: true,
-      id: "activate",
-      title: "Import client contacts",
-      youllNeed: "a CSV exported for this client.",
-    },
-    {
-      about:
-        "Write it, choose this client’s list, and send it. Create another organization later for each additional brand.",
-      built: true,
-      id: "first-send",
-      title: "Send your first client campaign",
-      youllNeed:
-        "a list with subscribed contacts, a template or email HTML, and this client’s postal address.",
-    },
-  ],
-  default: [
-    {
-      about: "Bring your audience over from the tool you use today.",
+      about: "Bring your audience over before DNS finishes.",
       built: true,
       id: "activate",
       title: "Import your contacts",
@@ -102,48 +89,13 @@ const TRACK_TAIL_STEPS: Record<
       id: "first-send",
       title: "Send your first campaign",
       youllNeed:
-        "a list with subscribed contacts, a template or email HTML, and your organization’s postal address.",
-    },
-  ],
-  migrate_list: [
-    {
-      about: "Bring your audience over from the tool you use today.",
-      built: true,
-      id: "activate",
-      title: "Import your contacts",
-      youllNeed: "a CSV exported from your current tool.",
-    },
-    {
-      about: "Write it, choose who gets it, and send it.",
-      built: true,
-      id: "first-send",
-      title: "Send your first campaign",
-      youllNeed:
-        "a list with subscribed contacts, a template or email HTML, and your organization’s postal address.",
-    },
-  ],
-  start_newsletter: [
-    {
-      about:
-        "Add yourself or publish a signup form so new readers can subscribe.",
-      built: true,
-      id: "activate",
-      title: "Add your first subscriber or signup form",
-      youllNeed: "a list to hold your subscribers.",
-    },
-    {
-      about: "Write your first issue, pick your reader list, and send it.",
-      built: true,
-      id: "first-send",
-      title: "Send your first issue",
-      youllNeed:
-        "a list with subscribed readers, a template or email HTML, and your organization’s postal address.",
+        "a list with subscribed contacts and a verified sending domain.",
     },
   ],
   transactional_api: [
     {
       about:
-        "Create a scoped API key so your app can send receipts, password resets, and notifications.",
+        "Generate a key with transactional:send scope while DNS finishes propagating.",
       built: true,
       id: "activate",
       title: "Create an API key",
@@ -154,17 +106,61 @@ const TRACK_TAIL_STEPS: Record<
         "Send your first message through the transactional API using your new key.",
       built: true,
       id: "first-send",
-      title: "Send your first transactional email",
-      youllNeed: "your API key and a verified sending domain.",
+      title: "Send your first API email",
+      youllNeed: "an API key and a verified sending domain.",
     },
   ],
 };
 
-const setupStepsFor = (goal: OnboardingGoal | null) =>
-  [
-    ...SHARED_STEPS,
-    ...TRACK_TAIL_STEPS[goal ?? "default"],
-  ] satisfies readonly SetupStep[];
+const setupStepsFor = (track: SetupTrack) =>
+  [...SHARED_STEPS, ...TRACK_TAIL_STEPS[track]] satisfies readonly SetupStep[];
+
+const DesktopHandoffLink = ({ label }: { readonly label: string }) => {
+  const toasts = useConfirmationToast();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    },
+    []
+  );
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard?.writeText(window.location.href);
+      setCopied(true);
+      toasts.add({ title: "Setup link copied" });
+
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 2000);
+    } catch {
+      toasts.add({ title: "Couldn’t copy link. Copy the page URL instead." });
+    }
+  };
+
+  return (
+    <button
+      className="mt-2.5 hidden min-h-6 cursor-pointer items-center gap-1.5 text-sm text-kumo-subtle underline underline-offset-3 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:inline-flex"
+      onClick={() => {
+        void handleCopy();
+      }}
+      type="button"
+    >
+      <MonitorIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>{copied ? "Copied" : label}</span>
+    </button>
+  );
+};
 
 const stateOf = (step: SetupStep, index: number, doneCount: number) => {
   if (index < doneCount) {
@@ -298,14 +294,10 @@ const DomainDone = ({
     <DomainReady canManage={canManage} domain={readyDomain} />
   ) : null;
 
-const ExploreStartersLink = ({
-  goal,
-}: {
-  readonly goal: OnboardingGoal | null;
-}) => (
+const ExploreStartersLink = ({ track }: { readonly track: SetupTrack }) => (
   <Link
-    className="mt-2.5 inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
-    search={{ starters: goal === "transactional_api" ? "transactional" : 1 }}
+    className="inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
+    search={{ starters: track === "transactional_api" ? "transactional" : 1 }}
     to="/templates"
   >
     Explore starter templates while you wait
@@ -314,31 +306,36 @@ const ExploreStartersLink = ({
 
 const DomainAction = ({
   canManage,
-  goal,
+  secondary,
+  track,
   unready,
 }: {
   canManage: boolean;
-  goal: OnboardingGoal | null;
+  secondary: boolean;
+  track: SetupTrack;
   unready?: SendingDomain;
 }) => {
   if (unready === undefined) {
     return (
       <div className="mt-3.5 flex flex-col items-start">
-        {canManage ? (
-          <LinkButton
-            className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-            href="/domains/new"
-            icon={PlusIcon}
-            variant="primary"
-          >
-            Add your domain
-          </LinkButton>
-        ) : (
-          <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-            Ask an organization admin or owner to add a sending domain.
-          </p>
-        )}
-        <ExploreStartersLink goal={goal} />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
+          {canManage ? (
+            <LinkButton
+              className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+              href="/domains/new"
+              icon={PlusIcon}
+              variant={secondary ? "secondary" : "primary"}
+            >
+              Add your domain
+            </LinkButton>
+          ) : (
+            <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+              Ask an organization admin or owner to add a sending domain.
+            </p>
+          )}
+          <ExploreStartersLink track={track} />
+        </div>
+        <DesktopHandoffLink label="Copy link to finish DNS on desktop" />
       </div>
     );
   }
@@ -351,14 +348,17 @@ const DomainAction = ({
           ? "is added, and needs its DNS records to pass."
           : "is added, and needs an organization admin or owner to verify its DNS records."}
       </p>
-      <LinkButton
-        className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href={`/domains/${unready.id}`}
-        variant="primary"
-      >
-        See its DNS records
-      </LinkButton>
-      <ExploreStartersLink goal={goal} />
+      <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
+        <LinkButton
+          className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          href={`/domains/${unready.id}`}
+          variant={secondary ? "secondary" : "primary"}
+        >
+          See its DNS records
+        </LinkButton>
+        <ExploreStartersLink track={track} />
+      </div>
+      <DesktopHandoffLink label="Copy link to finish DNS on desktop" />
     </div>
   );
 };
@@ -366,19 +366,21 @@ const DomainAction = ({
 const Step4Done = ({
   apiKeyCount,
   contactCount,
-  goal,
+  hasSignupForm,
   state,
+  track,
 }: {
   readonly apiKeyCount?: number;
   readonly contactCount?: number;
-  readonly goal: OnboardingGoal | null;
+  readonly hasSignupForm: boolean;
   readonly state: StepState;
+  readonly track: SetupTrack;
 }) => {
   if (state !== "done") {
     return null;
   }
 
-  if (goal === "transactional_api") {
+  if (track === "transactional_api") {
     return (
       <p className="mt-1 text-base text-kumo-default">
         {apiKeyCount !== undefined && apiKeyCount > 0 ? (
@@ -403,76 +405,74 @@ const Step4Done = ({
     );
   }
 
-  if (contactCount === undefined) {
-    return null;
+  if (contactCount !== undefined && contactCount > 0) {
+    return (
+      <p className="mt-1 text-base text-kumo-default">
+        <span className="font-medium text-kumo-strong">
+          {formatCount(contactCount)}{" "}
+          {contactCount === 1 ? "contact" : "contacts"}
+        </span>{" "}
+        in your audience.{" "}
+        <Link className={INLINE_LINK} to="/contacts">
+          View in Contacts
+        </Link>
+      </p>
+    );
   }
 
-  return (
-    <p className="mt-1 text-base text-kumo-default">
-      <span className="font-medium text-kumo-strong">
-        {formatCount(contactCount)}{" "}
-        {contactCount === 1 ? "contact" : "contacts"}
-      </span>{" "}
-      in your audience.{" "}
-      <Link className={INLINE_LINK} to="/contacts">
-        View in Contacts
-      </Link>
-    </p>
-  );
+  if (hasSignupForm) {
+    return (
+      <p className="mt-1 text-base text-kumo-default">
+        Signup form published.{" "}
+        <Link className={INLINE_LINK} to="/lists">
+          View in Lists
+        </Link>
+      </p>
+    );
+  }
+
+  return null;
 };
 
 const Step4Action = ({
   canManage,
-  goal,
   onAddTestContact,
+  primary,
   testContactTriggerRef,
+  track,
 }: {
   readonly canManage: boolean;
-  readonly goal: OnboardingGoal | null;
   readonly onAddTestContact: () => void;
+  readonly primary: boolean;
   readonly testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly track: SetupTrack;
 }) => {
-  if (goal === "transactional_api") {
+  if (track === "transactional_api") {
     return canManage ? (
       <LinkButton
         className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
         href="/settings?tab=api-keys"
-        icon={PlusIcon}
-        variant="primary"
+        variant={primary ? "primary" : "secondary"}
       >
         Create API key
       </LinkButton>
     ) : (
-      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+      <p className="mt-1.5 max-w-[36rem] text-sm text-pretty text-kumo-subtle">
         Ask an organization admin or owner to create an API key in Settings.
       </p>
     );
   }
 
-  const primaryAction =
-    goal === "start_newsletter" ? (
-      <LinkButton
-        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href="/lists"
-        icon={PlusIcon}
-        variant="primary"
-      >
-        Go to Lists
-      </LinkButton>
-    ) : (
+  return (
+    <div className="mt-3.5 flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
       <LinkButton
         className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
         href="/contacts/import"
         icon={PlusIcon}
-        variant="primary"
+        variant={primary ? "primary" : "secondary"}
       >
-        Import contacts
+        Import CSV
       </LinkButton>
-    );
-
-  return (
-    <div className="mt-3.5 flex flex-wrap items-center gap-2.5 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-      {primaryAction}
       <Button
         className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
         onClick={onAddTestContact}
@@ -486,17 +486,17 @@ const Step4Action = ({
 };
 
 const Step5Done = ({
-  goal,
   state,
+  track,
 }: {
-  readonly goal: OnboardingGoal | null;
   readonly state: StepState;
+  readonly track: SetupTrack;
 }) => {
   if (state !== "done") {
     return null;
   }
 
-  if (goal === "transactional_api") {
+  if (track === "transactional_api") {
     return (
       <p className="mt-1 text-base text-kumo-default">
         Your first transactional email was sent.{" "}
@@ -519,18 +519,18 @@ const Step5Done = ({
 
 const Step5Action = ({
   canManage,
-  goal,
   missingPostalAddress,
   onAddPostalAddress,
   postalTriggerRef,
+  track,
 }: {
   readonly canManage: boolean;
-  readonly goal: OnboardingGoal | null;
   readonly missingPostalAddress: boolean;
   readonly onAddPostalAddress: () => void;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  readonly track: SetupTrack;
 }) => {
-  if (goal === "transactional_api") {
+  if (track === "transactional_api") {
     return (
       <LinkButton
         className="mt-3.5 w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
@@ -621,48 +621,53 @@ const STEP_LOOK: Record<
 
 const ProviderAction = ({
   canManage,
-  goal,
+  track,
 }: {
   canManage: boolean;
-  goal: OnboardingGoal | null;
+  track: SetupTrack;
 }) => (
   <div className="mt-3.5 flex flex-col items-start">
-    {canManage ? (
-      <LinkButton
-        className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
-        href="/providers/new"
-        icon={PlusIcon}
-        variant="primary"
-      >
-        Connect provider
-      </LinkButton>
-    ) : (
-      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
-        Ask an organization admin or owner to connect a sending provider.
-      </p>
-    )}
-    <ExploreStartersLink goal={goal} />
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 max-sm:w-full max-sm:flex-col max-sm:items-start">
+      {canManage ? (
+        <LinkButton
+          className="w-fit max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          href="/providers/new"
+          icon={PlusIcon}
+          variant="primary"
+        >
+          Connect provider
+        </LinkButton>
+      ) : (
+        <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+          Ask an organization admin or owner to connect a sending provider.
+        </p>
+      )}
+      <ExploreStartersLink track={track} />
+    </div>
+    <DesktopHandoffLink label="Copy link to finish on desktop" />
   </div>
 );
 
 const shouldShowYoullNeed = ({
   canManage,
-  goal,
   hasOrganization,
   index,
   state,
+  track,
   unreadyDomain,
+  unlocked,
   youllNeed,
 }: {
   canManage: boolean;
-  goal: OnboardingGoal | null;
   hasOrganization: boolean;
   index: number;
   state: StepState;
+  track: SetupTrack;
   unreadyDomain?: SendingDomain;
+  unlocked: boolean;
   youllNeed?: string;
 }) => {
-  if (youllNeed === undefined) {
+  if (youllNeed === undefined || unlocked) {
     return false;
   }
 
@@ -671,7 +676,7 @@ const shouldShowYoullNeed = ({
     !canManage &&
     (index === 1 ||
       index === 2 ||
-      (index === 3 && goal === "transactional_api"))
+      (index === 3 && track === "transactional_api"))
   ) {
     return false;
   }
@@ -684,23 +689,25 @@ const StepDoneDetail = ({
   canManage,
   connectedProvider,
   contactCount,
-  goal,
+  hasSignupForm,
   index,
   onGoalChange,
   readyDomain,
   selectedGoal,
   state,
+  track,
 }: {
   apiKeyCount?: number;
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
-  goal: OnboardingGoal | null;
+  hasSignupForm: boolean;
   index: number;
   onGoalChange: (goal: OnboardingGoal | null) => void;
   readyDomain?: string;
   selectedGoal: OnboardingGoal | null;
   state: StepState;
+  track: SetupTrack;
 }) => {
   if (index === 0) {
     return (
@@ -734,14 +741,15 @@ const StepDoneDetail = ({
       <Step4Done
         apiKeyCount={apiKeyCount}
         contactCount={contactCount}
-        goal={goal}
+        hasSignupForm={hasSignupForm}
         state={state}
+        track={track}
       />
     );
   }
 
   if (index === 4) {
-    return <Step5Done goal={goal} state={state} />;
+    return <Step5Done state={state} track={track} />;
   }
 
   return null;
@@ -749,48 +757,60 @@ const StepDoneDetail = ({
 
 const StepNextAction = ({
   canManage,
-  goal,
+  domainSecondary,
   index,
   missingPostalAddress,
   onAddPostalAddress,
   onAddTestContact,
   postalTriggerRef,
   state,
+  step4Primary,
   testContactTriggerRef,
+  track,
+  unlocked,
   unreadyDomain,
 }: {
   canManage: boolean;
-  goal: OnboardingGoal | null;
+  domainSecondary: boolean;
   index: number;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
   onAddTestContact: () => void;
   postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
   state: StepState;
+  step4Primary: boolean;
   testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  track: SetupTrack;
+  unlocked: boolean;
   unreadyDomain?: SendingDomain;
 }) => {
+  if (index === 3 && (state === "next" || unlocked)) {
+    return (
+      <Step4Action
+        canManage={canManage}
+        onAddTestContact={onAddTestContact}
+        primary={step4Primary}
+        testContactTriggerRef={testContactTriggerRef}
+        track={track}
+      />
+    );
+  }
+
   if (state !== "next") {
     return null;
   }
 
   if (index === 1) {
-    return <ProviderAction canManage={canManage} goal={goal} />;
+    return <ProviderAction canManage={canManage} track={track} />;
   }
 
   if (index === 2) {
     return (
-      <DomainAction canManage={canManage} goal={goal} unready={unreadyDomain} />
-    );
-  }
-
-  if (index === 3) {
-    return (
-      <Step4Action
+      <DomainAction
         canManage={canManage}
-        goal={goal}
-        onAddTestContact={onAddTestContact}
-        testContactTriggerRef={testContactTriggerRef}
+        secondary={domainSecondary}
+        track={track}
+        unready={unreadyDomain}
       />
     );
   }
@@ -799,10 +819,10 @@ const StepNextAction = ({
     return (
       <Step5Action
         canManage={canManage}
-        goal={goal}
         missingPostalAddress={missingPostalAddress}
         onAddPostalAddress={onAddPostalAddress}
         postalTriggerRef={postalTriggerRef}
+        track={track}
       />
     );
   }
@@ -810,13 +830,52 @@ const StepNextAction = ({
   return null;
 };
 
+const StepDescription = ({
+  index,
+  step,
+  track,
+}: {
+  readonly index: number;
+  readonly step: SetupStep;
+  readonly track: SetupTrack;
+}) => {
+  if (index === 3 && track === "campaigns") {
+    return (
+      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+        {step.about} Migrating from another tool?{" "}
+        <Link className={INLINE_LINK} to="/suppressions">
+          Import suppressions
+        </Link>{" "}
+        first.
+      </p>
+    );
+  }
+
+  if (index === 3 && track === "transactional_api") {
+    return (
+      <p className="max-w-[36rem] text-sm text-pretty text-kumo-subtle">
+        Generate a key with{" "}
+        <code className="mq-inline-mono">transactional:send</code> scope while
+        DNS finishes propagating.
+      </p>
+    );
+  }
+
+  return (
+    <p className="max-w-[36rem] text-base text-pretty text-(--mq-body)">
+      {step.about}
+    </p>
+  );
+};
+
 const StepRow = ({
   apiKeyCount,
   canManage,
   connectedProvider,
   contactCount,
-  goal,
+  domainSecondary,
   hasOrganization,
+  hasSignupForm,
   index,
   last,
   missingPostalAddress,
@@ -828,15 +887,19 @@ const StepRow = ({
   selectedGoal,
   state,
   step,
+  step4Primary,
   testContactTriggerRef,
+  track,
+  unlocked,
   unreadyDomain,
 }: {
   apiKeyCount?: number;
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
-  goal: OnboardingGoal | null;
+  domainSecondary: boolean;
   hasOrganization: boolean;
+  hasSignupForm: boolean;
   missingPostalAddress: boolean;
   onAddPostalAddress: () => void;
   onAddTestContact: () => void;
@@ -844,7 +907,10 @@ const StepRow = ({
   postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
   readyDomain?: string;
   selectedGoal: OnboardingGoal | null;
+  step4Primary: boolean;
   testContactTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  track: SetupTrack;
+  unlocked: boolean;
   unreadyDomain?: SendingDomain;
   index: number;
   last: boolean;
@@ -854,14 +920,20 @@ const StepRow = ({
   const number = index + 1;
   const look = STEP_LOOK[state];
   const isNext = state === "next" || state === "waiting";
+  const showDescription = isNext || unlocked;
+
+  const titleClass = unlocked
+    ? "font-display text-display-sm font-semibold text-kumo-strong max-sm:text-xl"
+    : look.title;
 
   const showYoullNeed = shouldShowYoullNeed({
     canManage,
-    goal,
     hasOrganization,
     index,
     state,
+    track,
     unreadyDomain,
+    unlocked,
     youllNeed: step.youllNeed,
   });
 
@@ -873,31 +945,34 @@ const StepRow = ({
       className={`relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-[2rem_minmax(0,1fr)] max-sm:gap-x-4 ${look.row}`}
     >
       {last ? null : <StepSeam done={state === "done"} />}
-      <StepBlock number={number} state={state} />
-      <div className={look.text}>
-        <h2 className={look.title}>
+      <StepBlock number={number} state={state} unlocked={unlocked} />
+      <div
+        className={
+          unlocked ? "flex flex-col gap-1.5 pt-1 max-sm:pt-0.5" : look.text
+        }
+      >
+        <h2 className={titleClass}>
           <span className="sr-only">
             Step {number}
             {look.titleNote}
           </span>
           {step.title}
         </h2>
-        {isNext ? (
-          <p className="max-w-[36rem] text-base text-pretty text-(--mq-body)">
-            {step.about}
-          </p>
+        {showDescription ? (
+          <StepDescription index={index} step={step} track={track} />
         ) : null}
         <StepDoneDetail
           apiKeyCount={apiKeyCount}
           canManage={canManage}
           connectedProvider={connectedProvider}
           contactCount={contactCount}
-          goal={goal}
+          hasSignupForm={hasSignupForm}
           index={index}
           onGoalChange={onGoalChange}
           readyDomain={readyDomain}
           selectedGoal={selectedGoal}
           state={state}
+          track={track}
         />
         {showYoullNeed && step.youllNeed ? (
           <div className={state === "later" ? "mt-1" : undefined}>
@@ -906,14 +981,17 @@ const StepRow = ({
         ) : null}
         <StepNextAction
           canManage={canManage}
-          goal={goal}
+          domainSecondary={domainSecondary}
           index={index}
           missingPostalAddress={missingPostalAddress}
           onAddPostalAddress={onAddPostalAddress}
           onAddTestContact={onAddTestContact}
           postalTriggerRef={postalTriggerRef}
           state={state}
+          step4Primary={step4Primary}
           testContactTriggerRef={testContactTriggerRef}
+          track={track}
+          unlocked={unlocked}
           unreadyDomain={unreadyDomain}
         />
       </div>
@@ -969,8 +1047,10 @@ interface SetupProgress {
     readonly retry: () => void;
     readonly retrying: boolean;
   };
+  readonly hasSignupForm?: boolean;
   readonly isMature: boolean;
   readonly readyDomain?: string;
+  readonly step4Done?: boolean;
   readonly unreadyDomain?: SendingDomain;
 }
 
@@ -978,6 +1058,7 @@ const resolveAudienceProgress = ({
   audienceQueries,
   connectedProvider,
   hasAudienceData,
+  hasSignupForm,
   isMature,
   readyDomain,
   contactsTotal,
@@ -992,6 +1073,7 @@ const resolveAudienceProgress = ({
   readonly contactsTotal: number;
   readonly hasActiveCampaign: boolean;
   readonly hasAudienceData: boolean;
+  readonly hasSignupForm: boolean;
   readonly isMature: boolean;
   readonly readyDomain: string;
 }) => {
@@ -1000,6 +1082,7 @@ const resolveAudienceProgress = ({
       ? ({
           connectedProvider,
           doneCount: 3,
+          hasSignupForm,
           isMature: true,
           readyDomain,
         } satisfies SetupProgress)
@@ -1007,17 +1090,20 @@ const resolveAudienceProgress = ({
           connectedProvider,
           doneCount: 3,
           failed: retryFailedQueries(audienceQueries),
+          hasSignupForm,
           isMature: false,
           readyDomain,
         } satisfies SetupProgress);
   }
 
-  if (contactsTotal === 0) {
+  if (contactsTotal === 0 && !hasSignupForm) {
     return {
       connectedProvider,
       doneCount: 3,
+      hasSignupForm: false,
       isMature,
       readyDomain,
+      step4Done: false,
     } satisfies SetupProgress;
   }
 
@@ -1025,8 +1111,10 @@ const resolveAudienceProgress = ({
     connectedProvider,
     contactCount: contactsTotal,
     doneCount: hasActiveCampaign ? 5 : 4,
+    hasSignupForm,
     isMature,
     readyDomain,
+    step4Done: true,
   } satisfies SetupProgress;
 };
 
@@ -1081,6 +1169,19 @@ const audienceStatusOf = (
   };
 };
 
+const activeApiKeyCountOf = (
+  canManage: boolean,
+  apiKeys: {
+    readonly data: readonly { readonly revokedAt: unknown }[] | undefined;
+  }
+) => {
+  if (!canManage || apiKeys.data === undefined) {
+    return;
+  }
+
+  return apiKeys.data.filter((key) => key.revokedAt === null).length;
+};
+
 const resolveTransactionalProgress = ({
   apiKeys,
   canManage,
@@ -1115,6 +1216,8 @@ const resolveTransactionalProgress = ({
     !failedWithoutRealData(transactional) &&
     transactional.data !== undefined;
 
+  const activeKeyCount = activeApiKeyCountOf(canManage, apiKeys);
+
   const apiKeysReady =
     !canManage ||
     (!waitingForData(apiKeys) &&
@@ -1125,13 +1228,12 @@ const resolveTransactionalProgress = ({
 
   if (transactionalTotal > 0) {
     return {
-      apiKeyCount: canManage
-        ? apiKeys.data?.filter((key) => key.revokedAt === null).length
-        : undefined,
+      apiKeyCount: activeKeyCount,
       connectedProvider,
       doneCount: 5,
       isMature: true,
       readyDomain,
+      step4Done: activeKeyCount !== undefined && activeKeyCount > 0,
     } satisfies SetupProgress;
   }
 
@@ -1149,16 +1251,15 @@ const resolveTransactionalProgress = ({
     } satisfies SetupProgress;
   }
 
-  const keyCount = canManage
-    ? (apiKeys.data?.filter((key) => key.revokedAt === null).length ?? 0)
-    : 0;
+  const keyCount = activeKeyCount ?? 0;
 
   return {
-    apiKeyCount: canManage ? keyCount : undefined,
+    apiKeyCount: activeKeyCount,
     connectedProvider,
     doneCount: keyCount > 0 ? 4 : 3,
     isMature: false,
     readyDomain,
+    step4Done: keyCount > 0,
   } satisfies SetupProgress;
 };
 
@@ -1240,16 +1341,27 @@ const resolveTransactionalSetupState = ({
 
   const [first] = connections.data;
 
+  const activeKeyCount =
+    canManage && apiKeys.data !== undefined
+      ? apiKeys.data.filter((key) => key.revokedAt === null).length
+      : undefined;
+
+  const earlyStep4 =
+    activeKeyCount === undefined
+      ? { step4Done: false }
+      : { apiKeyCount: activeKeyCount, step4Done: activeKeyCount > 0 };
+
   if (first === undefined) {
     if (!isMature && !transactionalReady) {
       return {
+        ...earlyStep4,
         doneCount: 1,
         failed: retryFailedQueries([transactional]),
         isMature: false,
       } satisfies SetupProgress;
     }
 
-    return { doneCount: 1, isMature } satisfies SetupProgress;
+    return { ...earlyStep4, doneCount: 1, isMature } satisfies SetupProgress;
   }
 
   const ready = findReadyDomain(domains.data);
@@ -1257,6 +1369,7 @@ const resolveTransactionalSetupState = ({
   if (ready === undefined) {
     if (!isMature && !transactionalReady) {
       return {
+        ...earlyStep4,
         connectedProvider: first.name,
         doneCount: 2,
         failed: retryFailedQueries([transactional]),
@@ -1266,6 +1379,7 @@ const resolveTransactionalSetupState = ({
     }
 
     return {
+      ...earlyStep4,
       connectedProvider: first.name,
       doneCount: 2,
       isMature,
@@ -1287,6 +1401,7 @@ const resolveCampaignSetupState = ({
   connections,
   contacts,
   domains,
+  hasSignupForm,
 }: {
   readonly campaignOverview: {
     readonly data:
@@ -1326,6 +1441,7 @@ const resolveCampaignSetupState = ({
     readonly isPlaceholderData: boolean;
     readonly refetch: () => Promise<object>;
   };
+  readonly hasSignupForm: boolean;
 }) => {
   const setupQueries = [connections, domains] as const;
   const audienceQueries = [contacts, campaignOverview] as const;
@@ -1356,16 +1472,23 @@ const resolveCampaignSetupState = ({
 
   const [first] = connections.data;
 
+  const earlyStep4 = {
+    contactCount: hasAudienceData ? contactsTotal : undefined,
+    hasSignupForm,
+    step4Done: (hasAudienceData && contactsTotal > 0) || hasSignupForm,
+  };
+
   if (first === undefined) {
     if (!isMature && !hasAudienceData) {
       return {
+        ...earlyStep4,
         doneCount: 1,
         failed: retryFailedQueries(audienceQueries),
         isMature: false,
       } satisfies SetupProgress;
     }
 
-    return { doneCount: 1, isMature } satisfies SetupProgress;
+    return { ...earlyStep4, doneCount: 1, isMature } satisfies SetupProgress;
   }
 
   const ready = findReadyDomain(domains.data);
@@ -1373,6 +1496,7 @@ const resolveCampaignSetupState = ({
   if (ready === undefined) {
     if (!isMature && !hasAudienceData) {
       return {
+        ...earlyStep4,
         connectedProvider: first.name,
         doneCount: 2,
         failed: retryFailedQueries(audienceQueries),
@@ -1382,6 +1506,7 @@ const resolveCampaignSetupState = ({
     }
 
     return {
+      ...earlyStep4,
       connectedProvider: first.name,
       doneCount: 2,
       isMature,
@@ -1395,6 +1520,7 @@ const resolveCampaignSetupState = ({
     contactsTotal,
     hasActiveCampaign,
     hasAudienceData,
+    hasSignupForm,
     isMature,
     readyDomain: ready.domain,
   });
@@ -1434,6 +1560,11 @@ export const useSetupProgress = () => {
     active !== null && !isTransactionalGoal
   );
 
+  const lists = useLists(organizationId, {
+    enabled: active !== null && !isTransactionalGoal,
+    retryWhenFailed: false,
+  });
+
   const apiKeys = useApiKeys(
     organizationId,
     active !== null && isTransactionalGoal && canManage,
@@ -1463,11 +1594,15 @@ export const useSetupProgress = () => {
     });
   }
 
+  const hasSignupForm =
+    lists.data?.some((list) => list.signupFormUrl !== null) ?? false;
+
   return resolveCampaignSetupState({
     campaignOverview,
     connections,
     contacts,
     domains,
+    hasSignupForm,
   });
 };
 
@@ -1527,7 +1662,63 @@ const SetupTestContactDialogHost = ({
   );
 };
 
-/** The five steps from a new account to the first send, adapted to the optional onboarding goal. */
+const TrackSwitchFooter = ({
+  organization,
+  track,
+}: {
+  readonly organization: Organization;
+  readonly track: SetupTrack;
+}) => {
+  const updateGoal = useUpdateOnboardingGoal(organization.id);
+  const toasts = useConfirmationToast();
+
+  const nextGoal: OnboardingGoal | null =
+    track === "transactional_api" ? null : "transactional_api";
+
+  const handleSwitch = () => {
+    if (updateGoal.isPending) {
+      return;
+    }
+
+    updateGoal.mutate(nextGoal, {
+      onSuccess: () => {
+        toasts.add({
+          title:
+            nextGoal === "transactional_api"
+              ? "Switched to API setup"
+              : "Switched to campaign setup",
+        });
+      },
+    });
+  };
+
+  return (
+    <div className="mt-8 border-t border-kumo-hairline pt-5 text-sm text-kumo-subtle">
+      <p>
+        {track === "transactional_api"
+          ? "Sending campaigns instead? "
+          : "Sending API emails instead? "}
+        <button
+          className="inline-flex min-h-6 cursor-pointer items-center font-medium text-kumo-strong underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-default disabled:opacity-60"
+          disabled={updateGoal.isPending}
+          onClick={handleSwitch}
+          type="button"
+        >
+          {track === "transactional_api"
+            ? "Switch to campaign setup"
+            : "Switch to API setup"}
+        </button>
+      </p>
+      {updateGoal.isError ? (
+        <p className="mt-2 text-sm text-kumo-danger" role="alert">
+          Mailquilt couldn’t switch your setup track. Try again.
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+/** The five steps from a new account to the first send, adapted to a 2-track setup flow. */
 export const SetupSteps = ({
   onSelectedGoalChange,
   selectedGoal: controlledSelectedGoal,
@@ -1551,9 +1742,12 @@ export const SetupSteps = ({
   const canManage = active !== null && hasOrgRole(active.role, "admin");
   const missingPostalAddress = active !== null && active.postalAddress === null;
   const activeGoal = active ? active.onboardingGoal : selectedGoal;
-  const steps = setupStepsFor(activeGoal);
+  const track = trackOf(activeGoal);
+  const steps = setupStepsFor(track);
 
-  const progress: SetupProgress = useSetupProgress() ?? {
+  const rawProgress = useSetupProgress();
+
+  const progress: SetupProgress = rawProgress ?? {
     doneCount: 1,
     isMature: false,
   };
@@ -1564,7 +1758,9 @@ export const SetupSteps = ({
     contactCount,
     doneCount,
     failed,
+    hasSignupForm = false,
     readyDomain,
+    step4Done = false,
     unreadyDomain,
   } = progress;
 
@@ -1580,39 +1776,73 @@ export const SetupSteps = ({
     );
   }
 
+  const completedCount = doneCount < 3 && step4Done ? doneCount + 1 : doneCount;
+
+  const step4HasActionButton = track === "campaigns" || canManage;
+
+  const step4TakesPrimary =
+    doneCount === 2 &&
+    unreadyDomain !== undefined &&
+    !step4Done &&
+    step4HasActionButton;
+
   const listLabel =
-    activeGoal === "transactional_api"
-      ? `Steps to your first transactional email, ${doneCount} of ${steps.length} done`
-      : `Steps to your first campaign, ${doneCount} of ${steps.length} done`;
+    track === "transactional_api"
+      ? `Steps to your first transactional email, ${completedCount} of ${steps.length} done`
+      : `Steps to your first campaign, ${completedCount} of ${steps.length} done`;
 
   return (
     <>
       <ol aria-label={listLabel} className="mt-10 max-sm:mt-6">
-        {steps.map((step, index) => (
-          <StepRow
-            apiKeyCount={apiKeyCount}
-            canManage={canManage}
-            connectedProvider={connectedProvider}
-            contactCount={contactCount}
-            goal={activeGoal}
-            hasOrganization={hasOrganization}
-            index={index}
-            key={step.id}
-            last={index === steps.length - 1}
-            missingPostalAddress={missingPostalAddress}
-            onAddPostalAddress={() => postalDialog.setOpen(true)}
-            onAddTestContact={() => testContactDialog.setOpen(true)}
-            onGoalChange={setSelectedGoal}
-            postalTriggerRef={postalTriggerRef}
-            readyDomain={readyDomain}
-            selectedGoal={selectedGoal}
-            state={stateOf(step, index, doneCount)}
-            step={step}
-            testContactTriggerRef={testContactTriggerRef}
-            unreadyDomain={unreadyDomain}
-          />
-        ))}
+        {steps.map((step, index) => {
+          const baseState = stateOf(step, index, doneCount);
+
+          const stepState: StepState =
+            index === 3 && step4Done ? "done" : baseState;
+
+          const unlocked =
+            index === 3 &&
+            rawProgress !== undefined &&
+            hasOrganization &&
+            !step4Done &&
+            doneCount < 3;
+
+          const step4Primary =
+            index === 3 && (stepState === "next" || step4TakesPrimary);
+
+          return (
+            <StepRow
+              apiKeyCount={apiKeyCount}
+              canManage={canManage}
+              connectedProvider={connectedProvider}
+              contactCount={contactCount}
+              domainSecondary={index === 2 && step4TakesPrimary}
+              hasOrganization={hasOrganization}
+              hasSignupForm={hasSignupForm}
+              index={index}
+              key={step.id}
+              last={index === steps.length - 1}
+              missingPostalAddress={missingPostalAddress}
+              onAddPostalAddress={() => postalDialog.setOpen(true)}
+              onAddTestContact={() => testContactDialog.setOpen(true)}
+              onGoalChange={setSelectedGoal}
+              postalTriggerRef={postalTriggerRef}
+              readyDomain={readyDomain}
+              selectedGoal={selectedGoal}
+              state={stepState}
+              step={step}
+              step4Primary={step4Primary}
+              testContactTriggerRef={testContactTriggerRef}
+              track={track}
+              unlocked={unlocked}
+              unreadyDomain={unreadyDomain}
+            />
+          );
+        })}
       </ol>
+      {active !== null && canManage ? (
+        <TrackSwitchFooter organization={active} track={track} />
+      ) : null}
       <SetupPostalDialogHost
         key={postalDialog.key}
         onExited={postalDialog.handleExited}

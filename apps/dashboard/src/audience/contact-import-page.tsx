@@ -46,6 +46,8 @@ import {
   DownloadSimpleIcon,
   FileArrowUpIcon,
   PlusIcon,
+  WarningIcon,
+  XIcon,
 } from "../icons/icons.tsx";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
@@ -73,6 +75,7 @@ import {
   useCreateContactField,
   useLists,
   useStartContactImport,
+  useSuppressionPage,
   useTags,
   useUploadContactImport,
 } from "./audience-api.ts";
@@ -81,6 +84,79 @@ import { downloadCsvFile } from "./csv-download.ts";
 import { formatCount, formatDay, formatRows, formatSize } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 import { importDoubleOptInSummary, listPickerDetail } from "./list-copy.ts";
+import type { SuppressionSearch } from "./suppression-search.ts";
+
+const EMPTY_SUPPRESSION_SEARCH: SuppressionSearch = {};
+
+const SUPPRESSIONS_BANNER_QUERY_OPTIONS = {
+  refetchOnWindowFocus: false,
+  retryWhenFailed: false,
+  staleTime: 30_000,
+} as const;
+
+const suppressionsReminderStorageKey = (organizationId: string) =>
+  `mailquilt.import-suppressions-dismissed.${organizationId}`;
+
+const isSuppressionsReminderDismissed = (organizationId: string) => {
+  try {
+    return (
+      localStorage.getItem(suppressionsReminderStorageKey(organizationId)) ===
+      "1"
+    );
+  } catch {
+    return false;
+  }
+};
+
+const dismissSuppressionsReminder = (organizationId: string) => {
+  try {
+    localStorage.setItem(suppressionsReminderStorageKey(organizationId), "1");
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const SuppressionsFirstCallout = ({
+  onDismiss,
+}: {
+  readonly onDismiss: () => void;
+}) => (
+  <div className="mb-6">
+    <Banner icon={<WarningIcon />} variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="min-w-0 flex-1 text-sm leading-snug text-pretty">
+          <span className="font-semibold">
+            Importing a CSV of active subscribers only?
+          </span>{" "}
+          Import your unsubscribes and bounces first so opted-out contacts stay
+          suppressed.
+        </p>
+        <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
+          <LinkButton
+            className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+            href="/suppressions"
+            size="sm"
+            variant="secondary"
+          >
+            Import suppressions
+          </LinkButton>
+          <Button
+            aria-label="Dismiss suppressions reminder"
+            className="size-8 shrink-0 justify-center px-0 max-sm:size-10"
+            onClick={onDismiss}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
+      </div>
+    </Banner>
+  </div>
+);
 
 const SKIP_COLUMN = "__skip__";
 const EMAIL_TARGET = "__email__";
@@ -3336,10 +3412,28 @@ export const ContactImportPage = ({
 
   const [localJob, setLocalJob] = useState<ContactImport | undefined>();
   const [startingImport, setStartingImport] = useState(false);
+
+  const [reminderDismissedFor, setReminderDismissedFor] = useState<
+    ReadonlySet<string>
+  >(() =>
+    isSuppressionsReminderDismissed(organization.id)
+      ? new Set([organization.id])
+      : new Set()
+  );
+
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const activeImportId =
     onImportIdChange === undefined ? localImportId : routeImportId;
+
+  const suppressionsQuery = useSuppressionPage(
+    organization.id,
+    EMPTY_SUPPRESSION_SEARCH,
+    {
+      enabled: activeImportId === undefined,
+      ...SUPPRESSIONS_BANNER_QUERY_OPTIONS,
+    }
+  );
 
   const shouldSubscribeToImport = shouldSubscribeImport(
     activeImportId,
@@ -3613,6 +3707,25 @@ export const ContactImportPage = ({
     return <PageAreaLoading label="Loading import" />;
   }
 
+  const showSuppressionsCallout =
+    currentStep === "upload" &&
+    selectedPlatform !== "mailchimp" &&
+    suppressionsQuery.data !== undefined &&
+    suppressionsQuery.data.total === 0 &&
+    !reminderDismissedFor.has(organization.id) &&
+    !isSuppressionsReminderDismissed(organization.id);
+
+  const handleDismissSuppressionsReminder = () => {
+    dismissSuppressionsReminder(organization.id);
+    setReminderDismissedFor((current) => {
+      const next = new Set(current);
+      next.add(organization.id);
+
+      return next;
+    });
+    stepHeadingRef.current?.focus();
+  };
+
   return (
     <PageFrame>
       <div className="mq-capped">
@@ -3623,6 +3736,11 @@ export const ContactImportPage = ({
           title={titleFor()}
           titleRunsToActions
         />
+        {showSuppressionsCallout ? (
+          <SuppressionsFirstCallout
+            onDismiss={handleDismissSuppressionsReminder}
+          />
+        ) : null}
         <div className="mq-step-enter" key={visibleStep ?? "loading"}>
           {body()}
         </div>

@@ -90,8 +90,8 @@ const Home = () => {
           )}
         </h1>
         <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body) max-sm:mt-2">
-          Work down the list in order. What you’ll need for each step is noted,
-          so you can gather it now.
+          Complete steps in any order. What you’ll need for each step is noted
+          below.
         </p>
         <SetupSteps
           onSelectedGoalChange={setSelectedGoal}
