@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   authClient,
@@ -10,24 +10,35 @@ import {
 } from "./auth-client.ts";
 import { NewAccountForm } from "./new-account-form.tsx";
 import type { NewAccount } from "./new-account-form.tsx";
+import { SocialButtons } from "./social-buttons.tsx";
+import type { SocialProvidersCapability } from "./social-buttons.tsx";
 import { TurnstileWidget } from "./turnstile-widget.tsx";
+
+const TURNSTILE_REQUIRED_MESSAGE =
+  "Complete the verification challenge and try again.";
 
 /**
  * Email and password sign-up. The account can't sign in until the person
  * opens the verification link, so success hands over to "check your inbox".
  * On hosted installs with a Turnstile site key, verifies the widget before
- * submitting and resets it on failure.
+ * submitting and resets it on failure. When hosted with OAuth configured,
+ * shares Turnstile state with the social auth buttons.
  */
 export const SignUpForm = ({
+  hosted = false,
   onSignedUp,
+  socialProviders,
   turnstileSiteKey = null,
 }: {
+  readonly hosted?: boolean;
   readonly onSignedUp: (email: string) => void;
+  readonly socialProviders?: SocialProvidersCapability | undefined;
   readonly turnstileSiteKey?: string | null | undefined;
 }) => {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const turnstileRef = useRef<HTMLDivElement>(null);
 
   const handleToken = useCallback((token: string | null) => {
     setTurnstileToken(token);
@@ -35,6 +46,16 @@ export const SignUpForm = ({
     if (token !== null) {
       setTurnstileError(null);
     }
+  }, []);
+
+  const requireTurnstile = useCallback(() => {
+    setTurnstileError(TURNSTILE_REQUIRED_MESSAGE);
+    turnstileRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  const resetTurnstile = useCallback(() => {
+    setTurnstileToken(null);
+    setResetSignal((count) => count + 1);
   }, []);
 
   const signUp = useMutation({
@@ -50,7 +71,7 @@ export const SignUpForm = ({
     onSuccess: (result, variables) => {
       if (result.error) {
         if (turnstileSiteKey) {
-          setResetSignal((count) => count + 1);
+          resetTurnstile();
         }
 
         return;
@@ -60,7 +81,7 @@ export const SignUpForm = ({
     },
     onError: () => {
       if (turnstileSiteKey) {
-        setResetSignal((count) => count + 1);
+        resetTurnstile();
       }
     },
   });
@@ -74,31 +95,54 @@ export const SignUpForm = ({
     problem = UNREACHABLE_MESSAGE;
   }
 
+  const hasSocial =
+    hosted &&
+    socialProviders !== undefined &&
+    (socialProviders.google || socialProviders.github);
+
   return (
-    <NewAccountForm
-      afterFields={
-        <TurnstileWidget
-          error={turnstileError}
-          onToken={handleToken}
-          resetSignal={resetSignal}
-          siteKey={turnstileSiteKey}
+    <div className="flex flex-col gap-5">
+      {hasSocial ? (
+        <SocialButtons
+          callbackURL="/"
+          errorCallbackURL="/sign-in"
+          onRequireTurnstile={requireTurnstile}
+          onResetTurnstile={resetTurnstile}
+          onStart={() => {
+            signUp.reset();
+          }}
+          providers={socialProviders}
+          turnstileSiteKey={turnstileSiteKey}
+          turnstileToken={turnstileToken}
         />
-      }
-      busy={signUp.isPending}
-      busyLabel="Creating account…"
-      onSubmit={(account) => {
-        if (turnstileSiteKey && !turnstileToken) {
-          setTurnstileError(
-            "Complete the verification challenge and try again."
-          );
-
-          return;
+      ) : null}
+      <NewAccountForm
+        afterFields={
+          turnstileSiteKey ? (
+            <div ref={turnstileRef}>
+              <TurnstileWidget
+                error={turnstileError}
+                onToken={handleToken}
+                resetSignal={resetSignal}
+                siteKey={turnstileSiteKey}
+              />
+            </div>
+          ) : undefined
         }
+        busy={signUp.isPending}
+        busyLabel="Creating account…"
+        onSubmit={(account) => {
+          if (turnstileSiteKey && !turnstileToken) {
+            requireTurnstile();
 
-        signUp.mutate({ account, token: turnstileToken });
-      }}
-      problem={problem}
-      submitLabel="Create account"
-    />
+            return;
+          }
+
+          signUp.mutate({ account, token: turnstileToken });
+        }}
+        problem={problem}
+        submitLabel={hosted ? "Start 14-day free trial" : "Create account"}
+      />
+    </div>
   );
 };

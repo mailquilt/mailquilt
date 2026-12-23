@@ -33,6 +33,7 @@ const instanceStatus = (hosted: boolean) => ({
   setUp: true,
   signUp: hosted ? "open" : "invite-only",
   socialProviders: { github: false, google: false },
+  publicPagesOrigin: null,
   telemetryEnvDisabled: false,
   trackingCnameTarget: null,
   turnstileSiteKey: null,

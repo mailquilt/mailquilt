@@ -37,6 +37,7 @@ const renderForgotPassword = ({
         setUp: true,
         signUp: "invite-only",
         socialProviders: { github: false, google: false },
+        publicPagesOrigin: null,
         telemetryEnvDisabled: false,
         trackingCnameTarget: null,
         turnstileSiteKey,
