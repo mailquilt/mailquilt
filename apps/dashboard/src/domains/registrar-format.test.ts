@@ -7,6 +7,7 @@ import {
   buildBindZoneFile,
   dnsHostMeta,
   formatRecordNameForHost,
+  isTrackingDomainInZone,
 } from "./registrar-format.ts";
 import { ACME_DOMAIN, ACME_DOMAIN_HELD } from "./test-domains.ts";
 
@@ -435,5 +436,47 @@ describe("registrar-aware DNS formatting and BIND zone export", () => {
     );
     expect(mixedMxZone).not.toMatch(/^news\.example\.com\.\s/mu);
     expect(mixedMxZone).not.toMatch(/^example\.com\.\s/mu);
+  });
+
+  it("checks whether a tracking domain sits strictly under the zone apex", () => {
+    expect([
+      isTrackingDomainInZone("track.example.com", "example.com", "example.com"),
+      isTrackingDomainInZone(
+        "track.example.com",
+        "news.example.com",
+        "example.com"
+      ),
+      isTrackingDomainInZone("example.com", "example.com", "example.com"),
+      isTrackingDomainInZone(
+        "track.other.example",
+        "example.com",
+        "example.com"
+      ),
+    ]).toStrictEqual([true, true, false, false]);
+  });
+
+  it("includes a pending tracking domain CNAME only when it sits under the same zone apex", () => {
+    const sameZone = buildBindZoneFile("news.example.com", [], "example.com", {
+      name: "track.example.com",
+      target: "links.hosted.example",
+    });
+
+    expect(sameZone).toBe(
+      [
+        "; Mailquilt DNS records for news.example.com",
+        "$ORIGIN news.example.com.",
+        "$TTL 300",
+        "",
+        "track.example.com. 300 IN CNAME links.hosted.example.",
+        "",
+      ].join("\n")
+    );
+
+    const otherZone = buildBindZoneFile("example.com", [], "example.com", {
+      name: "track.other.example",
+      target: "links.hosted.example",
+    });
+
+    expect(otherZone).toBeNull();
   });
 });

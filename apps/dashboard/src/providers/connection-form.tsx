@@ -40,10 +40,17 @@ import type {
   SmtpServer,
   SystemMailerSesAccount,
 } from "@repo/domain";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { Redacted, Schema } from "effect";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   isApiErrorTag,
@@ -55,6 +62,7 @@ import {
   RecentSignInDisclosure,
   RecentSignInErrorBanner,
 } from "../auth/recent-sign-in-notice.tsx";
+import { SquareChip } from "../brand/quilt-block.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
@@ -475,7 +483,88 @@ const sendGridDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
-const defaultsFor = (connection?: SavedConnection) => {
+const ProviderDraftSchema = Schema.Struct({
+  fromEmail: Schema.String,
+  fromName: Schema.String,
+  host: Schema.String,
+  mailgunDomain: Schema.String,
+  mailgunRegion: MailgunRegionSchema,
+  name: Schema.String,
+  port: Schema.String,
+  postmarkMessageStream: Schema.String,
+  postmarkStreamType: PostmarkStreamTypeSchema,
+  provider: ProviderSchema,
+  region: Schema.String,
+  security: SmtpSecuritySchema,
+  username: Schema.String,
+});
+
+const decodeProviderDraft = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ProviderDraftSchema)
+);
+
+const providerDraftKey = (organizationId: OrganizationId) =>
+  `mailquilt.provider-connection-draft.${organizationId}`;
+
+const readProviderDraft = (organizationId: OrganizationId) => {
+  try {
+    const raw = sessionStorage.getItem(providerDraftKey(organizationId));
+
+    if (raw === null) {
+      return null;
+    }
+
+    const decoded = decodeProviderDraft(raw);
+
+    return decoded._tag === "Some" ? decoded.value : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Removes any persisted non-secret provider connection draft for `organizationId`. */
+export const clearProviderDraft = (organizationId: OrganizationId) => {
+  try {
+    sessionStorage.removeItem(providerDraftKey(organizationId));
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const withProviderDraft = (
+  values: typeof ConnectionFormValues.Encoded,
+  draft: typeof ProviderDraftSchema.Type | null,
+  hasConnection: boolean
+) => {
+  if (draft === null) {
+    return values;
+  }
+
+  return {
+    ...values,
+    fromEmail: draft.fromEmail,
+    fromName: draft.fromName,
+    host: draft.host,
+    mailgunDomain: draft.mailgunDomain,
+    mailgunRegion: draft.mailgunRegion,
+    name: draft.name,
+    port: draft.port,
+    postmarkMessageStream: draft.postmarkMessageStream,
+    postmarkStreamType: draft.postmarkStreamType,
+    provider: hasConnection ? values.provider : draft.provider,
+    region: draft.region,
+    security: draft.security,
+    username: draft.username,
+  } satisfies typeof ConnectionFormValues.Encoded;
+};
+
+const defaultsFor = (
+  connection?: SavedConnection,
+  defaultProvider: Provider = "smtp",
+  draft: typeof ProviderDraftSchema.Type | null = null
+) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
   const mailgunDefaults = mailgunDefaultsFor(connection);
@@ -505,7 +594,8 @@ const defaultsFor = (connection?: SavedConnection) => {
     postmarkServerToken: "",
     postmarkStreamType: postmarkDefaults.postmarkStreamType,
     postmarkTokenChoice: postmarkDefaults.postmarkTokenChoice,
-    provider: providerOf(connection),
+    provider:
+      connection === undefined ? defaultProvider : providerOf(connection),
     region: sesDefaults.region,
     roleArn: sesDefaults.roleArn,
     secretAccessKey: "",
@@ -516,7 +606,7 @@ const defaultsFor = (connection?: SavedConnection) => {
     username: "",
   };
 
-  return values;
+  return withProviderDraft(values, draft, connection !== undefined);
 };
 
 interface SesRoleAccount {
@@ -1245,9 +1335,15 @@ const formFlagsFor = (
   };
 };
 
-const CancelAction = ({ href }: { href?: string | undefined }) =>
+const CancelAction = ({
+  href,
+  onClick,
+}: {
+  href?: string | undefined;
+  onClick?: (() => void) | undefined;
+}) =>
   href === undefined ? null : (
-    <LinkButton href={href} variant="secondary">
+    <LinkButton href={href} onClick={onClick} variant="secondary">
       Cancel
     </LinkButton>
   );
@@ -1285,55 +1381,41 @@ const SYSTEM_MAILER_PROVIDERS = [
 
 const PROVIDERS = [
   {
-    capability:
-      "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
+    description:
+      "$0.10 per 1,000 emails. 1-click AWS setup with automatic bounce and complaint tracking.",
     label: "Amazon SES",
+    recommended: true,
     value: "ses",
   },
   {
-    capability:
-      "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
-    label: "Mailgun",
-    value: "mailgun",
-  },
-  {
-    capability:
-      "Supports Broadcast and Transactional Message Streams, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.",
+    description:
+      "Fast 2-minute setup with native Broadcast streams and automatic bounce webhooks.",
     label: "Postmark",
+    recommended: false,
     value: "postmark",
   },
   {
-    capability:
-      "Direct Email API v3 with scope and authenticated domain discovery, plus dedicated ECDSA-signed bounce and complaint webhooks.",
+    description:
+      "Native API connection with sending domain discovery and signed webhooks.",
+    label: "Mailgun",
+    recommended: false,
+    value: "mailgun",
+  },
+  {
+    description:
+      "API key scope discovery and automatic bounce and complaint webhooks.",
     label: "SendGrid",
+    recommended: false,
     value: "sendgrid",
   },
   {
-    capability:
-      "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
+    description:
+      "One-click presets for Resend, Cloudflare Email, Brevo, Microsoft 365, or any custom relay.",
     label: "SMTP server",
+    recommended: false,
     value: "smtp",
   },
 ] as const;
-
-const PROVIDER_LABEL: Record<Provider, string> = {
-  mailgun: "Mailgun",
-  postmark: "Postmark",
-  sendgrid: "SendGrid",
-  ses: "Amazon SES",
-  smtp: "SMTP server",
-};
-
-const PROVIDER_CAPABILITY: Record<Provider, string> = {
-  mailgun:
-    "Supports US and EU regions, verified domain discovery, and automatic HMAC-signed bounce and complaint webhooks.",
-  postmark:
-    "Supports Broadcast and Transactional Message Streams, 1-click Broadcast stream creation, and automatic bounce and spam complaint webhooks.",
-  sendgrid:
-    "Direct Email API v3 with scope and authenticated domain discovery, plus dedicated ECDSA-signed bounce and complaint webhooks.",
-  ses: "Connect with AWS CloudFormation or an IAM access key. Keeps to your SES sending limit and supports SNS bounce webhooks.",
-  smtp: "Any provider’s SMTP settings, such as Resend, Brevo, Cloudflare Email, or your own relay.",
-};
 
 const POSTMARK_STREAM_TYPE_OPTIONS: readonly {
   readonly label: string;
@@ -1441,24 +1523,46 @@ const ProviderPickerControl = ({
 
   if (named) {
     return (
-      <div className="flex flex-col gap-2">
-        <Select
-          aria-label="Provider"
-          className={`${FIELD} min-w-0`}
-          name={field.name}
+      <div className="flex flex-col gap-3">
+        <Radio.Group
+          appearance="card"
+          controlPosition="start"
           onValueChange={onSelect}
-          renderValue={() => PROVIDER_LABEL[currentProvider]}
           value={currentProvider}
         >
+          <Radio.Legend className="sr-only">Provider</Radio.Legend>
           {PROVIDERS.map((option) => (
-            <Select.Option key={option.value} value={option.value}>
-              {option.label}
-            </Select.Option>
+            <Radio.Item
+              description={option.description}
+              key={option.value}
+              label={
+                option.recommended ? (
+                  <span className="flex w-full flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-kumo-strong">
+                      {option.label}
+                    </span>
+                    <SquareChip>Recommended</SquareChip>
+                  </span>
+                ) : (
+                  <span className="font-medium text-kumo-strong">
+                    {option.label}
+                  </span>
+                )
+              }
+              value={option.value}
+            />
           ))}
-        </Select>
-        <p className="text-sm text-pretty text-kumo-subtle">
-          {PROVIDER_CAPABILITY[currentProvider]}
-        </p>
+        </Radio.Group>
+        {currentProvider === "ses" ? (
+          <p className="text-sm text-pretty text-kumo-subtle">
+            <strong className="font-medium text-kumo-strong">
+              Still in AWS SES sandbox?
+            </strong>{" "}
+            Connect now to send test emails to your own verified address. Need
+            to test in 60 seconds without AWS? Pick Postmark, Mailgun, or Resend
+            under SMTP and switch later.
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -1466,10 +1570,11 @@ const ProviderPickerControl = ({
   return (
     <Radio.Group
       appearance="card"
-      legend="Provider"
+      controlPosition="start"
       onValueChange={onSelect}
       value={currentProvider}
     >
+      <Radio.Legend className="sr-only">Provider</Radio.Legend>
       {SYSTEM_MAILER_PROVIDERS.map((option) => (
         <Radio.Item
           description={option.description}
@@ -1480,6 +1585,78 @@ const ProviderPickerControl = ({
       ))}
     </Radio.Group>
   );
+};
+
+const pickDraftFields = (
+  values: Omit<typeof ConnectionFormValues.Encoded, "fromName"> & {
+    readonly fromName: string | null;
+  }
+) => ({
+  fromEmail: values.fromEmail,
+  fromName: values.fromName ?? "",
+  host: values.host,
+  mailgunDomain: values.mailgunDomain,
+  mailgunRegion: values.mailgunRegion,
+  name: values.name,
+  port: values.port,
+  postmarkMessageStream: values.postmarkMessageStream,
+  postmarkStreamType: values.postmarkStreamType,
+  provider: values.provider,
+  region: values.region,
+  security: values.security,
+  username: values.username,
+});
+
+const resolveDraftPersistence = ({
+  chooseProvider,
+  connection,
+  named,
+  organizationId,
+}: {
+  readonly chooseProvider: boolean;
+  readonly connection: SavedConnection | undefined;
+  readonly named: boolean;
+  readonly organizationId: OrganizationId | undefined;
+}) => {
+  const active =
+    chooseProvider &&
+    named &&
+    connection === undefined &&
+    organizationId !== undefined;
+
+  const defaultProvider: Provider = chooseProvider && named ? "ses" : "smtp";
+
+  return {
+    defaultProvider,
+    draftOrgId: active ? organizationId : undefined,
+  };
+};
+
+const saveRawProviderDraft = (
+  organizationId: OrganizationId,
+  draftJson: string
+) => {
+  try {
+    sessionStorage.setItem(providerDraftKey(organizationId), draftJson);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const usePersistProviderDraft = (
+  draftJson: string,
+  isDirty: boolean,
+  organizationId: OrganizationId | undefined
+) => {
+  useEffect(() => {
+    if (organizationId === undefined || !isDirty) {
+      return;
+    }
+
+    saveRawProviderDraft(organizationId, draftJson);
+  }, [draftJson, isDirty, organizationId]);
 };
 
 const MailgunWebhookSection = ({
@@ -1581,6 +1758,40 @@ const hasPostmarkTargetChanged = (
 ) =>
   isPostmark(connection) &&
   messageStream.trim() !== connection.postmark.messageStream;
+
+const useDraftInitialValues = ({
+  chooseProvider,
+  connection,
+  named,
+  organizationId,
+}: {
+  readonly chooseProvider: boolean;
+  readonly connection: SavedConnection | undefined;
+  readonly named: boolean;
+  readonly organizationId: OrganizationId | undefined;
+}) => {
+  const { defaultProvider, draftOrgId } = resolveDraftPersistence({
+    chooseProvider,
+    connection,
+    named,
+    organizationId,
+  });
+
+  const initialValues = useMemo(
+    () =>
+      defaultsFor(
+        connection,
+        defaultProvider,
+        draftOrgId === undefined ? null : readProviderDraft(draftOrgId)
+      ),
+    [connection, defaultProvider, draftOrgId]
+  );
+
+  const handleCancel =
+    draftOrgId === undefined ? undefined : () => clearProviderDraft(draftOrgId);
+
+  return { draftOrgId, handleCancel, initialValues };
+};
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
@@ -1707,8 +1918,15 @@ export const ConnectionForm = ({
     }
   };
 
+  const { draftOrgId, handleCancel, initialValues } = useDraftInitialValues({
+    chooseProvider,
+    connection,
+    named,
+    organizationId,
+  });
+
   const form = useForm({
-    defaultValues: defaultsFor(connection),
+    defaultValues: initialValues,
     onSubmit: ({ formApi, value }) => {
       if (!busy) {
         setSessionFailure(undefined);
@@ -1742,6 +1960,14 @@ export const ConnectionForm = ({
       }
     },
   });
+
+  const draftJson = useStore(form.store, (state) =>
+    JSON.stringify(pickDraftFields(state.values))
+  );
+
+  const isFormDirty = useStore(form.store, (state) => state.isDirty);
+
+  usePersistProviderDraft(draftJson, isFormDirty, draftOrgId);
 
   const clearAutoFilledConfigSet = () =>
     clearUntouchedSessionConfigSet(
@@ -3033,7 +3259,9 @@ export const ConnectionForm = ({
                   )
                 }
               </form.Subscribe>
-              {nested ? null : <CancelAction href={cancelHref} />}
+              {nested ? null : (
+                <CancelAction href={cancelHref} onClick={handleCancel} />
+              )}
               {submit}
             </div>
           </Part>

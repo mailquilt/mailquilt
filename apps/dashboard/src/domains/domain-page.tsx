@@ -16,6 +16,7 @@ import { isTerminalClientError, loadingFirstTime } from "../api.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { ArrowSquareOutIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
@@ -43,12 +44,14 @@ import {
   FromProvider,
   MarkBlock,
 } from "./domain-status.tsx";
+import { DomainTrackingStep } from "./domain-tracking-step.tsx";
 import { useCheckSendingDomain, useSendingDomains } from "./domains-api.ts";
 import { EditDomainDialog } from "./edit-domain-dialog.tsx";
 import {
   buildBindZoneFile,
   dnsHostMeta,
   formatRecordNameForHost,
+  isTrackingDomainInZone,
 } from "./registrar-format.ts";
 import { DomainMenu, RemoveDomainDialog } from "./remove-domain-dialog.tsx";
 
@@ -272,28 +275,35 @@ const DmarcPolicyPicker = ({
 );
 
 const Steps = ({
+  canManage,
   dmarcPolicy,
   domain,
   onDmarcPolicyChange,
+  organization,
   records,
   ses,
   showFullNames,
+  trackingCnameTarget,
 }: {
+  canManage: boolean;
   dmarcPolicy: DmarcPolicy;
   domain: SendingDomain;
   onDmarcPolicyChange: (policy: DmarcPolicy) => void;
+  organization: Organization;
   records: readonly DnsRecordRow[];
   ses: ProviderConnection | undefined;
   showFullNames: boolean;
+  trackingCnameTarget: string | null;
 }) => {
   const states = stepStates(records);
   const dnsHost = domain.check?.dnsHost;
   const dnsZoneApex = domain.check?.dnsZoneApex ?? null;
+  const showTrackingStep = trackingCnameTarget !== null;
 
   return (
     <ol className="flex flex-col">
       {GROUPS.map((group, index) => {
-        const last = index === GROUPS.length - 1;
+        const last = index === GROUPS.length - 1 && !showTrackingStep;
         const state = states[index] ?? "later";
 
         return (
@@ -368,6 +378,15 @@ const Steps = ({
           </li>
         );
       })}
+      {showTrackingStep ? (
+        <DomainTrackingStep
+          canManage={canManage}
+          domain={domain}
+          organization={organization}
+          showFullNames={showFullNames}
+          trackingCnameTarget={trackingCnameTarget}
+        />
+      ) : null}
     </ol>
   );
 };
@@ -664,6 +683,59 @@ const hasBackToCampaignPrimary = (
   readyToSend: boolean
 ) => returnToCampaign !== undefined && readyToSend;
 
+const configuredTrackingTarget = (
+  status:
+    | { readonly hosted: boolean; readonly trackingCnameTarget: string | null }
+    | undefined
+) => {
+  if (status?.hosted !== true) {
+    return null;
+  }
+
+  const trimmed = status.trackingCnameTarget?.trim() ?? "";
+
+  return trimmed === "" ? null : trimmed;
+};
+
+const shouldShowDnsHelperBar = ({
+  canManage,
+  firstCheckRunning,
+  pendingTrackingCname,
+  ready,
+}: {
+  readonly canManage: boolean;
+  readonly firstCheckRunning: boolean;
+  readonly pendingTrackingCname: {
+    readonly name: string;
+    readonly target: string;
+  } | null;
+  readonly ready: boolean;
+}) =>
+  canManage && !firstCheckRunning && (!ready || pendingTrackingCname !== null);
+
+const pendingTrackingCnameFor = ({
+  domain,
+  organization,
+  trackingCnameTarget,
+  zoneApex,
+}: {
+  readonly domain: string;
+  readonly organization: Organization;
+  readonly trackingCnameTarget: string | null;
+  readonly zoneApex: string | null;
+}) => {
+  if (
+    trackingCnameTarget === null ||
+    organization.trackingDomain === null ||
+    organization.trackingDomainVerifiedAt !== null ||
+    !isTrackingDomainInZone(organization.trackingDomain, domain, zoneApex)
+  ) {
+    return null;
+  }
+
+  return { name: organization.trackingDomain, target: trackingCnameTarget };
+};
+
 const DomainView = ({
   connections,
   domain,
@@ -684,6 +756,7 @@ const DomainView = ({
   const navigate = useNavigate();
   const now = useNow();
   const toasts = useConfirmationToast();
+  const instanceStatus = useInstanceStatus();
   const [showFullNames, setShowFullNames] = useState(false);
 
   const [selectedDmarcPolicy, setSelectedDmarcPolicy] =
@@ -706,7 +779,21 @@ const DomainView = ({
   const unchecked = domain.check === null;
   const { canShorten, detectedHost, zoneApex } = shorteningInfoOf(domain.check);
 
-  const bindZone = buildBindZoneFile(domain.domain, records, zoneApex);
+  const trackingCnameTarget = configuredTrackingTarget(instanceStatus.data);
+
+  const pendingTrackingCname = pendingTrackingCnameFor({
+    domain: domain.domain,
+    organization,
+    trackingCnameTarget,
+    zoneApex,
+  });
+
+  const bindZone = buildBindZoneFile(
+    domain.domain,
+    records,
+    zoneApex,
+    pendingTrackingCname
+  );
 
   const downloadBindZone = () => {
     if (bindZone === null) {
@@ -848,7 +935,12 @@ const DomainView = ({
             />
           ) : null}
         </div>
-        {canManage && !ready && !firstCheckRunning ? (
+        {shouldShowDnsHelperBar({
+          canManage,
+          firstCheckRunning,
+          pendingTrackingCname,
+          ready,
+        }) ? (
           <DnsHelperBar
             canDownloadBindZone={bindZone !== null}
             canShorten={canShorten}
@@ -863,12 +955,15 @@ const DomainView = ({
           />
         ) : null}
         <Steps
+          canManage={canManage}
           dmarcPolicy={dmarcPolicy}
           domain={domain}
           onDmarcPolicyChange={setDmarcPolicy}
+          organization={organization}
           records={records}
           ses={ses}
           showFullNames={showFullNames}
+          trackingCnameTarget={trackingCnameTarget}
         />
         <ShortenHint
           canShorten={canShorten}

@@ -148,19 +148,42 @@ const exportableBindRecords = (
   });
 
 /**
+ * Whether `trackingDomain` sits strictly beneath the DNS zone apex (falling
+ * back to `domain` when no zone apex was detected yet).
+ */
+export const isTrackingDomainInZone = (
+  trackingDomain: string,
+  domain: string,
+  zoneApex?: string | null
+) => {
+  const zone = normalizeDnsName(zoneApex ?? domain);
+  const tracking = normalizeDnsName(trackingDomain);
+
+  return tracking !== zone && tracking.endsWith(`.${zone}`);
+};
+
+/**
  * Generates an RFC 1035 BIND zone file snippet for missing records whose
  * values Mailquilt knows and that are safe to import without duplicating
- * existing DMARC/SPF records or overriding apex MX records. Returns `null`
- * when no safe records remain to export.
+ * existing DMARC/SPF records or overriding apex MX records. Optionally includes
+ * a pending Tracking Domain CNAME when it falls under the same DNS zone apex.
+ * Returns `null` when no safe records remain to export.
  */
 export const buildBindZoneFile = (
   domain: string,
   records: readonly DnsRecordRow[],
-  zoneApex?: string | null
+  zoneApex?: string | null,
+  trackingCname?: { readonly name: string; readonly target: string } | null
 ) => {
   const safeRecords = exportableBindRecords(domain, records, zoneApex);
 
-  if (safeRecords.length === 0) {
+  const includeTracking =
+    trackingCname !== null &&
+    trackingCname !== undefined &&
+    trackingCname.target.trim() !== "" &&
+    isTrackingDomainInZone(trackingCname.name, domain, zoneApex);
+
+  if (safeRecords.length === 0 && !includeTracking) {
     return null;
   }
 
@@ -177,6 +200,16 @@ export const buildBindZoneFile = (
     if (line !== null) {
       lines.push(line);
     }
+  }
+
+  if (
+    includeTracking &&
+    trackingCname !== null &&
+    trackingCname !== undefined
+  ) {
+    lines.push(
+      `${ensureTrailingDot(normalizeDnsName(trackingCname.name))} 300 IN CNAME ${ensureTrailingDot(normalizeDnsName(trackingCname.target))}`
+    );
   }
 
   return `${lines.join("\n")}\n`;

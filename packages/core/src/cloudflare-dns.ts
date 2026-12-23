@@ -9,17 +9,19 @@ import type {
   SendingDomainId,
 } from "@repo/domain";
 import { CLOUDFLARE_DNS_PUSH_LIMIT, SendFailed } from "@repo/domain";
-import { Context, Duration, Effect } from "effect";
+import { Context, Duration, Effect, Option } from "effect";
 import type { Redacted } from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { recordSecurityEvent } from "./security-events.ts";
 import { checkSendingDomainDns } from "./sending-domain-check.ts";
 import { SendingDomains } from "./sending-domains.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
+import { TrackingDomainConfig } from "./tracking-domain-config.ts";
 
 /** One existing Cloudflare DNS record returned when inspecting a zone before writing. */
 export interface ExistingCloudflareDnsRecord {
@@ -229,6 +231,19 @@ export const planCloudflareDnsChanges = (
       continue;
     }
 
+    if (record.type === "CNAME" && existing.length > 0) {
+      actions.push({
+        action: "skip-existing-conflict",
+        content: record.content,
+        name,
+        priority,
+        reason:
+          "Another DNS record already exists at this hostname. Review or remove it in Cloudflare DNS before adding the CNAME.",
+        type: record.type,
+      });
+      continue;
+    }
+
     actions.push({
       action: "create",
       content: record.content,
@@ -245,10 +260,40 @@ export const planCloudflareDnsChanges = (
 const domainOfEmail = (email: string) =>
   email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 
+const trackingRecordForZone = (
+  trackingDomain: string | null | undefined,
+  cnameTarget: string,
+  zoneName: string
+) => {
+  if (trackingDomain === null || trackingDomain === undefined) {
+    return;
+  }
+
+  const normalizedTracking = normalizeName(trackingDomain);
+  const normalizedTarget = normalizeName(cnameTarget);
+  const normalizedZone = normalizeName(zoneName);
+
+  if (
+    normalizedTracking === "" ||
+    normalizedTarget === "" ||
+    normalizedTracking === normalizedZone ||
+    !belongsToSendingDomain(normalizedTracking, normalizedZone)
+  ) {
+    return;
+  }
+
+  return {
+    content: normalizedTarget,
+    name: normalizedTracking,
+    type: "CNAME" as const,
+  } satisfies typeof CloudflareDnsRecordInput.Type;
+};
+
 const defaultRecordsFor = (
   domain: SendingDomain,
   connections: readonly ProviderConnection[],
-  dmarcPolicy: "none" | "quarantine" = "none"
+  dmarcPolicy: "none" | "quarantine" = "none",
+  trackingRecord?: typeof CloudflareDnsRecordInput.Type
 ) => {
   const ses = connections.find(
     (connection) =>
@@ -299,6 +344,10 @@ const defaultRecordsFor = (
     }
   }
 
+  if (trackingRecord !== undefined) {
+    records.push(trackingRecord);
+  }
+
   return records;
 };
 
@@ -329,29 +378,50 @@ export const publishSendingDomainToCloudflare = (
     const domains = yield* SendingDomains;
     const connections = yield* ProviderConnections;
     const cloudflareDns = yield* CloudflareDns;
+    const organizations = yield* Organizations;
+    const trackingConfig = yield* TrackingDomainConfig;
 
     const domain = yield* domains.get(sendingDomainId);
     const allConnections = yield* connections.all;
 
-    const desiredRecords =
-      input.records !== undefined && input.records.length > 0
-        ? input.records
-        : defaultRecordsFor(
-            domain,
-            allConnections,
-            input.dmarcPolicy ?? "none"
-          );
+    const hasCustomRecords =
+      input.records !== undefined && input.records.length > 0;
 
-    for (const record of desiredRecords) {
-      if (!belongsToSendingDomain(record.name, domain.domain)) {
-        return yield* new SendFailed({
-          detail: `Record ${record.name} does not belong to ${domain.domain}.`,
-          reason: "rejected",
-        });
+    if (hasCustomRecords) {
+      for (const record of input.records) {
+        if (!belongsToSendingDomain(record.name, domain.domain)) {
+          return yield* new SendFailed({
+            detail: `Record ${record.name} does not belong to ${domain.domain}.`,
+            reason: "rejected",
+          });
+        }
       }
     }
 
     const zone = yield* cloudflareDns.findZone(input.apiToken, domain.domain);
+
+    let desiredRecords: readonly (typeof CloudflareDnsRecordInput.Type)[];
+
+    if (hasCustomRecords) {
+      desiredRecords = input.records;
+    } else {
+      const trackingState = yield* organizations.trackingDomain;
+
+      const trackingRecord = Option.isSome(trackingState)
+        ? trackingRecordForZone(
+            trackingState.value.domain,
+            trackingConfig.cnameTarget,
+            zone.name
+          )
+        : undefined;
+
+      desiredRecords = defaultRecordsFor(
+        domain,
+        allConnections,
+        input.dmarcPolicy ?? "none",
+        trackingRecord
+      );
+    }
 
     const uniqueNames = [
       ...new Set(desiredRecords.map((record) => normalizeName(record.name))),

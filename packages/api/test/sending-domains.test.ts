@@ -1,12 +1,18 @@
 import { assert, layer } from "@effect/vitest";
-import { DnsZone, QueueInbox, SmtpOutbox, txtRecord } from "@repo/core/testing";
+import {
+  CloudflareDnsOutbox,
+  DnsZone,
+  QueueInbox,
+  SmtpOutbox,
+  txtRecord,
+} from "@repo/core/testing";
 import {
   DnsLookupFailed,
   SendingDomainIdSchema,
   SendingDomainNotReady,
   SendingDomainRequired,
 } from "@repo/domain";
-import { DateTime, Effect, Exit, pipe } from "effect";
+import { DateTime, Effect, Exit, pipe, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -561,5 +567,80 @@ layer(TestApp, { timeout: "2 minutes" })("Sending Domains", (test) => {
         assert.strictEqual(stillScheduled.status, "scheduled");
         assert.strictEqual(started.status, "sending");
       }).pipe(withOwnClock)
+  );
+
+  test.effect(
+    "includes the organization tracking domain CNAME in Cloudflare preview and apply only when under the same zone",
+    () =>
+      Effect.gen(function* trackingCnameInCloudflare() {
+        const { client, params } = yield* ownOrganization;
+        const cfDnsOutbox = yield* CloudflareDnsOutbox;
+        const sameZoneDomain = uniqueDomain("cf-track");
+        const otherZoneDomain = uniqueDomain("cf-other");
+        const trackingHost = `track.${sameZoneDomain}`;
+
+        yield* client.organizations.updateTrackingDomain({
+          params,
+          payload: { trackingDomain: trackingHost },
+        });
+
+        const same = yield* client.sendingDomains.create({
+          params,
+          payload: { dkimSelectors: ["s1"], domain: sameZoneDomain },
+        });
+
+        const other = yield* client.sendingDomains.create({
+          params,
+          payload: { dkimSelectors: ["s1"], domain: otherZoneDomain },
+        });
+
+        const previewSame = yield* client.sendingDomains.publishCloudflareDns({
+          params: { ...params, sendingDomainId: same.id },
+          payload: {
+            apiToken: Redacted.make("cf-token"),
+            mode: "preview",
+          },
+        });
+
+        assert.isTrue(
+          previewSame.actions.some(
+            (action) =>
+              action.type === "CNAME" &&
+              action.name === trackingHost &&
+              action.action === "create"
+          )
+        );
+
+        const previewOther = yield* client.sendingDomains.publishCloudflareDns({
+          params: { ...params, sendingDomainId: other.id },
+          payload: {
+            apiToken: Redacted.make("cf-token"),
+            mode: "preview",
+          },
+        });
+
+        assert.isFalse(
+          previewOther.actions.some((action) => action.name === trackingHost)
+        );
+
+        const before = (yield* cfDnsOutbox.created).length;
+
+        const applied = yield* client.sendingDomains.publishCloudflareDns({
+          params: { ...params, sendingDomainId: same.id },
+          payload: {
+            apiToken: Redacted.make("cf-token"),
+            mode: "apply",
+          },
+        });
+
+        assert.strictEqual(applied.mode, "apply");
+        const created = (yield* cfDnsOutbox.created).slice(before);
+
+        assert.isTrue(
+          created.some(
+            (record) => record.type === "CNAME" && record.name === trackingHost
+          )
+        );
+      })
   );
 });

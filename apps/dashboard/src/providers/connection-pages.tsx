@@ -19,6 +19,7 @@ import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import {
+  clearProviderDraft,
   ConnectionForm,
   connectionFailureMessage,
 } from "./connection-form.tsx";
@@ -297,6 +298,8 @@ export const ConnectPage = ({
               }
             },
             onSuccess: (created) => {
+              clearProviderDraft(organization.id);
+
               const autoAttempted =
                 (connection.provider === "mailgun" ||
                   connection.provider === "postmark" ||
