@@ -238,7 +238,7 @@ const TrialEndedReadOnlyBanner = ({
               <BusyButton
                 busy={extending}
                 busyLabel="Extending…"
-                className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                 onClick={onExtendTrial}
                 size="sm"
                 type="button"
@@ -247,7 +247,7 @@ const TrialEndedReadOnlyBanner = ({
                 Extend 7 days
               </BusyButton>
               <LinkButton
-                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                 href="/billing"
                 size="sm"
                 variant="primary"
@@ -276,7 +276,7 @@ const TrialEndedReadOnlyBanner = ({
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
             <LinkButton
-              className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+              className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
               href="/contacts"
               size="sm"
               variant="secondary"
@@ -285,7 +285,7 @@ const TrialEndedReadOnlyBanner = ({
             </LinkButton>
             {isOwner ? (
               <LinkButton
-                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                 href="/billing"
                 size="sm"
                 variant="primary"
@@ -342,7 +342,7 @@ const TrialEndingBanner = ({
                 <BusyButton
                   busy={extending}
                   busyLabel="Extending…"
-                  className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                  className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                   onClick={onExtendTrial}
                   size="sm"
                   type="button"
@@ -352,7 +352,7 @@ const TrialEndingBanner = ({
                 </BusyButton>
               ) : null}
               <LinkButton
-                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                 href="/billing"
                 size="sm"
                 variant="primary"
@@ -464,7 +464,7 @@ const HostedOrganizationBillingBanner = ({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
               <LinkButton
-                className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="text-kumo-strong max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                 href="/contacts"
                 size="sm"
                 variant="secondary"
@@ -473,7 +473,7 @@ const HostedOrganizationBillingBanner = ({
               </LinkButton>
               {isOwner ? (
                 <LinkButton
-                  className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                  className="max-sm:h-10 max-sm:min-w-fit max-sm:flex-1 max-sm:justify-center max-sm:text-base max-sm:whitespace-nowrap"
                   href="/billing"
                   size="sm"
                   variant="primary"
@@ -520,7 +520,7 @@ const HostedOrganizationBillingBanner = ({
             </div>
             {isOwner ? (
               <LinkButton
-                className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+                className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
                 href="/billing"
                 size="sm"
                 variant="secondary"
@@ -566,7 +566,7 @@ const HostedOrganizationBillingBanner = ({
               </p>
             </div>
             <LinkButton
-              className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+              className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center max-sm:text-base"
               href="/billing"
               size="sm"
               variant={usePrimaryEmphasis ? "primary" : "secondary"}
@@ -617,7 +617,7 @@ const HostedOrganizationBillingBanner = ({
           </div>
           <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
             <LinkButton
-              className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+              className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base"
               href="/billing"
               size="sm"
               variant="secondary"
@@ -734,7 +734,7 @@ export const TrialEndingNotice = ({
       </div>
       {isOwner ? (
         <LinkButton
-          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
           href="/billing"
           size="sm"
           variant="secondary"

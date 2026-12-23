@@ -1246,6 +1246,32 @@ aside.mq-frame {
   transform: scale(0.97);
 }
 
+/* Keep aria-disabled buttons visually inactive and prevent secondary/ghost hover flashes while aria-disabled or aria-busy. */
+[data-theme="mailquilt"]
+  :is(
+    [data-kumo-component="Button"],
+    [data-kumo-component="LinkButton"]
+  )[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+[data-theme="mailquilt"]
+  :is(
+    [data-kumo-component="Button"],
+    [data-kumo-component="LinkButton"]
+  ).bg-kumo-base:is([aria-disabled="true"], [aria-busy="true"]):hover {
+  background-color: var(--color-kumo-base);
+}
+
+[data-theme="mailquilt"]
+  :is([data-kumo-component="Button"], [data-kumo-component="LinkButton"]):not(
+    .bg-kumo-base,
+    [style*="--color-kumo-"]
+  ):is([aria-disabled="true"], [aria-busy="true"]):hover {
+  background-color: transparent;
+}
+
 /* Inline copy confirmation checkmark: settles cleanly from slightly smaller scale. */
 .mq-copy-mark {
   transition:
@@ -1474,7 +1500,7 @@ aside.mq-frame {
   .mq-state-actions > * {
     width: auto;
     height: auto;
-    min-height: 2.25rem;
+    min-height: 2.75rem;
     padding-block: 0.5rem;
     justify-content: center;
     text-align: center;
@@ -2636,7 +2662,7 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   .mq-form-end > :not(p) {
     flex: 1 0 fit-content;
     height: auto;
-    min-height: 2.25rem;
+    min-height: 2.75rem;
     padding-block: 0.5rem;
     justify-content: center;
     text-align: center;

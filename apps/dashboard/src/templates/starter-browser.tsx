@@ -870,7 +870,6 @@ export const StarterBrowserDialog = ({
                   aria-disabled={!canUse || undefined}
                   busy={busy}
                   busyLabel="Creating template…"
-                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
                     void handleUseTemplate();
                   }}
@@ -941,7 +940,7 @@ export const StarterBrowserDialog = ({
                 aria-disabled={!canUse || undefined}
                 busy={busy}
                 busyLabel="Creating template…"
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+                className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
                 onClick={() => {
                   void handleUseTemplate();
                 }}

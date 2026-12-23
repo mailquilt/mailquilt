@@ -353,7 +353,6 @@ export const TemplatesPage = ({
 
   const browseStartersButton = (
     <Button
-      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
       onClick={() => starterDialog.setOpen(true)}
       ref={browseStartersRef}
       variant="secondary"
@@ -364,7 +363,6 @@ export const TemplatesPage = ({
 
   const newButton = (
     <LinkButton
-      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
       href="/templates/new"
       icon={PlusIcon}
       ref={newTemplateRef}

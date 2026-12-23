@@ -135,7 +135,7 @@ const SuppressionsFirstCallout = ({
         </p>
         <div className="flex shrink-0 items-center gap-1.5 max-sm:w-full">
           <LinkButton
-            className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+            className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center max-sm:text-base"
             href="/suppressions"
             size="sm"
             variant="secondary"

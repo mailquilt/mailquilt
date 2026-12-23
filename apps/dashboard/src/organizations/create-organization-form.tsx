@@ -300,7 +300,7 @@ const BillingActionBanner = ({
       <p className="text-sm leading-snug text-pretty">{message}</p>
       {showLink ? (
         <LinkButton
-          className="max-sm:h-10"
+          className="max-sm:h-10 max-sm:text-base"
           disabled={busy}
           href="/billing"
           onClick={(event) => {
@@ -320,7 +320,7 @@ const BillingActionBanner = ({
       ) : null}
       {showSwitchButton ? (
         <Button
-          className="max-sm:h-10"
+          className="max-sm:h-10 max-sm:text-base"
           disabled={busy}
           onClick={onSwitchToOwnBillingOrg}
           size="sm"

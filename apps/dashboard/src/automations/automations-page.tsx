@@ -1239,7 +1239,6 @@ export const AutomationsPage = ({
 
   const browseBlueprintsButton = (
     <Button
-      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
       onClick={() => blueprintsDialog.setOpen(true)}
       ref={browseBlueprintsRef}
       type="button"
@@ -1251,7 +1250,6 @@ export const AutomationsPage = ({
 
   const newAutomationButton = (
     <Button
-      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
       icon={PlusIcon}
       onClick={handleOpenCreate}
       ref={createTriggerRef}
@@ -1311,7 +1309,7 @@ export const AutomationsPage = ({
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <Input
               aria-label="Filter automations"
-              className="h-9 w-full max-sm:h-11 max-sm:text-lg sm:w-60 pointer-coarse:h-11 pointer-coarse:text-lg"
+              className="h-9 w-full max-sm:text-lg sm:w-60 pointer-coarse:text-lg"
               onChange={(event) => setSearchText(event.target.value)}
               placeholder="Filter automations"
               type="search"
