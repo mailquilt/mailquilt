@@ -126,6 +126,7 @@ describe("Accept invitation page", () => {
         return HttpResponse.json({
           id: "org_01h455vb4pex5vsknk084sn02q",
           name: "Fernhill Coffee",
+          onboardingGoal: null,
           postalAddress: null,
           role: "admin",
           suspendedAt: null,
@@ -192,6 +193,7 @@ describe("Accept invitation page", () => {
           {
             id: "org_01h455vb4pex5vsknk084sn02q",
             name: "Fernhill Coffee",
+            onboardingGoal: null,
             postalAddress: null,
             role: "admin",
             suspendedAt: null,
@@ -365,6 +367,7 @@ describe("Accept invitation page", () => {
         return HttpResponse.json({
           id: "org_01h455vb4pex5vsknk084sn02q",
           name: "Fernhill Coffee",
+          onboardingGoal: null,
           postalAddress: null,
           role: "admin",
           suspendedAt: null,

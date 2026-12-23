@@ -2,6 +2,7 @@ import {
   AddressCheckSettingsSchema,
   CloudflareDnsApiToken,
   DomainName,
+  OnboardingGoalSchema,
   Organization,
   OrganizationName,
   PostalAddress,
@@ -45,7 +46,10 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         OrganizationLimitReachedError,
         RateLimitedError,
       ],
-      payload: Schema.Struct({ name: OrganizationName }),
+      payload: Schema.Struct({
+        name: OrganizationName,
+        onboardingGoal: Schema.optionalKey(Schema.NullOr(OnboardingGoalSchema)),
+      }),
       success: Organization.pipe(HttpApiSchema.status(201)),
     })
   )
@@ -69,6 +73,26 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
       payload: Schema.Struct({ name: OrganizationName }),
       success: Organization,
     })
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateOnboardingGoal",
+      "/organizations/:organizationId/onboarding-goal",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingAccountReadOnlyError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        payload: Schema.Struct({
+          onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
+        }),
+        success: Organization,
+      }
+    )
   )
   .add(
     HttpApiEndpoint.put(

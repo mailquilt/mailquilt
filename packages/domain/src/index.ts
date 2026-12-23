@@ -604,6 +604,7 @@ export { InstanceOrganization } from "./instance-organization.ts";
 
 export {
   hasRole,
+  OnboardingGoalSchema,
   Organization,
   OrganizationName,
   PostalAddress,
@@ -611,6 +612,8 @@ export {
   SuspensionReason,
   TrackingDomainCheck,
 } from "./organization.ts";
+
+export type { OnboardingGoal } from "./organization.ts";
 
 export { InsufficientRole } from "./insufficient-role.ts";
 

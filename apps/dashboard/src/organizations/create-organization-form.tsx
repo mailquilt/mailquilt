@@ -1,8 +1,14 @@
-import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import { OrganizationName } from "@repo/domain";
-import type { BillingAccount, Organization, Plan } from "@repo/domain";
+import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
+import { OnboardingGoalSchema, OrganizationName } from "@repo/domain";
+import type {
+  BillingAccount,
+  OnboardingGoal,
+  Organization,
+  Plan,
+} from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
+import { useRef } from "react";
 
 import {
   isApiErrorTag,
@@ -22,6 +28,35 @@ export type BillingAction = "open" | "switch-org" | "none";
 const NewOrganization = Schema.Struct({ name: OrganizationName });
 
 const NAME_HINT = "Usually the brand or newsletter’s name.";
+
+const ONBOARDING_GOAL_CHOICES: readonly {
+  readonly description: string;
+  readonly label: string;
+  readonly value: OnboardingGoal;
+}[] = [
+  {
+    description: "Bring contacts over from another tool.",
+    label: "Migrate a list",
+    value: "migrate_list",
+  },
+  {
+    description: "Publish recurring issues to readers.",
+    label: "Start a newsletter",
+    value: "start_newsletter",
+  },
+  {
+    description: "Separate organizations per brand.",
+    label: "Client brands",
+    value: "client_brands",
+  },
+  {
+    description: "Send receipts, resets, and alerts by API.",
+    label: "Transactional API",
+    value: "transactional_api",
+  },
+];
+
+const decodeOnboardingGoal = Schema.decodeUnknownOption(OnboardingGoalSchema);
 
 const isBillingActionError = (error: Error) =>
   isApiErrorTag(error, "OrganizationLimitReached") ||
@@ -315,9 +350,11 @@ export const CreateOrganizationForm = ({
   id,
   layout,
   onCreated,
+  onGoalChange,
   onOpenBilling,
   onSwitchToOwnBillingOrg,
   ownBillingOrgName,
+  selectedGoal = null,
   submitVariant = "primary",
 }: {
   billingAccount?: BillingAccount | null;
@@ -327,11 +364,15 @@ export const CreateOrganizationForm = ({
   id?: string;
   layout: "step" | "dialog";
   onCreated?: (created: Organization) => void;
+  onGoalChange?: (goal: OnboardingGoal | null) => void;
   onOpenBilling?: () => void;
   onSwitchToOwnBillingOrg?: () => void;
   ownBillingOrgName?: string;
+  selectedGoal?: OnboardingGoal | null;
   submitVariant?: "primary" | "secondary";
 }) => {
+  const goalGroupRef = useRef<HTMLDivElement | null>(null);
+
   const form = useForm({
     defaultValues: { name: "" },
     onSubmit: ({ value }) => {
@@ -341,7 +382,10 @@ export const CreateOrganizationForm = ({
 
       const { name } = Schema.decodeSync(NewOrganization)(value);
 
-      create.mutate(name, { onSuccess: (created) => onCreated?.(created) });
+      create.mutate(
+        { name, onboardingGoal: layout === "step" ? selectedGoal : null },
+        { onSuccess: (created) => onCreated?.(created) }
+      );
     },
     validators: { onSubmit: Schema.toStandardSchemaV1(NewOrganization) },
   });
@@ -428,7 +472,16 @@ export const CreateOrganizationForm = ({
       <div
         className={`grid gap-x-2 gap-y-1.5 ${layout === "step" ? "sm:grid-cols-[minmax(0,1fr)_auto]" : ""}`}
       >
-        <form.Field name="name">
+        <form.Field
+          listeners={{
+            onChange: () => {
+              if (create.isError) {
+                create.reset();
+              }
+            },
+          }}
+          name="name"
+        >
           {(field) => (
             <FormField
               autoComplete="organization"
@@ -455,6 +508,52 @@ export const CreateOrganizationForm = ({
           </div>
         ) : null}
       </div>
+      {layout === "step" && onGoalChange !== undefined ? (
+        <Radio.Group
+          appearance="card"
+          className="mt-1"
+          onValueChange={(value) => {
+            const decoded = decodeOnboardingGoal(value);
+
+            onGoalChange(Option.isSome(decoded) ? decoded.value : null);
+          }}
+          value={selectedGoal ?? ""}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Radio.Legend className="text-sm font-medium text-kumo-strong">
+              What are you starting with?{" "}
+              <span className="font-normal text-kumo-subtle">(optional)</span>
+            </Radio.Legend>
+            {selectedGoal === null ? null : (
+              <button
+                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-xs font-medium text-kumo-subtle underline underline-offset-3 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                onClick={() => {
+                  onGoalChange(null);
+                  goalGroupRef.current
+                    ?.querySelector<HTMLElement>('[role="radio"]')
+                    ?.focus();
+                }}
+                type="button"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+            ref={goalGroupRef}
+          >
+            {ONBOARDING_GOAL_CHOICES.map((choice) => (
+              <Radio.Item
+                description={choice.description}
+                key={choice.value}
+                label={choice.label}
+                value={choice.value}
+              />
+            ))}
+          </div>
+        </Radio.Group>
+      ) : null}
     </form>
   );
 };

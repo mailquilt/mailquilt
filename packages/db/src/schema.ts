@@ -354,6 +354,8 @@ export const organizations = pgTable(
     ),
     /** Where it can be reached by post; every Campaign ends with it. `null` until a member adds it. */
     postalAddress: text("postal_address"),
+    /** Optional onboarding goal picked during setup, or `null` when skipped. */
+    onboardingGoal: text("onboarding_goal"),
     /** Custom hostname for open and click tracking links, or `null` when unset. */
     trackingDomain: text("tracking_domain"),
     /** When the custom tracking domain last passed live CNAME verification, or `null` when unset or unverified. */
@@ -380,6 +382,10 @@ export const organizations = pgTable(
     check(
       "organizations_address_check_settings_check",
       sql`jsonb_typeof(${table.addressCheckSettings}) = 'object' and (${table.addressCheckSettings}->>'mx') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableSignup') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'disposableImport') in ('block', 'flag', 'off') and (${table.addressCheckSettings}->>'role') in ('block', 'flag', 'off')`
+    ),
+    check(
+      "organizations_onboarding_goal_check",
+      sql`${table.onboardingGoal} is null or ${table.onboardingGoal} in ('migrate_list', 'start_newsletter', 'client_brands', 'transactional_api')`
     ),
     check(
       "organizations_suspension_pair_check",

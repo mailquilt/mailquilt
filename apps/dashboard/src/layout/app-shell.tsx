@@ -14,6 +14,8 @@ import {
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
 import { useAutomations } from "../automations/automations-api.ts";
+import { useOrganizationBilling } from "../billing/billing-api.ts";
+import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
 import { useCampaignPage } from "../campaigns/campaigns-api.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
@@ -125,7 +127,86 @@ const isOrganizationSettingsPath = (pathname: string) =>
   pathname === "/settings/" ||
   pathname.startsWith("/settings/webhooks/");
 
-const OrganizationFooterNav = () => {
+const BILLING_NAV_QUERY_OPTIONS = {
+  refetchOnWindowFocus: false,
+  staleTime: 30_000,
+} as const;
+
+const BillingSidebarItem = ({
+  active,
+  organizationId,
+}: {
+  readonly active: boolean;
+  readonly organizationId: OrganizationId;
+}) => {
+  const billing = useOrganizationBilling(
+    organizationId,
+    BILLING_NAV_QUERY_OPTIONS
+  );
+
+  const account = billing.data?.hosted ? billing.data.billingAccount : null;
+
+  const trialDaysLeft =
+    account?.status === "trialing" && account.trialEndsAt !== null
+      ? daysRemainingUntil(account.trialEndsAt)
+      : null;
+
+  const isTrialEndingSoon = trialDaysLeft !== null && trialDaysLeft <= 3;
+
+  let trialText: string | null = null;
+
+  if (trialDaysLeft !== null) {
+    trialText =
+      trialDaysLeft <= 0 ? "Trial ends today" : `Trial, ${trialDaysLeft}d left`;
+  }
+
+  const label =
+    trialText === null
+      ? "Billing (billing account)"
+      : `Billing (billing account), ${trialText}`;
+
+  const trailContent =
+    trialText === null ? (
+      <span className="text-xs text-kumo-subtle">Account</span>
+    ) : (
+      <span
+        className={`inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap tabular-nums ${
+          isTrialEndingSoon
+            ? "font-medium text-(--mq-warning-text)"
+            : "text-kumo-subtle"
+        }`}
+      >
+        {isTrialEndingSoon ? (
+          <span
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-xs bg-(--mq-warn)"
+          />
+        ) : null}
+        {trialText}
+      </span>
+    );
+
+  return (
+    <Sidebar.MenuButton
+      active={active}
+      aria-label={label}
+      href="/billing"
+      icon={<CreditCardIcon className="mq-nav-icon" />}
+      tooltip={label}
+    >
+      <span className="flex flex-1 items-center justify-between gap-2">
+        <span>Billing</span>
+        {trailContent}
+      </span>
+    </Sidebar.MenuButton>
+  );
+};
+
+const OrganizationFooterNav = ({
+  organizationId,
+}: {
+  readonly organizationId: OrganizationId;
+}) => {
   const { pathname } = useLocation();
   const instanceStatus = useInstanceStatus();
   const showBilling = instanceStatus.data?.hosted === true;
@@ -150,18 +231,10 @@ const OrganizationFooterNav = () => {
           Settings
         </Sidebar.MenuButton>
         {showBilling ? (
-          <Sidebar.MenuButton
+          <BillingSidebarItem
             active={billingActive}
-            aria-label="Billing (billing account)"
-            href="/billing"
-            icon={<CreditCardIcon className="mq-nav-icon" />}
-            tooltip="Billing (billing account)"
-          >
-            <span className="flex flex-1 items-center justify-between gap-2">
-              <span>Billing</span>
-              <span className="text-xs text-kumo-subtle">Account</span>
-            </span>
-          </Sidebar.MenuButton>
+            organizationId={organizationId}
+          />
         ) : null}
       </Sidebar.Menu>
     </nav>
@@ -253,13 +326,15 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
   return (
     <Frame
       account={<AccountMenu account={account} />}
-      footerNav={active ? <OrganizationFooterNav /> : null}
+      footerNav={
+        active ? <OrganizationFooterNav organizationId={active.id} /> : null
+      }
       mobileSwitcher={active ? <OrganizationSwitcher variant="topbar" /> : null}
       navigation={
         active ? (
           <OrganizationNavigation key={active.id} organizationId={active.id} />
         ) : (
-          <Navigation counts={{}} />
+          <Navigation counts={{}} hasOrganization={false} />
         )
       }
       notice={account.instanceAdmin ? <UpdateAvailableBanner /> : null}

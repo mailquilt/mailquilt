@@ -42,6 +42,16 @@ export const PostalAddress = Schema.Trim.check(
   noNulCharacters
 );
 
+/** Optional onboarding goal selected during first-organization setup. */
+export const OnboardingGoalSchema = Schema.Literals([
+  "migrate_list",
+  "start_newsletter",
+  "client_brands",
+  "transactional_api",
+]);
+
+export type OnboardingGoal = typeof OnboardingGoalSchema.Type;
+
 /** What a member may do in an Organization. The creator is its owner. */
 export const RoleSchema = Schema.Literals(["owner", "admin", "member"]);
 
@@ -79,6 +89,8 @@ export class Organization extends Schema.Class<Organization>("Organization")({
   name: OrganizationName,
   /** Where it can be reached by post, or `null` until a member adds it. Campaigns can't be sent without it. */
   postalAddress: Schema.NullOr(PostalAddress),
+  /** Optional onboarding goal selected during setup, or `null` when skipped. */
+  onboardingGoal: Schema.NullOr(OnboardingGoalSchema),
   /** Custom hostname used for open and click tracking URLs, or `null` when unset. Required on hosted installs to enable tracking. */
   trackingDomain: Schema.NullOr(DomainName),
   /** When the custom tracking domain last passed CNAME verification, or `null` when unset or unverified. */

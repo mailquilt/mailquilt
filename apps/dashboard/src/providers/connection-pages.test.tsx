@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   ACME,
@@ -118,14 +118,12 @@ const renderEdit = (id = POSTMARK.id) =>
     />
   );
 
+const END_ANCHOR = /\$$/u;
+
 const chooseProvider = async (name: RegExp) => {
-  fireEvent.click(await screen.findByRole("combobox", { name: /^Provider$/u }));
+  const matcher = new RegExp(name.source.replace(END_ANCHOR, ""), name.flags);
 
-  const option = await screen.findByRole("option", { name });
-
-  fireEvent.pointerDown(option, { pointerType: "mouse" });
-  fireEvent.pointerUp(option, { pointerType: "mouse" });
-  fireEvent.click(option);
+  fireEvent.click(await screen.findByRole("radio", { name: matcher }));
 };
 
 const chooseRegion = async (name: RegExp) => {
@@ -140,6 +138,10 @@ const chooseRegion = async (name: RegExp) => {
 };
 
 describe("connecting and editing an SMTP server", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
   it("connects a server with its sign-in and sender", async () => {
     const create = answerWith(201);
     server.use(
@@ -149,6 +151,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     type("Name", "Postmark");
     type("Host", "smtp.postmarkapp.com");
@@ -180,6 +183,7 @@ describe("connecting and editing an SMTP server", () => {
       <ConnectPage organization={organization} />
     );
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     type("Name", "Postmark");
     type("Host", "smtp.postmarkapp.com");
@@ -189,7 +193,7 @@ describe("connecting and editing an SMTP server", () => {
     submit();
 
     await screen.findByRole("button", { name: "Connecting…" });
-    await chooseProvider(/^Amazon SES$/u);
+    await chooseProvider(/^Amazon SES/u);
     Deferred.doneUnsafe(
       reply,
       Effect.succeed(HttpResponse.json(POSTMARK, { status: 201 }))
@@ -209,7 +213,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
-    await chooseProvider(/^Amazon SES$/u);
+    await chooseProvider(/^Amazon SES/u);
     type("Name", "SES");
     await chooseRegion(/^Europe \(Ireland\)/u);
     type("Access key ID", " AKIAIOSFODNN7EXAMPLE ");
@@ -237,6 +241,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     type("Most emails a minute (optional)", "5");
     submit();
@@ -254,6 +259,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     submit();
 
@@ -272,6 +278,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     submit();
 
@@ -286,6 +293,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     fireEvent.click(await screen.findByRole("radio", { name: /^TLS/u }));
 
     expect(screen.getByLabelText("Port")).toHaveProperty("value", "465");
@@ -588,6 +596,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
     type("Name", "Postmark");
     type("From email", "news@acme.example");
@@ -641,7 +650,7 @@ describe("connecting and editing an SMTP server", () => {
     );
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
-    await chooseProvider(/^Amazon SES$/u);
+    await chooseProvider(/^Amazon SES/u);
     type("Name", "SES");
     type("Access key ID", "AKIA\u200BEXAMPLE");
     fireEvent.change(
@@ -699,6 +708,7 @@ describe("connecting and editing an SMTP server", () => {
 
       renderWithOrganizations(<ConnectPage organization={organization} />);
 
+      await chooseProvider(/^SMTP server$/u);
       const hostInput = await screen.findByLabelText("Host");
 
       fireEvent.change(hostInput, { target: { value: "smtp.example.com" } });
@@ -1335,5 +1345,158 @@ describe("connecting and editing an SMTP server", () => {
     expect(
       screen.getByRole("button", { name: "Check key and discover domains" })
     ).toBeDefined();
+  });
+
+  it("renders all five providers as card radios with Amazon SES recommended and keeps SMTP encryption controls", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME]))
+    );
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    const sesRadio = await screen.findByRole("radio", {
+      name: /^Amazon SES Recommended/u,
+    });
+
+    expect({
+      sandboxShown: screen.queryByText("Still in AWS SES sandbox?") !== null,
+      sesChecked: sesRadio.getAttribute("aria-checked"),
+    }).toStrictEqual({ sandboxShown: true, sesChecked: "true" });
+
+    await chooseProvider(/^Postmark$/u);
+
+    const postmarkVisible = {
+      sandboxHidden: screen.queryByText("Still in AWS SES sandbox?") === null,
+      streamField: screen.queryByLabelText("Message stream ID") !== null,
+    };
+
+    await chooseProvider(/^Mailgun$/u);
+
+    const mailgunVisible = screen.queryByLabelText("Sending domain") !== null;
+
+    await chooseProvider(/^SendGrid$/u);
+
+    const sendGridVisible =
+      screen.queryByLabelText("SendGrid API key", { selector: "input" }) !==
+      null;
+
+    await chooseProvider(/^SMTP server$/u);
+
+    expect({
+      encryption: [
+        screen.queryByRole("radio", { name: /^STARTTLS/u }) !== null,
+        screen.queryByRole("radio", { name: /^TLS/u }) !== null,
+        screen.queryByRole("radio", { name: /^None/u }) !== null,
+      ],
+      mailgunVisible,
+      postmarkVisible,
+      sendGridVisible,
+    }).toStrictEqual({
+      encryption: [true, true, true],
+      mailgunVisible: true,
+      postmarkVisible: { sandboxHidden: true, streamField: true },
+      sendGridVisible: true,
+    });
+  });
+
+  it("persists non-secret draft fields in sessionStorage across step-up return and clears on success", async () => {
+    const draftKey = `mailquilt.provider-connection-draft.${organization.id}`;
+    sessionStorage.clear();
+
+    const create = answerWith(201);
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, create.handler)
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^SMTP server$/u);
+    type("Name", "Relay Draft");
+    type("Host", "smtp.resend.com");
+    type("Port", "465");
+    fireEvent.click(screen.getByRole("radio", { name: /^TLS/u }));
+    type("Username", "pm_server_token_value");
+    type("Password", "re_super_secret_value");
+    type("From name (optional)", "Acme");
+    type("From email", "news@acme.example");
+
+    await waitFor(() => {
+      const saved = sessionStorage.getItem(draftKey);
+
+      expect(saved).not.toBeNull();
+      expect(JSON.parse(saved ?? "{}")).toMatchObject({
+        host: "smtp.resend.com",
+      });
+      expect({
+        hasPasswordKey: saved?.includes("password") ?? false,
+        hasPasswordValue: saved?.includes("re_super_secret_value") ?? false,
+        hasUsernameKey: saved?.includes("username") ?? false,
+        hasUsernameValue: saved?.includes("pm_server_token_value") ?? false,
+      }).toStrictEqual({
+        hasPasswordKey: false,
+        hasPasswordValue: false,
+        hasUsernameKey: false,
+        hasUsernameValue: false,
+      });
+    });
+
+    cleanup();
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+
+    const restoredName = await screen.findByLabelText<HTMLInputElement>("Name");
+
+    expect({
+      fromEmail: screen.getByLabelText<HTMLInputElement>("From email").value,
+      host: screen.getByLabelText<HTMLInputElement>("Host").value,
+      name: restoredName.value,
+      password: screen.getByLabelText<HTMLInputElement>("Password", {
+        selector: "input",
+      }).value,
+      port: screen.getByLabelText<HTMLInputElement>("Port").value,
+      tlsChecked: screen
+        .getByRole("radio", { name: /^TLS/u })
+        .getAttribute("aria-checked"),
+      username: screen.getByLabelText<HTMLInputElement>("Username").value,
+    }).toStrictEqual({
+      fromEmail: "news@acme.example",
+      host: "smtp.resend.com",
+      name: "Relay Draft",
+      password: "",
+      port: "465",
+      tlsChecked: "true",
+      username: "",
+    });
+
+    type("Username", "resend");
+    type("Password", "re_reentered_secret");
+    submit();
+
+    await create.received;
+    await waitFor(() => {
+      expect(sessionStorage.getItem(draftKey)).toBeNull();
+    });
+  });
+
+  it("clears the saved provider draft when Cancel is clicked", async () => {
+    const draftKey = `mailquilt.provider-connection-draft.${organization.id}`;
+    sessionStorage.clear();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([]))
+    );
+
+    renderWithOrganizations(<ConnectPage organization={organization} />);
+    await chooseProvider(/^Postmark$/u);
+    type("Name", "Cancel Me");
+
+    await waitFor(() => {
+      expect(sessionStorage.getItem(draftKey)).toContain("Cancel Me");
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: "Cancel" }));
+    expect(sessionStorage.getItem(draftKey)).toBeNull();
   });
 });

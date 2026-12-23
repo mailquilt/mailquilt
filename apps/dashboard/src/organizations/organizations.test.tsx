@@ -120,6 +120,7 @@ const GRACE_SESSION = {
 const LATE = {
   id: "org_01h455vb4pex5vsknk084sn02s",
   name: "Late Gazette",
+  onboardingGoal: null,
   postalAddress: null,
   role: "owner",
   suspendedAt: null,
@@ -288,7 +289,7 @@ describe("organizations", () => {
           </ul>
           <button
             onClick={async () => {
-              await create.mutateAsync(LATE.name);
+              await create.mutateAsync({ name: LATE.name });
               createSettled = true;
             }}
             type="button"

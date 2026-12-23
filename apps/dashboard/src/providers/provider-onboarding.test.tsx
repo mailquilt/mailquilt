@@ -2,7 +2,7 @@ import { Organization, SendingDomainIdSchema } from "@repo/domain";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { DomainPage } from "../domains/domain-page.tsx";
 import { ACME_DOMAIN_HELD } from "../domains/test-domains.ts";
@@ -116,14 +116,27 @@ const makeSesSetupSession = ({
   snsConfirmedAt,
 });
 
+const DEFAULT_INSTANCE_STATUS = http.get("*/api/instance", () =>
+  HttpResponse.json({
+    hosted: false,
+    imageUploadsEnabled: false,
+    magicLinkEnabled: true,
+    publicPagesOrigin: null,
+    setUp: true,
+    signUp: "closed",
+    socialProviders: { github: false, google: false },
+    telemetryEnvDisabled: false,
+    trackingCnameTarget: null,
+    turnstileSiteKey: null,
+  })
+);
+
+const END_ANCHOR = /\$$/u;
+
 const chooseProvider = async (name: RegExp) => {
-  fireEvent.click(await screen.findByRole("combobox", { name: /^Provider$/u }));
+  const matcher = new RegExp(name.source.replace(END_ANCHOR, ""), name.flags);
 
-  const option = await screen.findByRole("option", { name });
-
-  fireEvent.pointerDown(option, { pointerType: "mouse" });
-  fireEvent.pointerUp(option, { pointerType: "mouse" });
-  fireEvent.click(option);
+  fireEvent.click(await screen.findByRole("radio", { name: matcher }));
 };
 
 const startSesSetupInIreland = async () => {
@@ -162,6 +175,11 @@ const submitConnect = () => {
 };
 
 describe("provider and domain onboarding assistants", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    server.use(DEFAULT_INSTANCE_STATUS);
+  });
+
   it("fills SMTP fields from a preset and runs live verification", async () => {
     const inspected: unknown[] = [];
 
@@ -180,6 +198,7 @@ describe("provider and domain onboarding assistants", () => {
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     fireEvent.click(await screen.findByRole("button", { name: "Postmark" }));
 
     expect(screen.getByLabelText("Host")).toHaveProperty(
@@ -544,6 +563,7 @@ describe("provider and domain onboarding assistants", () => {
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     fireEvent.click(
       await screen.findByRole("button", { name: "Cloudflare Email" })
     );
@@ -1814,6 +1834,7 @@ describe("provider and domain onboarding assistants", () => {
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     const nameInput = await screen.findByLabelText<HTMLInputElement>("Name");
 
     expect(nameInput.getAttribute("placeholder")).toBe("SMTP relay");
@@ -1849,6 +1870,7 @@ describe("provider and domain onboarding assistants", () => {
 
     renderWithOrganizations(<ConnectPage organization={organization} />);
 
+    await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText<HTMLInputElement>("Name");
     fireEvent.change(screen.getByLabelText<HTMLInputElement>("Username"), {
       target: { value: "smtp-user" },

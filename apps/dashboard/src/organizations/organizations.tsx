@@ -1,4 +1,5 @@
 import type {
+  OnboardingGoal,
   Organization,
   OrganizationId,
   ProviderConnection,
@@ -531,8 +532,18 @@ export const useCreateOrganization = () => {
   const queryKey = organizationsQueryKey(useAccount().id);
 
   return useMutation({
-    mutationFn: (name: string) =>
-      callApi((client) => client.organizations.create({ payload: { name } })),
+    mutationFn: (input: {
+      readonly name: string;
+      readonly onboardingGoal?: OnboardingGoal | null;
+    }) =>
+      callApi((client) =>
+        client.organizations.create({
+          payload:
+            input.onboardingGoal === null || input.onboardingGoal === undefined
+              ? { name: input.name }
+              : { name: input.name, onboardingGoal: input.onboardingGoal },
+        })
+      ),
     onSuccess: async (created) => {
       // WARNING: record that the new Organization has no Provider Connections, Sending Domains, Contacts, or Campaigns before choosing it, or Home swaps to its loader and loses the setup step's focus move.
       await Promise.all([
@@ -575,6 +586,22 @@ export const useCreateOrganization = () => {
             drafts: 0,
             hasActiveCampaign: false,
             nextScheduled: null,
+            total: 0,
+          }
+        ),
+        updateQueryData(
+          queryClient,
+          ["organizations", created.id, "api-keys"],
+          []
+        ),
+        updateQueryData(
+          queryClient,
+          ["organizations", created.id, "transactional", "pages", {}],
+          {
+            messages: [],
+            next: null,
+            previous: null,
+            start: 0,
             total: 0,
           }
         ),
@@ -728,6 +755,9 @@ export const usePublishTrackingDomainCloudflareDns = (
 /** Active Organization ID if inside `OrganizationsContext`, else `null`. */
 export const useOptionalActiveOrganizationId = () =>
   useContext(OrganizationsContext)?.active?.id ?? null;
+
+/** Organizations context state when rendered inside `SignedInApp`, else `null`. */
+export const useOptionalOrganizations = () => useContext(OrganizationsContext);
 
 /**
  * Permanently deletes an Organization (owner-only, requires a recent sign-in),

@@ -224,6 +224,7 @@ const addPostalAddress = async (page: Page) => {
 
 const connectMailpit = async (page: Page) => {
   await page.goto("/providers/new");
+  await page.getByRole("radio", { name: /^SMTP server/u }).check();
   await page.getByLabel("Name", { exact: true }).fill("Mailpit");
   await page.getByLabel("Host", { exact: true }).fill(MAILPIT_SMTP_HOST);
   await page.getByLabel("Port", { exact: true }).fill(MAILPIT_SMTP_PORT);

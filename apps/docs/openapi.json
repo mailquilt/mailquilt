@@ -335,6 +335,22 @@
                 "properties": {
                   "name": {
                     "type": "string"
+                  },
+                  "onboardingGoal": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "migrate_list",
+                          "start_newsletter",
+                          "client_brands",
+                          "transactional_api"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": ["name"],
@@ -574,6 +590,115 @@
         },
         "summary": "Rename an Organization",
         "description": "Renames an Organization. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
+    "/api/organizations/{organizationId}/onboarding-goal": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "organizations.updateOnboardingGoal",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole | BillingAccountReadOnly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "onboardingGoal": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "migrate_list",
+                          "start_newsletter",
+                          "client_brands",
+                          "transactional_api"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["onboardingGoal"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update onboarding goal",
+        "description": "Sets or clears the Organization's optional onboarding goal. Requires admin or owner role.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/organizations/{organizationId}/postal-address": {
@@ -31720,6 +31845,22 @@
               }
             ]
           },
+          "onboardingGoal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "migrate_list",
+                  "start_newsletter",
+                  "client_brands",
+                  "transactional_api"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trackingDomain": {
             "anyOf": [
               {
@@ -31845,6 +31986,7 @@
           "id",
           "name",
           "postalAddress",
+          "onboardingGoal",
           "trackingDomain",
           "trackingDomainVerifiedAt",
           "trackingDomainLastCheck",

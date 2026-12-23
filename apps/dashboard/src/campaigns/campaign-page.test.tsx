@@ -617,15 +617,23 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByRole("menuitem", { name: "Send test" })
     ).resolves.toBeDefined();
-    expect(
-      screen
-        .getByRole("link", { name: "Add postal address" })
-        .getAttribute("href")
-    ).toBe(`/settings?returnToCampaign=${DRAFT.id}`);
-    await expect.poll(() => previewCalls).toBe(1);
-    expect(
-      screen.getByTitle("Preview of the email").getAttribute("srcdoc")
-    ).toContain(">Your postal address goes here</span></p>");
+    await expect
+      .poll(() => ({
+        previewCalls,
+        srcdoc: screen
+          .getByTitle("Preview of the email")
+          .getAttribute("srcdoc"),
+      }))
+      .toStrictEqual({
+        previewCalls: 1,
+        srcdoc: expect.stringContaining(
+          ">Your postal address goes here</span></p>"
+        ),
+      });
+    fireEvent.click(screen.getByRole("button", { name: "Add postal address" }));
+    await expect(
+      screen.findByRole("dialog", { name: "Add postal address" })
+    ).resolves.toBeDefined();
   });
 
   it("offers Send now again once the postal address it was refused for is added, without leaving the page", async () => {
@@ -1121,7 +1129,7 @@ describe("one campaign's page", () => {
 
     expect(adminNotes.length).toBeGreaterThanOrEqual(2);
     expect(
-      screen.queryByRole("link", { name: "Add postal address" })
+      screen.queryByRole("button", { name: "Add postal address" })
     ).toBeNull();
     expect(screen.queryByRole("link", { name: "Add acme.example" })).toBeNull();
   });

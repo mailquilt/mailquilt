@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import { Organization } from "@repo/domain";
 import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   clientWithCookie,
@@ -254,5 +255,52 @@ layer(TestApp, { timeout: "2 minutes" })("Organizations", (test) => {
 
       assert.strictEqual(error._tag, "SignInRequired");
     })
+  );
+
+  test.effect(
+    "stores and updates optional onboardingGoal and enforces its DB check constraint",
+    () =>
+      Effect.gen(function* onboardingGoalRoundTrip() {
+        const owner = yield* signedInClient;
+
+        const skipped = yield* owner.organizations.create({
+          payload: { name: "Skipped Goal Org" },
+        });
+
+        assert.strictEqual(skipped.onboardingGoal, null);
+
+        const created = yield* owner.organizations.create({
+          payload: {
+            name: "API Track Org",
+            onboardingGoal: "transactional_api",
+          },
+        });
+
+        assert.strictEqual(created.onboardingGoal, "transactional_api");
+
+        const updated = yield* owner.organizations.updateOnboardingGoal({
+          params: { organizationId: created.id },
+          payload: { onboardingGoal: "start_newsletter" },
+        });
+
+        assert.strictEqual(updated.onboardingGoal, "start_newsletter");
+
+        const cleared = yield* owner.organizations.updateOnboardingGoal({
+          params: { organizationId: created.id },
+          payload: { onboardingGoal: null },
+        });
+
+        assert.strictEqual(cleared.onboardingGoal, null);
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const invalidResult = yield* sql`
+          update organizations
+          set onboarding_goal = 'bogus_goal'
+          where id = ${created.id}
+        `.pipe(Effect.exit);
+
+        assert.strictEqual(invalidResult._tag, "Failure");
+      })
   );
 });

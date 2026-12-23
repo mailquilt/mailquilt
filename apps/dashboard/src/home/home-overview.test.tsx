@@ -7,7 +7,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   useCreateCampaign,
@@ -274,6 +274,24 @@ const RefreshAndCreateOverview = () => {
 };
 
 describe(HomeOverview, () => {
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      )
+    );
+  });
+
   it("shows audience, delivery totals, and recent campaigns", async () => {
     mockOverviewApis([ACME_DOMAIN]);
 
@@ -735,10 +753,8 @@ describe(HomeOverview, () => {
       screen.findByRole("link", { name: "Connect provider" })
     ).resolves.toHaveProperty("pathname", "/providers/new");
     expect(
-      screen
-        .getByRole("link", { name: "Add postal address" })
-        .getAttribute("href")
-    ).toBe("/settings");
+      screen.getByRole("button", { name: "Add postal address" })
+    ).toBeDefined();
     expect(
       screen
         .getByRole("link", { name: "Add sending domain" })
@@ -747,5 +763,10 @@ describe(HomeOverview, () => {
     expect(
       screen.getByText("No sending provider or domains configured yet.")
     ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add postal address" }));
+    await expect(
+      screen.findByRole("dialog", { name: "Add postal address" })
+    ).resolves.toBeDefined();
   });
 });

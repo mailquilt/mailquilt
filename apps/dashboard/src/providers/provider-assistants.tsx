@@ -117,7 +117,7 @@ const ExternalLink = ({
   ref?: React.Ref<HTMLAnchorElement>;
 }) => (
   <a
-    className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    className="inline-flex min-h-6 w-fit items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-strong underline decoration-kumo-line underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
     href={href}
     ref={ref}
     rel="noopener noreferrer"

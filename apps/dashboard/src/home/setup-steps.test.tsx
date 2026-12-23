@@ -103,7 +103,20 @@ const SwitchToBoltButton = () => {
 describe("setup steps", () => {
   beforeEach(() => {
     server.use(
-      http.get("*/api/invitations/pending", () => HttpResponse.json([]))
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: false,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: false,
+          setUp: true,
+          signUp: "invite-only",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: null,
+          turnstileSiteKey: null,
+        })
+      )
     );
   });
 
@@ -684,7 +697,7 @@ describe("setup steps", () => {
     ).toBeNull();
   });
 
-  it("prompts to add a postal address inside step 1 when the organization has none", async () => {
+  it("shows the missing postal-address prompt in step 5 instead of step 1 and opens the dialog in place", async () => {
     server.use(
       http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
       http.get(CONNECTIONS, () => HttpResponse.json([])),
@@ -695,11 +708,295 @@ describe("setup steps", () => {
 
     renderWithOrganizations(<SetupSteps />);
 
-    const link = await screen.findByRole("link", {
-      name: "add your postal address",
+    await expect(
+      screen.findByRole("link", { name: "Connect provider" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: "add your postal address" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Add postal address" })
+    ).toBeNull();
+
+    cleanup();
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([BOLT])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get(CONTACTS, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 5,
+        })
+      ),
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const addButton = await screen.findByRole("button", {
+      name: "Add postal address",
     });
 
-    expect(link.getAttribute("href")).toBe("/settings");
+    fireEvent.click(addButton);
+
+    await expect(
+      screen.findByRole("dialog", { name: "Add postal address" })
+    ).resolves.toBeDefined();
+  });
+
+  it("starts the Step 1 goal picker unselected, live-previews Steps 4–5, and submits the chosen goal", async () => {
+    let sentPayload: unknown;
+    let organizations: readonly object[] = [];
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json(organizations)),
+      http.post("*/api/organizations", async ({ request }) => {
+        sentPayload = await request.json();
+        organizations = [{ ...BOLT, onboardingGoal: "transactional_api" }];
+
+        return HttpResponse.json(organizations[0], { status: 201 });
+      }),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("radio", { name: /Migrate a list/u })
+    ).resolves.toBeDefined();
+
+    expect(
+      screen
+        .getAllByRole("radio")
+        .map((radio) => radio.getAttribute("aria-checked"))
+    ).toStrictEqual(["false", "false", "false", "false"]);
+
+    const defaultSteps = [
+      screen.queryByText("Import your contacts") !== null,
+      screen.queryByText("Send your first campaign") !== null,
+    ];
+
+    fireEvent.click(screen.getByRole("radio", { name: /Start a newsletter/u }));
+
+    const newsletterSteps = [
+      screen.queryByText("Add your first subscriber or signup form") !== null,
+      screen.queryByText("Send your first issue") !== null,
+    ];
+
+    fireEvent.click(screen.getByRole("radio", { name: /Client brands/u }));
+
+    const clientSteps = [
+      screen.queryByText("Import client contacts") !== null,
+      screen.queryByText("Send your first client campaign") !== null,
+    ];
+
+    fireEvent.click(screen.getByRole("radio", { name: /Transactional API/u }));
+
+    const transactionalSteps = [
+      screen.queryByText("Create an API key") !== null,
+      screen.queryByText("Send your first transactional email") !== null,
+    ];
+
+    expect({
+      clientSteps,
+      defaultSteps,
+      newsletterSteps,
+      transactionalSteps,
+    }).toStrictEqual({
+      clientSteps: [true, true],
+      defaultSteps: [true, true],
+      newsletterSteps: [true, true],
+      transactionalSteps: [true, true],
+    });
+
+    fireEvent.change(screen.getByLabelText("Organization name"), {
+      target: { value: "Bolt API" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create organization" })
+    );
+
+    await expect
+      .poll(() => sentPayload)
+      .toStrictEqual({
+        name: "Bolt API",
+        onboardingGoal: "transactional_api",
+      });
+  });
+
+  it("graduates transactional_api track via API key and transactional email without requiring a postal address", async () => {
+    const transactionalOrg = {
+      ...BOLT,
+      onboardingGoal: "transactional_api" as const,
+      postalAddress: null,
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([transactionalOrg])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([
+          {
+            createdAt: "2026-12-01T10:00:00.000Z",
+            id: "key_01h455vb4pex5vsknk084sn02q",
+            lastUsedAt: null,
+            name: "App key",
+            prefix: "mq_live_abc",
+            revokedAt: null,
+            scopes: ["transactional:send"],
+          },
+        ])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const openLink = await screen.findByRole("link", {
+      name: "Open Transactional",
+    });
+
+    expect(openLink.getAttribute("href")).toBe("/transactional");
+    expect(
+      screen.queryByRole("button", { name: "Add postal address" })
+    ).toBeNull();
+    expect(screen.getByText(/1 API key/u)).toBeDefined();
+
+    cleanup();
+    server.use(
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      NO_CAMPAIGNS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByRole("heading", { name: /Bolt Weekly/u })
+    ).resolves.toBeDefined();
+    expect(
+      screen.queryByText("Postal address required before sending")
+    ).toBeNull();
+  });
+
+  it("keeps a mature transactional_api organization on HomeOverview with alert banners when providers are empty or domain DNS fails", async () => {
+    const transactionalOrg = {
+      ...BOLT,
+      onboardingGoal: "transactional_api" as const,
+      postalAddress: null,
+    };
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([transactionalOrg])
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD])),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        })
+      ),
+      NO_CONTACTS,
+      NO_CAMPAIGNS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SignedInHome />);
+
+    await expect(
+      screen.findByText("No sending provider connected")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "acme.example needs DNS fixes"
+      )
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("list", {
+        name: /^Steps to your first transactional email/u,
+      })
+    ).toBeNull();
   });
 
   it("keeps a mature organization on HomeOverview with alert banners when its last provider is deleted or a domain fails DNS", async () => {

@@ -1,0 +1,67 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "791b0515-847f-44e7-9c92-46cba95226f5",
+  "prevIds": ["f280f653-5094-4cd4-898d-0879329331be"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organizations",
+        "onboarding_goal"
+      ],
+      "writes": [
+        "s|col|public.organizations.onboarding_goal",
+        "n|col|public.organizations.onboarding_goal",
+        "e|col|public.organizations.onboarding_goal"
+      ],
+      "reads": ["n|tbl|public.organizations", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "organizations"],
+      "writes": [
+        "s|ck|public.organizations.organizations_onboarding_goal_check",
+        "n|ck|public.organizations.organizations_onboarding_goal_check",
+        "e|ck|public.organizations.organizations_onboarding_goal_check",
+        "n|con|public.organizations.organizations_onboarding_goal_check"
+      ],
+      "reads": [
+        "n|tbl|public.organizations",
+        "n|sch|public",
+        "n|col|public.organizations.onboarding_goal"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "onboarding_goal",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organizations",
+        "name": "organizations_onboarding_goal_check",
+        "value": "\"onboarding_goal\" is null or \"onboarding_goal\" in ('migrate_list', 'start_newsletter', 'client_brands', 'transactional_api')",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
