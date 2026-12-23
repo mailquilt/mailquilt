@@ -464,6 +464,7 @@ export const SearchablePickerList = ({
       if (query !== "") {
         event.preventDefault();
         event.stopPropagation();
+        event.nativeEvent.stopPropagation();
         setQuery("");
         setActiveIndex(0);
 
@@ -472,6 +473,8 @@ export const SearchablePickerList = ({
 
       if (onEscape !== undefined) {
         event.preventDefault();
+        event.stopPropagation();
+        event.nativeEvent.stopPropagation();
         onEscape();
       }
     }

@@ -49,6 +49,7 @@ import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
+import { AutomationBlueprintsDialog } from "./automation-blueprints-dialog.tsx";
 import { TRIGGER_KIND_LABELS } from "./automation-dag.ts";
 import type { TriggerKind } from "./automation-dag.ts";
 import { AutomationStatusLabel } from "./automation-status.tsx";
@@ -1122,6 +1123,9 @@ export const AutomationsPage = ({
   const createTriggerRef = useRef<HTMLButtonElement>(null);
   const openedForEventRef = useRef(false);
 
+  const blueprintsDialog = useDialog();
+  const browseBlueprintsRef = useRef<HTMLButtonElement>(null);
+
   const archiveDialog = useDialog();
 
   const [archiveTarget, setArchiveTarget] = useState<AutomationSummary | null>(
@@ -1233,6 +1237,31 @@ export const AutomationsPage = ({
     createDialog.setOpen(true);
   };
 
+  const browseBlueprintsButton = (
+    <Button
+      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+      onClick={() => blueprintsDialog.setOpen(true)}
+      ref={browseBlueprintsRef}
+      type="button"
+      variant="secondary"
+    >
+      Browse blueprints
+    </Button>
+  );
+
+  const newAutomationButton = (
+    <Button
+      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+      icon={PlusIcon}
+      onClick={handleOpenCreate}
+      ref={createTriggerRef}
+      type="button"
+      variant="primary"
+    >
+      New automation
+    </Button>
+  );
+
   const body = () => {
     if (failed) {
       return (
@@ -1253,17 +1282,12 @@ export const AutomationsPage = ({
         <TableRegion bordered label="Automations">
           <EmptyState
             actions={
-              <Button
-                icon={PlusIcon}
-                onClick={handleOpenCreate}
-                ref={createTriggerRef}
-                type="button"
-                variant="primary"
-              >
-                New automation
-              </Button>
+              <>
+                {newAutomationButton}
+                {browseBlueprintsButton}
+              </>
             }
-            description="Start with a trigger such as joining a list or recording an event, then add emails, waits, and branches."
+            description="Start from a tested blueprint or build a flow from scratch with triggers, emails, waits, and branches."
             title="No automations yet"
           />
         </TableRegion>
@@ -1452,15 +1476,10 @@ export const AutomationsPage = ({
       <TablePage
         actions={
           total === 0 ? undefined : (
-            <Button
-              icon={PlusIcon}
-              onClick={handleOpenCreate}
-              ref={createTriggerRef}
-              type="button"
-              variant="primary"
-            >
-              New automation
-            </Button>
+            <>
+              {browseBlueprintsButton}
+              {newAutomationButton}
+            </>
           )
         }
         description={DESCRIPTION}
@@ -1469,6 +1488,25 @@ export const AutomationsPage = ({
       >
         {body()}
       </TablePage>
+
+      <AutomationBlueprintsDialog
+        connections={connections.data ?? []}
+        finalFocus={browseBlueprintsRef}
+        key={blueprintsDialog.key}
+        lists={lists.data ?? []}
+        onCreated={({ id }) => {
+          blueprintsDialog.handleOpenChange(false);
+          void navigate({
+            params: { automationId: id },
+            to: "/automations/$automationId",
+          });
+        }}
+        onExited={blueprintsDialog.handleExited}
+        onOpenChange={blueprintsDialog.handleOpenChange}
+        open={blueprintsDialog.open}
+        organization={organization}
+        tags={tags.data ?? []}
+      />
 
       <NewAutomationDialog
         connections={connections.data ?? []}
