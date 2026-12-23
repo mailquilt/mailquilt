@@ -15,8 +15,64 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  analyze:
-    name: CodeQL
+  changes:
+    name: Detect CodeQL scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      actions: ${{ steps.filter.outputs.actions }}
+      js: ${{ steps.filter.outputs.js }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: filter
+        name: Classify CodeQL languages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          all_true() {
+            {
+              echo "actions=true"
+              echo "js=true"
+            } >> "$GITHUB_OUTPUT"
+          }
+
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
+            all_true
+            exit 0
+          fi
+
+          if ! files=$(git -c core.quotePath=false diff --name-only "${BASE_SHA}...HEAD" 2>/dev/null); then
+            all_true
+            exit 0
+          fi
+
+          if printf '%s\n' "$files" | grep -qE '^\.github/workflows/codeql\.yml$'; then
+            all_true
+            exit 0
+          fi
+
+          if printf '%s\n' "$files" | grep -qE '^\.github/'; then
+            echo "actions=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "actions=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$files" | grep -vqE '^(\.github/|docs/|\.agents/|.*\.mdx?$)'; then
+            echo "js=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "js=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze-js:
+    name: CodeQL (JS/TS)
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -28,6 +84,49 @@ jobs:
           persist-credentials: false
       - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
-          languages: javascript-typescript, actions
+          languages: javascript-typescript
           build-mode: none
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:javascript-typescript
+
+  analyze-actions:
+    name: CodeQL (Actions)
+    needs: changes
+    if: needs.changes.outputs.actions == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:actions
+
+  analyze:
+    name: CodeQL
+    needs: [changes, analyze-js, analyze-actions]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify CodeQL checks passed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          JS_RESULT: ${{ needs.analyze-js.result }}
+          ACTIONS_RESULT: ${{ needs.analyze-actions.result }}
+        run: |
+          set -euo pipefail
+          ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
+          if [ "$CHANGES_RESULT" != "success" ] || ! ok "$JS_RESULT" || ! ok "$ACTIONS_RESULT"; then
+            echo "CodeQL failed: changes=${CHANGES_RESULT} js=${JS_RESULT} actions=${ACTIONS_RESULT}" >&2
+            exit 1
+          fi

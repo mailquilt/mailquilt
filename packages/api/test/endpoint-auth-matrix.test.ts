@@ -32,7 +32,7 @@ import type {
   TemplateId,
   TransactionalMessageId,
 } from "@repo/domain";
-import { Effect, Redacted, Stream } from "effect";
+import { Context, Effect, Layer, Redacted, Stream } from "effect";
 import { HttpApi } from "effect/http-api";
 
 import { clientWithApiKey, signedInClient, uniqueEmail } from "./accounts.ts";
@@ -1827,236 +1827,283 @@ const assertAllowedOutcome = (
     }
   });
 
-layer(TestApp, { timeout: "2 minutes" })(
+interface MatrixFixtureData {
+  readonly allScopesClient: Client;
+  readonly anonymous: Client;
+  readonly apiKeyEntries: readonly (readonly [
+    string,
+    Extract<EndpointAuthCase, { readonly access: "api-key" }>,
+  ])[];
+  readonly clientForScopes: (
+    scopes: readonly ApiKeyScope[]
+  ) => Effect.Effect<
+    Client,
+    unknown,
+    Effect.Services<ReturnType<typeof clientWithApiKey>>
+  >;
+  readonly clientMissingScope: ReadonlyMap<ApiKeyScope, Client>;
+  readonly entries: readonly (readonly [string, EndpointAuthCase])[];
+  readonly target: MatrixTarget;
+}
+
+class MatrixFixtures extends Context.Service<
+  MatrixFixtures,
+  MatrixFixtureData
+>()("test/MatrixFixtures") {}
+
+const MatrixFixturesLive = Layer.effect(
+  MatrixFixtures,
+  Effect.gen(function* buildMatrixFixtures() {
+    const owner = yield* signedInClient;
+    const anonymous = yield* ApiClient;
+
+    const organization = yield* owner.organizations.create({
+      payload: { name: "Matrix Org" },
+    });
+
+    const organizationId = organization.id;
+    const params = { organizationId };
+
+    const list = yield* owner.lists.create({
+      params,
+      payload: { name: "Matrix News" },
+    });
+
+    const tag = yield* owner.tags.create({
+      params,
+      payload: { name: "Matrix VIP" },
+    });
+
+    const segment = yield* owner.segments.create({
+      params,
+      payload: {
+        definition: {
+          match: "all",
+          rules: [{ kind: "opted_out", operator: "eq", value: false }],
+        },
+        name: "Matrix Segment",
+      },
+    });
+
+    const contactField = yield* owner.contactFields.create({
+      params,
+      payload: { key: "company", name: "Company", type: "text" },
+    });
+
+    const contactImport = yield* owner.contactImports.upload({
+      params,
+      payload: Stream.make(
+        new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
+      ),
+      query: { filename: "matrix-setup.csv" },
+    });
+
+    const contact = yield* owner.contacts.create({
+      params,
+      payload: { email: uniqueEmail(), listIds: [list.id] },
+    });
+
+    const connection = yield* owner.providerConnections.create({
+      params,
+      payload: SAMPLE_SMTP,
+    });
+
+    const campaign = yield* owner.campaigns.create({
+      params,
+      payload: {
+        ...SAMPLE_CAMPAIGN,
+        excludedListIds: [],
+        listIds: [list.id],
+        providerConnectionId: connection.id,
+      },
+    });
+
+    const sendingDomain = yield* owner.sendingDomains.create({
+      params,
+      payload: { dkimSelectors: ["s1"], domain: "acme.example" },
+    });
+
+    const setupSession = yield* owner.providerConnections.createSesSetupSession(
+      {
+        params,
+        payload: { region: "eu-west-1" },
+      }
+    );
+
+    yield* owner.suppressions.add({
+      params,
+      payload: { emails: [uniqueEmail()] },
+    });
+
+    const [suppression] = (yield* owner.suppressions.list({
+      params,
+      query: {},
+    })).suppressions;
+
+    const invitation = yield* owner.invitations.create({
+      params,
+      payload: { email: uniqueEmail(), role: "member" },
+    });
+
+    const [ownerMember] = yield* owner.members.list({ params });
+
+    const image = yield* owner.images.upload({
+      params,
+      payload: Stream.make(SAMPLE_PNG),
+      query: { filename: "setup.png" },
+    });
+
+    const template = yield* owner.templates.create({
+      params,
+      payload: {
+        format: "html",
+        html: "<p>Setup</p>",
+        name: "Setup Template",
+      },
+    });
+
+    const incomingWebhook = yield* owner.incomingWebhooks.create({
+      params,
+      payload: {
+        authMode: "hmac-typeform",
+        name: "Matrix Setup Hook",
+        secret: Redacted.make("matrix_setup_secret"),
+      },
+    });
+
+    const automation = yield* owner.automations.create({
+      params,
+      payload: {
+        definition: {
+          entryStepId: "step_exit",
+          steps: [{ id: "step_exit", kind: "exit" }],
+          trigger: {
+            kind: "list_joined",
+            listId: list.id,
+            reEntry: "once",
+          },
+        },
+        name: "Matrix Setup Automation",
+      },
+    });
+
+    const allScopesKey = yield* owner.apiKeys.create({
+      params,
+      payload: { name: "All Scopes", scopes: [...API_KEY_SCOPES] },
+    });
+
+    const allScopesClient = yield* clientWithApiKey(allScopesKey.token);
+
+    const clientMissingScope = new Map<ApiKeyScope, Client>();
+    const clientWithOnlyScopes = new Map<string, Client>();
+
+    for (const withheld of API_KEY_SCOPES) {
+      const created = yield* owner.apiKeys.create({
+        params,
+        payload: {
+          name: `Missing ${withheld}`,
+          scopes: toNonEmptyScopes(
+            API_KEY_SCOPES.filter((scope) => scope !== withheld)
+          ),
+        },
+      });
+
+      clientMissingScope.set(withheld, yield* clientWithApiKey(created.token));
+    }
+
+    const clientForScopes = (scopes: readonly ApiKeyScope[]) =>
+      Effect.gen(function* getOrCreateScopedClient() {
+        const key = [...scopes].toSorted().join(",");
+        const cached = clientWithOnlyScopes.get(key);
+
+        if (cached !== undefined) {
+          return cached;
+        }
+
+        const created = yield* owner.apiKeys.create({
+          params,
+          payload: {
+            name: `Scoped ${clientWithOnlyScopes.size + 1}`,
+            scopes: toNonEmptyScopes(scopes),
+          },
+        });
+
+        const scopedClient = yield* clientWithApiKey(created.token);
+        clientWithOnlyScopes.set(key, scopedClient);
+
+        return scopedClient;
+      });
+
+    const target: MatrixTarget = {
+      apiKeyId: allScopesKey.apiKey.id,
+      automationId: automation.id,
+      automationRunId: AutomationRunIdSchema.make(
+        "aur_01h455vb4pex5vsknk084sn02q"
+      ),
+      campaignId: campaign.id,
+      contactFieldId: contactField.id,
+      contactId: contact.id,
+      contactImportId: contactImport.id,
+      imageId: image.id,
+      incomingWebhookId: incomingWebhook.id,
+      invitationId: invitation.id,
+      listId: list.id,
+      memberId: ownerMember?.id ?? assert.fail(),
+      organizationId,
+      providerConnectionId: connection.id,
+      segmentId: segment.id,
+      sendingDomainId: sendingDomain.id,
+      setupSessionId: setupSession.id,
+      suppressionId: suppression?.id ?? assert.fail(),
+      tagId: tag.id,
+      templateId: template.id,
+      transactionalMessageId: TransactionalMessageIdSchema.make(
+        "trx_01h455vb4pex5vsknk084sn02q"
+      ),
+    };
+
+    const entries = Object.entries<EndpointAuthCase>(ENDPOINT_AUTH_MATRIX);
+
+    const apiKeyEntries: [
+      string,
+      Extract<EndpointAuthCase, { readonly access: "api-key" }>,
+    ][] = [];
+
+    for (const [endpointKey, entry] of entries) {
+      if (entry.access === "api-key") {
+        apiKeyEntries.push([endpointKey, entry]);
+      }
+    }
+
+    return {
+      allScopesClient,
+      anonymous,
+      apiKeyEntries,
+      clientForScopes,
+      clientMissingScope,
+      entries,
+      target,
+    };
+  })
+);
+
+const MatrixApp = MatrixFixturesLive.pipe(Layer.provideMerge(TestApp));
+
+layer(MatrixApp, { timeout: "2 minutes" })(
   "Endpoint API-key and session-only authorization matrix",
   (test) => {
     test.effect(
-      "executes every endpoint in MailquiltApi for both allow and deny API-key authorization rules",
+      "enforces public and session-only access rules across MailquiltApi",
       () =>
-        Effect.gen(function* executeFullAuthMatrix() {
+        Effect.gen(function* verifyPublicAndSessionOnly() {
           assert.deepStrictEqual(
             Object.keys(ENDPOINT_AUTH_MATRIX).toSorted(),
             allEndpointsInContract(),
             "Every endpoint in MailquiltApi must be declared in ENDPOINT_AUTH_MATRIX"
           );
 
-          const owner = yield* signedInClient;
-          const anonymous = yield* ApiClient;
-
-          const organization = yield* owner.organizations.create({
-            payload: { name: "Matrix Org" },
-          });
-
-          const organizationId = organization.id;
-          const params = { organizationId };
-
-          const list = yield* owner.lists.create({
-            params,
-            payload: { name: "Matrix News" },
-          });
-
-          const tag = yield* owner.tags.create({
-            params,
-            payload: { name: "Matrix VIP" },
-          });
-
-          const segment = yield* owner.segments.create({
-            params,
-            payload: {
-              definition: {
-                match: "all",
-                rules: [{ kind: "opted_out", operator: "eq", value: false }],
-              },
-              name: "Matrix Segment",
-            },
-          });
-
-          const contactField = yield* owner.contactFields.create({
-            params,
-            payload: { key: "company", name: "Company", type: "text" },
-          });
-
-          const contactImport = yield* owner.contactImports.upload({
-            params,
-            payload: Stream.make(
-              new TextEncoder().encode(`email\n${uniqueEmail()}\n`)
-            ),
-            query: { filename: "matrix-setup.csv" },
-          });
-
-          const contact = yield* owner.contacts.create({
-            params,
-            payload: { email: uniqueEmail(), listIds: [list.id] },
-          });
-
-          const connection = yield* owner.providerConnections.create({
-            params,
-            payload: SAMPLE_SMTP,
-          });
-
-          const campaign = yield* owner.campaigns.create({
-            params,
-            payload: {
-              ...SAMPLE_CAMPAIGN,
-              excludedListIds: [],
-              listIds: [list.id],
-              providerConnectionId: connection.id,
-            },
-          });
-
-          const sendingDomain = yield* owner.sendingDomains.create({
-            params,
-            payload: { dkimSelectors: ["s1"], domain: "acme.example" },
-          });
-
-          const setupSession =
-            yield* owner.providerConnections.createSesSetupSession({
-              params,
-              payload: { region: "eu-west-1" },
-            });
-
-          yield* owner.suppressions.add({
-            params,
-            payload: { emails: [uniqueEmail()] },
-          });
-
-          const [suppression] = (yield* owner.suppressions.list({
-            params,
-            query: {},
-          })).suppressions;
-
-          const invitation = yield* owner.invitations.create({
-            params,
-            payload: { email: uniqueEmail(), role: "member" },
-          });
-
-          const [ownerMember] = yield* owner.members.list({ params });
-
-          const image = yield* owner.images.upload({
-            params,
-            payload: Stream.make(SAMPLE_PNG),
-            query: { filename: "setup.png" },
-          });
-
-          const template = yield* owner.templates.create({
-            params,
-            payload: {
-              format: "html",
-              html: "<p>Setup</p>",
-              name: "Setup Template",
-            },
-          });
-
-          const incomingWebhook = yield* owner.incomingWebhooks.create({
-            params,
-            payload: {
-              authMode: "hmac-typeform",
-              name: "Matrix Setup Hook",
-              secret: Redacted.make("matrix_setup_secret"),
-            },
-          });
-
-          const automation = yield* owner.automations.create({
-            params,
-            payload: {
-              definition: {
-                entryStepId: "step_exit",
-                steps: [{ id: "step_exit", kind: "exit" }],
-                trigger: {
-                  kind: "list_joined",
-                  listId: list.id,
-                  reEntry: "once",
-                },
-              },
-              name: "Matrix Setup Automation",
-            },
-          });
-
-          const allScopesKey = yield* owner.apiKeys.create({
-            params,
-            payload: { name: "All Scopes", scopes: [...API_KEY_SCOPES] },
-          });
-
-          const allScopesClient = yield* clientWithApiKey(allScopesKey.token);
-
-          const clientMissingScope = new Map<ApiKeyScope, Client>();
-          const clientWithOnlyScopes = new Map<string, Client>();
-
-          for (const withheld of API_KEY_SCOPES) {
-            const created = yield* owner.apiKeys.create({
-              params,
-              payload: {
-                name: `Missing ${withheld}`,
-                scopes: toNonEmptyScopes(
-                  API_KEY_SCOPES.filter((scope) => scope !== withheld)
-                ),
-              },
-            });
-
-            clientMissingScope.set(
-              withheld,
-              yield* clientWithApiKey(created.token)
-            );
-          }
-
-          const clientForScopes = (scopes: readonly ApiKeyScope[]) =>
-            Effect.gen(function* getOrCreateScopedClient() {
-              const key = [...scopes].toSorted().join(",");
-              const cached = clientWithOnlyScopes.get(key);
-
-              if (cached !== undefined) {
-                return cached;
-              }
-
-              const created = yield* owner.apiKeys.create({
-                params,
-                payload: {
-                  name: `Scoped ${clientWithOnlyScopes.size + 1}`,
-                  scopes: toNonEmptyScopes(scopes),
-                },
-              });
-
-              const scopedClient = yield* clientWithApiKey(created.token);
-              clientWithOnlyScopes.set(key, scopedClient);
-
-              return scopedClient;
-            });
-
-          const target: MatrixTarget = {
-            apiKeyId: allScopesKey.apiKey.id,
-            automationId: automation.id,
-            automationRunId: AutomationRunIdSchema.make(
-              "aur_01h455vb4pex5vsknk084sn02q"
-            ),
-            campaignId: campaign.id,
-            contactFieldId: contactField.id,
-            contactId: contact.id,
-            contactImportId: contactImport.id,
-            imageId: image.id,
-            incomingWebhookId: incomingWebhook.id,
-            invitationId: invitation.id,
-            listId: list.id,
-            memberId: ownerMember?.id ?? assert.fail(),
-            organizationId,
-            providerConnectionId: connection.id,
-            segmentId: segment.id,
-            sendingDomainId: sendingDomain.id,
-            setupSessionId: setupSession.id,
-            suppressionId: suppression?.id ?? assert.fail(),
-            tagId: tag.id,
-            templateId: template.id,
-            transactionalMessageId: TransactionalMessageIdSchema.make(
-              "trx_01h455vb4pex5vsknk084sn02q"
-            ),
-          };
-
-          const entries =
-            Object.entries<EndpointAuthCase>(ENDPOINT_AUTH_MATRIX);
-
-          const apiKeyEntries: [
-            string,
-            Extract<EndpointAuthCase, { readonly access: "api-key" }>,
-          ][] = [];
+          const { allScopesClient, anonymous, entries, target } =
+            yield* MatrixFixtures;
 
           for (const [endpointKey, entry] of entries) {
             if (entry.access === "public") {
@@ -2077,123 +2124,88 @@ layer(TestApp, { timeout: "2 minutes" })(
                 "SignInRequired",
                 `session-only endpoint ${endpointKey} must reject API keys with SignInRequired`
               );
-              continue;
             }
-
-            apiKeyEntries.push([endpointKey, entry]);
           }
+        })
+    );
 
-          const verifyApiKeyDenial = (
-            endpointKey: string,
-            entry: Extract<EndpointAuthCase, { readonly access: "api-key" }>
-          ) =>
-            Effect.gen(function* checkDenial() {
-              if (
-                entry.anyOfScopes !== undefined &&
-                entry.anyOfScopes.length > 0
-              ) {
-                const missingAll = API_KEY_SCOPES.filter(
-                  (scope) => !entry.anyOfScopes?.includes(scope)
-                );
-
-                const deniedClient = yield* clientForScopes(missingAll);
-
-                const error = yield* Effect.flip(
-                  entry.call(deniedClient, target)
-                );
-
-                assert.strictEqual(
-                  error._tag,
-                  "InsufficientScope",
-                  `${endpointKey} must reject API keys missing all of ${entry.anyOfScopes.join(", ")}`
-                );
-              }
-
-              for (const requiredScope of entry.scopes) {
-                const deniedClient =
-                  clientMissingScope.get(requiredScope) ?? assert.fail();
-
-                const error = yield* Effect.flip(
-                  entry.call(deniedClient, target)
-                );
-
-                assert.strictEqual(
-                  error._tag,
-                  "InsufficientScope",
-                  `${endpointKey} must reject API keys missing ${requiredScope}`
-                );
-                assert.strictEqual(
-                  "required" in error ? error.required : undefined,
-                  requiredScope,
-                  `${endpointKey} must report required scope ${requiredScope}`
-                );
-              }
-
-              for (const conditional of entry.conditionalCases ?? []) {
-                const deniedClient =
-                  clientMissingScope.get(conditional.required) ?? assert.fail();
-
-                const error = yield* Effect.flip(
-                  conditional.call(deniedClient, target)
-                );
-
-                assert.strictEqual(
-                  error._tag,
-                  "InsufficientScope",
-                  `${endpointKey} conditional call must reject API keys missing ${conditional.required}`
-                );
-                assert.strictEqual(
-                  "required" in error ? error.required : undefined,
-                  conditional.required
-                );
-              }
-            });
-
-          const verifyApiKeyAllow = (
-            endpointKey: string,
-            entry: Extract<EndpointAuthCase, { readonly access: "api-key" }>
-          ) =>
-            Effect.gen(function* checkAllow() {
-              if (
-                entry.anyOfScopes !== undefined &&
-                entry.anyOfScopes.length > 0
-              ) {
-                for (const acceptedScope of entry.anyOfScopes) {
-                  const scopedClient = yield* clientForScopes([
-                    ...entry.scopes,
-                    acceptedScope,
-                  ]);
-
-                  yield* assertAllowedOutcome(
-                    `${endpointKey} (${acceptedScope})`,
-                    entry.call(scopedClient, target)
-                  );
-                }
-              } else {
-                const scopedClient = yield* clientForScopes(entry.scopes);
-
-                yield* assertAllowedOutcome(
-                  endpointKey,
-                  entry.call(scopedClient, target)
-                );
-              }
-
-              for (const conditional of entry.conditionalCases ?? []) {
-                const conditionalClient = yield* clientForScopes([
-                  ...entry.scopes,
-                  conditional.required,
-                ]);
-
-                yield* assertAllowedOutcome(
-                  `${endpointKey} (+${conditional.required})`,
-                  conditional.call(conditionalClient, target)
-                );
-              }
-            });
+    test.effect(
+      "denies API keys missing any required scope across MailquiltApi",
+      () =>
+        Effect.gen(function* verifyAllApiKeyDenials() {
+          const { apiKeyEntries, clientForScopes, clientMissingScope, target } =
+            yield* MatrixFixtures;
 
           for (const [endpointKey, entry] of apiKeyEntries) {
-            yield* verifyApiKeyDenial(endpointKey, entry);
+            if (
+              entry.anyOfScopes !== undefined &&
+              entry.anyOfScopes.length > 0
+            ) {
+              const missingAll = API_KEY_SCOPES.filter(
+                (scope) => !entry.anyOfScopes?.includes(scope)
+              );
+
+              const deniedClient = yield* clientForScopes(missingAll);
+
+              const error = yield* Effect.flip(
+                entry.call(deniedClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientScope",
+                `${endpointKey} must reject API keys missing all of ${entry.anyOfScopes.join(", ")}`
+              );
+            }
+
+            for (const requiredScope of entry.scopes) {
+              const deniedClient =
+                clientMissingScope.get(requiredScope) ?? assert.fail();
+
+              const error = yield* Effect.flip(
+                entry.call(deniedClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientScope",
+                `${endpointKey} must reject API keys missing ${requiredScope}`
+              );
+              assert.strictEqual(
+                "required" in error ? error.required : undefined,
+                requiredScope,
+                `${endpointKey} must report required scope ${requiredScope}`
+              );
+            }
+
+            for (const conditional of entry.conditionalCases ?? []) {
+              const deniedClient =
+                clientMissingScope.get(conditional.required) ?? assert.fail();
+
+              const error = yield* Effect.flip(
+                conditional.call(deniedClient, target)
+              );
+
+              assert.strictEqual(
+                error._tag,
+                "InsufficientScope",
+                `${endpointKey} conditional call must reject API keys missing ${conditional.required}`
+              );
+              assert.strictEqual(
+                "required" in error ? error.required : undefined,
+                conditional.required
+              );
+            }
           }
+        })
+    );
+
+    test.effect(
+      "allows API keys with the declared scopes across MailquiltApi",
+      () =>
+        Effect.gen(function* verifyAllApiKeyAllows() {
+          const { apiKeyEntries, clientForScopes, target } =
+            yield* MatrixFixtures;
 
           const orderedApiKeyEntries = [
             ...apiKeyEntries.filter(([, entry]) => !entry.destructive),
@@ -2201,7 +2213,41 @@ layer(TestApp, { timeout: "2 minutes" })(
           ];
 
           for (const [endpointKey, entry] of orderedApiKeyEntries) {
-            yield* verifyApiKeyAllow(endpointKey, entry);
+            if (
+              entry.anyOfScopes !== undefined &&
+              entry.anyOfScopes.length > 0
+            ) {
+              for (const acceptedScope of entry.anyOfScopes) {
+                const scopedClient = yield* clientForScopes([
+                  ...entry.scopes,
+                  acceptedScope,
+                ]);
+
+                yield* assertAllowedOutcome(
+                  `${endpointKey} (${acceptedScope})`,
+                  entry.call(scopedClient, target)
+                );
+              }
+            } else {
+              const scopedClient = yield* clientForScopes(entry.scopes);
+
+              yield* assertAllowedOutcome(
+                endpointKey,
+                entry.call(scopedClient, target)
+              );
+            }
+
+            for (const conditional of entry.conditionalCases ?? []) {
+              const conditionalClient = yield* clientForScopes([
+                ...entry.scopes,
+                conditional.required,
+              ]);
+
+              yield* assertAllowedOutcome(
+                `${endpointKey} (+${conditional.required})`,
+                conditional.call(conditionalClient, target)
+              );
+            }
           }
         })
     );

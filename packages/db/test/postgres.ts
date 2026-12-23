@@ -1,59 +1,49 @@
+import { threadId } from "node:worker_threads";
+
 import { PgClient } from "@effect/sql-pg";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { Context, Effect, Layer, Redacted, Semaphore } from "effect";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
+import { inject } from "vitest";
 
-import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
-
-const POSTGRES_IMAGE =
-  "postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff";
-
-const MIGRATED_TEMPLATE = "mailquilt_migrated_template";
-
-const databaseUrlFor = (baseUrl: string, name: string) => {
-  const database = new URL(baseUrl);
-  database.pathname = `/${name}`;
-
-  return database.toString();
-};
-
-const prepareMigratedTemplate = (url: string) =>
-  Effect.gen(function* prepareTemplate() {
-    const templateUrl = databaseUrlFor(url, MIGRATED_TEMPLATE);
-
-    yield* Effect.gen(function* createTemplate() {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql.unsafe(`create database ${MIGRATED_TEMPLATE}`);
-    }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
-
-    yield* migrateDatabase.pipe(
-      Effect.provide(DatabaseLive),
-      Effect.provide(PgClient.layer({ url: Redacted.make(templateUrl) }))
-    );
-
-    yield* Effect.gen(function* ensureNoTemplateSessions() {
-      const sql = yield* SqlClient.SqlClient;
-
-      yield* sql`
-        select pg_terminate_backend(pid)
-        from pg_stat_activity
-        where datname = ${MIGRATED_TEMPLATE}
-          and pid <> pg_backend_pid()
-      `;
-    }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
-  });
+import {
+  databaseUrlFor,
+  MIGRATED_TEMPLATE,
+  POSTGRES_IMAGE,
+  POSTGRES_TEST_COMMAND,
+  prepareMigratedTemplate,
+} from "./global-setup.ts";
 
 /** The connection URL of a real Postgres from Testcontainers, as its superuser. */
 export class PostgresUrl extends Context.Service<PostgresUrl, string>()(
   "test/PostgresUrl"
 ) {}
 
+const sharedPostgresUrl = () => {
+  try {
+    const url: string | undefined = inject("testPostgresUrl");
+
+    return url && url.length > 0 ? url : null;
+  } catch {
+    return null;
+  }
+};
+
 export const PostgresLive = Layer.effect(
   PostgresUrl,
   Effect.gen(function* startPostgres() {
+    const injected = sharedPostgresUrl();
+
+    if (injected !== null) {
+      return injected;
+    }
+
     const container = yield* Effect.acquireRelease(
-      Effect.promise(() => new PostgreSqlContainer(POSTGRES_IMAGE).start()),
+      Effect.promise(() =>
+        new PostgreSqlContainer(POSTGRES_IMAGE)
+          .withCommand(POSTGRES_TEST_COMMAND)
+          .start()
+      ),
       (started) => Effect.promise(() => started.stop())
     );
 
@@ -67,18 +57,25 @@ export const PostgresLive = Layer.effect(
 
 let databases = 0;
 
-const templateLock = Semaphore.makeUnsafe(1);
+const nextDatabaseName = () => {
+  databases += 1;
+
+  return `test_${process.pid}_${threadId}_${databases}`;
+};
 
 /** A new, empty database in that Postgres, so each test starts from nothing. Returns its URL. */
 export const emptyDatabase = Effect.gen(function* emptyDatabase() {
   const url = yield* PostgresUrl;
-  databases += 1;
-  const name = `test_${databases}`;
+  const name = nextDatabaseName();
 
   yield* Effect.gen(function* createDatabase() {
     const sql = yield* SqlClient.SqlClient;
     yield* sql.unsafe(`create database ${name}`);
-  }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+  }).pipe(
+    Effect.provide(
+      PgClient.layer({ maxConnections: 1, url: Redacted.make(url) })
+    )
+  );
 
   return databaseUrlFor(url, name);
 });
@@ -88,19 +85,30 @@ export const emptyDatabase = Effect.gen(function* emptyDatabase() {
  * container, so tests that do not exercise migrations themselves avoid
  * replaying the full migration history on every case. Returns its URL.
  */
-export const migratedDatabase = templateLock.withPermits(1)(
-  Effect.gen(function* migratedDatabase() {
-    const url = yield* PostgresUrl;
-    databases += 1;
-    const name = `test_${databases}`;
+export const migratedDatabase = Effect.gen(function* migratedDatabase() {
+  const url = yield* PostgresUrl;
+  const name = nextDatabaseName();
 
-    yield* Effect.gen(function* cloneTemplate() {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql.unsafe(
-        `create database ${name} template ${MIGRATED_TEMPLATE}`
+  yield* Effect.gen(function* cloneTemplate() {
+    const sql = yield* SqlClient.SqlClient;
+
+    // WARNING: Postgres rejects concurrent CREATE DATABASE ... TEMPLATE calls against the same template database across worker processes, so serialize cloning behind a session advisory lock on a single-connection pool.
+    yield* sql`select pg_advisory_lock(hashtext(${MIGRATED_TEMPLATE}))`;
+
+    yield* sql
+      .unsafe(`create database ${name} template ${MIGRATED_TEMPLATE}`)
+      .pipe(
+        Effect.ensuring(
+          sql`select pg_advisory_unlock(hashtext(${MIGRATED_TEMPLATE}))`.pipe(
+            Effect.ignore
+          )
+        )
       );
-    }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+  }).pipe(
+    Effect.provide(
+      PgClient.layer({ maxConnections: 1, url: Redacted.make(url) })
+    )
+  );
 
-    return databaseUrlFor(url, name);
-  })
-);
+  return databaseUrlFor(url, name);
+});
