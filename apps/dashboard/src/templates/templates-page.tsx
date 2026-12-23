@@ -129,7 +129,7 @@ const COLUMNS = helper.columns([
 
       return (
         <Link
-          className="font-medium wrap-anywhere text-kumo-strong hover:underline"
+          className="inline-flex min-h-6 items-center font-medium wrap-anywhere text-kumo-strong hover:underline"
           params={{ templateId: template.id }}
           to="/templates/$templateId"
         >

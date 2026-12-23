@@ -828,4 +828,57 @@ describe("setup steps", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Connect provider" })).toBeNull();
   });
+
+  it("shows Steps 2 and 3 prerequisites before an organization exists and hides them for non-admin members", async () => {
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 0 of 5 done",
+      })
+    ).resolves.toBeDefined();
+    expect({
+      domainHint: screen.queryByText(
+        "the DKIM selectors your provider gave you, and access to your domain’s DNS."
+      ),
+      providerHint: screen.queryByText(
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+      ),
+    }).toStrictEqual({
+      domainHint: expect.anything(),
+      providerHint: expect.anything(),
+    });
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 1 of 5 done",
+      })
+    ).resolves.toBeDefined();
+    expect({
+      domainHint: screen.queryByText(
+        "the DKIM selectors your provider gave you, and access to your domain’s DNS."
+      ),
+      providerHint: screen.queryByText(
+        "your provider’s credentials (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP)."
+      ),
+    }).toStrictEqual({
+      domainHint: null,
+      providerHint: null,
+    });
+  });
 });

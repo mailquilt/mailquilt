@@ -37,7 +37,10 @@ const PasswordResetUnavailable = () => (
     </AuthHeading>
     <p className="text-base text-kumo-subtle">
       Remembered your password?{" "}
-      <Link className="font-medium" href="/sign-in">
+      <Link
+        className="inline-flex min-h-6 items-center font-medium"
+        href="/sign-in"
+      >
         Sign in
       </Link>
     </p>
@@ -244,7 +247,10 @@ const ResetEmailSent = ({
         {inbox ? (
           <>
             {" "}
-            <Link className="font-medium" href="/sign-in">
+            <Link
+              className="inline-flex min-h-6 items-center font-medium"
+              href="/sign-in"
+            >
               Back to sign in
             </Link>
           </>

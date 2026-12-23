@@ -1947,9 +1947,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "verifies email via /verify-email without auto-signing in for a 2FA user",
+    "intercepts auto-sign-in after /verify-email for a 2FA user and requires TOTP before issuing a session",
     () =>
-      Effect.gen(function* verifyEmailNoAutoSignInTwoFactor() {
+      Effect.gen(function* verifyEmailInterceptsTwoFactor() {
         const sql = yield* SqlClient.SqlClient;
         const { email, totpURI } = yield* enrolledTwoFactorAccount;
 
@@ -1962,7 +1962,7 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "POST",
           "/api/auth/send-verification-email",
           {
-            body: { callbackURL: `${APP_URL}/`, email },
+            body: { callbackURL: `${APP_URL}/email-verified`, email },
             headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
           }
         );
@@ -1981,14 +1981,12 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         });
 
         assert.strictEqual(verified.status, 302);
-        assert.strictEqual(verified.headers.get("location"), `${APP_URL}/`);
-        assert.strictEqual(activeCookies(verified), "");
+        assert.strictEqual(
+          verified.headers.get("location"),
+          `${APP_URL}/sign-in?twoFactorRedirect=true&next=%2Femail-verified`
+        );
 
-        const passwordStep = yield* signIn(email, PASSWORD, uniqueIp());
-
-        assert.strictEqual(passwordStep.status, 200);
-
-        const challengeCookies = activeCookies(passwordStep);
+        const challengeCookies = activeCookies(verified);
 
         assert.include(challengeCookies, "two_factor=");
         assert.isNull(yield* sessionFor(challengeCookies));
@@ -2014,9 +2012,9 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
   );
 
   test.effect(
-    "verifies email via /verify-email without auto-signing in for a non-2FA user",
+    "auto-signs in via /verify-email for a non-2FA user, logs a sign-in event, and redirects invalid tokens to error",
     () =>
-      Effect.gen(function* verifyEmailNoAutoSignInStandard() {
+      Effect.gen(function* verifyEmailAutoSignInStandard() {
         const sql = yield* SqlClient.SqlClient;
         const nonTwoFactor = yield* signedInAccount;
         const client = yield* clientWithCookie(nonTwoFactor.cookie);
@@ -2030,6 +2028,26 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           query: { kind: "sign_in" },
         })).events.length;
 
+        const invalidVerify = yield* send(
+          "GET",
+          `/api/auth/verify-email?token=not-a-real-token&callbackURL=${encodeURIComponent(`${APP_URL}/email-verified`)}`,
+          { headers: { [TRUSTED_IP_HEADER]: uniqueIp() } }
+        );
+
+        assert.strictEqual(invalidVerify.status, 302);
+
+        const invalidLocation = new URL(
+          invalidVerify.headers.get("location") ?? "",
+          APP_URL
+        );
+
+        assert.strictEqual(invalidLocation.pathname, "/email-verified");
+        assert.strictEqual(
+          invalidLocation.searchParams.get("error"),
+          "INVALID_TOKEN"
+        );
+        assert.strictEqual(activeCookies(invalidVerify), "");
+
         yield* sql`
           update users set email_verified = false
           where lower(email) = lower(${nonTwoFactor.email})
@@ -2039,7 +2057,10 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
           "POST",
           "/api/auth/send-verification-email",
           {
-            body: { callbackURL: `${APP_URL}/`, email: nonTwoFactor.email },
+            body: {
+              callbackURL: `${APP_URL}/email-verified`,
+              email: nonTwoFactor.email,
+            },
             headers: { [TRUSTED_IP_HEADER]: uniqueIp() },
           }
         );
@@ -2062,28 +2083,23 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         assert.strictEqual(verifiedNonTwoFactor.status, 302);
         assert.strictEqual(
           verifiedNonTwoFactor.headers.get("location"),
-          `${APP_URL}/`
+          `${APP_URL}/email-verified`
         );
-        assert.strictEqual(activeCookies(verifiedNonTwoFactor), "");
+
+        const verifiedCookies = activeCookies(verifiedNonTwoFactor);
+
+        assert.notStrictEqual(verifiedCookies, "");
+        assert.strictEqual(
+          (yield* sessionFor(verifiedCookies))?.user.email,
+          nonTwoFactor.email
+        );
 
         const signInEvents = yield* client.securityEvents.list({
           params: { organizationId: org.id },
           query: { kind: "sign_in" },
         });
 
-        assert.strictEqual(signInEvents.events.length, baselineSignIns);
-
-        const explicitSignIn = yield* signIn(
-          nonTwoFactor.email,
-          PASSWORD,
-          uniqueIp()
-        );
-
-        assert.strictEqual(explicitSignIn.status, 200);
-        assert.strictEqual(
-          (yield* sessionFor(activeCookies(explicitSignIn)))?.user.email,
-          nonTwoFactor.email
-        );
+        assert.strictEqual(signInEvents.events.length, baselineSignIns + 1);
       })
   );
 

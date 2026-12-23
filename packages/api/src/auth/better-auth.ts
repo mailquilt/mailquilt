@@ -1516,7 +1516,7 @@ export const makeAuth: Effect.Effect<
         }),
       },
       emailVerification: {
-        autoSignInAfterVerification: false,
+        autoSignInAfterVerification: true,
         sendOnSignUp: true,
         sendVerificationEmail: ({ user, url }) =>
           runPromise(sendEmailVerification(user.email, url)),

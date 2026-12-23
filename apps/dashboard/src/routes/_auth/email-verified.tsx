@@ -5,14 +5,11 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { Effect, Schema } from "effect";
-import { useEffect } from "react";
 
-import {
-  clearVerificationEmail,
-  rememberVerificationEmail,
-} from "../../auth/check-inbox.tsx";
+import { rememberVerificationEmail } from "../../auth/check-inbox.tsx";
 import { LinkExpired } from "../../auth/link-expired.tsx";
 import { Redirect } from "../../layout/redirect.tsx";
+import { SignedOutOnly } from "../../layout/session-gates.tsx";
 
 const decodeVerifiedSearch = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -28,14 +25,12 @@ const IntoTheAppOrLinkExpired = () => {
   const { error } = Route.useSearch();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (!error) {
-      clearVerificationEmail();
-    }
-  }, [error]);
-
   if (!error) {
-    return <Redirect replace search={VERIFIED_SIGN_IN_SEARCH} to="/sign-in" />;
+    return (
+      <SignedOutOnly redirectTo="/">
+        <Redirect replace search={VERIFIED_SIGN_IN_SEARCH} to="/sign-in" />
+      </SignedOutOnly>
+    );
   }
 
   return (

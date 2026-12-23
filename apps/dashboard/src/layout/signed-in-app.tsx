@@ -277,6 +277,7 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
         queryClient.clear();
       }
 
+      clearVerificationEmail();
       setLastAuthenticatedUser(queryClient, currentUserId);
     }
   }, [

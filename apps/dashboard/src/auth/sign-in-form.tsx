@@ -259,6 +259,7 @@ const TwoFactorStep = ({ onBack }: { readonly onBack: () => void }) => {
 
 const MagicLinkStep = ({
   callbackURL = "/",
+  initialEmail = "",
   onBackToPassword,
   onRequireTurnstile,
   onResetTurnstile,
@@ -271,6 +272,7 @@ const MagicLinkStep = ({
   turnstileToken,
 }: {
   readonly callbackURL?: string;
+  readonly initialEmail?: string;
   readonly onBackToPassword: () => void;
   readonly onRequireTurnstile: () => void;
   readonly onResetTurnstile: () => void;
@@ -324,7 +326,7 @@ const MagicLinkStep = ({
   });
 
   const form = useForm({
-    defaultValues: { email: "" },
+    defaultValues: { email: initialEmail },
     onSubmit: ({ value }) => {
       if (sendMagicLink.isPending) {
         return;
@@ -510,6 +512,7 @@ const signInProblemBanner = ({
  */
 export const SignInForm = ({
   callbackURL = "/",
+  initialEmail = "",
   initialError,
   initialTwoFactor = false,
   magicLinkEnabled = false,
@@ -518,6 +521,7 @@ export const SignInForm = ({
   turnstileSiteKey = null,
 }: {
   readonly callbackURL?: string;
+  readonly initialEmail?: string;
   readonly initialError?: SignInCallbackError | undefined;
   readonly initialTwoFactor?: boolean;
   readonly magicLinkEnabled?: boolean;
@@ -641,7 +645,7 @@ export const SignInForm = ({
   });
 
   const form = useForm({
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: initialEmail, password: "" },
     onSubmit: ({ value }) => {
       if (signIn.isPending) {
         return;
@@ -705,6 +709,7 @@ export const SignInForm = ({
         {callbackErrorBanner}
         <MagicLinkStep
           callbackURL={callbackURL}
+          initialEmail={initialEmail}
           onBackToPassword={() => switchMode("password")}
           onRequireTurnstile={requireTurnstile}
           onResetTurnstile={resetTurnstile}

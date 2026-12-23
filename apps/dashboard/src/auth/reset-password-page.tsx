@@ -256,7 +256,10 @@ export const ResetPasswordPage = ({
             </LinkButton>
             <p className="mt-6 text-center text-base text-kumo-subtle">
               Remembered your password?{" "}
-              <Link className="font-medium" href="/sign-in">
+              <Link
+                className="inline-flex min-h-6 items-center font-medium"
+                href="/sign-in"
+              >
                 Sign in
               </Link>
             </p>
@@ -264,7 +267,10 @@ export const ResetPasswordPage = ({
         ) : (
           <p className="text-base text-kumo-subtle">
             Remembered your password?{" "}
-            <Link className="font-medium" href="/sign-in">
+            <Link
+              className="inline-flex min-h-6 items-center font-medium"
+              href="/sign-in"
+            >
               Sign in
             </Link>
           </p>
