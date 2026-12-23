@@ -36,6 +36,7 @@ import { matchApiError } from "../api-errors.ts";
 import { loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { formatCount, sentenceEnd } from "../audience/format.ts";
+import { useOrganizationBilling } from "../billing/billing-api.ts";
 import {
   domainOf,
   recordsOf,
@@ -81,8 +82,9 @@ import {
   hasMissedTrackingProblem,
   hasVerifiedTrackingDomain,
   isTracked,
+  resolveTrialCap,
 } from "./campaign-preflight.tsx";
-import type { Problem } from "./campaign-preflight.tsx";
+import type { Problem, TrialCapInfo } from "./campaign-preflight.tsx";
 import {
   appendPreviewFooter,
   CampaignPreviewFrame,
@@ -530,7 +532,11 @@ const senderFacts = (
     [
       isUnsent(campaign) ? "Goes through" : "Went through",
       connection === undefined ? (
-        <Missing key="connection-deleted">The connection was deleted</Missing>
+        <Missing key="connection-missing">
+          {campaign.providerConnectionId === null
+            ? "No provider connected"
+            : "The connection was deleted"}
+        </Missing>
       ) : (
         connection.name
       ),
@@ -663,6 +669,16 @@ const hasTrackingDomainProblem = (
     isTracked(campaign) &&
     !hasVerifiedTrackingDomain(organization));
 
+const exceedsTrialCap = (
+  campaign: Campaign,
+  trialCap: TrialCapInfo | undefined,
+  count: number | undefined
+) =>
+  isUnsent(campaign) &&
+  trialCap !== undefined &&
+  count !== undefined &&
+  count > trialCap.remaining;
+
 const problemOf = (
   campaign: Campaign,
   connection: ProviderConnection | undefined,
@@ -670,7 +686,8 @@ const problemOf = (
   organization: Organization,
   count: number | undefined,
   refusal: SendRefusal | undefined,
-  trackingDomainRequired: boolean
+  trackingDomainRequired: boolean,
+  trialCap: TrialCapInfo | undefined
 ) => {
   // WARNING: CampaignNotDraft also answers a Campaign someone else scheduled; once it has loaded as scheduled, the page says so in its status line, not as "already sending".
   if (refusal === "already" && campaign.status !== "scheduled") {
@@ -718,6 +735,10 @@ const problemOf = (
 
   if (count === 0 || refusal === "nobody") {
     return "nobody" satisfies Problem;
+  }
+
+  if (exceedsTrialCap(campaign, trialCap, count)) {
+    return "trial-cap" satisfies Problem;
   }
 };
 
@@ -942,6 +963,11 @@ const ScheduledProblemBanner = ({
       description: scheduledTrackingDescription,
       title: `It won’t be sent at ${missedWhen(schedule)}`,
     },
+    "trial-cap": {
+      description:
+        "This campaign exceeds your free trial send limit. Choose a plan in Billing or reduce the audience before then.",
+      title: `It won’t be sent at ${missedWhen(schedule)}`,
+    },
   }[problem];
 
   return (
@@ -988,6 +1014,7 @@ const PageBanner = ({
   refusal,
   segments,
   trackingDomainRequired,
+  trialCap,
 }: {
   campaign: Campaign;
   connection: ProviderConnection | undefined;
@@ -1002,6 +1029,7 @@ const PageBanner = ({
   refusal: SendRefusal | undefined;
   segments: readonly Segment[];
   trackingDomainRequired: boolean;
+  trialCap?: TrialCapInfo;
 }) => {
   const { schedule } = campaign;
 
@@ -1065,6 +1093,7 @@ const PageBanner = ({
         refusal={refusal}
         segments={segments}
         trackingDomainRequired={trackingDomainRequired}
+        trialCap={trialCap}
       />
     </div>
   );
@@ -1086,7 +1115,8 @@ const canSendTest = (problem: Problem | undefined) =>
   problem === undefined ||
   problem === "nobody" ||
   problem === "address" ||
-  problem === "tracking-domain";
+  problem === "tracking-domain" ||
+  problem === "trial-cap";
 
 interface Loaded {
   readonly campaign: Campaign;
@@ -1718,6 +1748,7 @@ const CampaignView = ({
   organization,
   segments,
   trackingDomainRequired,
+  trialCap,
 }: {
   campaign: Campaign;
   connections: readonly ProviderConnection[];
@@ -1731,6 +1762,7 @@ const CampaignView = ({
   organization: Organization;
   segments: readonly Segment[];
   trackingDomainRequired: boolean;
+  trialCap?: TrialCapInfo;
 }) => {
   const [refused, setRefused] = useState<Refused>();
 
@@ -1793,7 +1825,8 @@ const CampaignView = ({
     organization,
     counted,
     refusal,
-    trackingDomainRequired
+    trackingDomainRequired,
+    trialCap
   );
 
   const unsent = isUnsent(campaign);
@@ -2092,6 +2125,7 @@ const CampaignView = ({
             refusal={refusal}
             segments={segments}
             trackingDomainRequired={trackingDomainRequired}
+            trialCap={trialCap}
           />
         </div>
         <div className={sectionsClass(unsent)}>
@@ -2379,6 +2413,23 @@ const retryFailedQueries = (
   }
 };
 
+const isCampaignPageWaiting = ({
+  billing,
+  count,
+  hostedUnsent,
+  queries,
+  unsent,
+}: {
+  readonly billing: UseQueryResult<unknown>;
+  readonly count: UseQueryResult<unknown>;
+  readonly hostedUnsent: boolean;
+  readonly queries: readonly UseQueryResult<unknown>[];
+  readonly unsent: boolean;
+}) =>
+  queries.some((query) => loadingFirstTime(query)) ||
+  (unsent && loadingFirstTime(count)) ||
+  (hostedUnsent && loadingFirstTime(billing));
+
 /**
  * One Campaign, read-only, in the same sections as its form: who it goes to,
  * who it's from and through which connection, and the email as it's sent.
@@ -2420,6 +2471,10 @@ export const CampaignPage = ({
     campaign.data !== undefined &&
     campaign.data !== null &&
     isUnsent(campaign.data);
+
+  const billing = useOrganizationBilling(organization.id, {
+    enabled: instanceStatus.data?.hosted === true && unsent,
+  });
 
   const count = useRecipientCount(
     organization.id,
@@ -2475,15 +2530,20 @@ export const CampaignPage = ({
   ]);
 
   const trackedUnsent = isTrackedUnsent(campaign.data);
+  const hostedUnsent = unsent && instanceStatus.data?.hosted === true;
 
-  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count (and instance hosted mode when tracking is enabled); drawn later, readiness and Send now / Schedule would flip after the page appeared.
-  const queries = trackedUnsent
+  // WARNING: a draft's or scheduled Campaign's page waits for its recipient count, instance hosted mode (and billing on hosted installs) so readiness and Send now / Schedule never flip after the page draws.
+  const queries = unsent
     ? [campaign, connections, domains, lists, segments, instanceStatus]
     : [campaign, connections, domains, lists, segments];
 
-  const waiting =
-    queries.some((query) => loadingFirstTime(query)) ||
-    (unsent && loadingFirstTime(count));
+  const waiting = isCampaignPageWaiting({
+    billing,
+    count,
+    hostedUnsent,
+    queries,
+    unsent,
+  });
 
   if (waiting) {
     return <PageAreaLoading label="Loading the campaign" />;
@@ -2552,6 +2612,11 @@ export const CampaignPage = ({
         lists.refetch();
         segments.refetch();
         count.refetch();
+
+        if (hostedUnsent) {
+          billing.refetch();
+        }
+
         void refreshOrganization();
       }}
       onTestOpened={onTestOpened}
@@ -2559,6 +2624,7 @@ export const CampaignPage = ({
       organization={organization}
       segments={segments.data}
       trackingDomainRequired={instanceStatus.data?.hosted === true}
+      trialCap={resolveTrialCap(billing.data)}
     />
   );
 };

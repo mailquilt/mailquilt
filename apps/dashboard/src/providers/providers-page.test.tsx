@@ -161,19 +161,24 @@ describe("providers page", () => {
     ).toStrictEqual([]);
     expect(postmark.textContent).not.toContain("Campaigns default");
     expect(postmark.textContent).not.toContain("Transactional default");
-    expect(
-      missingFrom(ses, [
+    expect({
+      campaignsDefault: ses.textContent?.includes("Campaigns default"),
+      missing: missingFrom(ses, [
         "Amazon SES, connected",
         "Amazon SES, eu-west-1",
         "Your SES account’s limit",
         "HTTPS, with an access key",
-        "Campaigns default",
-        "Transactional default",
-      ])
-    ).toStrictEqual([]);
+        "Default",
+      ]),
+      transactionalDefault: ses.textContent?.includes("Transactional default"),
+    }).toStrictEqual({
+      campaignsDefault: false,
+      missing: [],
+      transactionalDefault: false,
+    });
   });
 
-  it("shows distinct Campaigns default and Transactional default badges individually and together", async () => {
+  it("shows a single Default chip when a connection holds both defaults, and split badges otherwise", async () => {
     const campaignOnly = {
       ...POSTMARK,
       defaultForCampaigns: true,
@@ -204,6 +209,7 @@ describe("providers page", () => {
 
     expect({
       bothCampaign: bothRow.textContent?.includes("Campaigns default"),
+      bothDefault: bothRow.textContent?.includes("Default"),
       bothTransactional: bothRow.textContent?.includes("Transactional default"),
       campaignOnlyCampaign:
         campaignRow.textContent?.includes("Campaigns default"),
@@ -218,8 +224,9 @@ describe("providers page", () => {
         "Transactional default"
       ),
     }).toStrictEqual({
-      bothCampaign: true,
-      bothTransactional: true,
+      bothCampaign: false,
+      bothDefault: true,
+      bothTransactional: false,
       campaignOnlyCampaign: true,
       campaignOnlyTransactional: false,
       noneCampaign: false,
@@ -744,7 +751,7 @@ describe("providers page", () => {
       screen.findByText("Postmark isn’t the default yet")
     ).resolves.toBeTruthy();
     expect(screen.getByRole("row", { name: /^SES/u }).textContent).toContain(
-      "Campaigns default"
+      "Default"
     );
   });
 
@@ -889,7 +896,7 @@ describe("providers page", () => {
       }),
       sesMissingBadges: missingFrom(
         screen.getByRole("row", { name: /^SES/u }),
-        ["Campaigns default", "Transactional default"]
+        ["Default"]
       ),
     }).toStrictEqual({
       connectLink: null,
@@ -1154,7 +1161,7 @@ describe("providers page", () => {
       notifications.getByText(/This organization is read-only/u)
     ).toBeTruthy();
     expect(screen.getByRole("row", { name: /^SES/u }).textContent).toContain(
-      "Transactional default"
+      "Default"
     );
     expect(
       screen.getByRole("row", { name: /^Postmark/u }).textContent
@@ -1566,5 +1573,142 @@ describe("providers page", () => {
       .toContain("TLS connection to Amazon SES");
     expect(screen.getByRole("alert").textContent).not.toContain("STARTTLS");
     expect(screen.queryByRole("link", { name: "Edit connection" })).toBeNull();
+  });
+
+  it("shows Amazon SES Sandbox status in Server, below-table callout, preview template, and clipboard copy", async () => {
+    const sandboxSes = {
+      ...SES,
+      name: "Amazon SES (Oregon)",
+      ses: {
+        ...SES.ses,
+        productionAccessEnabled: false,
+        region: "us-west-2",
+        snsConfirmedAt: "2026-12-10T09:00:00.000Z",
+      },
+    };
+
+    withConnections([sandboxSes]);
+    renderPage();
+
+    const row = await screen.findByRole("row", {
+      name: /^Amazon SES \(Oregon\)/u,
+    });
+
+    const callout = screen.getByRole("region", {
+      name: "Amazon SES Sandbox mode",
+    });
+
+    const consoleLink = within(callout).getByRole("link", {
+      name: /Open AWS console/u,
+    });
+
+    expect({
+      consoleHref: consoleLink.getAttribute("href"),
+      consoleRel: consoleLink.getAttribute("rel"),
+      hasConnectedText: row.textContent?.includes("Connected Nov 27"),
+      hasDefaultChip: row.textContent?.includes("Default"),
+      hasPreviewSummary:
+        within(callout).queryByText("Preview request template") !== null,
+      hasRedundantProvider: row.textContent?.includes("Amazon SES, connected"),
+      hasRfc8058: callout.textContent?.includes("RFC 8058"),
+      hasSandboxInServer: row.textContent?.includes("Sandbox, 200/day"),
+      heading: within(callout).getByRole("heading", {
+        name: "Amazon SES (Oregon) is in Sandbox mode",
+      }).textContent,
+    }).toStrictEqual({
+      consoleHref:
+        "https://us-west-2.console.aws.amazon.com/ses/home?region=us-west-2#/account",
+      consoleRel: "noopener noreferrer",
+      hasConnectedText: true,
+      hasDefaultChip: true,
+      hasPreviewSummary: true,
+      hasRedundantProvider: false,
+      hasRfc8058: true,
+      hasSandboxInServer: true,
+      heading: "Amazon SES (Oregon) is in Sandbox mode",
+    });
+
+    fireEvent.click(
+      within(callout).getByRole("button", {
+        name: "Copy AWS request template",
+      })
+    );
+
+    await expect(navigator.clipboard.readText()).resolves.toContain(
+      "acme.example"
+    );
+  });
+
+  it("handles multiple sandboxed Amazon SES connections with per-region AWS console links", async () => {
+    const sesOregon = {
+      ...SES,
+      id: "pcn_01h455vb4pex5vsknk084sn041",
+      name: "Amazon SES (Oregon)",
+      ses: {
+        ...SES.ses,
+        productionAccessEnabled: false,
+        region: "us-west-2",
+      },
+    };
+
+    const sesIreland = {
+      ...SES,
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      id: "pcn_01h455vb4pex5vsknk084sn042",
+      name: "Amazon SES (Ireland)",
+      ses: {
+        ...SES.ses,
+        productionAccessEnabled: false,
+        region: "eu-west-1",
+      },
+    };
+
+    withConnections([sesOregon, sesIreland]);
+    renderPage();
+
+    const callout = await screen.findByRole("region", {
+      name: "Amazon SES Sandbox mode",
+    });
+
+    expect(
+      within(callout).getByRole("heading", {
+        name: "2 Amazon SES connections are in Sandbox mode",
+      })
+    ).toBeTruthy();
+    expect(
+      within(callout).getAllByRole("link", { name: /Open AWS console/u })
+    ).toHaveLength(2);
+  });
+
+  it("hides the Sandbox banner and Server status when productionAccessEnabled is true or null", async () => {
+    const productionSes = {
+      ...SES,
+      ses: {
+        ...SES.ses,
+        productionAccessEnabled: true,
+      },
+    };
+
+    const unknownSes = {
+      ...SES,
+      defaultForCampaigns: false,
+      defaultForTransactional: false,
+      id: "pcn_01h455vb4pex5vsknk084sn043",
+      name: "SES Unknown",
+      ses: {
+        ...SES.ses,
+        productionAccessEnabled: null,
+      },
+    };
+
+    withConnections([productionSes, unknownSes]);
+    renderPage();
+
+    await screen.findByRole("row", { name: /^SES Unknown/u });
+    expect(
+      screen.queryByRole("region", { name: "Amazon SES Sandbox mode" })
+    ).toBeNull();
+    expect(screen.queryByText("Sandbox, 200/day")).toBeNull();
   });
 });

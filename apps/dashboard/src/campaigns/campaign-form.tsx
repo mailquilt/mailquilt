@@ -48,7 +48,11 @@ import { formatCount } from "../audience/format.ts";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
-import { ArrowSquareOutIcon, LayoutIcon } from "../icons/icons.tsx";
+import {
+  ArrowSquareOutIcon,
+  LayoutIcon,
+  WarningIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
@@ -84,7 +88,7 @@ const CampaignFormValues = Schema.Struct({
   fromName: SenderNameInput,
   html: CampaignHtml,
   listIds: Schema.Array(ListIdSchema),
-  providerConnectionId: ProviderConnectionIdSchema,
+  providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   replyTo: Schema.Trim,
   sampleFirst: Schema.Boolean,
   segmentIds: Schema.Array(SegmentIdSchema),
@@ -137,10 +141,6 @@ const CHECKS = {
         return issue(`Choose at most ${MAX_CAMPAIGN_LISTS} lists to send to.`);
       }
     },
-  },
-  providerConnectionId: {
-    onSubmit: ({ value }: { value: string }) =>
-      value === "" ? issue("Choose a provider connection.") : undefined,
   },
   replyTo: {
     onSubmit: ({ value }: { value: string }) => optionalAddressIssue(value),
@@ -205,6 +205,7 @@ const sampleFirstDescription = ({
   canManage,
   connection,
   effectiveChecked,
+  hasConnections,
   importedLists,
   recipientCount,
   tooSmall,
@@ -212,12 +213,15 @@ const sampleFirstDescription = ({
   readonly canManage: boolean;
   readonly connection: ProviderConnection | undefined;
   readonly effectiveChecked: boolean;
+  readonly hasConnections: boolean;
   readonly importedLists: readonly List[];
   readonly recipientCount: number | undefined;
   readonly tooSmall: boolean;
 }) => {
   if (connection === undefined) {
-    return "Choose a connection that reports bounces and complaints to enable sample-first sending.";
+    return hasConnections
+      ? "Choose a connection that reports bounces and complaints to enable sample-first sending."
+      : "Connect a provider that reports bounces and complaints to enable sample-first sending.";
   }
 
   if (!isFeedbackCapableConnection(connection)) {
@@ -307,7 +311,7 @@ const newCampaignDefaults = (
     fromName: connection?.from.name ?? "",
     html: template?.html ?? "",
     listIds: resolvedListIds,
-    providerConnectionId: connection?.id ?? "",
+    providerConnectionId: connection?.id ?? null,
     replyTo: "",
     sampleFirst: defaultSampleFirst,
     segmentIds: initialSegmentId === undefined ? [] : [initialSegmentId],
@@ -344,8 +348,8 @@ const defaultsFor = (
       providerConnectionId: connections.some(
         (connection) => connection.id === campaign.providerConnectionId
       )
-        ? (campaign.providerConnectionId ?? "")
-        : "",
+        ? campaign.providerConnectionId
+        : null,
       replyTo: campaign.replyTo ?? "",
       sampleFirst: campaign.sampleFirst,
       segmentIds: knownSegments(campaign.segmentIds),
@@ -466,7 +470,11 @@ const ConnectionField = ({
         triggerClassName={`${FIELD} min-w-0`}
         triggerDataEmpty={valueLabel === undefined}
         triggerValue={valueLabel ?? placeholder}
-        value={field.state.value === "" ? undefined : String(field.state.value)}
+        value={
+          field.state.value === null || field.state.value === ""
+            ? undefined
+            : String(field.state.value)
+        }
       />
       {hint}
     </div>
@@ -764,6 +772,24 @@ const HostedTrackingBanner = ({
   );
 };
 
+const fromEmailDescription = (
+  connection: ProviderConnection | undefined,
+  hasConnections: boolean
+) => {
+  if (connection !== undefined) {
+    return (
+      <span className="wrap-anywhere">
+        Filled in from {connection.name}. A change here is for this campaign
+        only.
+      </span>
+    );
+  }
+
+  return hasConnections
+    ? "Filled in from the connection you choose."
+    : "The address this campaign will send from once you connect a provider.";
+};
+
 const CampaignFormActions = ({
   busy,
   busyLabel,
@@ -994,6 +1020,8 @@ export const CampaignForm = ({
     (candidate) => candidate.id === connectionId
   );
 
+  const hasConnections = connections.length > 0;
+
   const feedbackCapable =
     connection !== undefined && isFeedbackCapableConnection(connection);
 
@@ -1103,10 +1131,10 @@ export const CampaignForm = ({
     const currentConnection = form.getFieldValue("providerConnectionId");
 
     if (
-      currentConnection !== "" &&
+      currentConnection !== null &&
       !connections.some((candidate) => candidate.id === currentConnection)
     ) {
-      form.setFieldValue("providerConnectionId", "");
+      form.setFieldValue("providerConnectionId", null);
     }
   }, [connections, form]);
 
@@ -1162,62 +1190,89 @@ export const CampaignForm = ({
         about="The provider connection it goes out through, and who it says it’s from. Your provider must allow the from email."
         title="From"
       >
-        <form.Field
-          listeners={{
-            onChange: ({ value }) => {
-              const previousConnection = connections.find(
-                (candidate) => candidate.id === previousConnectionIdRef.current
-              );
+        {hasConnections ? (
+          <form.Field
+            listeners={{
+              onChange: ({ value }) => {
+                const previousConnection = connections.find(
+                  (candidate) =>
+                    candidate.id === previousConnectionIdRef.current
+                );
 
-              const chosen = connections.find(
-                (candidate) => candidate.id === value
-              );
+                const chosen = connections.find(
+                  (candidate) => candidate.id === value
+                );
 
-              previousConnectionIdRef.current = value;
+                previousConnectionIdRef.current = value;
 
-              if (chosen === undefined) {
-                return;
-              }
+                if (chosen === undefined) {
+                  return;
+                }
 
-              const currentFromName = form.getFieldValue("fromName") ?? "";
-              const prevDefaultName = previousConnection?.from.name ?? "";
+                const currentFromName = form.getFieldValue("fromName") ?? "";
+                const prevDefaultName = previousConnection?.from.name ?? "";
 
-              if (
-                currentFromName.trim() === "" ||
-                currentFromName === prevDefaultName
-              ) {
-                form.setFieldValue("fromName", chosen.from.name ?? "");
-              }
+                if (
+                  currentFromName.trim() === "" ||
+                  currentFromName === prevDefaultName
+                ) {
+                  form.setFieldValue("fromName", chosen.from.name ?? "");
+                }
 
-              const currentFromEmail = form.getFieldValue("fromEmail");
-              const prevDefaultEmail = previousConnection?.from.email ?? "";
+                const currentFromEmail = form.getFieldValue("fromEmail");
+                const prevDefaultEmail = previousConnection?.from.email ?? "";
 
-              if (
-                currentFromEmail.trim() === "" ||
-                currentFromEmail === prevDefaultEmail
-              ) {
-                form.setFieldValue("fromEmail", chosen.from.email);
-              }
-            },
-          }}
-          name="providerConnectionId"
-          validators={CHECKS.providerConnectionId}
-        >
-          {(field) => (
-            <ConnectionField
-              description={
-                connection === undefined
-                  ? undefined
-                  : `It sends as ${connection.from.email} unless you change the from email below.`
-              }
-              field={field}
-              label="Provider connection"
-              options={connectionOptions}
-              placeholder="Choose a connection"
-              valueLabel={connection?.name}
-            />
-          )}
-        </form.Field>
+                if (
+                  currentFromEmail.trim() === "" ||
+                  currentFromEmail === prevDefaultEmail
+                ) {
+                  form.setFieldValue("fromEmail", chosen.from.email);
+                }
+              },
+            }}
+            name="providerConnectionId"
+            validators={{
+              onSubmit: ({ value }: { value: string | null }) =>
+                hasConnections && (value === null || value === "")
+                  ? issue("Choose a provider connection.")
+                  : undefined,
+            }}
+          >
+            {(field) => (
+              <ConnectionField
+                description={
+                  connection === undefined
+                    ? undefined
+                    : `It sends as ${connection.from.email} unless you change the from email below.`
+                }
+                field={field}
+                label="Provider connection"
+                options={connectionOptions}
+                placeholder="Choose a connection"
+                valueLabel={connection?.name}
+              />
+            )}
+          </form.Field>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-base font-medium text-kumo-default">
+              Provider connection
+            </span>
+            <div
+              className="flex items-start gap-2.5 rounded-lg border border-(--mq-warning-border) bg-(--mq-warning-bg) px-3.5 py-2.5 text-sm leading-5 text-pretty text-(--mq-warning-text)"
+              role="note"
+            >
+              <WarningIcon
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              <span>
+                No provider connected yet. Save this draft first, then connect a
+                provider before sending.
+              </span>
+            </div>
+          </div>
+        )}
         <form.Field name="fromName" validators={CHECKS.fromName}>
           {(field) => (
             <FormField
@@ -1235,16 +1290,7 @@ export const CampaignForm = ({
             <FormField
               autoComplete="off"
               className={FIELD}
-              description={
-                connection === undefined ? (
-                  "Filled in from the connection you choose."
-                ) : (
-                  <span className="wrap-anywhere">
-                    Filled in from {connection.name}. A change here is for this
-                    campaign only.
-                  </span>
-                )
-              }
+              description={fromEmailDescription(connection, hasConnections)}
               field={field}
               inputMode="email"
               label="From email"
@@ -1306,6 +1352,7 @@ export const CampaignForm = ({
                           canManage,
                           connection,
                           effectiveChecked,
+                          hasConnections,
                           importedLists,
                           recipientCount,
                           tooSmall: tooSmallForSample,
