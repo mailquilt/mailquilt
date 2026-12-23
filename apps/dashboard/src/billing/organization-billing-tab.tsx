@@ -305,6 +305,11 @@ const ExtendTrialStrip = ({
               : `Your trial now ends on ${formatShortBillingDate(nextEnd)}.`,
           title: "Trial extended by 7 days",
         });
+        requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLElement>("#main")
+            ?.focus({ preventScroll: true });
+        });
       },
     });
   };

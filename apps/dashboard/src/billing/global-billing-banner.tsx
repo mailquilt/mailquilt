@@ -428,6 +428,7 @@ const HostedOrganizationBillingBanner = ({
               : `Your trial now ends on ${formatShortBillingDate(nextEnd)}.`,
           title: "Trial extended by 7 days",
         });
+        focusPageAfterDismiss();
       },
     });
   };
@@ -704,7 +705,7 @@ export const TrialEndingNotice = ({
 
   const daysLeft = daysRemainingUntil(billing.data.billingAccount.trialEndsAt);
 
-  if (daysLeft > 3) {
+  if (daysLeft > 3 || daysLeft <= TRIAL_ENDING_BANNER_DAYS) {
     return null;
   }
 

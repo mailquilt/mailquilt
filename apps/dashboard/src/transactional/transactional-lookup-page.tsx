@@ -465,15 +465,19 @@ const TransactionalPageBody = ({
   displayedMessages,
   domains,
   domainsLoaded,
+  domainsPending,
   failed,
   onClearSentTest,
+  onRetryPrerequisites,
   onSearch,
   onSelectMessage,
   onSentTest,
   onViewSentTestInLog,
   organizationId,
   page,
-  providersLoaded,
+  providersFailed,
+  providersPending,
+  retryingPrerequisites,
   search,
   selectedMessageId,
   selectedRowRef,
@@ -488,15 +492,19 @@ const TransactionalPageBody = ({
   readonly displayedMessages: readonly TransactionalMessage[];
   readonly domains: readonly SendingDomain[] | undefined;
   readonly domainsLoaded: boolean;
+  readonly domainsPending: boolean;
   readonly failed: boolean;
   readonly onClearSentTest: () => void;
+  readonly onRetryPrerequisites: () => void;
   readonly onSearch: (next: TransactionalSearch) => void;
   readonly onSelectMessage: (messageId: TransactionalMessageId) => void;
   readonly onSentTest: (sent: SentTransactionalTest) => void;
   readonly onViewSentTestInLog: (messageId: TransactionalMessageId) => void;
   readonly organizationId: Organization["id"];
   readonly page: ReturnType<typeof useTransactionalPage>;
-  readonly providersLoaded: boolean;
+  readonly providersFailed: boolean;
+  readonly providersPending: boolean;
+  readonly retryingPrerequisites: boolean;
   readonly search: TransactionalSearch;
   readonly selectedMessageId: TransactionalMessageId | undefined;
   readonly selectedRowRef: React.RefObject<HTMLElement | null>;
@@ -528,11 +536,15 @@ const TransactionalPageBody = ({
           defaultProvider={defaultTransactionalProvider}
           domains={domains}
           domainsLoaded={domainsLoaded}
+          domainsPending={domainsPending}
           onClearSent={onClearSentTest}
+          onRetryPrerequisites={onRetryPrerequisites}
           onSent={onSentTest}
           onViewInLog={onViewSentTestInLog}
           organizationId={organizationId}
-          providersLoaded={providersLoaded}
+          providersFailed={providersFailed}
+          providersPending={providersPending}
+          retryingPrerequisites={retryingPrerequisites}
           sentTest={sentTest}
         />
       </TableRegion>
@@ -664,10 +676,23 @@ const useTransactionalReferenceMaps = (
     defaultTransactionalProvider,
     domains: domainsQuery.data,
     domainsLoaded: domainsQuery.isSuccess,
+    domainsPending: loadingFirstTime(domainsQuery),
     missingDefaultProvider:
       providersQuery.isSuccess && defaultTransactionalProvider === undefined,
     providersById,
+    providersFailed: failedWithoutRealData(providersQuery),
     providersLoaded: providersQuery.isSuccess,
+    providersPending: loadingFirstTime(providersQuery),
+    retryPrerequisites: () => {
+      if (providersQuery.isError) {
+        void providersQuery.refetch();
+      }
+
+      if (domainsQuery.isError) {
+        void domainsQuery.refetch();
+      }
+    },
+    retryingPrerequisites: providersQuery.isFetching || domainsQuery.isFetching,
     templateItems,
     templateOptions,
     templatesById,
@@ -780,6 +805,11 @@ export const TransactionalLookupPage = ({
     setQuickstartHold(false);
     setSentTest(null);
     selectMessage(messageId);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>("#main")
+        ?.focus({ preventScroll: true });
+    });
   };
 
   return (
@@ -816,15 +846,19 @@ export const TransactionalLookupPage = ({
             displayedMessages={displayedMessages}
             domains={refs.domains}
             domainsLoaded={refs.domainsLoaded}
+            domainsPending={refs.domainsPending}
             failed={failed}
             onClearSentTest={() => setSentTest(null)}
+            onRetryPrerequisites={() => refs.retryPrerequisites()}
             onSearch={onSearch}
             onSelectMessage={(id) => selectMessage(id)}
             onSentTest={handleSentTest}
             onViewSentTestInLog={handleViewSentTestInLog}
             organizationId={organization.id}
             page={page}
-            providersLoaded={refs.providersLoaded}
+            providersFailed={refs.providersFailed}
+            providersPending={refs.providersPending}
+            retryingPrerequisites={refs.retryingPrerequisites}
             search={search}
             selectedMessageId={selectedMessageId}
             selectedRowRef={selectedRowRef}

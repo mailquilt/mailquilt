@@ -29,6 +29,7 @@ import { useSendTransactionalTest } from "./transactional-api.ts";
 const COPY_RESET_MS = 2000;
 const FALLBACK_FROM_EMAIL = "orders@yourdomain.com";
 const DEFAULT_TEST_SUBJECT = "Test transactional email from Mailquilt";
+const MAX_TEST_SUBJECT_LENGTH = 200;
 
 const decodeMailAddress = Schema.decodeUnknownOption(MailAddress);
 
@@ -138,6 +139,7 @@ const isRecipientError = (error: Error) =>
   (error._tag === "RecipientSuppressed" || error._tag === "SendFailed");
 
 type TestSendPrerequisite =
+  | { readonly kind: "error" }
   | { readonly kind: "loading" }
   | { readonly kind: "ready"; readonly provider: ProviderConnection }
   | {
@@ -153,11 +155,24 @@ const resolveTestSendPrerequisite = (input: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
   readonly domainsLoaded: boolean;
-  readonly providersLoaded: boolean;
+  readonly domainsPending: boolean;
+  readonly providersFailed: boolean;
+  readonly providersPending: boolean;
 }) => {
-  const { defaultProvider, domains, domainsLoaded, providersLoaded } = input;
+  const {
+    defaultProvider,
+    domains,
+    domainsLoaded,
+    domainsPending,
+    providersFailed,
+    providersPending,
+  } = input;
 
-  if (!providersLoaded) {
+  if (providersFailed) {
+    return { kind: "error" } satisfies TestSendPrerequisite;
+  }
+
+  if (providersPending || domainsPending) {
     return { kind: "loading" } satisfies TestSendPrerequisite;
   }
 
@@ -366,25 +381,135 @@ const TransactionalCurlBlock = ({
   );
 };
 
+const TestSendPrerequisiteStatus = ({
+  onRetryPrerequisites,
+  prerequisite,
+  retryingPrerequisites,
+}: {
+  readonly onRetryPrerequisites: () => void;
+  readonly prerequisite: Exclude<
+    TestSendPrerequisite,
+    { readonly kind: "ready" }
+  >;
+  readonly retryingPrerequisites: boolean;
+}) => {
+  if (prerequisite.kind === "error") {
+    return (
+      <section
+        aria-label="Send a test email"
+        className="mb-6 border-b border-kumo-hairline pb-6"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+              Send a test email
+            </h2>
+            <p className="text-base text-kumo-subtle">
+              Couldn’t load your provider connection settings.
+            </p>
+          </div>
+          <BusyButton
+            busy={retryingPrerequisites}
+            busyLabel="Retrying…"
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            onClick={onRetryPrerequisites}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Try again
+          </BusyButton>
+        </div>
+      </section>
+    );
+  }
+
+  if (prerequisite.kind === "loading") {
+    return (
+      <section
+        aria-label="Send a test email"
+        className="mb-6 border-b border-kumo-hairline pb-6"
+      >
+        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+          Send a test email
+        </h2>
+        <p className="mt-1 text-base text-kumo-subtle">
+          Checking your default provider and sending domain…
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Send a test email"
+      className="mb-6 border-b border-kumo-hairline pb-6"
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="flex h-lh shrink-0 items-center text-(--mq-warn)">
+            <WarningIcon aria-hidden="true" className="size-4.5" />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1">
+            <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
+              Send a test email
+            </h2>
+            <p className="text-base leading-relaxed text-pretty text-kumo-subtle">
+              {prerequisite.description}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+          <LinkButton
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            href={prerequisite.actionHref}
+            variant="primary"
+          >
+            {prerequisite.actionLabel}
+          </LinkButton>
+          {prerequisite.secondaryHref !== undefined &&
+          prerequisite.secondaryLabel !== undefined ? (
+            <Link
+              className="inline-flex min-h-7 items-center justify-center text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+              to={prerequisite.secondaryHref}
+            >
+              {prerequisite.secondaryLabel}
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+};
+
 const TransactionalTestSendSection = ({
   defaultProvider,
   domains,
   domainsLoaded,
+  domainsPending,
   onClearSent,
+  onRetryPrerequisites,
   onSent,
   onViewInLog,
   organizationId,
-  providersLoaded,
+  providersFailed,
+  providersPending,
+  retryingPrerequisites,
   sentTest,
 }: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
   readonly domainsLoaded: boolean;
+  readonly domainsPending: boolean;
   readonly onClearSent: () => void;
+  readonly onRetryPrerequisites: () => void;
   readonly onSent: (sent: SentTransactionalTest) => void;
   readonly onViewInLog: (messageId: TransactionalMessageId) => void;
   readonly organizationId: OrganizationId;
-  readonly providersLoaded: boolean;
+  readonly providersFailed: boolean;
+  readonly providersPending: boolean;
+  readonly retryingPrerequisites: boolean;
   readonly sentTest: SentTransactionalTest | null;
 }) => {
   const account = useOptionalAccount();
@@ -397,17 +522,34 @@ const TransactionalTestSendSection = ({
   const subjectErrorId = useId();
   const toInputRef = useRef<HTMLInputElement>(null);
   const subjectInputRef = useRef<HTMLInputElement>(null);
+  const sentOutputRef = useRef<HTMLOutputElement>(null);
+  const focusToAfterClearRef = useRef(false);
 
   const [toEmail, setToEmail] = useState(account?.email ?? "");
   const [subject, setSubject] = useState(DEFAULT_TEST_SUBJECT);
   const [toError, setToError] = useState<string | null>(null);
   const [subjectError, setSubjectError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (sentTest !== null) {
+      sentOutputRef.current?.focus({ preventScroll: true });
+
+      return;
+    }
+
+    if (focusToAfterClearRef.current) {
+      focusToAfterClearRef.current = false;
+      toInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [sentTest]);
+
   const prerequisite = resolveTestSendPrerequisite({
     defaultProvider,
     domains,
     domainsLoaded,
-    providersLoaded,
+    domainsPending,
+    providersFailed,
+    providersPending,
   });
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -455,63 +597,13 @@ const TransactionalTestSendSection = ({
     );
   };
 
-  if (prerequisite.kind === "loading") {
+  if (prerequisite.kind !== "ready") {
     return (
-      <section
-        aria-label="Send a test email"
-        className="mb-6 border-b border-kumo-hairline pb-6"
-      >
-        <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-          Send a test email
-        </h2>
-        <p className="mt-1 text-base text-kumo-subtle">
-          Checking your default provider and sending domain…
-        </p>
-      </section>
-    );
-  }
-
-  if (prerequisite.kind === "blocked") {
-    return (
-      <section
-        aria-label="Send a test email"
-        className="mb-6 border-b border-kumo-hairline pb-6"
-      >
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <span className="flex h-lh shrink-0 items-center text-(--mq-warn)">
-              <WarningIcon aria-hidden="true" className="size-4.5" />
-            </span>
-            <div className="flex min-w-0 flex-col gap-1">
-              <h2 className="font-display text-display-xs font-semibold text-kumo-strong">
-                Send a test email
-              </h2>
-              <p className="text-base leading-relaxed text-pretty text-kumo-subtle">
-                {prerequisite.description}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-3 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
-            <LinkButton
-              className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
-              href={prerequisite.actionHref}
-              variant="primary"
-            >
-              {prerequisite.actionLabel}
-            </LinkButton>
-            {prerequisite.secondaryHref !== undefined &&
-            prerequisite.secondaryLabel !== undefined ? (
-              <Link
-                className="inline-flex min-h-7 items-center justify-center text-sm font-medium text-kumo-strong underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
-                to={prerequisite.secondaryHref}
-              >
-                {prerequisite.secondaryLabel}
-              </Link>
-            ) : null}
-          </div>
-        </div>
-      </section>
+      <TestSendPrerequisiteStatus
+        onRetryPrerequisites={onRetryPrerequisites}
+        prerequisite={prerequisite}
+        retryingPrerequisites={retryingPrerequisites}
+      />
     );
   }
 
@@ -534,7 +626,9 @@ const TransactionalTestSendSection = ({
 
         <output
           aria-live="polite"
-          className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+          className="mt-4 flex flex-col gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus sm:flex-row sm:items-center sm:justify-between"
+          ref={sentOutputRef}
+          tabIndex={-1}
         >
           <div className="flex min-w-0 items-start gap-2.5">
             <span className="flex h-lh shrink-0 items-center">
@@ -547,7 +641,7 @@ const TransactionalTestSendSection = ({
               </p>
               <p className="text-sm leading-snug text-kumo-subtle">
                 Message ID{" "}
-                <code className="mq-inline-mono whitespace-nowrap text-kumo-strong">
+                <code className="mq-inline-mono break-all text-kumo-strong">
                   {sentTest.id}
                 </code>
               </p>
@@ -565,6 +659,7 @@ const TransactionalTestSendSection = ({
             <button
               className="inline-flex min-h-7 cursor-pointer items-center text-sm font-medium text-kumo-subtle underline underline-offset-2 hover:text-kumo-strong focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
               onClick={() => {
+                focusToAfterClearRef.current = true;
                 sendTest.reset();
                 onClearSent();
               }}
@@ -676,6 +771,7 @@ const TransactionalTestSendSection = ({
               }`}
               disabled={sendTest.isPending}
               id={subjectInputId}
+              maxLength={MAX_TEST_SUBJECT_LENGTH}
               onChange={(event) => {
                 setSubject(event.target.value);
 
@@ -753,21 +849,29 @@ export const TransactionalQuickstartCard = ({
   defaultProvider,
   domains,
   domainsLoaded,
+  domainsPending,
   onClearSent,
+  onRetryPrerequisites,
   onSent,
   onViewInLog,
   organizationId,
-  providersLoaded,
+  providersFailed,
+  providersPending,
+  retryingPrerequisites,
   sentTest,
 }: {
   readonly defaultProvider: ProviderConnection | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
   readonly domainsLoaded: boolean;
+  readonly domainsPending: boolean;
   readonly onClearSent: () => void;
+  readonly onRetryPrerequisites: () => void;
   readonly onSent: (sent: SentTransactionalTest) => void;
   readonly onViewInLog: (messageId: TransactionalMessageId) => void;
   readonly organizationId: OrganizationId;
-  readonly providersLoaded: boolean;
+  readonly providersFailed: boolean;
+  readonly providersPending: boolean;
+  readonly retryingPrerequisites: boolean;
   readonly sentTest: SentTransactionalTest | null;
 }) => (
   <div className="px-6 py-5 sm:px-8 sm:py-6">
@@ -775,11 +879,15 @@ export const TransactionalQuickstartCard = ({
       defaultProvider={defaultProvider}
       domains={domains}
       domainsLoaded={domainsLoaded}
+      domainsPending={domainsPending}
       onClearSent={onClearSent}
+      onRetryPrerequisites={onRetryPrerequisites}
       onSent={onSent}
       onViewInLog={onViewInLog}
       organizationId={organizationId}
-      providersLoaded={providersLoaded}
+      providersFailed={providersFailed}
+      providersPending={providersPending}
+      retryingPrerequisites={retryingPrerequisites}
       sentTest={sentTest}
     />
 
