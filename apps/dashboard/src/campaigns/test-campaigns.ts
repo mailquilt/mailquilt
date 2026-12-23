@@ -128,6 +128,7 @@ export const ready = ({
       setUp: true,
       signUp: "invite-only",
       socialProviders: { github: false, google: false },
+      publicPagesOrigin: null,
       telemetryEnvDisabled: false,
       trackingCnameTarget,
       turnstileSiteKey: null,

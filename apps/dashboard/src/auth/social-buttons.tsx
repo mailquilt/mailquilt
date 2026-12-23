@@ -53,8 +53,8 @@ const GitHubMark = () => (
 );
 
 /**
- * Shared Google and GitHub OAuth sign-in buttons, used on Sign in and
- * Invitation acceptance.
+ * Shared Google and GitHub OAuth sign-in buttons, used on Sign in, Sign up,
+ * and Invitation acceptance.
  */
 export const SocialButtons = ({
   callbackURL = "/",
