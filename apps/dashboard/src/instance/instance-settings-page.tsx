@@ -1379,7 +1379,10 @@ const Settings = ({
             </span>{" "}
             Next, choose where account emails go out, so others can confirm
             their address. Then name your organization from{" "}
-            <Link className="font-medium" href="/">
+            <Link
+              className="inline-flex min-h-6 items-center font-medium"
+              href="/"
+            >
               Home
             </Link>
             .

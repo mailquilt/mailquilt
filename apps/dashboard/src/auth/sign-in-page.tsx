@@ -7,6 +7,7 @@ import { useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthHeading } from "../layout/auth-layout.tsx";
 import { SignedOutOnly } from "../layout/session-gates.tsx";
 import type { SignInCallbackError } from "./auth-client.ts";
+import { readVerificationEmail } from "./check-inbox.tsx";
 import { SignInForm } from "./sign-in-form.tsx";
 
 const twoFactorSearch = (next: string | undefined, active: boolean) => {
@@ -28,12 +29,18 @@ const twoFactorSearch = (next: string | undefined, active: boolean) => {
 const signInDescription = ({
   forInvitation,
   justSetUp,
+  verified,
 }: {
   readonly forInvitation: boolean;
   readonly justSetUp: boolean;
+  readonly verified: boolean;
 }) => {
   if (justSetUp) {
     return "Your admin account is ready. Sign in with it to continue.";
+  }
+
+  if (verified) {
+    return "Sign in to set up your organization and start sending.";
   }
 
   if (forInvitation) {
@@ -76,6 +83,8 @@ export const SignInPage = ({
     setTwoFactorActive(twoFactorRedirect);
   }
 
+  const initialEmail = verified ? readVerificationEmail() : undefined;
+
   return (
     <SignedOutOnly redirectTo={destination}>
       <AuthHeading
@@ -85,6 +94,7 @@ export const SignInPage = ({
             : signInDescription({
                 forInvitation: next === "/invitations/accept",
                 justSetUp: state.justSetUp === true,
+                verified,
               })
         }
       >
@@ -93,7 +103,7 @@ export const SignInPage = ({
       {verified && !twoFactorActive ? (
         <div className="mb-5">
           <Banner
-            description="Your email address is confirmed. Sign in to continue."
+            description="Your email address is confirmed."
             icon={<CheckIcon />}
             title="Email verified"
           />
@@ -101,6 +111,7 @@ export const SignInPage = ({
       ) : null}
       <SignInForm
         callbackURL={destination}
+        initialEmail={initialEmail}
         initialError={callbackError}
         initialTwoFactor={twoFactorRedirect}
         magicLinkEnabled={magicLinkEnabled}
@@ -115,10 +126,13 @@ export const SignInPage = ({
         socialProviders={socialProviders}
         turnstileSiteKey={turnstileSiteKey}
       />
-      {signUp === "open" && !twoFactorActive ? (
+      {signUp === "open" && !twoFactorActive && !verified ? (
         <p className="mt-6 text-center text-base text-kumo-subtle">
           New to Mailquilt?{" "}
-          <Link className="font-medium" href="/sign-up">
+          <Link
+            className="inline-flex min-h-6 items-center font-medium"
+            href="/sign-up"
+          >
             Create an account
           </Link>
         </p>

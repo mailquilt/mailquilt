@@ -814,7 +814,7 @@ const DomainView = ({
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle">
                 <span>{checkedLine}</span>
                 <a
-                  className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                  className="inline-flex min-h-6 items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                   href="https://mailquilt.com/docs/deliverability/sending-domains"
                   rel="noopener noreferrer"
                   target="_blank"

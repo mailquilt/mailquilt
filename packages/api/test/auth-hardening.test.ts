@@ -1136,7 +1136,7 @@ layer(
   );
 
   test.effect(
-    "replaces an unproven unverified account on duplicate sign-up, invalidates prior verification links, and never auto-signs in on email verification",
+    "replaces an unproven unverified account on duplicate sign-up, invalidates prior verification links, and auto-signs in only the verified owner",
     () =>
       Effect.gen(function* preAccountTakeoverProtection() {
         const outbox = yield* SystemMailerOutbox;
@@ -1241,7 +1241,34 @@ layer(
           victimVerify.headers.get("location"),
           `${APP_URL}/email-verified`
         );
-        assert.strictEqual(activeCookies(victimVerify), "");
+        const victimVerifyCookies = activeCookies(victimVerify);
+
+        assert.notStrictEqual(victimVerifyCookies, "");
+
+        const verifiedSessionResponse = yield* send(
+          "GET",
+          "/api/auth/get-session",
+          { headers: { cookie: victimVerifyCookies } }
+        );
+
+        assert.strictEqual(verifiedSessionResponse.status, 200);
+
+        const verifiedSession = yield* Effect.promise(() =>
+          verifiedSessionResponse.json()
+        ).pipe(
+          Effect.flatMap(
+            Schema.decodeUnknownEffect(
+              Schema.Struct({
+                user: Schema.Struct({ email: Schema.String }),
+              })
+            )
+          )
+        );
+
+        assert.strictEqual(
+          verifiedSession.user.email,
+          victimEmail.toLowerCase()
+        );
 
         const attackerSignIn = yield* signIn(
           victimEmail,
