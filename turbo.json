@@ -76,6 +76,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/compose.yaml",
         "$TURBO_ROOT$/compose.coolify.yaml",
         "$TURBO_ROOT$/compose.hosted.yaml",

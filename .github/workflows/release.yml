@@ -101,12 +101,17 @@ jobs:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          manifest_digest=$(docker buildx imagetools inspect --raw "${IMAGE}@${INDEX_DIGEST}" | jq -r \
-            --arg arch "$ARCH" \
-            'if .manifests then (.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest) else empty end' \
-            | head -n 1)
-
-          if [ -z "$manifest_digest" ]; then
+          raw=$(docker buildx imagetools inspect --raw "${IMAGE}@${INDEX_DIGEST}")
+          if printf '%s' "$raw" | jq -e '.manifests | type == "array"' >/dev/null; then
+            manifest_digest=$(printf '%s' "$raw" | jq -r \
+              --arg arch "$ARCH" \
+              '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch and (.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest") | .digest' \
+              | head -n 1)
+            if [ -z "$manifest_digest" ]; then
+              echo "Failed to resolve linux/${ARCH} manifest digest from ${IMAGE}@${INDEX_DIGEST}" >&2
+              exit 1
+            fi
+          else
             manifest_digest="$INDEX_DIGEST"
           fi
 
@@ -285,6 +290,23 @@ jobs:
             "mailquilt-${RELEASE_TAG}-aot-linux-arm64.spdx.json" \
             > SHA256SUMS)
 
+          # Initialize Sigstore TUF root once sequentially before spawning parallel cosign
+          # processes so concurrent invocations never race on ~/.sigstore/root.
+          cosign initialize
+          tuf_tmp=$(mktemp -d)
+          trap 'rm -rf "$tuf_tmp"' EXIT
+
+          run_cosign() {
+            local slot="$1"
+            shift
+            local slot_tuf="${tuf_tmp}/${slot}"
+            mkdir -p "$slot_tuf"
+            if [ -d "${HOME}/.sigstore/root" ]; then
+              cp -a "${HOME}/.sigstore/root/." "$slot_tuf/"
+            fi
+            TUF_ROOT="$slot_tuf" cosign "$@"
+          }
+
           run_parallel() {
             local failed=0
             for pid in "$@"; do
@@ -300,25 +322,25 @@ jobs:
 
           # Sign the multi-arch indexes, each platform manifest, and standalone release blobs in parallel.
           wave1=()
-          cosign sign --yes "${IMAGE}@${INDEX_DIGEST}" & wave1+=($!)
-          cosign sign --yes "${IMAGE}@${AMD64_DIGEST}" & wave1+=($!)
-          cosign sign --yes "${IMAGE}@${ARM64_DIGEST}" & wave1+=($!)
-          cosign sign --yes "${IMAGE}@${AOT_INDEX_DIGEST}" & wave1+=($!)
-          cosign sign --yes "${IMAGE}@${AOT_AMD64_DIGEST}" & wave1+=($!)
-          cosign sign --yes "${IMAGE}@${AOT_ARM64_DIGEST}" & wave1+=($!)
-          cosign sign-blob --yes --bundle "${amd64_sbom}.sigstore.json" "$amd64_sbom" & wave1+=($!)
-          cosign sign-blob --yes --bundle "${arm64_sbom}.sigstore.json" "$arm64_sbom" & wave1+=($!)
-          cosign sign-blob --yes --bundle "${aot_amd64_sbom}.sigstore.json" "$aot_amd64_sbom" & wave1+=($!)
-          cosign sign-blob --yes --bundle "${aot_arm64_sbom}.sigstore.json" "$aot_arm64_sbom" & wave1+=($!)
-          cosign sign-blob --yes --bundle "dist-release/SHA256SUMS.sigstore.json" "dist-release/SHA256SUMS" & wave1+=($!)
+          run_cosign sign-jit-idx sign --yes "${IMAGE}@${INDEX_DIGEST}" & wave1+=($!)
+          run_cosign sign-jit-amd64 sign --yes "${IMAGE}@${AMD64_DIGEST}" & wave1+=($!)
+          run_cosign sign-jit-arm64 sign --yes "${IMAGE}@${ARM64_DIGEST}" & wave1+=($!)
+          run_cosign sign-aot-idx sign --yes "${IMAGE}@${AOT_INDEX_DIGEST}" & wave1+=($!)
+          run_cosign sign-aot-amd64 sign --yes "${IMAGE}@${AOT_AMD64_DIGEST}" & wave1+=($!)
+          run_cosign sign-aot-arm64 sign --yes "${IMAGE}@${AOT_ARM64_DIGEST}" & wave1+=($!)
+          run_cosign blob-jit-amd64 sign-blob --yes --bundle "${amd64_sbom}.sigstore.json" "$amd64_sbom" & wave1+=($!)
+          run_cosign blob-jit-arm64 sign-blob --yes --bundle "${arm64_sbom}.sigstore.json" "$arm64_sbom" & wave1+=($!)
+          run_cosign blob-aot-amd64 sign-blob --yes --bundle "${aot_amd64_sbom}.sigstore.json" "$aot_amd64_sbom" & wave1+=($!)
+          run_cosign blob-aot-arm64 sign-blob --yes --bundle "${aot_arm64_sbom}.sigstore.json" "$aot_arm64_sbom" & wave1+=($!)
+          run_cosign blob-sums sign-blob --yes --bundle "dist-release/SHA256SUMS.sigstore.json" "dist-release/SHA256SUMS" & wave1+=($!)
           run_parallel "${wave1[@]}"
 
           # Attach signed SPDX SBOM attestations to each platform manifest in parallel.
           wave2=()
-          cosign attest --yes --type spdxjson --predicate "$amd64_sbom" "${IMAGE}@${AMD64_DIGEST}" & wave2+=($!)
-          cosign attest --yes --type spdxjson --predicate "$arm64_sbom" "${IMAGE}@${ARM64_DIGEST}" & wave2+=($!)
-          cosign attest --yes --type spdxjson --predicate "$aot_amd64_sbom" "${IMAGE}@${AOT_AMD64_DIGEST}" & wave2+=($!)
-          cosign attest --yes --type spdxjson --predicate "$aot_arm64_sbom" "${IMAGE}@${AOT_ARM64_DIGEST}" & wave2+=($!)
+          run_cosign attest-jit-amd64 attest --yes --type spdxjson --predicate "$amd64_sbom" "${IMAGE}@${AMD64_DIGEST}" & wave2+=($!)
+          run_cosign attest-jit-arm64 attest --yes --type spdxjson --predicate "$arm64_sbom" "${IMAGE}@${ARM64_DIGEST}" & wave2+=($!)
+          run_cosign attest-aot-amd64 attest --yes --type spdxjson --predicate "$aot_amd64_sbom" "${IMAGE}@${AOT_AMD64_DIGEST}" & wave2+=($!)
+          run_cosign attest-aot-arm64 attest --yes --type spdxjson --predicate "$aot_arm64_sbom" "${IMAGE}@${AOT_ARM64_DIGEST}" & wave2+=($!)
           run_parallel "${wave2[@]}"
 
       - name: Publish GitHub Release

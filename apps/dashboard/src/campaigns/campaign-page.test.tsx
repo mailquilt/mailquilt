@@ -1067,6 +1067,7 @@ describe("one campaign's page", () => {
     await confirmSend();
 
     await screen.findByText("Verify your tracking domain before sending");
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     const refusedState = {
       actionHref: screen

@@ -1,3 +1,5 @@
+import { threadId } from "node:worker_threads";
+
 import { PgClient } from "@effect/sql-pg";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { Context, Effect, Layer, Redacted } from "effect";
@@ -19,7 +21,9 @@ export class PostgresUrl extends Context.Service<PostgresUrl, string>()(
 
 const sharedPostgresUrl = () => {
   try {
-    return inject("testPostgresUrl");
+    const url: string | undefined = inject("testPostgresUrl");
+
+    return url && url.length > 0 ? url : null;
   } catch {
     return null;
   }
@@ -56,7 +60,7 @@ let databases = 0;
 const nextDatabaseName = () => {
   databases += 1;
 
-  return `test_${process.pid}_${databases}`;
+  return `test_${process.pid}_${threadId}_${databases}`;
 };
 
 /** A new, empty database in that Postgres, so each test starts from nothing. Returns its URL. */

@@ -47,7 +47,7 @@ jobs:
             exit 0
           fi
 
-          if ! files=$(git diff --name-only "${BASE_SHA}...HEAD" 2>/dev/null); then
+          if ! files=$(git -c core.quotePath=false diff --name-only "${BASE_SHA}...HEAD" 2>/dev/null); then
             all_true
             exit 0
           fi
@@ -63,7 +63,7 @@ jobs:
             echo "actions=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$files" | grep -vqE '^(\.github/|docs/|\.agents/|apps/docs/docs/|.*\.md$)'; then
+          if printf '%s\n' "$files" | grep -vqE '^(\.github/|docs/|\.agents/|.*\.mdx?$)'; then
             echo "js=true" >> "$GITHUB_OUTPUT"
           else
             echo "js=false" >> "$GITHUB_OUTPUT"

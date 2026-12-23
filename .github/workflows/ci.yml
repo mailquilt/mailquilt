@@ -55,7 +55,7 @@ jobs:
             exit 0
           fi
 
-          if ! files=$(git diff --name-only "${BASE_SHA}...HEAD" 2>/dev/null); then
+          if ! files=$(git -c core.quotePath=false diff --name-only "${BASE_SHA}...HEAD" 2>/dev/null); then
             all_true
             exit 0
           fi
@@ -64,7 +64,7 @@ jobs:
             printf '%s\n' "$files" | grep -qE "$1"
           }
 
-          GLOBAL_RE='^(package\.json|bun\.lock|turbo\.json|tsconfig[^/]*\.json|\.github/workflows/ci\.yml|packages/typescript-config/)'
+          GLOBAL_RE='^(package\.json|bun\.lock|bunfig\.toml|turbo\.json|tsconfig[^/]*\.json|\.github/workflows/ci\.yml|packages/typescript-config/)'
 
           if match "$GLOBAL_RE"; then
             all_true
@@ -134,7 +134,7 @@ jobs:
       - if: needs.changes.outputs.docs == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .turbo
+          path: .turbo/cache
           key: turbo-docs-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-docs-${{ runner.os }}-
       - if: needs.changes.outputs.docs == 'true'
@@ -165,7 +165,7 @@ jobs:
       - if: needs.changes.outputs.types == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .turbo
+          path: .turbo/cache
           key: turbo-types-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-types-${{ runner.os }}-
       - if: needs.changes.outputs.types == 'true'
@@ -174,7 +174,7 @@ jobs:
         run: ./node_modules/.bin/turbo run check-types --ui=stream
 
   test-api:
-    name: API tests (${{ matrix.shard }}/4)
+    name: API tests (${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.api_db == 'true'
     runs-on: ubuntu-24.04
@@ -182,7 +182,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,10 +199,10 @@ jobs:
       # Each shard runs against its own Testcontainers Postgres container on a dedicated runner.
       - env:
           SHARD: ${{ matrix.shard }}
-        run: bun --cwd packages/api --bun vitest run --shard="${SHARD}/4"
+        run: bun --cwd packages/api --bun vitest run --shard="${SHARD}/6"
 
-  test-db-runtime:
-    name: DB & runtime tests
+  test-db:
+    name: DB tests
     needs: changes
     if: needs.changes.outputs.api_db == 'true'
     runs-on: ubuntu-24.04
@@ -221,11 +221,37 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .turbo
+          path: .turbo/cache
           key: turbo-db-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-db-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      - run: ./node_modules/.bin/turbo run test --ui=stream --filter=@repo/db --filter=@repo/runtime-node
+      - run: ./node_modules/.bin/turbo run test --ui=stream --filter=@repo/db
+
+  test-runtime:
+    name: Runtime tests
+    needs: changes
+    if: needs.changes.outputs.api_db == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-runtime-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-runtime-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: ./node_modules/.bin/turbo run test --ui=stream --filter=@repo/runtime-node
 
   test-unit:
     name: Unit tests
@@ -247,7 +273,7 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .turbo
+          path: .turbo/cache
           key: turbo-unit-${{ runner.os }}-${{ github.sha }}
           restore-keys: turbo-unit-${{ runner.os }}-
       - run: bun install --frozen-lockfile
@@ -255,7 +281,7 @@ jobs:
 
   test:
     name: Test
-    needs: [changes, test-api, test-db-runtime, test-unit]
+    needs: [changes, test-api, test-db, test-runtime, test-unit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -264,13 +290,14 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           API_RESULT: ${{ needs.test-api.result }}
-          DB_RESULT: ${{ needs.test-db-runtime.result }}
+          DB_RESULT: ${{ needs.test-db.result }}
+          RUNTIME_RESULT: ${{ needs.test-runtime.result }}
           UNIT_RESULT: ${{ needs.test-unit.result }}
         run: |
           set -euo pipefail
           ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
-          if [ "$CHANGES_RESULT" != "success" ] || ! ok "$API_RESULT" || ! ok "$DB_RESULT" || ! ok "$UNIT_RESULT"; then
-            echo "Test suite failed: changes=${CHANGES_RESULT} api=${API_RESULT} db=${DB_RESULT} unit=${UNIT_RESULT}" >&2
+          if [ "$CHANGES_RESULT" != "success" ] || ! ok "$API_RESULT" || ! ok "$DB_RESULT" || ! ok "$RUNTIME_RESULT" || ! ok "$UNIT_RESULT"; then
+            echo "Test suite failed: changes=${CHANGES_RESULT} api=${API_RESULT} db=${DB_RESULT} runtime=${RUNTIME_RESULT} unit=${UNIT_RESULT}" >&2
             exit 1
           fi
 
@@ -321,68 +348,58 @@ jobs:
             exit 1
           fi
 
-  smoke-jit:
-    name: Smoke test (JIT Docker)
+  smoke:
+    name: Smoke test (Docker)
     needs: changes
-    if: needs.changes.outputs.smoke == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.smoke == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: needs.changes.outputs.smoke == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: needs.changes.outputs.smoke == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: needs.changes.outputs.smoke == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('package.json') }}
           restore-keys: playwright-${{ runner.os }}-
-      - run: bun install --frozen-lockfile --filter e2e
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build runtime image with GHA layer cache
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: runtime-jit
-          load: true
-          tags: ghcr.io/mailquilt/mailquilt:smoke-ci
-          cache-from: type=gha,scope=smoke-jit
-          cache-to: type=gha,mode=max,scope=smoke-jit
-      # Start the cached image, Postgres, and Mailpit while ensuring Playwright Chromium deps are ready.
-      - name: Start the app, and install Chromium
-        env:
-          MAILQUILT_VERSION: smoke-ci
+      - if: needs.changes.outputs.smoke == 'true'
+        run: bun install --frozen-lockfile --filter e2e
+      # Build on the host Docker daemon (sharing the build stage with the AOT check below)
+      # while installing Playwright Chromium OS deps in parallel.
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Start the app, and install Chromium
         run: |
           set -euo pipefail
           bun run --filter e2e install-chromium &
           chromium=$!
-          docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml up -d --no-build --wait
+          docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml up -d --build --wait
           wait "$chromium"
       # compose.yaml passes on only the settings it names, so check that an
       # optional one from the env file reaches the app (#148), the image runs
       # as non-root without sourcemaps or unused dashboard SSR output (#442),
       # and compose.coolify.yaml is valid Compose YAML.
-      - env:
-          MAILQUILT_VERSION: smoke-ci
+      - if: needs.changes.outputs.smoke == 'true'
         run: test "$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app printenv BLOCK_PRIVATE_NETWORKS)" = false
-      - name: Verify container runs as non-root
-        env:
-          MAILQUILT_VERSION: smoke-ci
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Verify container runs as non-root
         run: |
           set -euo pipefail
           uid=$(docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app id -u)
           test -n "$uid" && test "$uid" -ne 0
-      - name: Verify runtime image excludes sourcemaps and dashboard server build
-        env:
-          MAILQUILT_VERSION: smoke-ci
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Verify runtime image excludes sourcemaps and dashboard server build
         run: |
           set -euo pipefail
           docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml exec -T app sh -eu -c '
@@ -397,79 +414,53 @@ jobs:
               exit 1
             fi
           '
-      - run: docker compose -f compose.coolify.yaml config --quiet
-      - name: Verify compose.hosted.yaml overlay is valid Compose YAML
+      - if: needs.changes.outputs.smoke == 'true'
+        run: docker compose -f compose.coolify.yaml config --quiet
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Verify compose.hosted.yaml overlay is valid Compose YAML
         env:
           PUBLIC_PAGES_URL: https://pages.example.com
           TURNSTILE_SITE_KEY: test
           TURNSTILE_SECRET_KEY: test
         run: docker compose --env-file e2e/smoke.env -f compose.yaml -f compose.hosted.yaml config --quiet
-      - run: bun run --filter e2e smoke
-      - if: failure()
-        env:
-          MAILQUILT_VERSION: smoke-ci
+      # Run Playwright smoke test and experimental AOT Docker verification in parallel
+      # (reusing the cached build stage already on the local Docker daemon).
+      - if: needs.changes.outputs.smoke == 'true'
+        name: Run Playwright smoke test and verify experimental AOT Docker target
+        run: |
+          set -euo pipefail
+          verify_aot() {
+            docker build --target runtime-aot -t mailquilt-aot-check .
+            local uid
+            uid=$(docker run --rm --entrypoint id mailquilt-aot-check -u)
+            test -n "$uid" && test "$uid" -ne 0
+            docker run --rm --entrypoint sh mailquilt-aot-check -eu -c '
+              test -x /app/mailquilt-server
+              test ! -e /usr/local/bin/node
+              if [ -e /app/apps/dashboard/dist/server ]; then
+                echo "Unexpected /app/apps/dashboard/dist/server in AOT image" >&2
+                exit 1
+              fi
+              maps=$(find /app -name "*.map")
+              if [ -n "$maps" ]; then
+                echo "Unexpected sourcemap files in AOT image:" >&2
+                printf "%s\n" "$maps" >&2
+                exit 1
+              fi
+            '
+          }
+
+          bun run --filter e2e smoke &
+          smoke_pid=$!
+          verify_aot &
+          aot_pid=$!
+
+          failed=0
+          if ! wait "$smoke_pid"; then failed=1; fi
+          if ! wait "$aot_pid"; then failed=1; fi
+          exit "$failed"
+      - if: failure() && needs.changes.outputs.smoke == 'true'
         run: docker compose -p mailquilt-smoke --env-file e2e/smoke.env -f compose.yaml -f compose.test.yaml logs
-
-  smoke-aot:
-    name: Smoke test (AOT Docker)
-    needs: changes
-    if: needs.changes.outputs.smoke == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build experimental AOT image with GHA layer cache
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: runtime-aot
-          load: true
-          tags: mailquilt-aot-check
-          cache-from: type=gha,scope=smoke-aot
-          cache-to: type=gha,mode=max,scope=smoke-aot
-      - name: Verify experimental AOT Docker target builds as non-root without sourcemaps
-        run: |
-          set -euo pipefail
-          uid=$(docker run --rm --entrypoint id mailquilt-aot-check -u)
-          test -n "$uid" && test "$uid" -ne 0
-          docker run --rm --entrypoint sh mailquilt-aot-check -eu -c '
-            test -x /app/mailquilt-server
-            test ! -e /usr/local/bin/node
-            if [ -e /app/apps/dashboard/dist/server ]; then
-              echo "Unexpected /app/apps/dashboard/dist/server in AOT image" >&2
-              exit 1
-            fi
-            maps=$(find /app -name "*.map")
-            if [ -n "$maps" ]; then
-              echo "Unexpected sourcemap files in AOT image:" >&2
-              printf "%s\n" "$maps" >&2
-              exit 1
-            fi
-          '
-
-  smoke:
-    name: Smoke test (Docker)
-    needs: [changes, smoke-jit, smoke-aot]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Verify Docker smoke checks passed
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          JIT_RESULT: ${{ needs.smoke-jit.result }}
-          AOT_RESULT: ${{ needs.smoke-aot.result }}
-        run: |
-          set -euo pipefail
-          ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
-          if [ "$CHANGES_RESULT" != "success" ] || ! ok "$JIT_RESULT" || ! ok "$AOT_RESULT"; then
-            echo "Smoke tests failed: changes=${CHANGES_RESULT} jit=${JIT_RESULT} aot=${AOT_RESULT}" >&2
-            exit 1
-          fi
 
   audit:
     name: Audit
