@@ -293,7 +293,7 @@ export const auditDomInPage = () => {
 
   // 6. Horizontal sibling/cousin control height parity (<= 2px delta on same row)
   const controlSelector =
-    "button, input:not([type='checkbox']):not([type='radio']):not([type='hidden']), select, [role='tablist'], .mq-consent-seg, .mq-auto-tabs";
+    "button, input:not([type='checkbox']):not([type='radio']):not([type='hidden']), select, [data-slot='input-group'], [role='tablist'], .mq-consent-seg, .mq-auto-tabs";
   const controls = [...document.querySelectorAll(controlSelector)].filter(
     (el) => {
       if (!isVisible(el) || isDisabledOrInert(el)) {
@@ -303,6 +303,13 @@ export const auditDomInPage = () => {
       if (
         el.closest("[role='tablist'], .mq-consent-seg, .mq-auto-tabs") &&
         !el.matches("[role='tablist'], .mq-consent-seg, .mq-auto-tabs")
+      ) {
+        return false;
+      }
+
+      if (
+        el.closest("[data-slot='input-group']") &&
+        !el.matches("[data-slot='input-group']")
       ) {
         return false;
       }

@@ -21,7 +21,8 @@ A broad review of the whole codebase runs only at the checkpoints in `ROADMAP.md
 - When adding or removing an environment variable, confirm it is classified in `compose.yaml`, `compose.coolify.yaml`, or `compose.hosted.yaml`, covered by `packages/runtime-node/test/env-manifests.test.ts`, and listed in `turbo.json` `server#dev.passThroughEnv`.
 - When changing `Dockerfile` or build outputs, confirm the runtime image copies only production runtime artifacts (no `*.map` sourcemaps or unused build directories like `apps/dashboard/dist/server`).
 - Check response domain schemas against their input schemas and Postgres `CHECK` constraints so stored columns and API responses reuse input rules without optional keys (L-40).
-- For a change to the dashboard, also run the checklist in `docs/agents/design.md`.
+- For a change to the dashboard, also run the checklist in `docs/agents/design.md` and verify any newly settled visual or UX pattern is recorded in `docs/agents/design-decisions.md` in the same pull request.
+- Check for CodeQL's two recurring hits before pushing: polynomial trailing-quantifier regexes (e.g., `/\.+$/`) and substring `.includes()` URL checks in tests (parse URLs with `new URL(...)` or assert exact `href` attributes instead).
 - A change to the public API contract, a stored format, or a migration that isn't expand-then-contract is a breaking change, and the pull request says "Breaking".
 - Wait for every check to pass before merging. Nobody merges around a failed or unfinished check, admins included.
 

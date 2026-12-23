@@ -47,9 +47,9 @@ Before designing or changing any screen, read `docs/agents/design.md`, `docs/age
 
 Three gates apply to every UI or UX ticket, `ready-for-agent` ones included:
 
-- **Stop at rendered mockups.** Any new screen, component, menu, dialog or sheet is shown as rendered PNG mockups (or a self-contained Review Studio HTML with embedded images and Before/After comparison for redesigns) across desktop and phone (`1440` and `390` px), light and dark, every state, and waits for the maintainer's pick before any code. Only copy, spacing and token changes inside an existing component skip this.
-- **No "UX now, UI later" debt.** UX changes must pass Mailquilt's UI lint rules, CSS token tests, and visual checks in the same PR. Before implementing a multi-screen fix plan, run a codebase-wide sibling sweep and an independent second-opinion critique.
-- **Done means checked (with a Blind Spots receipt).** UI is done only after running the automated DOM/contrast/height/overflow checks and capturing evidence with the `dashboard-screens` skill (including the self-contained Review Studio HTML when reviewing multiple screens), inspecting the images, and passing a fresh design review. Every audit report and UI PR explicitly lists what was checked and what was **not** visually verified.
+- **Stop at rendered mockups.** Any new screen, component, menu, dialog or sheet is shown as rendered PNG mockups (or a self-contained Review Studio HTML with embedded images and Before/After comparison for redesigns) across desktop and phone (`1440` and `390` px), light and dark, **every key state in v1** (default, error, empty, busy, role variants), reusing Mailquilt's real stylesheet and component patterns, and waits for the maintainer's pick before any code. Only copy, spacing and token changes inside an existing component skip this.
+- **No "UX now, UI later" debt.** UX changes must pass Mailquilt's UI lint rules, CSS token tests, and visual checks in the same PR. Check existing workspace and `@mailquilt/*` packages before designing new features. Before implementing a multi-screen fix plan, run a codebase-wide sibling sweep and an independent second-opinion critique.
+- **Done means checked (with post-build screenshots, ledger sync & Blind Spots receipt).** Static pre-build mockups do not count as post-build verification: verify the **actual built dashboard** with the `dashboard-screens` skill (using the zero-DB `capture-built.mjs` harness in worktrees when Postgres isn't booted, or `screens.mjs` against a live server), pass a fresh design review, record any newly settled UI/UX pattern in `docs/agents/design-decisions.md` in the same PR, and list what was checked and what was **not** visually verified.
 
 ### Running commands
 
@@ -57,7 +57,7 @@ In a shell without a terminal (TTY), `turbo run` can finish and then hang, becau
 
 ### Merging
 
-One behaviour per pull request. Merge only after every check has passed, never around a failed or unfinished check, and in each area merge one pull request at a time, each reviewed against the bar first.
+One behaviour per pull request. Merge only after every check has passed, never around a failed or unfinished check, and in each area merge one pull request at a time, each reviewed against the bar first. When running multi-PR wave plans, merge shared contract-schema (`InstanceStatus`, OpenAPI) or Drizzle-migration PRs ahead of dependent parallel waves to avoid mock and migration-snapshot collisions, and prune temporary `subagent-*` / merged `pr/*` local branches on wrap-up.
 
 # Ultracite Code Standards
 

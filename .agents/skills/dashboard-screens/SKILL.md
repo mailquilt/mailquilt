@@ -7,14 +7,36 @@ description: Screenshots, automated DOM/geometry audits, load recordings, and se
 
 Produces the visual and automated DOM evidence required by `docs/agents/design.md`:
 
-- **Screenshot matrix** across desktop, tablet, phone, short-laptop (`1280x720`), and landscape (`844x390`) widths in light and dark modes (`screens.mjs`).
+- **Zero-DB post-build capture harness** (`capture-built.mjs`): serves the actual built `apps/dashboard/dist/client` on an ephemeral local port with contract-valid Playwright `/api/*` mocks, runs `audit-dom.mjs` on every route/viewport/theme, and builds an offline Review Studio — **no Postgres or `apps/server` needed**, ideal for worktree workers verifying built UI PRs.
+- **Screenshot matrix against a live server** across desktop, tablet, phone, short-laptop (`1280x720`), and landscape (`844x390`) widths in light and dark modes (`screens.mjs`).
 - **Automated DOM & pixel-geometry audit** (`audit-dom.mjs`, built into `screens.mjs --audit true` and usable from Playwright Chromium/WebKit): checks horizontal overflow, WCAG 2.2 AA text contrast (`oklch`/`rgb`/`color-mix` normalized via Canvas 2D), `<16px` touch inputs on portrait & landscape phones (iOS Safari zoom), horizontal sibling control height parity (`<= 2px` delta), stacked/touching dual hairlines, `<24px` interactive targets, stray `rounded-full` pill badges, and AI-slop DOM tells.
 - **120ms-latency load filmstrip** (`filmstrip.mjs`) to catch layout shift and mid-load flashing.
 - **Self-contained offline HTML Review Studio** (`build-review-studio.mjs`, or `screens.mjs --studio true`): embeds every screenshot (lossless WebP or PNG) and Mailquilt's Space Grotesk / Instrument Sans fonts directly as `data:` URIs so it works offline over `file://` with click-to-pin coordinate annotations, Before/After comparison, audit inspector, and Markdown feedback export.
 
 The CDP scripts drive headless Chrome with zero extra dependencies. Set `CHROME_PATH` if Chrome isn't at its usual location.
 
-## 1. Run the app
+## 0. Fast path: zero-DB post-build capture (no Postgres or server needed)
+
+Use this in isolated worktrees or on any dashboard PR so post-build visual verification is never skipped:
+
+```bash
+S="$(git rev-parse --show-toplevel)/.agents/skills/dashboard-screens/scripts"
+bun --filter dashboard build
+
+# Render real built routes with contract-valid API fixtures + automated DOM audit + offline Review Studio
+node "$S/capture-built.mjs" --out /tmp/built-review \
+  --routes /,/providers/new,/templates \
+  --widths 390,1280x720,1440 \
+  --themes light,dark --mode hosted --studio
+
+# Signed-out auth screens
+node "$S/capture-built.mjs" --out /tmp/auth-review \
+  --routes /sign-up,/sign-in --widths 390,1440 --mode hosted --signed-out --studio
+```
+
+Pass `--fixtures <custom-routes.mjs>` (exporting `handleRoute(route, url, defaultHandler)`) to override specific API responses for error, empty, or stress-test states, and `--fail-on-issues` to exit non-zero on any DOM/contrast/height/overflow defect.
+
+## 1. Run the live app (for real end-to-end DB & 120ms load filmstrips)
 
 In the background, from the repository root:
 
