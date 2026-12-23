@@ -23861,6 +23861,16 @@
               }
             ]
           },
+          "publicPagesOrigin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "telemetryEnvDisabled": {
             "type": "boolean"
           }
@@ -23874,6 +23884,7 @@
           "magicLinkEnabled",
           "imageUploadsEnabled",
           "trackingCnameTarget",
+          "publicPagesOrigin",
           "telemetryEnvDisabled"
         ],
         "additionalProperties": false

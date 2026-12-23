@@ -44,6 +44,7 @@ import {
 } from "./accounts.ts";
 import { assertPublicPageHeaders } from "./campaign-emails.ts";
 import {
+  ApiClient,
   APP_URL,
   AppFetch,
   makeTestApp,
@@ -127,6 +128,18 @@ layer(
   }),
   { timeout: "2 minutes" }
 )("hosted-mode security headers, public pages, and suspension", (test) => {
+  test.effect(
+    "keeps publicPagesOrigin null on GET /api/instance when self-hosted even if PUBLIC_PAGES_URL is set",
+    () =>
+      Effect.gen(function* checkSelfHostedPublicPagesOrigin() {
+        const client = yield* ApiClient;
+        const status = yield* client.instance.status();
+
+        assert.isFalse(status.hosted);
+        assert.isNull(status.publicPagesOrigin);
+      })
+  );
+
   test.effect(
     "sends strict security headers on API responses and HSTS on HTTPS",
     () =>
@@ -1302,6 +1315,18 @@ layer(
   }),
   { timeout: "2 minutes" }
 )("hosted tracking domain ownership and Host enforcement", (test) => {
+  test.effect(
+    "exposes publicPagesOrigin on GET /api/instance when hosted mode is enabled",
+    () =>
+      Effect.gen(function* checkHostedPublicPagesOrigin() {
+        const client = yield* ApiClient;
+        const status = yield* client.instance.status();
+
+        assert.isTrue(status.hosted);
+        assert.strictEqual(status.publicPagesOrigin, PUBLIC_PAGES_ORIGIN);
+      })
+  );
+
   test.effect(
     "shows DPA, Subprocessors, and Report abuse links on hosted public legal pages",
     () =>

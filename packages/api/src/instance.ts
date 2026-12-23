@@ -9,6 +9,7 @@ import {
   listAllBillingAccounts,
   listAllOrganizations,
   PasswordBreachChecker,
+  PublicPagesUrl,
   sendSystemMailerTestEmail,
   setBillingAccountBeta,
   setBillingAccountHighVolumeVerification,
@@ -51,6 +52,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
           const authConfig = yield* AuthConfig;
           const captcha = yield* Captcha;
           const { hosted } = yield* DeploymentMode;
+          const publicPagesUrl = yield* PublicPagesUrl;
           const trackingDomainConfig = yield* TrackingDomainConfig;
 
           const turnstileSiteKey =
@@ -61,6 +63,7 @@ export const InstanceHandlers = HttpApiBuilder.group(
           return new InstanceStatus({
             ...base,
             hosted,
+            publicPagesOrigin: hosted ? publicPagesUrl.origin : null,
             socialProviders: {
               github: Option.isSome(authConfig.socialProviders.github),
               google: Option.isSome(authConfig.socialProviders.google),
