@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 
 import { focusManager } from "@tanstack/react-query";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { defineNetwork, InterceptorSource } from "msw/experimental";
 import { AsyncHandlersController } from "msw/node";
 import { cleanStores } from "nanostores";
@@ -30,6 +30,9 @@ export const server = defineNetwork({
   handlers: new AsyncHandlersController([]),
   sources: [new InterceptorSource({ interceptors: [new FetchInterceptor()] })],
 });
+
+// WARNING: on 2-vCPU CI runners running 100+ happy-dom suites in parallel, Testing Library's default 1,000ms `asyncUtilTimeout` causes spurious `findBy*` timeouts in `contact-import-page` and dialog-unmount tests.
+configure({ asyncUtilTimeout: 3000 });
 
 const unhandledRequests: string[] = [];
 
