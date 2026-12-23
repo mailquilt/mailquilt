@@ -343,22 +343,21 @@ const NoCampaigns = ({
   lists: readonly List[];
   segments: readonly Segment[];
 }) => {
-  if (!isReadyToWrite(connections, lists, segments)) {
-    return (
-      <CampaignSetupNeeded
-        connections={connections}
-        lists={lists}
-        segments={segments}
-      />
-    );
+  if (!isReadyToWrite(lists, segments)) {
+    return <CampaignSetupNeeded lists={lists} segments={segments} />;
   }
 
   const [only] = connections;
 
+  const description =
+    connections.length === 0
+      ? "Pick a template or paste HTML, choose a list, and save a draft now. You can connect a provider before sending."
+      : `Pick a template or paste HTML, choose a list, and send it through ${connections.length === 1 && only !== undefined ? only.name : "your provider"}.`;
+
   return (
     <EmptyState
       actions={<NewCampaignButton />}
-      description={`Pick a template or paste HTML, choose a list, and send it through ${connections.length === 1 && only !== undefined ? only.name : "your provider"}.`}
+      description={description}
       title="No campaigns yet"
     />
   );

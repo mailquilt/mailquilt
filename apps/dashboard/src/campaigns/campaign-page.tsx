@@ -674,7 +674,7 @@ const exceedsTrialCap = (
   trialCap: TrialCapInfo | undefined,
   count: number | undefined
 ) =>
-  campaign.status === "draft" &&
+  isUnsent(campaign) &&
   trialCap !== undefined &&
   count !== undefined &&
   count > trialCap.remaining;

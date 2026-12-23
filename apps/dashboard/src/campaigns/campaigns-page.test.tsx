@@ -130,18 +130,33 @@ describe("campaigns page", () => {
 
     await expect(
       screen.findByRole("heading", {
-        name: "Two things before your first campaign",
+        name: "Make a list first",
       })
     ).resolves.toBeDefined();
     expect(
       screen.getByRole("link", { name: "Go to Lists" }).getAttribute("href")
     ).toBe("/lists");
-    expect(
-      screen
-        .getByRole("link", { name: "Connect provider" })
-        .getAttribute("href")
-    ).toBe("/providers/new");
     expect(screen.queryByRole("link", { name: "New campaign" })).toBeNull();
+  });
+
+  it("lets you write a first draft without a provider when a list exists", async () => {
+    server.use(
+      ...ready({ connections: [], lists: [ROAST] }),
+      withCampaigns(page([]))
+    );
+    renderPage();
+
+    await expect(
+      screen.findByRole("heading", { name: "No campaigns yet" })
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Pick a template or paste HTML, choose a list, and save a draft now. You can connect a provider before sending."
+      )
+    ).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "New campaign" }).getAttribute("href")
+    ).toBe("/campaigns/new");
   });
 
   it("lists each campaign's status, lists and how many it was sent to", async () => {

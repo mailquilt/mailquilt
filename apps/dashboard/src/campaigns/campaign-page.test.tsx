@@ -1702,13 +1702,13 @@ describe("one campaign's page", () => {
       sendDisabled: screen
         .getByRole("button", { name: "Send now" })
         .hasAttribute("disabled"),
-      title: within(checklist).getByText("No sending provider connected")
+      title: within(checklist).getByText("No sending provider chosen")
         .textContent,
     }).toStrictEqual({
       actionHref: `/campaigns/${DRAFT.id}/edit`,
       scheduleDisabled: true,
       sendDisabled: true,
-      title: "Action required: No sending provider connected",
+      title: "Action required: No sending provider chosen",
     });
   });
 

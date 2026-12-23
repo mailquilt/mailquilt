@@ -808,7 +808,7 @@ const SesSandboxBanner = ({
         </div>
       </div>
       <details className="mt-3 pl-6.5 max-sm:pl-0">
-        <summary className="w-fit cursor-pointer rounded-sm text-sm font-medium text-(--mq-warning-text) underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+        <summary className="inline-flex min-h-6 w-fit cursor-pointer items-center rounded-sm text-sm font-medium text-(--mq-warning-text) underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
           Preview request template
         </summary>
         <pre className="mt-3 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">

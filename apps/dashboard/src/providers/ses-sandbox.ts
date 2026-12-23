@@ -52,12 +52,14 @@ export const buildSesProductionAccessTemplate = ({
 /** Copies an AWS SES production-access request template to the clipboard and shows feedback. */
 export const copySesRequestTemplate = async ({
   domain,
+  hasPreview = true,
   organizationName,
   region,
   snsConfigured,
   toasts,
 }: {
   readonly domain: string;
+  readonly hasPreview?: boolean;
   readonly organizationName: string;
   readonly region: string;
   readonly snsConfigured: boolean;
@@ -81,8 +83,9 @@ export const copySesRequestTemplate = async ({
     return true;
   } catch {
     toasts.add({
-      description:
-        "Your browser blocked clipboard access. Expand Preview request template to copy it manually.",
+      description: hasPreview
+        ? "Your browser blocked clipboard access. Expand Preview request template to copy it manually."
+        : "Your browser blocked clipboard access. Open Providers to view and copy the request template.",
       title: "Couldn’t reach the clipboard",
     });
 

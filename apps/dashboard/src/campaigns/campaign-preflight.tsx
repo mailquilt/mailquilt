@@ -327,7 +327,9 @@ const buildConnectionCheck = ({
         : "Choose a sending provider in the draft before sending this campaign.",
       id: "connection",
       mark: "fail",
-      title: "No sending provider connected",
+      title: noConnections
+        ? "No sending provider connected"
+        : "No sending provider chosen",
     } satisfies PreflightCheck;
   }
 
@@ -804,6 +806,7 @@ const CopySesTemplateButton = ({
   const handleCopy = async () => {
     const ok = await copySesRequestTemplate({
       domain,
+      hasPreview: false,
       organizationName,
       region,
       snsConfigured,
@@ -1078,7 +1081,7 @@ export const CampaignPreflight = ({
             {passed > 0 ? (
               <button
                 aria-expanded={expanded}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                 onClick={() => setExpanded(!expanded)}
                 type="button"
               >
@@ -1127,7 +1130,7 @@ export const CampaignPreflight = ({
             {passed > 0 ? (
               <button
                 aria-expanded={expanded}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
                 onClick={() => setExpanded(!expanded)}
                 type="button"
               >

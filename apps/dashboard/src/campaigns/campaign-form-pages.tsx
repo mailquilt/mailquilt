@@ -37,7 +37,7 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTemplate } from "../templates/templates-api.ts";
 import { CampaignForm } from "./campaign-form.tsx";
-import { CampaignSetupNeeded } from "./campaign-setup.tsx";
+import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
 import {
   campaignKey,
   useCampaign,
@@ -101,9 +101,6 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
   });
 };
 
-const hasAudience = (lists: readonly unknown[], segments: readonly unknown[]) =>
-  lists.length > 0 || segments.length > 0;
-
 const useChoices = (organization: Organization) => {
   const lists = useLists(organization.id);
   const segments = useSegments(organization.id);
@@ -115,7 +112,7 @@ const useChoices = (organization: Organization) => {
     lists.data !== undefined &&
     segments.data !== undefined &&
     connections.data !== undefined &&
-    hasAudience(lists.data, segments.data)
+    isReadyToWrite(lists.data, segments.data)
   ) {
     setFormWasReady(true);
   }
@@ -166,14 +163,10 @@ const useChoices = (organization: Organization) => {
       );
     }
 
-    if (!hasAudience(lists.data, segments.data)) {
+    if (!isReadyToWrite(lists.data, segments.data)) {
       return (
         <InPlaceOfForm>
-          <CampaignSetupNeeded
-            connections={connections.data}
-            lists={lists.data}
-            segments={segments.data}
-          />
+          <CampaignSetupNeeded lists={lists.data} segments={segments.data} />
         </InPlaceOfForm>
       );
     }
