@@ -1774,7 +1774,7 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     "instance.updateSystemMailer",
     {
       description:
-        "Configures the instance's System Mailer (SMTP or Amazon SES) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
+        "Configures the instance's System Mailer (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.",
       summary: "Update System Mailer",
     },
   ],

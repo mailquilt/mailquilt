@@ -25,6 +25,27 @@ const COMPLETE_SES = {
     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
 };
 
+const COMPLETE_MAILGUN = {
+  SYSTEM_MAILER_FROM_EMAIL: "accounts@example.com",
+  SYSTEM_MAILER_FROM_NAME: "Example",
+  SYSTEM_MAILER_MAILGUN_API_KEY: "key-mailgun-secret",
+  SYSTEM_MAILER_MAILGUN_DOMAIN: "mg.example.com",
+  SYSTEM_MAILER_MAILGUN_REGION: "eu",
+};
+
+const COMPLETE_POSTMARK = {
+  SYSTEM_MAILER_FROM_EMAIL: "accounts@example.com",
+  SYSTEM_MAILER_FROM_NAME: "Example",
+  SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM: "outbound",
+  SYSTEM_MAILER_POSTMARK_SERVER_TOKEN: "pm-server-token-secret",
+};
+
+const COMPLETE_SENDGRID = {
+  SYSTEM_MAILER_FROM_EMAIL: "accounts@example.com",
+  SYSTEM_MAILER_FROM_NAME: "Example",
+  SYSTEM_MAILER_SENDGRID_API_KEY: "SG.secret-key-value",
+};
+
 const readFrom = (env: Record<string, string>) =>
   Effect.gen(function* readSystemMailerConfig() {
     return yield* SystemMailerConfig;
@@ -107,6 +128,105 @@ describe("System Mailer from environment variables", () => {
     })
   );
 
+  it.effect("reads Mailgun region, domain, sender and API key", () =>
+    Effect.gen(function* completeMailgun() {
+      const config = yield* readFrom(COMPLETE_MAILGUN);
+
+      assert.isTrue(Option.isSome(config));
+
+      if (Option.isNone(config) || config.value.provider !== "mailgun") {
+        assert.fail("expected a Mailgun system mailer config");
+
+        return;
+      }
+
+      assert.deepStrictEqual(config.value.from, {
+        email: "accounts@example.com",
+        name: "Example",
+      });
+      assert.deepStrictEqual(config.value.mailgun, {
+        domain: "mg.example.com",
+        region: "eu",
+      });
+      assert.strictEqual(
+        Redacted.value(config.value.credentials.apiKey),
+        COMPLETE_MAILGUN.SYSTEM_MAILER_MAILGUN_API_KEY
+      );
+    })
+  );
+
+  it.effect(
+    "reads Postmark stream and token, defaulting stream type to transactional and honoring explicit broadcast",
+    () =>
+      Effect.gen(function* completePostmark() {
+        const defaultConfig = yield* readFrom(COMPLETE_POSTMARK);
+
+        assert.isTrue(Option.isSome(defaultConfig));
+
+        if (
+          Option.isNone(defaultConfig) ||
+          defaultConfig.value.provider !== "postmark"
+        ) {
+          assert.fail("expected a Postmark system mailer config");
+
+          return;
+        }
+
+        assert.deepStrictEqual(defaultConfig.value.postmark, {
+          messageStream: "outbound",
+          streamType: "transactional",
+        });
+        assert.strictEqual(
+          Redacted.value(defaultConfig.value.credentials.serverToken),
+          COMPLETE_POSTMARK.SYSTEM_MAILER_POSTMARK_SERVER_TOKEN
+        );
+
+        const broadcastConfig = yield* readFrom({
+          ...COMPLETE_POSTMARK,
+          SYSTEM_MAILER_POSTMARK_STREAM_TYPE: "broadcast",
+        });
+
+        assert.isTrue(Option.isSome(broadcastConfig));
+
+        if (
+          Option.isNone(broadcastConfig) ||
+          broadcastConfig.value.provider !== "postmark"
+        ) {
+          assert.fail("expected a Postmark broadcast system mailer config");
+
+          return;
+        }
+
+        assert.strictEqual(
+          broadcastConfig.value.postmark.streamType,
+          "broadcast"
+        );
+      })
+  );
+
+  it.effect("reads SendGrid sender and API key", () =>
+    Effect.gen(function* completeSendGrid() {
+      const config = yield* readFrom(COMPLETE_SENDGRID);
+
+      assert.isTrue(Option.isSome(config));
+
+      if (Option.isNone(config) || config.value.provider !== "sendgrid") {
+        assert.fail("expected a SendGrid system mailer config");
+
+        return;
+      }
+
+      assert.deepStrictEqual(config.value.from, {
+        email: "accounts@example.com",
+        name: "Example",
+      });
+      assert.strictEqual(
+        Redacted.value(config.value.credentials.apiKey),
+        COMPLETE_SENDGRID.SYSTEM_MAILER_SENDGRID_API_KEY
+      );
+    })
+  );
+
   it.effect("sends from the address alone when the from name is blank", () =>
     Effect.gen(function* blankName() {
       const config = yield* readFrom({
@@ -126,6 +246,12 @@ describe("System Mailer from environment variables", () => {
       for (const env of [
         withoutKey(COMPLETE_SMTP, "SYSTEM_MAILER_SMTP_PORT"),
         withoutKey(COMPLETE_SES, "SYSTEM_MAILER_SES_SECRET_ACCESS_KEY"),
+        withoutKey(COMPLETE_MAILGUN, "SYSTEM_MAILER_MAILGUN_DOMAIN"),
+        withoutKey(COMPLETE_MAILGUN, "SYSTEM_MAILER_MAILGUN_REGION"),
+        withoutKey(COMPLETE_MAILGUN, "SYSTEM_MAILER_MAILGUN_API_KEY"),
+        withoutKey(COMPLETE_POSTMARK, "SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM"),
+        withoutKey(COMPLETE_POSTMARK, "SYSTEM_MAILER_POSTMARK_SERVER_TOKEN"),
+        withoutKey(COMPLETE_SENDGRID, "SYSTEM_MAILER_FROM_EMAIL"),
       ]) {
         const exit = yield* readFrom(env).pipe(Effect.exit);
 
@@ -138,12 +264,31 @@ describe("System Mailer from environment variables", () => {
     "stops the app when variables from more than one provider are mixed",
     () =>
       Effect.gen(function* mixedProviders() {
-        const mixed = yield* readFrom({
-          ...COMPLETE_SMTP,
-          SYSTEM_MAILER_SES_REGION: COMPLETE_SES.SYSTEM_MAILER_SES_REGION,
-        }).pipe(Effect.exit);
+        for (const env of [
+          {
+            ...COMPLETE_SMTP,
+            SYSTEM_MAILER_SES_REGION: COMPLETE_SES.SYSTEM_MAILER_SES_REGION,
+          },
+          {
+            ...COMPLETE_SMTP,
+            SYSTEM_MAILER_MAILGUN_REGION:
+              COMPLETE_MAILGUN.SYSTEM_MAILER_MAILGUN_REGION,
+          },
+          {
+            ...COMPLETE_SES,
+            SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM:
+              COMPLETE_POSTMARK.SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM,
+          },
+          {
+            ...COMPLETE_MAILGUN,
+            SYSTEM_MAILER_SENDGRID_API_KEY:
+              COMPLETE_SENDGRID.SYSTEM_MAILER_SENDGRID_API_KEY,
+          },
+        ]) {
+          const mixed = yield* readFrom(env).pipe(Effect.exit);
 
-        assert.isTrue(Exit.hasDies(mixed));
+          assert.isTrue(Exit.hasDies(mixed));
+        }
       })
   );
 
@@ -166,11 +311,32 @@ describe("System Mailer from environment variables", () => {
         for (const env of [
           { ...COMPLETE_SMTP, SYSTEM_MAILER_SMTP_PASSWORD: longSecret },
           { ...COMPLETE_SES, SYSTEM_MAILER_SES_SECRET_ACCESS_KEY: longSecret },
+          { ...COMPLETE_MAILGUN, SYSTEM_MAILER_MAILGUN_API_KEY: longSecret },
+          {
+            ...COMPLETE_POSTMARK,
+            SYSTEM_MAILER_POSTMARK_SERVER_TOKEN: longSecret,
+          },
+          { ...COMPLETE_SENDGRID, SYSTEM_MAILER_SENDGRID_API_KEY: longSecret },
+          {
+            ...COMPLETE_MAILGUN,
+            SYSTEM_MAILER_MAILGUN_API_KEY: "bad\nmailgun-secret",
+          },
+          {
+            ...COMPLETE_POSTMARK,
+            SYSTEM_MAILER_POSTMARK_SERVER_TOKEN: "bad\npostmark-secret",
+          },
+          {
+            ...COMPLETE_SENDGRID,
+            SYSTEM_MAILER_SENDGRID_API_KEY: "bad\nsendgrid-secret",
+          },
         ]) {
           const exit = yield* readFrom(env).pipe(Effect.exit);
 
           assert.isTrue(Exit.hasDies(exit));
           assert.notInclude(String(exit), longSecret);
+          assert.notInclude(String(exit), "bad\nmailgun-secret");
+          assert.notInclude(String(exit), "bad\npostmark-secret");
+          assert.notInclude(String(exit), "bad\nsendgrid-secret");
         }
       })
   );

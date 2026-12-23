@@ -1,5 +1,11 @@
 import { assert, layer } from "@effect/vitest";
-import { SesOutbox, SmtpOutbox } from "@repo/core/testing";
+import {
+  MailgunOutbox,
+  PostmarkOutbox,
+  SendGridOutbox,
+  SesOutbox,
+  SmtpOutbox,
+} from "@repo/core/testing";
 import {
   MAX_PASSWORD_LENGTH,
   SIGN_UP_CLOSED,
@@ -702,6 +708,238 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
         });
 
         assert.strictEqual(backToSmtp.systemMailer?.provider, "smtp");
+      })
+  );
+
+  test.effect(
+    "supports Mailgun, Postmark, and SendGrid as System Mailer providers with target-bound credentials and test emails",
+    () =>
+      Effect.gen(function* nativeApiSystemMailers() {
+        const admin = yield* adminClient;
+        const cookie = yield* InstanceAdminCookie;
+        const mailgunOutbox = yield* MailgunOutbox;
+        const postmarkOutbox = yield* PostmarkOutbox;
+        const sendgridOutbox = yield* SendGridOutbox;
+
+        const mailgunApiKey = "key-mailgun-system-mailer-secret";
+
+        const savedMailgun = yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: { apiKey: Redacted.make(mailgunApiKey) },
+            from: FROM,
+            mailgun: { domain: "mg.example.com", region: "eu" },
+            provider: "mailgun",
+          },
+        });
+
+        assert.strictEqual(savedMailgun.systemMailer?.provider, "mailgun");
+
+        if (savedMailgun.systemMailer?.provider !== "mailgun") {
+          assert.fail("expected Mailgun system mailer");
+
+          return;
+        }
+
+        assert.deepStrictEqual(
+          { ...savedMailgun.systemMailer.mailgun },
+          { domain: "mg.example.com", region: "eu" }
+        );
+
+        const mailgunSettingsBody = yield* send(
+          "GET",
+          "/api/instance/settings",
+          { headers: { cookie } }
+        ).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
+
+        assert.notInclude(mailgunSettingsBody, mailgunApiKey);
+
+        const movedMailgunDomain = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              mailgun: { domain: "other.example.com", region: "eu" },
+              provider: "mailgun",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedMailgunDomain._tag, "CredentialsRequired");
+
+        const movedMailgunRegion = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              mailgun: { domain: "mg.example.com", region: "us" },
+              provider: "mailgun",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedMailgunRegion._tag, "CredentialsRequired");
+
+        const renamedMailgun = yield* admin.instance.updateSystemMailer({
+          payload: {
+            from: { email: FROM.email, name: "Mailgun Mailer" },
+            mailgun: { domain: "mg.example.com", region: "eu" },
+            provider: "mailgun",
+          },
+        });
+
+        assert.strictEqual(
+          renamedMailgun.systemMailer?.from.name,
+          "Mailgun Mailer"
+        );
+
+        const mailgunRecipient = uniqueEmail();
+
+        const mailgunTest = yield* admin.instance.sendSystemMailerTestEmail({
+          payload: { to: mailgunRecipient },
+        });
+
+        assert.isString(mailgunTest.messageId);
+        assert.isTrue(
+          (yield* mailgunOutbox.sent).some(
+            (entry) =>
+              entry.email.to === mailgunRecipient &&
+              entry.settings.account.region === "eu" &&
+              entry.settings.account.domain === "mg.example.com"
+          )
+        );
+
+        const postmarkToken = "pm-server-system-mailer-secret";
+
+        const savedPostmark = yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: { serverToken: Redacted.make(postmarkToken) },
+            from: FROM,
+            postmark: {
+              messageStream: "outbound",
+              streamType: "transactional",
+            },
+            provider: "postmark",
+          },
+        });
+
+        assert.strictEqual(savedPostmark.systemMailer?.provider, "postmark");
+
+        const postmarkSettingsBody = yield* send(
+          "GET",
+          "/api/instance/settings",
+          { headers: { cookie } }
+        ).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
+
+        assert.notInclude(postmarkSettingsBody, postmarkToken);
+
+        const movedPostmarkStream = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              postmark: {
+                messageStream: "other-stream",
+                streamType: "transactional",
+              },
+              provider: "postmark",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedPostmarkStream._tag, "CredentialsRequired");
+
+        const updatedPostmarkType = yield* admin.instance.updateSystemMailer({
+          payload: {
+            from: FROM,
+            postmark: { messageStream: "outbound", streamType: "broadcast" },
+            provider: "postmark",
+          },
+        });
+
+        assert.strictEqual(
+          updatedPostmarkType.systemMailer?.provider === "postmark"
+            ? updatedPostmarkType.systemMailer.postmark.streamType
+            : null,
+          "broadcast"
+        );
+
+        const postmarkRecipient = uniqueEmail();
+
+        const postmarkTest = yield* admin.instance.sendSystemMailerTestEmail({
+          payload: { to: postmarkRecipient },
+        });
+
+        assert.isString(postmarkTest.messageId);
+        assert.isTrue(
+          (yield* postmarkOutbox.sent).some(
+            (entry) =>
+              entry.email.to === postmarkRecipient &&
+              entry.settings.account.messageStream === "outbound"
+          )
+        );
+
+        const sendgridApiKey = "SG.sendgrid-system-mailer-secret";
+
+        const savedSendGrid = yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: { apiKey: Redacted.make(sendgridApiKey) },
+            from: FROM,
+            provider: "sendgrid",
+          },
+        });
+
+        assert.strictEqual(savedSendGrid.systemMailer?.provider, "sendgrid");
+
+        const sendgridSettingsBody = yield* send(
+          "GET",
+          "/api/instance/settings",
+          { headers: { cookie } }
+        ).pipe(Effect.flatMap((res) => Effect.promise(() => res.text())));
+
+        assert.notInclude(sendgridSettingsBody, sendgridApiKey);
+
+        const renamedSendGrid = yield* admin.instance.updateSystemMailer({
+          payload: {
+            from: { email: FROM.email, name: "SendGrid Mailer" },
+            provider: "sendgrid",
+          },
+        });
+
+        assert.strictEqual(
+          renamedSendGrid.systemMailer?.from.name,
+          "SendGrid Mailer"
+        );
+
+        const switchWithoutCreds = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              mailgun: { domain: "mg.example.com", region: "eu" },
+              provider: "mailgun",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(switchWithoutCreds._tag, "CredentialsRequired");
+
+        const sendgridRecipient = uniqueEmail();
+
+        const sendgridTest = yield* admin.instance.sendSystemMailerTestEmail({
+          payload: { to: sendgridRecipient },
+        });
+
+        assert.isString(sendgridTest.messageId);
+        assert.isTrue(
+          (yield* sendgridOutbox.sent).some(
+            (entry) => entry.email.to === sendgridRecipient
+          )
+        );
+
+        yield* admin.instance.updateSystemMailer({
+          payload: {
+            credentials: null,
+            from: FROM,
+            provider: "smtp",
+            smtp: SMTP,
+          },
+        });
       })
   );
 });

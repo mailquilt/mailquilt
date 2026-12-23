@@ -1,0 +1,30 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1c8c6842-a4a2-4d47-82f9-a4641b5d6ab4",
+  "prevIds": ["525c20e2-9c2b-4e67-827e-a7dc62fa5f36"],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "instance"],
+      "writes": ["s|ck|public.instance.instance_system_mailer_provider_check"],
+      "reads": [
+        "n|tbl|public.instance",
+        "n|sch|public",
+        "n|col|public.instance.system_mailer_provider",
+        "e|col|public.instance.system_mailer_provider"
+      ],
+      "sqlHash": "84eb57986291c573"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"instance\",\"instance_system_mailer_provider_check\"]",
+      "set": {
+        "value": "\"system_mailer_provider\" is null or \"system_mailer_provider\" in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid')"
+      }
+    }
+  ]
+}

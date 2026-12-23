@@ -1499,4 +1499,63 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         }
       })
   );
+
+  test.effect(
+    "widens instance_system_mailer_provider_check to accept mailgun, postmark, and sendgrid with required credentials",
+    () =>
+      Effect.gen(function* systemMailerAllProvidersMigration() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const client = PgClient.layer({
+          maxConnections: 1,
+          url: Redacted.make(url),
+        });
+
+        yield* Effect.gen(function* verifyProviderConstraint() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql`
+            insert into instance (id, sign_up)
+            values (true, 'invite-only')
+          `;
+
+          for (const provider of ["mailgun", "postmark", "sendgrid"] as const) {
+            yield* sql`
+              update instance
+              set
+                system_mailer_from_email = 'accounts@acme.example',
+                system_mailer_provider = ${provider},
+                system_mailer_settings = '{}'::jsonb,
+                system_mailer_credentials = 'sealed',
+                system_mailer_credentials_key_version = 1
+              where id = true
+            `;
+
+            yield* assertConstraintFails(sql`
+              update instance
+              set
+                system_mailer_from_email = 'accounts@acme.example',
+                system_mailer_provider = ${provider},
+                system_mailer_settings = '{}'::jsonb,
+                system_mailer_credentials = null,
+                system_mailer_credentials_key_version = null
+              where id = true
+            `);
+          }
+
+          yield* assertConstraintFails(sql`
+            update instance
+            set
+              system_mailer_from_email = 'accounts@acme.example',
+              system_mailer_provider = 'cloudflare',
+              system_mailer_settings = '{}'::jsonb,
+              system_mailer_credentials = 'sealed',
+              system_mailer_credentials_key_version = 1
+            where id = true
+          `);
+        }).pipe(Effect.provide(client));
+      })
+  );
 });

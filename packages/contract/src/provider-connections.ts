@@ -7,6 +7,7 @@ import {
   MailgunCredentials,
   MailgunNotificationsUrl,
   MailgunRegionSchema,
+  MailgunTarget,
   MailgunWebhookSetupResult,
   MailgunWebhookSigningKeyInput,
   PostmarkConnection,
@@ -15,7 +16,7 @@ import {
   PostmarkMessageStreamId,
   PostmarkNotificationsUrl,
   PostmarkStreamName,
-  PostmarkStreamTypeSchema,
+  PostmarkTarget,
   PostmarkWebhookSecretInput,
   PostmarkWebhookSetupResult,
   ProviderConnectionSchema,
@@ -162,23 +163,18 @@ const InspectSesConnection = Schema.Union([
   InspectSesRoleConnection,
 ]);
 
-const MailgunAccountInput = Schema.Struct({
-  domain: DomainName,
-  region: MailgunRegionSchema,
-});
-
 const NewMailgunConnection = Schema.Struct({
   autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
   credentials: MailgunCredentials,
   ...connectionBasics,
-  mailgun: MailgunAccountInput,
+  mailgun: MailgunTarget,
   provider: Schema.Literal("mailgun"),
 });
 
 const MailgunConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(MailgunCredentials),
   ...connectionBasics,
-  mailgun: MailgunAccountInput,
+  mailgun: MailgunTarget,
   provider: Schema.Literal("mailgun"),
 });
 
@@ -191,23 +187,18 @@ const InspectMailgunConnection = Schema.Struct({
   provider: Schema.Literal("mailgun"),
 });
 
-const PostmarkAccountInput = Schema.Struct({
-  messageStream: PostmarkMessageStreamId,
-  streamType: PostmarkStreamTypeSchema,
-});
-
 const NewPostmarkConnection = Schema.Struct({
   autoConfigureWebhook: Schema.optionalKey(Schema.Boolean),
   credentials: PostmarkCredentials,
   ...connectionBasics,
-  postmark: PostmarkAccountInput,
+  postmark: PostmarkTarget,
   provider: Schema.Literal("postmark"),
 });
 
 const PostmarkConnectionChanges = Schema.Struct({
   credentials: Schema.optionalKey(PostmarkCredentials),
   ...connectionBasics,
-  postmark: PostmarkAccountInput,
+  postmark: PostmarkTarget,
   provider: Schema.Literal("postmark"),
 });
 

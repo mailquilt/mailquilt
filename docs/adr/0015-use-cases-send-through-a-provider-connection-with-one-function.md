@@ -6,7 +6,7 @@ A Provider Connection is SMTP, SES (#18) or Cloudflare Email (#20), and `sendThr
 
 Every Provider port has `send`; SES's also has `maxSendRate`, the account's sending limit, which `sendingRateOf` (`packages/core/src/provider.ts`) reads for an SES connection without a rate of its own. The port also had `parseNotifications`, for Provider webhooks, with three types and a stub in every adapter, but nothing called it. Provider events (#19, #21) add notification parsing back, designed with the endpoint that receives them.
 
-The System Mailer isn't a Provider Connection. It sends Mailquilt's own account emails through `SmtpProvider` directly, with the install's settings (ADR 0002).
+The System Mailer isn't a Provider Connection: its settings and row-bound credentials stay separate on `instance` (`instance:system_mailer`, ADR 0002, ADR 0009, ADR 0011). It still sends Mailquilt's own account emails through the same `sendThrough` function (supporting SMTP, access-key Amazon SES, Mailgun, Postmark, and SendGrid), so adapter dispatch lives in one place without coupling System Mailer to org `provider_connections` or webhook metadata.
 
 ## Considered Options
 

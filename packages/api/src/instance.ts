@@ -116,6 +116,32 @@ export const InstanceHandlers = HttpApiBuilder.group(
           }).pipe(asInstanceAdmin, signedIn);
         }
 
+        if (payload.provider === "mailgun") {
+          return updateSystemMailer({
+            credentials: payload.credentials ?? "keep",
+            from,
+            mailgun: payload.mailgun,
+            provider: "mailgun",
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
+        if (payload.provider === "postmark") {
+          return updateSystemMailer({
+            credentials: payload.credentials ?? "keep",
+            from,
+            postmark: payload.postmark,
+            provider: "postmark",
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
+        if (payload.provider === "sendgrid") {
+          return updateSystemMailer({
+            credentials: payload.credentials ?? "keep",
+            from,
+            provider: "sendgrid",
+          }).pipe(asInstanceAdmin, signedIn);
+        }
+
         return updateSystemMailer({
           credentials:
             payload.credentials === undefined

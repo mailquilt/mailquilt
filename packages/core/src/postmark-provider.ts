@@ -1,10 +1,10 @@
 import type {
-  PostmarkAccount,
   PostmarkAccountInspection,
   PostmarkCreatedStream,
+  PostmarkCredentials,
   PostmarkMessageStreamId,
+  PostmarkTarget,
   SendFailed,
-  StoredPostmarkCredentials,
 } from "@repo/domain";
 import { Context } from "effect";
 import type { Effect, Option, Redacted } from "effect";
@@ -16,10 +16,10 @@ import type {
 import type { InvalidPostmarkWebhook } from "./invalid-postmark-webhook.ts";
 import type { Provider } from "./provider-port.ts";
 
-/** Which Postmark Message Stream a Postmark Provider Connection sends through, and its credentials. */
+/** Which Postmark Message Stream a send uses, and its Server API token. */
 export interface PostmarkSettings {
-  readonly account: typeof PostmarkAccount.Type;
-  readonly credentials: typeof StoredPostmarkCredentials.Type;
+  readonly account: typeof PostmarkTarget.Type;
+  readonly credentials: typeof PostmarkCredentials.Type;
 }
 
 /** Input for pre-save Postmark Server API token inspection and Message Stream discovery. */

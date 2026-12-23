@@ -1,0 +1,1 @@
+ALTER TABLE "instance" DROP CONSTRAINT "instance_system_mailer_provider_check", ADD CONSTRAINT "instance_system_mailer_provider_check" CHECK ("system_mailer_provider" is null or "system_mailer_provider" in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid'));

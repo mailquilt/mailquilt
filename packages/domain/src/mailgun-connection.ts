@@ -14,10 +14,15 @@ export const MailgunRegionSchema = Schema.Literals(["us", "eu"]);
 
 export type MailgunRegion = typeof MailgunRegionSchema.Type;
 
-/** Which Mailgun domain and region a Mailgun Provider Connection sends through. Holds no credentials. */
-export const MailgunAccount = Schema.Struct({
+/** Minimal send target for a Mailgun domain and region. Holds no credentials or webhook metadata. */
+export const MailgunTarget = Schema.Struct({
   domain: DomainName,
   region: MailgunRegionSchema,
+});
+
+/** Which Mailgun domain and region a Mailgun Provider Connection sends through. Holds no credentials. */
+export const MailgunAccount = Schema.Struct({
+  ...MailgunTarget.fields,
   webhookConfigured: Schema.Boolean,
 });
 

@@ -5,9 +5,14 @@ import {
   InstanceSettings,
   InstanceStatus,
   MailAddress,
+  MailgunCredentials,
+  MailgunTarget,
   NewPassword,
   PersonName,
+  PostmarkCredentials,
+  PostmarkTarget,
   SenderInput,
+  SendGridCredentials,
   SesCredentials,
   SetBillingAccountBetaInput,
   SetBillingAccountHighVolumeVerificationInput,
@@ -51,17 +56,38 @@ const SesSystemMailerChanges = Schema.Struct({
   credentials: Schema.optionalKey(SesCredentials),
 });
 
+const MailgunSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("mailgun"),
+  from: SenderInput,
+  mailgun: MailgunTarget,
+  credentials: Schema.optionalKey(MailgunCredentials),
+});
+
+const PostmarkSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("postmark"),
+  from: SenderInput,
+  postmark: PostmarkTarget,
+  credentials: Schema.optionalKey(PostmarkCredentials),
+});
+
+const SendGridSystemMailerChanges = Schema.Struct({
+  provider: Schema.Literal("sendgrid"),
+  from: SenderInput,
+  credentials: Schema.optionalKey(SendGridCredentials),
+});
+
 /**
  * The install itself. `status` is public, so the dashboard knows whether to
  * show first-run setup and whether sign-up is open. `setUp` makes the
  * instance admin, once: after it succeeds it answers `SetupClosed` (409)
  * forever. The settings endpoints answer only the instance admin. The
- * System Mailer supports SMTP (`provider` `smtp` or omitted) and Amazon SES
- * (`ses`). Its credentials are write-only,
- * kept when left out and removed when `null` for SMTP, and only ever sent to
- * the provider and target they were entered for (`CredentialsRequired`).
- * Environment variables win over the saved System Mailer, which then can't be
- * changed (`SystemMailerFromEnvironment`, 409).
+ * System Mailer supports SMTP (`provider` `smtp` or omitted), Amazon SES
+ * (`ses`, access-key only), Mailgun (`mailgun`), Postmark (`postmark`), and
+ * SendGrid (`sendgrid`). Its credentials are write-only, kept when left out
+ * and removed when `null` for SMTP, and only ever sent to the provider and
+ * target they were entered for (`CredentialsRequired`). Environment variables
+ * win over the saved System Mailer, which then can't be changed
+ * (`SystemMailerFromEnvironment`, 409).
  */
 export class InstanceApi extends HttpApiGroup.make("instance")
   .add(
@@ -117,6 +143,9 @@ export class InstanceApi extends HttpApiGroup.make("instance")
         payload: Schema.Union([
           SmtpSystemMailerChanges,
           SesSystemMailerChanges,
+          MailgunSystemMailerChanges,
+          PostmarkSystemMailerChanges,
+          SendGridSystemMailerChanges,
         ]),
         success: InstanceSettings,
       }

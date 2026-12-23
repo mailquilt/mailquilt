@@ -39,8 +39,13 @@ import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { CurrentUser } from "./current-user.ts";
 import { Instance } from "./instance.ts";
 import { scrubLogText } from "./log-scrub.ts";
+import { MailgunProvider } from "./mailgun-provider.ts";
+import { PostmarkProvider } from "./postmark-provider.ts";
+import { sendThrough } from "./provider.ts";
+import type { ProviderSendTarget } from "./provider.ts";
 import { PublicUrl } from "./public-url.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
+import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
@@ -64,42 +69,56 @@ export class SystemMailer extends Context.Service<
   { readonly send: (email: SystemEmail) => Effect.Effect<void> }
 >()("@repo/core/SystemMailer") {}
 
-const sendWithSystemMailerTarget = (
-  target: SystemMailerTarget,
-  email: SystemEmail
-) =>
-  Effect.gen(function* sendDirectSystemEmail() {
-    const smtp = yield* SmtpProvider;
-    const ses = yield* SesProvider;
-    const outgoing = { ...email, from: target.from };
+const toSendTarget = (target: SystemMailerTarget) => {
+  if (target.provider === "ses") {
+    return {
+      credentials: target.credentials,
+      provider: "ses" as const,
+      ses: {
+        authMode: "access-key" as const,
+        configurationSetName: null,
+        region: target.ses.region,
+        roleArn: null,
+      },
+    } satisfies ProviderSendTarget;
+  }
 
-    if (target.provider === "ses") {
-      return yield* ses.send(
-        {
-          account: {
-            authMode: "access-key",
-            configurationSetName: null,
-            region: target.ses.region,
-            roleArn: null,
-          },
-          credentials: target.credentials,
-        },
-        outgoing
-      );
-    }
+  if (target.provider === "mailgun") {
+    return {
+      credentials: target.credentials,
+      mailgun: target.mailgun,
+      provider: "mailgun" as const,
+    } satisfies ProviderSendTarget;
+  }
 
-    return yield* smtp.send(
-      { credentials: target.credentials, server: target.smtp },
-      outgoing
-    );
-  });
+  if (target.provider === "postmark") {
+    return {
+      credentials: target.credentials,
+      postmark: target.postmark,
+      provider: "postmark" as const,
+    } satisfies ProviderSendTarget;
+  }
+
+  if (target.provider === "sendgrid") {
+    return {
+      credentials: target.credentials,
+      provider: "sendgrid" as const,
+    } satisfies ProviderSendTarget;
+  }
+
+  return {
+    credentials: target.credentials,
+    provider: "smtp" as const,
+    smtp: target.smtp,
+  } satisfies ProviderSendTarget;
+};
 
 /**
  * The System Mailer: sends through the provider set by environment
- * variables (SMTP or Amazon SES), or else the one saved
- * in the instance settings. With neither, when the saved one can't be read,
- * or when the provider refuses, the email isn't sent and a warning is
- * logged; sending never fails. Warnings never log the address, subject
+ * variables (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid), or else the
+ * one saved in the instance settings. With neither, when the saved one can't
+ * be read, or when the provider refuses, the email isn't sent and a warning
+ * is logged; sending never fails. Warnings never log the address, subject
  * (which may carry an Organization name), or provider reply.
  */
 export const SystemMailerLive = Layer.effect(
@@ -109,11 +128,17 @@ export const SystemMailerLive = Layer.effect(
     const instance = yield* Instance;
     const smtp = yield* SmtpProvider;
     const ses = yield* SesProvider;
+    const mailgun = yield* MailgunProvider;
+    const postmark = yield* PostmarkProvider;
+    const sendgrid = yield* SendGridProvider;
 
     const sendWith = (target: SystemMailerTarget, email: SystemEmail) =>
-      sendWithSystemMailerTarget(target, email).pipe(
+      sendThrough(toSendTarget(target), { ...email, from: target.from }).pipe(
         Effect.provideService(SmtpProvider, smtp),
-        Effect.provideService(SesProvider, ses)
+        Effect.provideService(SesProvider, ses),
+        Effect.provideService(MailgunProvider, mailgun),
+        Effect.provideService(PostmarkProvider, postmark),
+        Effect.provideService(SendGridProvider, sendgrid)
       );
 
     return {
@@ -437,10 +462,25 @@ const SYSTEM_MAILER_TEST_EMAIL_RULE = {
   window: Duration.minutes(TEST_EMAIL_LIMIT.minutes),
 };
 
-const systemMailerDetailOf = (target: SystemMailerTarget) =>
-  target.provider === "ses"
-    ? `Amazon SES, ${target.ses.region}`
-    : `${target.smtp.host}:${target.smtp.port}`;
+const systemMailerDetailOf = (target: SystemMailerTarget) => {
+  if (target.provider === "ses") {
+    return `Amazon SES, ${target.ses.region}`;
+  }
+
+  if (target.provider === "mailgun") {
+    return `Mailgun (${target.mailgun.region.toUpperCase()}, ${target.mailgun.domain})`;
+  }
+
+  if (target.provider === "postmark") {
+    return `Postmark (${target.postmark.messageStream})`;
+  }
+
+  if (target.provider === "sendgrid") {
+    return "SendGrid";
+  }
+
+  return `${target.smtp.host}:${target.smtp.port}`;
+};
 
 /**
  * Sends a test email to `to` through the active System Mailer (environment
@@ -488,7 +528,8 @@ export const sendSystemMailerTestEmail = (to: string) =>
       providerDetail: systemMailerDetailOf(mailer.value),
     });
 
-    const sent = yield* sendWithSystemMailerTarget(mailer.value, {
+    const sent = yield* sendThrough(toSendTarget(mailer.value), {
+      from: mailer.value.from,
       html: rendered.html,
       subject: rendered.subject,
       text: rendered.text,

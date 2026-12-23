@@ -203,7 +203,6 @@ describe("Postmark provider adapter", () => {
             account: {
               messageStream: "broadcast",
               streamType: "broadcast",
-              webhookConfigured: true,
             },
             credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
           },
@@ -269,7 +268,6 @@ describe("Postmark provider adapter", () => {
           account: {
             messageStream: "broadcast",
             streamType: "broadcast" as const,
-            webhookConfigured: true,
           },
           credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
         };
