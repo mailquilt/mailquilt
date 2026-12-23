@@ -6,12 +6,12 @@ It runs anywhere Docker runs, backed by Postgres and optional S3-compatible obje
 
 ## Status
 
-**v0.6.0** is Mailquilt's latest open-source release (native Mailgun, Postmark, and SendGrid sending providers, three-channel SMTP bounce/complaint feedback with IMAP polling and signed webhooks, MillionVerifier & Bouncer address verification, and streamlined self-host/hosted Compose overlays on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
+**v0.7.0** is Mailquilt's latest open-source release (5-provider System Mailer parity across SMTP, Amazon SES, Mailgun, Postmark, and SendGrid, hosted onboarding with lifecycle emails and trial controls, starter Template and Automation blueprint browsers, top-level `/billing` and `/transactional` workflows, and unified dashboard UX on Bun 1.5). See [CHANGELOG.md](CHANGELOG.md) for release notes and [ROADMAP.md](ROADMAP.md) for what comes next.
 
 What works today:
 
 - First-run setup, which creates the instance admin. Sign-up is invite-only by default, with email verification, magic links, optional Google/GitHub OAuth, password reset, Have I Been Pwned checks, and optional TOTP two-factor sign-in.
-- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (180 operations).
+- Organizations with role-based access (`owner`, `admin`, `member`), signed invitations, security event logs, and scoped Bearer API keys (`mq_…`) with a generated OpenAPI 3.1 spec (197 operations).
 - Contacts (detail pages, email editing, manual Subscription actions, safe deletion, append-only consent logs, per-Contact GDPR JSON exports, typed custom fields), Lists (detail pages, double opt-in, hosted signup forms), flat Tags with bulk actions, live-SQL Segments (including Event predicates), and Suppressions.
 - Switcher file-export importers for Mailchimp (ZIP/CSV), Kit, Substack, Sendy, listmonk, and standard CSV, plus built-in address checks (MX, throwaway domains, role addresses, signup typo hints) and optional BYO ZeroBounce, MillionVerifier, or Bouncer verification with 90-day result reuse.
 - Sending Domains with live DKIM and DMARC verification, guided Tracking Domain CNAME verification (with 1-click Cloudflare DNS push and Caddy on-demand TLS support), plus native Provider Connections for Amazon SES (1-click CloudFormation + SNS webhooks), Mailgun (US/EU + HMAC webhooks), Postmark (Broadcast/Transactional streams + webhooks), SendGrid (Email API v3 + ECDSA Event Webhooks), and SMTP (one-click presets including Cloudflare Email, Resend, Brevo, and Microsoft 365, synchronous `5xx` bounce classification, optional IMAP DSN/ARF bounce polling with VERP, and signed feedback webhooks).
@@ -29,8 +29,8 @@ You need Docker with Compose. [compose.yaml](compose.yaml) runs the published mu
 Download [compose.yaml](compose.yaml) and create a `.env` file next to it:
 
 ```sh
-# Pin a release tag such as 0.6.0 in production (defaults to latest, Bun JIT;
-# append -aot such as latest-aot / 0.6.0-aot for the experimental low-RAM AOT image)
+# Pin a release tag such as 0.7.0 in production (defaults to latest, Bun JIT;
+# append -aot such as latest-aot / 0.7.0-aot for the experimental low-RAM AOT image)
 MAILQUILT_VERSION=latest
 # At least 32 random characters: openssl rand -base64 32
 AUTH_SECRET=

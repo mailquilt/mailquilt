@@ -649,14 +649,14 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.6.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.7.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.6.0)",
+    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.7.0)",
     summary:
-      "Everything a switcher relies on is live in v0.6.0: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.6",
+      "Everything a switcher relies on is live in v0.7.0: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, starter Templates and Automation blueprints, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.7",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
@@ -666,7 +666,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         items: [
           "Unified per-Contact activity timeline view",
           "Optional live-API importers (Mailchimp, Kit, listmonk)",
-          "Markdown editor, saved blocks, brand kit & starter gallery",
+          "Markdown editor, saved blocks & brand kit",
           "Public web archive with RSS feed & link/spam checks",
         ],
       },
@@ -695,7 +695,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "next",
     statusLabel: "Phase 2b · Building next",
     summary:
-      "Post-launch expansion prioritized directly by teams running Mailquilt v0.6.0 — deeper ecosystem integrations, more native Provider adapters, public archives, and workflow polish.",
+      "Post-launch expansion prioritized directly by teams running Mailquilt v0.7.0 — deeper ecosystem integrations, more native Provider adapters, public archives, and workflow polish.",
     tabLabel: "Phase 2b · Next",
     title: "Post-launch expansion & integrations",
   },
