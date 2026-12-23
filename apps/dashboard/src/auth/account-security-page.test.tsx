@@ -33,6 +33,7 @@ const renderPage = ({
         hosted: false,
         imageUploadsEnabled: false,
         magicLinkEnabled: false,
+        publicPagesOrigin: null,
         setUp: true,
         signUp: "open",
         socialProviders: { github: false, google: false },
