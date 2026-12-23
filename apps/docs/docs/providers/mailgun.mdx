@@ -75,4 +75,4 @@ Keep Mailgun's optional **Unsubscribe Tracking** turned off in your Mailgun doma
 - Editing a Mailgun connection's **name**, **sender**, or **sending rate** keeps your saved API key and HTTP webhook signing key intact.
 - Rotating your **API key** without changing the **region** or **sending domain** preserves your sealed HTTP webhook signing key and webhook configuration automatically.
 - Changing the **region** or **sending domain** requires entering the API key again (`422 CredentialsRequired`) so a saved key can never be sent to another domain or region.
-- Mailgun is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.
+- Mailgun is available for both Organization **Provider Connections** and the self-hosted Instance **System Mailer** (under **Instance settings → Account emails** or `SYSTEM_MAILER_MAILGUN_*` environment variables).

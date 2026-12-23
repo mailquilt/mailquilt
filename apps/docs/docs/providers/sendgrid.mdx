@@ -74,4 +74,4 @@ SendGrid's `sg_message_id` is normalized to its base prefix (before `.`) to matc
 
 - Editing a SendGrid connection's **name**, **sender**, or **sending rate** keeps your saved API key and ECDSA verification key intact.
 - Rotating your **SendGrid API key** on an existing SendGrid connection preserves your dedicated webhook ID, webhook status, and sealed ECDSA verification key automatically.
-- SendGrid is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.
+- SendGrid is available for both Organization **Provider Connections** and the self-hosted Instance **System Mailer** (under **Instance settings → Account emails** or `SYSTEM_MAILER_SENDGRID_API_KEY`).

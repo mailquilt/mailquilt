@@ -219,8 +219,7 @@ const AdminOnlyConnectionState = ({ description }: { description: string }) => (
 );
 
 /**
- * Connects an SMTP server or an SES account, then opens its test email on
- * Providers.
+ * Connects a Provider Connection, then opens its test email on Providers.
  */
 export const ConnectPage = ({
   organization,

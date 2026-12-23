@@ -78,4 +78,4 @@ When Postmark blocks a send to an inactive or suppressed recipient on a Message 
 - Editing a Postmark connection's **name**, **sender**, **stream type**, or **sending rate** keeps your saved Server API token and webhook secret intact.
 - Rotating your **Server API token** on the same **Message stream ID** preserves your sealed webhook secret and webhook configuration automatically.
 - Changing the **Message stream ID** requires entering the Server API token again (`422 CredentialsRequired`) so a saved token can never be redirected to another stream.
-- Postmark is available for Organization **Provider Connections** only. Instance **System Mailer** continues to use Amazon SES or SMTP.
+- Postmark is available for both Organization **Provider Connections** and the self-hosted Instance **System Mailer** (under **Instance settings → Account emails** or `SYSTEM_MAILER_POSTMARK_*` environment variables, using a Transactional Message Stream such as `outbound`).

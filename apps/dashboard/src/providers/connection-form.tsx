@@ -2020,7 +2020,7 @@ export const ConnectionForm = ({
   named?: boolean;
   /** Whether the form sits inside a page section, so its own sections are subsections. */
   nested?: boolean;
-  /** Whether to offer reusing SMTP or access-key SES credentials for Account emails. */
+  /** Whether to offer reusing eligible provider credentials for Account emails. */
   offerAccountEmails?: boolean;
   /** Toggles whether the discovered Sending Domain is added automatically. */
   onAutoAddDomainChange?: (checked: boolean) => void;
