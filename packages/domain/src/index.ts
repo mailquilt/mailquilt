@@ -1015,6 +1015,13 @@ export { SystemMailerFromEnvironment } from "./system-mailer-from-environment.ts
 export { TelemetryDisabledByEnvironment } from "./telemetry-disabled-by-environment.ts";
 
 export {
+  OnboardingEmailPreferences,
+  UpdateOnboardingEmailPreferencesInput,
+} from "./onboarding-emails.ts";
+
+export type { OnboardingEmailKind } from "./onboarding-emails.ts";
+
+export {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
   billingHighVolumeVerificationEmailContent,
   billingHighVolumeVerificationEmailSubject,
@@ -1031,6 +1038,12 @@ export {
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
   magicLinkEmailContent,
+  ONBOARDING_WELCOME_EMAIL_SUBJECT,
+  onboardingStalledSetupEmailContent,
+  onboardingStalledSetupEmailSubject,
+  onboardingTrialEndingEmailContent,
+  onboardingTrialEndingEmailSubject,
+  onboardingWelcomeEmailContent,
   PASSWORD_RESET_EMAIL_SUBJECT,
   passwordResetEmailContent,
   providerTestEmailContent,

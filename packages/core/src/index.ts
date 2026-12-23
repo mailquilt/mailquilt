@@ -392,6 +392,24 @@ export {
 
 export { AbuseContact } from "./abuse-contact.ts";
 
+export { OperatorPostalAddress } from "./operator-postal-address.ts";
+
+export {
+  getMyOnboardingEmailPreferences,
+  maintainOnboardingLifecycleEmails,
+  OnboardingEmails,
+  optOutOnboardingEmails,
+  sendWelcomeOnboardingEmail,
+  updateMyOnboardingEmailPreferences,
+  verifyOnboardingUnsubscribeToken,
+} from "./onboarding-emails.ts";
+
+export type {
+  OnboardingRecipient,
+  StalledSetupEmailClaim,
+  TrialEndingEmailClaim,
+} from "./onboarding-emails.ts";
+
 export { PublicPagesUrl } from "./public-pages-url.ts";
 
 export { PublicUrl } from "./public-url.ts";

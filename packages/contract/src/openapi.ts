@@ -163,7 +163,9 @@ const API_KEY_OPERATION_SCOPES = new Map<string, ApiKeyOperationAuth>([
 
 const SESSION_ONLY_OPERATIONS = new Set([
   "account.confirmStepUp",
+  "account.getOnboardingEmailPreferences",
   "account.stepUpStatus",
+  "account.updateOnboardingEmailPreferences",
   "apiKeys.create",
   "apiKeys.list",
   "apiKeys.revoke",
@@ -278,6 +280,22 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Verifies the signed-in user's current password and refreshes the active session's `created_at` timestamp so sensitive actions can proceed without leaving the page. Rate-limited to 10 attempts per 15 minutes per user and 20 per IP.",
       summary: "Confirm step-up re-authentication",
+    },
+  ],
+  [
+    "account.getOnboardingEmailPreferences",
+    {
+      description:
+        "Returns whether the signed-in user receives hosted onboarding lifecycle emails (Welcome, Stalled Setup, Trial Ending). Returns `hosted: false` and `enabled: false` on self-hosted installs.",
+      summary: "Get onboarding email preferences",
+    },
+  ],
+  [
+    "account.updateOnboardingEmailPreferences",
+    {
+      description:
+        "Enables or disables hosted onboarding lifecycle emails for the signed-in user. No-op returning `hosted: false, enabled: false` on self-hosted installs.",
+      summary: "Update onboarding email preferences",
     },
   ],
   [

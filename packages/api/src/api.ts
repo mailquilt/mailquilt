@@ -29,6 +29,7 @@ import { InvitationsHandlers } from "./invitations.ts";
 import { LegalRoutes } from "./legal/routes.ts";
 import { ListsHandlers } from "./lists.ts";
 import { MembersHandlers } from "./members.ts";
+import { OnboardingUnsubscribeRoutes } from "./onboarding-unsubscribe/routes.ts";
 import { OpenApiRoutes } from "./openapi.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
 import { PreferencesRoutes } from "./preferences/routes.ts";
@@ -76,6 +77,7 @@ export const API_ROUTER_CONFIG = {
 
 const PUBLIC_PAGES_ONLY_PREFIXES = [
   "/unsubscribe",
+  "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
   "/subscribe",
@@ -294,6 +296,7 @@ export const ApiLive = Layer.mergeAll(
     ConfirmRoutes,
     ImageServeRoutes,
     LegalRoutes,
+    OnboardingUnsubscribeRoutes,
     OpenApiRoutes,
     PreferencesRoutes,
     CreemWebhookRoutes,

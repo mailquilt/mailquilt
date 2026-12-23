@@ -53,6 +53,7 @@ const ENCODED_DOT = /%2e/giu;
 
 const TOKEN_PUBLIC_PREFIXES = [
   "/unsubscribe",
+  "/onboarding-unsubscribe",
   "/preferences",
   "/confirm",
   "/subscribe",

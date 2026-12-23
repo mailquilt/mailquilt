@@ -1,7 +1,9 @@
 import {
   ConfirmStepUpInput,
+  OnboardingEmailPreferences,
   StepUpConfirmed,
   StepUpStatus,
+  UpdateOnboardingEmailPreferencesInput,
 } from "@repo/domain";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
@@ -14,7 +16,7 @@ import {
 
 /**
  * Signed-in account self-service endpoints for confirming sensitive actions
- * without leaving the current page.
+ * and managing hosted onboarding email preferences.
  */
 export class AccountApi extends HttpApiGroup.make("account")
   .add(
@@ -34,4 +36,25 @@ export class AccountApi extends HttpApiGroup.make("account")
       payload: ConfirmStepUpInput,
       success: StepUpConfirmed,
     })
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getOnboardingEmailPreferences",
+      "/account/onboarding-emails",
+      {
+        error: [SignInRequiredError, RateLimitedError],
+        success: OnboardingEmailPreferences,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.put(
+      "updateOnboardingEmailPreferences",
+      "/account/onboarding-emails",
+      {
+        error: [SignInRequiredError, RateLimitedError],
+        payload: UpdateOnboardingEmailPreferencesInput,
+        success: OnboardingEmailPreferences,
+      }
+    )
   ) {}

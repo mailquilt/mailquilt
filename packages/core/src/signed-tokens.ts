@@ -20,6 +20,7 @@ const NO_SALT = new Uint8Array(KEY_BYTES);
  */
 export type TokenPurpose =
   | "unsubscribe"
+  | "onboarding-unsubscribe"
   | "preferences"
   | "confirmation"
   | "invitation"

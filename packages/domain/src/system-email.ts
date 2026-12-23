@@ -246,6 +246,12 @@ interface InkFrameEmailSpec {
   readonly section: ActionSection | DetailsSection | PlainSection;
   readonly note: string;
   readonly appOrigin?: string | null | undefined;
+  readonly footer?:
+    | {
+        readonly postalAddress?: string | null | undefined;
+        readonly unsubscribeUrl?: string | null | undefined;
+      }
+    | undefined;
 }
 
 const safeActionHref = (url: string) =>
@@ -330,6 +336,42 @@ const renderHeaderBrand = (logoUrl: string | null) => {
   return `<span style="font-family:${DISPLAY_FONT};font-size:18px;font-weight:700;letter-spacing:-0.04em;line-height:1;color:#f0f6fc">Mailquilt</span>`;
 };
 
+const renderOptionalFooter = (footer: InkFrameEmailSpec["footer"]) => {
+  if (footer === undefined) {
+    return "";
+  }
+
+  const parts: string[] = [];
+  const trimmedAddress = footer.postalAddress?.trim() ?? "";
+
+  if (trimmedAddress !== "") {
+    parts.push(
+      `<div style="margin:0 0 6px">${escapeHtml(trimmedAddress)}</div>`
+    );
+  }
+
+  const trimmedUnsubUrl = footer.unsubscribeUrl?.trim() ?? "";
+
+  const safeUnsubHref =
+    trimmedUnsubUrl === "" ? null : safeActionHref(trimmedUnsubUrl);
+
+  if (safeUnsubHref !== null) {
+    parts.push(
+      `<div>You’re receiving this because you signed up for Mailquilt Cloud. <a class="mq-link" href="${escapeHtml(safeUnsubHref)}" target="_blank" rel="noopener noreferrer" style="color:#71717a;text-decoration:underline">Unsubscribe from onboarding emails</a>.</div>`
+    );
+  }
+
+  if (parts.length === 0) {
+    return "";
+  }
+
+  return [
+    "<tr>",
+    `<td class="mq-subtle" style="padding:14px 16px 4px;font-family:${BODY_FONT};font-size:12px;line-height:1.55;color:#a1a1aa;text-align:center">${parts.join("")}</td>`,
+    "</tr>",
+  ].join("");
+};
+
 const renderInkFrameHtml = (spec: InkFrameEmailSpec) => {
   const logoUrl = logoUrlFromOrigin(spec.appOrigin);
 
@@ -378,6 +420,7 @@ const renderInkFrameHtml = (spec: InkFrameEmailSpec) => {
     `<p class="${noteClass}" style="${noteTopBorder}font-family:${BODY_FONT};font-size:13px;line-height:1.55;color:#6b6b73">${escapeHtml(spec.note)}</p>`,
     "</td>",
     "</tr>",
+    renderOptionalFooter(spec.footer),
     "</table>",
     "</td>",
     "</tr>",
@@ -1108,6 +1151,255 @@ export const billingHighVolumeVerificationEmailContent = (input: {
       heading: copy.heading,
       note: copy.note,
       preheader: copy.preheader,
+      section: {
+        kind: "none",
+      },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/** Subject of the hosted Welcome onboarding email. */
+export const ONBOARDING_WELCOME_EMAIL_SUBJECT = "Welcome to Mailquilt Cloud";
+
+/** Subject of the hosted Stalled Setup onboarding email for an Organization. */
+export const onboardingStalledSetupEmailSubject = (organizationName: string) =>
+  `Need a hand finishing setup for ${organizationName}?`;
+
+const clampTrialDaysLeft = (daysLeft: number) =>
+  Math.max(1, Math.ceil(daysLeft));
+
+/** Subject of the hosted Trial Ending onboarding email. */
+export const onboardingTrialEndingEmailSubject = (daysLeft: number) => {
+  const days = clampTrialDaysLeft(daysLeft);
+
+  return days === 1
+    ? "Your Mailquilt Cloud trial ends within 24 hours"
+    : `${days} days left in your Mailquilt Cloud trial`;
+};
+
+const appendOnboardingTextFooter = (
+  textLines: string[],
+  input: {
+    readonly postalAddress?: string | null | undefined;
+    readonly unsubscribeUrl?: string | null | undefined;
+  }
+) => {
+  const trimmedAddress = input.postalAddress?.trim() ?? "";
+  const trimmedUnsubUrl = input.unsubscribeUrl?.trim() ?? "";
+
+  if (trimmedAddress !== "" || trimmedUnsubUrl !== "") {
+    textLines.push("", "---");
+  }
+
+  if (trimmedAddress !== "") {
+    textLines.push(trimmedAddress);
+  }
+
+  if (trimmedUnsubUrl !== "") {
+    textLines.push(`Unsubscribe from onboarding emails: ${trimmedUnsubUrl}`);
+  }
+};
+
+/** Renders the HTML and plain-text parts of the hosted Welcome email. */
+export const onboardingWelcomeEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly postalAddress?: string | null | undefined;
+  readonly unsubscribeUrl?: string | null | undefined;
+}) => {
+  const subject = ONBOARDING_WELCOME_EMAIL_SUBJECT;
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+
+  const homeUrl = trimmedOrigin === "" ? null : safeActionHref(trimmedOrigin);
+
+  const body =
+    "Your Mailquilt Cloud account is ready. Create your organization, connect your own sending provider (Amazon SES, Mailgun, Postmark, SendGrid, or SMTP), and verify a sending domain to start sending.";
+
+  const textLines = ["Welcome to Mailquilt Cloud", "", body];
+
+  if (homeUrl !== null) {
+    textLines.push("", "Open Mailquilt:", "", homeUrl);
+  }
+
+  textLines.push(
+    "",
+    "You can manage onboarding emails anytime in Account settings."
+  );
+
+  appendOnboardingTextFooter(textLines, input);
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(body),
+      footer: {
+        postalAddress: input.postalAddress,
+        unsubscribeUrl: input.unsubscribeUrl,
+      },
+      heading: "Welcome to Mailquilt Cloud",
+      note: "You can turn onboarding emails off anytime from your account settings or with the link below.",
+      preheader:
+        "Connect your sending provider and verify a domain to send your first email.",
+      section:
+        homeUrl === null
+          ? { kind: "none" }
+          : {
+              buttonLabel: "Open Mailquilt",
+              kind: "action",
+              url: homeUrl,
+            },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+const stalledSetupSummary = (input: {
+  readonly missingDomain: boolean;
+  readonly missingProvider: boolean;
+}) => {
+  if (input.missingProvider && input.missingDomain) {
+    return "connecting a sending provider and verifying a sending domain";
+  }
+
+  if (input.missingProvider) {
+    return "connecting a sending provider";
+  }
+
+  return "verifying your sending domain DNS records";
+};
+
+/** Renders the HTML and plain-text parts of the hosted Stalled Setup email. */
+export const onboardingStalledSetupEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly missingDomain: boolean;
+  readonly missingProvider: boolean;
+  readonly organizationName: string;
+  readonly postalAddress?: string | null | undefined;
+  readonly unsubscribeUrl?: string | null | undefined;
+}) => {
+  const subject = onboardingStalledSetupEmailSubject(input.organizationName);
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+  const remaining = stalledSetupSummary(input);
+
+  const rawTarget =
+    trimmedOrigin === ""
+      ? ""
+      : `${trimmedOrigin}${input.missingProvider ? "/providers/new" : "/domains"}`;
+
+  const actionUrl = rawTarget === "" ? null : safeActionHref(rawTarget);
+
+  const actionLabel = input.missingProvider
+    ? "Connect a provider"
+    : "Check sending domain";
+
+  const body = `You're almost set up for ${input.organizationName}. All that's left before sending is ${remaining}. Waiting on Amazon SES production access or DNS propagation is common—pick back up whenever you're ready.`;
+
+  const textLines = [`Finish setting up ${input.organizationName}`, "", body];
+
+  if (actionUrl !== null) {
+    textLines.push("", `${actionLabel}:`, "", actionUrl);
+  }
+
+  appendOnboardingTextFooter(textLines, input);
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(body),
+      footer: {
+        postalAddress: input.postalAddress,
+        unsubscribeUrl: input.unsubscribeUrl,
+      },
+      heading: "Finish setting up",
+      headingMuted: input.organizationName,
+      note: "Only organization owners and admins receive setup check-ins. You can turn onboarding emails off anytime below.",
+      preheader: `All that's left for ${input.organizationName} is ${remaining}.`,
+      section:
+        actionUrl === null
+          ? { kind: "none" }
+          : {
+              buttonLabel: actionLabel,
+              kind: "action",
+              url: actionUrl,
+            },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of the hosted Trial Ending email. */
+export const onboardingTrialEndingEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly daysLeft: number;
+  readonly postalAddress?: string | null | undefined;
+  readonly unsubscribeUrl?: string | null | undefined;
+}) => {
+  const days = clampTrialDaysLeft(input.daysLeft);
+  const subject = onboardingTrialEndingEmailSubject(days);
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+
+  const billingUrl =
+    trimmedOrigin === "" ? null : safeActionHref(`${trimmedOrigin}/billing`);
+
+  const heading =
+    days === 1 ? "Your trial ends soon" : `${days} days left in your trial`;
+
+  const body =
+    days === 1
+      ? "Your 14-day Mailquilt Cloud trial ends within the next 24 hours. Choose a plan in Billing to keep sending without interruption. If you don't upgrade, your account moves to read-only for 30 days so you can export your data."
+      : `You have up to ${days} days left on your 14-day Mailquilt Cloud trial. Pick a plan in Billing whenever you're ready to keep sending after the trial ends. Nothing is charged automatically.`;
+
+  const rows: DetailRow[] = [
+    {
+      emphasis: true,
+      label: "Time left",
+      value: days === 1 ? "Less than 1 day" : `Up to ${days} days`,
+    },
+    {
+      label: "After trial",
+      value: "30-day read-only window for exports if you don't upgrade",
+    },
+  ];
+
+  const textLines = [heading, "", body];
+
+  if (billingUrl !== null) {
+    textLines.push("", "Choose a plan:", "", billingUrl);
+  }
+
+  appendOnboardingTextFooter(textLines, input);
+
+  const actionHtml =
+    billingUrl === null
+      ? ""
+      : renderActionSection({
+          buttonLabel: "Open billing",
+          kind: "action",
+          url: billingUrl,
+        });
+
+  const bodyHtml = `${escapeHtml(body)}${renderDetailsSection({ kind: "details", rows })}${actionHtml}`;
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml,
+      footer: {
+        postalAddress: input.postalAddress,
+        unsubscribeUrl: input.unsubscribeUrl,
+      },
+      heading,
+      note: "Mailquilt never charges you automatically when a trial ends. You can turn onboarding emails off anytime below.",
+      preheader:
+        days === 1
+          ? "Choose a plan in Billing to keep sending without interruption."
+          : "Pick a plan in Billing anytime. Nothing is charged automatically.",
       section: {
         kind: "none",
       },

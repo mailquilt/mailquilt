@@ -2,6 +2,7 @@ import {
   AbuseContact,
   DeploymentMode,
   normalizeDnsHostname,
+  OperatorPostalAddress,
   PublicPagesUrl,
   PublicUrl,
   signedTokensLayer,
@@ -164,6 +165,15 @@ export const EmailLinksFromEnv = Layer.unwrap(
 
     const abuseEmail = yield* parseOptionalAbuseEmail(rawAbuseEmail);
 
+    const rawOperatorPostalAddress = yield* Config.option(
+      Config.NonEmptyString("OPERATOR_POSTAL_ADDRESS")
+    );
+
+    const operatorPostalAddress = rawOperatorPostalAddress.pipe(
+      Option.map((value) => value.trim()),
+      Option.filter((value) => value.length > 0)
+    );
+
     return Layer.mergeAll(
       signedTokensLayer(keys),
       Layer.succeed(PublicUrl, { origin: appUrl.origin }),
@@ -173,7 +183,8 @@ export const EmailLinksFromEnv = Layer.unwrap(
       }),
       Layer.succeed(TrackingDomainConfig, { cnameTarget }),
       Layer.succeed(TlsAllowConfig, { secret: tlsAllowSecret }),
-      Layer.succeed(AbuseContact, { email: abuseEmail })
+      Layer.succeed(AbuseContact, { email: abuseEmail }),
+      Layer.succeed(OperatorPostalAddress, { address: operatorPostalAddress })
     );
   })
 );

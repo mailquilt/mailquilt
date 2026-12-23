@@ -28,6 +28,8 @@
 #                           GET /api/internal/tls-allow for reverse-proxy
 #                           on-demand TLS checks (disabled when unset).
 #   ABUSE_EMAIL             optional contact email shown on the public /abuse page.
+#   OPERATOR_POSTAL_ADDRESS optional physical postal address shown in the footer
+#                           of hosted onboarding lifecycle emails.
 #
 # Hosted telemetry isolation:
 #
@@ -93,6 +95,7 @@ services:
       TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
       TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
+      OPERATOR_POSTAL_ADDRESS: ${OPERATOR_POSTAL_ADDRESS:-}
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-}
       SES_CFN_ROLE_TEMPLATE_URL: ${SES_CFN_ROLE_TEMPLATE_URL:-}

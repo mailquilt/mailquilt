@@ -27,6 +27,22 @@ const renderPage = ({
   readonly activeTab?: AccountSecurityTab;
   readonly twoFactorEnabled?: boolean;
 } = {}) => {
+  server.use(
+    http.get("*/api/instance", () =>
+      HttpResponse.json({
+        hosted: false,
+        imageUploadsEnabled: false,
+        magicLinkEnabled: false,
+        setUp: true,
+        signUp: "open",
+        socialProviders: { github: false, google: false },
+        telemetryEnvDisabled: false,
+        trackingCnameTarget: null,
+        turnstileSiteKey: null,
+      })
+    )
+  );
+
   const account: Account = {
     email: "priya@fernhillcoffee.com",
     id: "usr_1",

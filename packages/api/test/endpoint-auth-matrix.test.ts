@@ -294,6 +294,10 @@ const ENDPOINT_AUTH_MATRIX = {
     destructive: true,
     scopes: ["campaigns:write"],
   },
+  "GET /api/account/onboarding-emails": {
+    access: "session-only",
+    call: (client) => client.account.getOnboardingEmailPreferences(),
+  },
   "GET /api/account/step-up": {
     access: "session-only",
     call: (client) => client.account.stepUpStatus(),
@@ -1215,6 +1219,13 @@ const ENDPOINT_AUTH_MATRIX = {
         },
       }),
     scopes: ["campaigns:write"],
+  },
+  "PUT /api/account/onboarding-emails": {
+    access: "session-only",
+    call: (client) =>
+      client.account.updateOnboardingEmailPreferences({
+        payload: { enabled: false },
+      }),
   },
   "PUT /api/instance/settings/sign-up": {
     access: "session-only",

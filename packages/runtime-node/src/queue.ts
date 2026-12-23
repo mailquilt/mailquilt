@@ -18,6 +18,8 @@ import type {
   IncomingWebhooks,
   Integrations,
   MailgunProvider,
+  OnboardingEmails,
+  OperatorPostalAddress,
   Organizations,
   PostmarkProvider,
   ProviderConnections,
@@ -47,6 +49,7 @@ import {
   maintainBillingLifecycle,
   maintainContactEventPartitions,
   maintainDeliveryEventPartitions,
+  maintainOnboardingLifecycleEmails,
   pruneAbandonedContactImports,
   pruneExpiredContactEventIdempotencyKeys,
   pruneExpiredIncomingWebhookSamples,
@@ -827,6 +830,8 @@ type WorkerPorts =
   | IncomingWebhooks
   | Integrations
   | MailgunProvider
+  | OnboardingEmails
+  | OperatorPostalAddress
   | Organizations
   | PostmarkProvider
   | ProviderConnections
@@ -1026,6 +1031,12 @@ export const runMaintenanceJob = (jobId: string) =>
       maintainBillingLifecycle
     );
 
+    const onboardingLifecycleFailure = yield* runMaintenanceTask(
+      "maintainOnboardingLifecycleEmails",
+      jobId,
+      maintainOnboardingLifecycleEmails
+    );
+
     // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
     yield* sendTelemetryHeartbeat;
 
@@ -1063,6 +1074,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(billingLifecycleFailure)) {
       return yield* Effect.failCause(billingLifecycleFailure.value);
+    }
+
+    if (Option.isSome(onboardingLifecycleFailure)) {
+      return yield* Effect.failCause(onboardingLifecycleFailure.value);
     }
   });
 

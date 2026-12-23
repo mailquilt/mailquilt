@@ -55,6 +55,7 @@
         "MAILQUILT_HOSTED",
         "MAILQUILT_VERSION",
         "NODE_ENV",
+        "OPERATOR_POSTAL_ADDRESS",
         "OTEL_*",
         "PORT",
         "POSTHOG_*",
