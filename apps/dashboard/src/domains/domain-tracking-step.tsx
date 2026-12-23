@@ -1,8 +1,9 @@
 import { Banner, Button, Input } from "@cloudflare/kumo";
 import { DomainName } from "@repo/domain";
 import type { Organization, SendingDomain } from "@repo/domain";
+import { Link } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError, rateLimitedMessage } from "../api-errors.ts";
 import { StepBlock } from "../brand/quilt-block.tsx";
@@ -30,7 +31,12 @@ const STEP_NOTE: Record<StepState, string> = {
   waiting: ", missing: ",
 };
 
+const TRAILING_DOTS = /\.+$/u;
+
 const decodeDomain = Schema.decodeUnknownOption(DomainName);
+
+const normalizeHostname = (value: string) =>
+  value.trim().replace(TRAILING_DOTS, "").toLowerCase();
 
 const updateErrorMessage = (error: Error, action: "remove" | "save") =>
   matchApiError(error, {
@@ -48,9 +54,9 @@ const updateErrorMessage = (error: Error, action: "remove" | "save") =>
   });
 
 const TrackingDomainLink = ({ children }: { readonly children: string }) => (
-  <a className={INLINE_LINK} href="/settings/tracking-domain">
+  <Link className={INLINE_LINK} to="/settings/tracking-domain">
     {children}
-  </a>
+  </Link>
 );
 
 const PendingTrackingCard = ({
@@ -93,8 +99,12 @@ const PendingTrackingCard = ({
     {canManage ? (
       <div className="flex flex-wrap items-center gap-3 border-t border-kumo-hairline pt-3">
         <Button
-          disabled={busy}
-          onClick={onChange}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) {
+              onChange();
+            }
+          }}
           size="sm"
           type="button"
           variant="secondary"
@@ -102,8 +112,12 @@ const PendingTrackingCard = ({
           Change
         </Button>
         <Button
-          disabled={busy}
-          onClick={onRemove}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) {
+              onRemove();
+            }
+          }}
           size="sm"
           type="button"
           variant="ghost"
@@ -117,9 +131,11 @@ const PendingTrackingCard = ({
 );
 
 const OtherZoneNotice = ({
+  canManage,
   existing,
   verified,
 }: {
+  readonly canManage: boolean;
   readonly existing: string;
   readonly verified: boolean;
 }) => (
@@ -145,7 +161,10 @@ const OtherZoneNotice = ({
         )}
       </p>
       <p className="text-kumo-subtle">
-        Each organization shares one tracking domain. Manage or replace it in{" "}
+        Each organization shares one tracking domain.{" "}
+        {canManage
+          ? "Manage or replace it in "
+          : "Ask an organization owner or admin to manage or replace it in "}
         <TrackingDomainLink>Settings › Tracking domain</TrackingDomainLink>.
       </p>
     </div>
@@ -153,8 +172,10 @@ const OtherZoneNotice = ({
 );
 
 const VerifiedTrackingSummary = ({
+  canManage,
   existing,
 }: {
+  readonly canManage: boolean;
   readonly existing: string;
 }) => (
   <div className="flex flex-col gap-2 text-sm">
@@ -169,7 +190,9 @@ const VerifiedTrackingSummary = ({
         </span>
       </span>
     </p>
-    <TrackingDomainLink>Manage tracking domain</TrackingDomainLink>
+    <TrackingDomainLink>
+      {canManage ? "Manage tracking domain" : "View tracking domain"}
+    </TrackingDomainLink>
   </div>
 );
 
@@ -180,6 +203,7 @@ const TrackingHostnameForm = ({
   editing,
   errorId,
   inputId,
+  inputRef,
   onCancel,
   onDraftChange,
   onSubmit,
@@ -191,6 +215,7 @@ const TrackingHostnameForm = ({
   readonly editing: boolean;
   readonly errorId: string;
   readonly inputId: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
   readonly onCancel: () => void;
   readonly onDraftChange: (value: string) => void;
   readonly onSubmit: () => void;
@@ -228,6 +253,7 @@ const TrackingHostnameForm = ({
             label="Tracking domain hostname"
             onChange={(event) => onDraftChange(event.target.value)}
             placeholder={defaultSuggestion}
+            ref={inputRef}
             size="base"
             spellCheck={false}
             type="text"
@@ -246,9 +272,13 @@ const TrackingHostnameForm = ({
           </Button>
           {editing ? (
             <Button
+              aria-disabled={busy || undefined}
               className="max-sm:h-11 pointer-coarse:h-11"
-              disabled={busy}
-              onClick={onCancel}
+              onClick={() => {
+                if (!busy) {
+                  onCancel();
+                }
+              }}
               size="base"
               type="button"
               variant="ghost"
@@ -267,7 +297,73 @@ const TrackingHostnameForm = ({
   );
 };
 
-const renderStepBody = ({
+const resolveStepFocusTarget = ({
+  editing,
+  existing,
+  heading,
+  input,
+  target,
+  verified,
+}: {
+  readonly editing: boolean;
+  readonly existing: string | null;
+  readonly heading: HTMLHeadingElement | null;
+  readonly input: HTMLInputElement | null;
+  readonly target: "heading" | "input";
+  readonly verified: boolean;
+}) => {
+  if (target === "input") {
+    return editing ? input : null;
+  }
+
+  if (existing === null || verified || !editing) {
+    return heading;
+  }
+
+  return null;
+};
+
+const useTrackingStepFocus = ({
+  editing,
+  existing,
+  headingRef,
+  inputRef,
+  verified,
+}: {
+  readonly editing: boolean;
+  readonly existing: string | null;
+  readonly headingRef: React.RefObject<HTMLHeadingElement | null>;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
+  readonly verified: boolean;
+}) => {
+  const pendingFocus = useRef<"heading" | "input" | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current === null) {
+      return;
+    }
+
+    const target = resolveStepFocusTarget({
+      editing,
+      existing,
+      heading: headingRef.current,
+      input: inputRef.current,
+      target: pendingFocus.current,
+      verified,
+    });
+
+    if (target !== null) {
+      target.focus();
+      pendingFocus.current = null;
+    }
+  }, [editing, existing, headingRef, inputRef, verified]);
+
+  return (target: "heading" | "input") => {
+    pendingFocus.current = target;
+  };
+};
+
+const TrackingStepBody = ({
   busy,
   canManage,
   defaultSuggestion,
@@ -278,11 +374,13 @@ const renderStepBody = ({
   existing,
   inSameZone,
   inputId,
+  inputRef,
   onCancel,
   onChange,
   onDraftChange,
   onRemove,
   onSubmit,
+  showDnsHelperBar,
   showFullNames,
   trackingCnameTarget,
   validationError,
@@ -303,11 +401,13 @@ const renderStepBody = ({
   readonly existing: string | null;
   readonly inSameZone: boolean;
   readonly inputId: string;
+  readonly inputRef: React.RefObject<HTMLInputElement | null>;
   readonly onCancel: () => void;
   readonly onChange: () => void;
   readonly onDraftChange: (value: string) => void;
   readonly onRemove: () => void;
   readonly onSubmit: () => void;
+  readonly showDnsHelperBar: boolean;
   readonly showFullNames: boolean;
   readonly trackingCnameTarget: string;
   readonly validationError: string | undefined;
@@ -315,11 +415,19 @@ const renderStepBody = ({
   readonly zoneApex: string | null;
 }) => {
   if (existing !== null && !inSameZone) {
-    return <OtherZoneNotice existing={existing} verified={verified} />;
+    return (
+      <OtherZoneNotice
+        canManage={canManage}
+        existing={existing}
+        verified={verified}
+      />
+    );
   }
 
   if (verified && existing !== null) {
-    return <VerifiedTrackingSummary existing={existing} />;
+    return (
+      <VerifiedTrackingSummary canManage={canManage} existing={existing} />
+    );
   }
 
   if (existing !== null && !editing) {
@@ -332,17 +440,19 @@ const renderStepBody = ({
 
     return (
       <>
-        <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
-          Included in{" "}
-          <strong className="font-medium text-kumo-strong">
-            Add records to Cloudflare
-          </strong>{" "}
-          and{" "}
-          <strong className="font-medium text-kumo-strong">
-            Download BIND file
-          </strong>{" "}
-          above.
-        </p>
+        {canManage && showDnsHelperBar ? (
+          <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
+            Included in{" "}
+            <strong className="font-medium text-kumo-strong">
+              Add records to Cloudflare
+            </strong>{" "}
+            and{" "}
+            <strong className="font-medium text-kumo-strong">
+              Download BIND file
+            </strong>{" "}
+            above.
+          </p>
+        ) : null}
         <PendingTrackingCard
           busy={busy}
           canManage={canManage}
@@ -364,6 +474,7 @@ const renderStepBody = ({
         editing={editing}
         errorId={errorId}
         inputId={inputId}
+        inputRef={inputRef}
         onCancel={onCancel}
         onDraftChange={onDraftChange}
         onSubmit={onSubmit}
@@ -375,7 +486,7 @@ const renderStepBody = ({
   return (
     <p className="max-w-[42rem] text-sm text-pretty text-kumo-subtle">
       No tracking domain is configured yet. Ask an organization owner or admin
-      to add one here or in{" "}
+      to add one in{" "}
       <TrackingDomainLink>Settings › Tracking domain</TrackingDomainLink>.
     </p>
   );
@@ -390,12 +501,14 @@ export const DomainTrackingStep = ({
   canManage,
   domain,
   organization,
+  showDnsHelperBar,
   showFullNames,
   trackingCnameTarget,
 }: {
   readonly canManage: boolean;
   readonly domain: SendingDomain;
   readonly organization: Organization;
+  readonly showDnsHelperBar: boolean;
   readonly showFullNames: boolean;
   readonly trackingCnameTarget: string;
 }) => {
@@ -422,6 +535,17 @@ export const DomainTrackingStep = ({
 
   const stepState: StepState = verified && inSameZone ? "done" : "later";
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const requestFocus = useTrackingStepFocus({
+    editing,
+    existing,
+    headingRef,
+    inputRef,
+    verified,
+  });
+
   const saveDomain = (nextValue: string) => {
     const parsed = decodeDomain(nextValue.trim().toLowerCase());
 
@@ -431,10 +555,21 @@ export const DomainTrackingStep = ({
       return;
     }
 
+    const zone = normalizeHostname(zoneApex ?? domain.domain);
+
+    if (normalizeHostname(parsed.value) === zone) {
+      setValidationError(
+        `Enter a subdomain of ${zone}, such as ${defaultSuggestion}.`
+      );
+
+      return;
+    }
+
     setValidationError(undefined);
     setLastAction("save");
     update.mutate(parsed.value, {
       onSuccess: () => {
+        requestFocus("heading");
         setEditing(false);
       },
     });
@@ -445,6 +580,7 @@ export const DomainTrackingStep = ({
     setLastAction("remove");
     update.mutate(null, {
       onSuccess: () => {
+        requestFocus("heading");
         setDraft(defaultSuggestion);
         setEditing(false);
       },
@@ -455,41 +591,47 @@ export const DomainTrackingStep = ({
     setDraft(existing ?? defaultSuggestion);
     setValidationError(undefined);
     update.reset();
+    requestFocus("input");
     setEditing(true);
   };
 
-  const body = renderStepBody({
-    busy: update.isPending,
-    canManage,
-    defaultSuggestion,
-    dnsHost,
-    draft,
-    editing,
-    errorId,
-    existing,
-    inSameZone,
-    inputId,
-    onCancel: () => {
-      setEditing(false);
-      setValidationError(undefined);
-    },
-    onChange: openChangeForm,
-    onDraftChange: (value) => {
-      setDraft(value);
-      setValidationError(undefined);
+  const body = (
+    <TrackingStepBody
+      busy={update.isPending}
+      canManage={canManage}
+      defaultSuggestion={defaultSuggestion}
+      dnsHost={dnsHost}
+      draft={draft}
+      editing={editing}
+      errorId={errorId}
+      existing={existing}
+      inSameZone={inSameZone}
+      inputId={inputId}
+      inputRef={inputRef}
+      onCancel={() => {
+        requestFocus("heading");
+        setEditing(false);
+        setValidationError(undefined);
+      }}
+      onChange={openChangeForm}
+      onDraftChange={(value) => {
+        setDraft(value);
+        setValidationError(undefined);
 
-      if (update.error !== null && !update.isPending) {
-        update.reset();
-      }
-    },
-    onRemove: removeDomain,
-    onSubmit: () => saveDomain(draft),
-    showFullNames,
-    trackingCnameTarget,
-    validationError,
-    verified,
-    zoneApex,
-  });
+        if (update.error !== null && !update.isPending) {
+          update.reset();
+        }
+      }}
+      onRemove={removeDomain}
+      onSubmit={() => saveDomain(draft)}
+      showDnsHelperBar={showDnsHelperBar}
+      showFullNames={showFullNames}
+      trackingCnameTarget={trackingCnameTarget}
+      validationError={validationError}
+      verified={verified}
+      zoneApex={zoneApex}
+    />
+  );
 
   return (
     <li className="relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-5 max-sm:grid-cols-1 max-sm:gap-y-3">
@@ -503,6 +645,7 @@ export const DomainTrackingStep = ({
           </span>
           <h2
             className="rounded-sm font-display text-display-xs font-semibold text-kumo-strong outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+            ref={headingRef}
             tabIndex={-1}
           >
             <span className="sr-only">Step 4{STEP_NOTE[stepState]}</span>

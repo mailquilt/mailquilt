@@ -1,6 +1,7 @@
 import { assert, layer } from "@effect/vitest";
 import {
   CloudflareDnsOutbox,
+  cnameRecord,
   DnsZone,
   QueueInbox,
   SmtpOutbox,
@@ -21,7 +22,7 @@ import {
   send,
   signedInPerson,
 } from "./accounts.ts";
-import { QueueWorker, TestApp } from "./harness.ts";
+import { makeTestApp, QueueWorker, TestApp } from "./harness.ts";
 import {
   addReadySendingDomain,
   DKIM_PUBLISHED,
@@ -570,11 +571,74 @@ layer(TestApp, { timeout: "2 minutes" })("Sending Domains", (test) => {
   );
 
   test.effect(
-    "includes the organization tracking domain CNAME in Cloudflare preview and apply only when under the same zone",
+    "excludes the organization tracking domain CNAME from Cloudflare preview and apply when not hosted",
     () =>
-      Effect.gen(function* trackingCnameInCloudflare() {
+      Effect.gen(function* trackingCnameExcludedWhenNotHosted() {
         const { client, params } = yield* ownOrganization;
         const cfDnsOutbox = yield* CloudflareDnsOutbox;
+        const sameZoneDomain = uniqueDomain("cf-selfhosted");
+        const trackingHost = `track.${sameZoneDomain}`;
+
+        yield* client.organizations.updateTrackingDomain({
+          params,
+          payload: { trackingDomain: trackingHost },
+        });
+
+        const same = yield* client.sendingDomains.create({
+          params,
+          payload: { dkimSelectors: ["s1"], domain: sameZoneDomain },
+        });
+
+        const preview = yield* client.sendingDomains.publishCloudflareDns({
+          params: { ...params, sendingDomainId: same.id },
+          payload: {
+            apiToken: Redacted.make("cf-token"),
+            mode: "preview",
+          },
+        });
+
+        assert.isFalse(
+          preview.actions.some((action) => action.name === trackingHost)
+        );
+
+        const before = (yield* cfDnsOutbox.created).length;
+
+        const applied = yield* client.sendingDomains.publishCloudflareDns({
+          params: { ...params, sendingDomainId: same.id },
+          payload: {
+            apiToken: Redacted.make("cf-token"),
+            mode: "apply",
+          },
+        });
+
+        assert.strictEqual(applied.mode, "apply");
+        const created = (yield* cfDnsOutbox.created).slice(before);
+
+        assert.isFalse(
+          created.some(
+            (record) => record.type === "CNAME" && record.name === trackingHost
+          )
+        );
+      })
+  );
+});
+
+const HOSTED_TRACKING_TARGET = "track.mailquilt.test";
+
+layer(
+  makeTestApp({
+    hosted: true,
+    trackingCnameTarget: HOSTED_TRACKING_TARGET,
+  }),
+  { timeout: "2 minutes" }
+)("Sending Domains (hosted Cloudflare tracking CNAME)", (test) => {
+  test.effect(
+    "includes the organization tracking domain CNAME in Cloudflare preview and apply only when hosted, pending, and under the same zone",
+    () =>
+      Effect.gen(function* trackingCnameInHostedCloudflare() {
+        const { client, params } = yield* ownOrganization;
+        const cfDnsOutbox = yield* CloudflareDnsOutbox;
+        const dnsZone = yield* DnsZone;
         const sameZoneDomain = uniqueDomain("cf-track");
         const otherZoneDomain = uniqueDomain("cf-other");
         const trackingHost = `track.${sameZoneDomain}`;
@@ -640,6 +704,24 @@ layer(TestApp, { timeout: "2 minutes" })("Sending Domains", (test) => {
           created.some(
             (record) => record.type === "CNAME" && record.name === trackingHost
           )
+        );
+
+        yield* dnsZone.set(trackingHost, [
+          cnameRecord(`${HOSTED_TRACKING_TARGET}.`),
+        ]);
+        yield* client.organizations.verifyTrackingDomain({ params });
+
+        const previewVerified =
+          yield* client.sendingDomains.publishCloudflareDns({
+            params: { ...params, sendingDomainId: same.id },
+            payload: {
+              apiToken: Redacted.make("cf-token"),
+              mode: "preview",
+            },
+          });
+
+        assert.isFalse(
+          previewVerified.actions.some((action) => action.name === trackingHost)
         );
       })
   );

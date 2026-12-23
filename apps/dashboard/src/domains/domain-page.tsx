@@ -282,6 +282,7 @@ const Steps = ({
   organization,
   records,
   ses,
+  showDnsHelperBar,
   showFullNames,
   trackingCnameTarget,
 }: {
@@ -292,6 +293,7 @@ const Steps = ({
   organization: Organization;
   records: readonly DnsRecordRow[];
   ses: ProviderConnection | undefined;
+  showDnsHelperBar: boolean;
   showFullNames: boolean;
   trackingCnameTarget: string | null;
 }) => {
@@ -383,6 +385,7 @@ const Steps = ({
           canManage={canManage}
           domain={domain}
           organization={organization}
+          showDnsHelperBar={showDnsHelperBar}
           showFullNames={showFullNames}
           trackingCnameTarget={trackingCnameTarget}
         />
@@ -741,11 +744,13 @@ const DomainView = ({
   domain,
   organization,
   returnToCampaign,
+  trackingCnameTarget,
 }: {
   connections: readonly ProviderConnection[];
   domain: SendingDomain;
   organization: Organization;
   returnToCampaign?: CampaignId;
+  trackingCnameTarget: string | null;
 }) => {
   const check = useCheckSendingDomain(organization.id, domain.id);
   const editing = useDialog();
@@ -756,7 +761,6 @@ const DomainView = ({
   const navigate = useNavigate();
   const now = useNow();
   const toasts = useConfirmationToast();
-  const instanceStatus = useInstanceStatus();
   const [showFullNames, setShowFullNames] = useState(false);
 
   const [selectedDmarcPolicy, setSelectedDmarcPolicy] =
@@ -778,8 +782,6 @@ const DomainView = ({
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
   const { canShorten, detectedHost, zoneApex } = shorteningInfoOf(domain.check);
-
-  const trackingCnameTarget = configuredTrackingTarget(instanceStatus.data);
 
   const pendingTrackingCname = pendingTrackingCnameFor({
     domain: domain.domain,
@@ -824,6 +826,13 @@ const DomainView = ({
   // WARNING: an unchecked domain is drawn as being checked from the first paint, as its check starts just after, and only a check that fails says it isn't checked; drawing "Not checked yet" first would flash.
   const firstCheckRunning =
     canManage && unchecked && (checking || check.error === null);
+
+  const showDnsHelperBar = shouldShowDnsHelperBar({
+    canManage,
+    firstCheckRunning,
+    pendingTrackingCname,
+    ready,
+  });
 
   const checkedLine = checkedLineFor({
     canManage,
@@ -935,12 +944,7 @@ const DomainView = ({
             />
           ) : null}
         </div>
-        {shouldShowDnsHelperBar({
-          canManage,
-          firstCheckRunning,
-          pendingTrackingCname,
-          ready,
-        }) ? (
+        {showDnsHelperBar ? (
           <DnsHelperBar
             canDownloadBindZone={bindZone !== null}
             canShorten={canShorten}
@@ -962,6 +966,7 @@ const DomainView = ({
           organization={organization}
           records={records}
           ses={ses}
+          showDnsHelperBar={showDnsHelperBar}
           showFullNames={showFullNames}
           trackingCnameTarget={trackingCnameTarget}
         />
@@ -975,7 +980,7 @@ const DomainView = ({
       <CloudflareDnsDialog
         dmarcPolicy={dmarcPolicy}
         domain={domain}
-        finalFocus={ready ? menuButton : cloudflareButton}
+        finalFocus={showDnsHelperBar ? cloudflareButton : menuButton}
         isSes={ses !== undefined}
         key={cloudflareDns.key}
         onDmarcPolicyChange={setDmarcPolicy}
@@ -1030,8 +1035,13 @@ export const DomainPage = ({
 }) => {
   const domains = useSendingDomains(organization.id);
   const connections = useProviderConnections(organization.id);
+  const instanceStatus = useInstanceStatus();
 
-  if (loadingFirstTime(domains) || loadingFirstTime(connections)) {
+  if (
+    loadingFirstTime(domains) ||
+    loadingFirstTime(connections) ||
+    loadingFirstTime(instanceStatus)
+  ) {
     return <PageAreaLoading label="Loading the domain" />;
   }
 
@@ -1089,6 +1099,7 @@ export const DomainPage = ({
       domain={domain}
       organization={organization}
       returnToCampaign={returnToCampaign}
+      trackingCnameTarget={configuredTrackingTarget(instanceStatus.data)}
     />
   );
 };

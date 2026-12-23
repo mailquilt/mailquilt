@@ -14,6 +14,7 @@ import type { Redacted } from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import { Organizations } from "./organizations.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
@@ -80,13 +81,13 @@ const CLOUDFLARE_DNS_RULE = {
   window: Duration.minutes(CLOUDFLARE_DNS_PUSH_LIMIT.minutes),
 };
 
-const TRAILING_DOT = /\.$/u;
+const TRAILING_DOTS = /\.+$/u;
 const OUTER_QUOTES = /^"(?<inner>.*)"$/su;
 const DMARC_PREFIX = /^v=DMARC1(?:\s*;|\s*$)/u;
 const SPF_PREFIX = /^v=spf1(?:\s|$)/iu;
 
 const normalizeName = (name: string) =>
-  name.trim().toLowerCase().replace(TRAILING_DOT, "");
+  name.trim().toLowerCase().replace(TRAILING_DOTS, "");
 
 const normalizeContent = (type: string, content: string) => {
   const trimmed = content.trim();
@@ -97,7 +98,7 @@ const normalizeContent = (type: string, content: string) => {
     return match?.groups?.inner ?? trimmed;
   }
 
-  return trimmed.toLowerCase().replace(TRAILING_DOT, "");
+  return trimmed.toLowerCase().replace(TRAILING_DOTS, "");
 };
 
 const belongsToSendingDomain = (name: string, sendingDomain: string) => {
@@ -276,6 +277,7 @@ const trackingRecordForZone = (
   if (
     normalizedTracking === "" ||
     normalizedTarget === "" ||
+    normalizedZone === "" ||
     normalizedTracking === normalizedZone ||
     !belongsToSendingDomain(normalizedTracking, normalizedZone)
   ) {
@@ -380,6 +382,7 @@ export const publishSendingDomainToCloudflare = (
     const cloudflareDns = yield* CloudflareDns;
     const organizations = yield* Organizations;
     const trackingConfig = yield* TrackingDomainConfig;
+    const { hosted } = yield* DeploymentMode;
 
     const domain = yield* domains.get(sendingDomainId);
     const allConnections = yield* connections.all;
@@ -405,15 +408,18 @@ export const publishSendingDomainToCloudflare = (
     if (hasCustomRecords) {
       desiredRecords = input.records;
     } else {
-      const trackingState = yield* organizations.trackingDomain;
+      const trackingState = hosted
+        ? yield* organizations.trackingDomain
+        : Option.none();
 
-      const trackingRecord = Option.isSome(trackingState)
-        ? trackingRecordForZone(
-            trackingState.value.domain,
-            trackingConfig.cnameTarget,
-            zone.name
-          )
-        : undefined;
+      const trackingRecord =
+        Option.isSome(trackingState) && trackingState.value.verifiedAt === null
+          ? trackingRecordForZone(
+              trackingState.value.domain,
+              trackingConfig.cnameTarget,
+              zone.name
+            )
+          : undefined;
 
       desiredRecords = defaultRecordsFor(
         domain,

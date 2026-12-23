@@ -3,7 +3,13 @@ import {
   Organization,
   SendingDomainIdSchema,
 } from "@repo/domain";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -1714,5 +1720,168 @@ describe("Sending Domains in the dashboard", () => {
         .getByRole("link", { name: "Manage tracking domain" })
         .getAttribute("href")
     ).toBe("/settings/tracking-domain");
+  });
+
+  it("rejects the zone apex hostname inline in Step 4 instead of saving it", async () => {
+    const savedBodies: unknown[] = [];
+
+    server.use(
+      organizations,
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "links.hosted.example",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.put(`${ORGANIZATION}/tracking-domain`, async ({ request }) => {
+        savedBodies.push(await request.json());
+
+        return HttpResponse.json(ACME);
+      }),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+
+    renderWithOrganizations(<LiveDomainPage id={ACME_DOMAIN_HELD.id} />);
+
+    const input = await screen.findByLabelText<HTMLInputElement>(
+      "Tracking domain hostname"
+    );
+
+    fireEvent.change(input, { target: { value: "acme.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Include CNAME" }));
+
+    const alert = await screen.findByText(
+      "Enter a subdomain of acme.example, such as track.acme.example."
+    );
+
+    expect(alert).toBeDefined();
+    expect(savedBodies).toStrictEqual([]);
+  });
+
+  it("shows read-only Step 4 copy for a member in unset and pending states without helper-bar claims", async () => {
+    const hostedStatus = http.get("*/api/instance", () =>
+      HttpResponse.json({
+        hosted: true,
+        imageUploadsEnabled: false,
+        magicLinkEnabled: true,
+        setUp: true,
+        signUp: "open",
+        socialProviders: { github: false, google: false },
+        telemetryEnvDisabled: false,
+        trackingCnameTarget: "links.hosted.example",
+        turnstileSiteKey: null,
+      })
+    );
+
+    const memberUnset = { ...ACME, role: "member" as const };
+
+    server.use(
+      hostedStatus,
+      http.get("*/api/organizations", () => HttpResponse.json([memberUnset])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(memberUnset)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    await screen.findByText(
+      /No tracking domain is configured yet\. Ask an organization owner or admin to add one in/u
+    );
+    expect(document.body.textContent).not.toContain("add one here");
+    expect(screen.queryByRole("button", { name: "Include CNAME" })).toBeNull();
+
+    cleanup();
+
+    const memberPending = {
+      ...memberUnset,
+      trackingDomain: "track.acme.example",
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      hostedStatus,
+      http.get("*/api/organizations", () => HttpResponse.json([memberPending])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(memberPending)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    await screen.findByText("Pending CNAME verification");
+    expect(document.body.textContent).not.toContain(
+      "Included in Add records to Cloudflare"
+    );
+    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+
+  it("moves keyboard focus cleanly across Change and Cancel in Step 4", async () => {
+    const pendingOrg = {
+      ...ACME,
+      trackingDomain: "track.acme.example",
+      trackingDomainVerifiedAt: null,
+    };
+
+    server.use(
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          hosted: true,
+          imageUploadsEnabled: false,
+          magicLinkEnabled: true,
+          setUp: true,
+          signUp: "open",
+          socialProviders: { github: false, google: false },
+          telemetryEnvDisabled: false,
+          trackingCnameTarget: "links.hosted.example",
+          turnstileSiteKey: null,
+        })
+      ),
+      http.get("*/api/organizations", () => HttpResponse.json([pendingOrg])),
+      http.get(CONNECTIONS, () => HttpResponse.json([SES])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN_HELD]))
+    );
+
+    renderWithOrganizations(
+      <DomainPage
+        organization={decodeOrg(pendingOrg)}
+        sendingDomainId={SendingDomainIdSchema.make(ACME_DOMAIN_HELD.id)}
+      />
+    );
+
+    const changeButton = await screen.findByRole("button", { name: "Change" });
+
+    fireEvent.click(changeButton);
+
+    const input = await screen.findByLabelText<HTMLInputElement>(
+      "Tracking domain hostname"
+    );
+
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    const heading = await screen.findByRole("heading", {
+      name: /Add a tracking domain/u,
+    });
+
+    expect(document.activeElement).toBe(heading);
   });
 });

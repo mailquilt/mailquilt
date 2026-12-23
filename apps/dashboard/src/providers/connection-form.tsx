@@ -496,7 +496,6 @@ const ProviderDraftSchema = Schema.Struct({
   provider: ProviderSchema,
   region: Schema.String,
   security: SmtpSecuritySchema,
-  username: Schema.String,
 });
 
 const decodeProviderDraft = Schema.decodeUnknownOption(
@@ -556,7 +555,6 @@ const withProviderDraft = (
     provider: hasConnection ? values.provider : draft.provider,
     region: draft.region,
     security: draft.security,
-    username: draft.username,
   } satisfies typeof ConnectionFormValues.Encoded;
 };
 
@@ -1604,7 +1602,6 @@ const pickDraftFields = (
   provider: values.provider,
   region: values.region,
   security: values.security,
-  username: values.username,
 });
 
 const resolveDraftPersistence = ({

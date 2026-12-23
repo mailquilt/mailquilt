@@ -1416,17 +1416,29 @@ describe("connecting and editing an SMTP server", () => {
     type("Host", "smtp.resend.com");
     type("Port", "465");
     fireEvent.click(screen.getByRole("radio", { name: /^TLS/u }));
-    type("Username", "resend");
+    type("Username", "pm_server_token_value");
     type("Password", "re_super_secret_value");
     type("From name (optional)", "Acme");
     type("From email", "news@acme.example");
 
     await waitFor(() => {
       const saved = sessionStorage.getItem(draftKey);
-      expect(saved).not.toBeNull();
-      expect(saved).not.toContain("re_super_secret_value");
-      expect(saved).not.toContain("password");
-      expect(saved).toContain("smtp.resend.com");
+
+      expect({
+        hasDraft: saved !== null,
+        hasHost: saved?.includes("smtp.resend.com") ?? false,
+        hasPasswordKey: saved?.includes("password") ?? false,
+        hasPasswordValue: saved?.includes("re_super_secret_value") ?? false,
+        hasUsernameKey: saved?.includes("username") ?? false,
+        hasUsernameValue: saved?.includes("pm_server_token_value") ?? false,
+      }).toStrictEqual({
+        hasDraft: true,
+        hasHost: true,
+        hasPasswordKey: false,
+        hasPasswordValue: false,
+        hasUsernameKey: false,
+        hasUsernameValue: false,
+      });
     });
 
     cleanup();
@@ -1454,9 +1466,10 @@ describe("connecting and editing an SMTP server", () => {
       password: "",
       port: "465",
       tlsChecked: "true",
-      username: "resend",
+      username: "",
     });
 
+    type("Username", "resend");
     type("Password", "re_reentered_secret");
     submit();
 
