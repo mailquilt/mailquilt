@@ -31,6 +31,8 @@ export const TRIAL_DURATION_DAYS = 14;
 
 const TRIAL_MONTHLY_SEND_LIMIT = 10_000;
 
+const TRIAL_ORGANIZATION_LIMIT = 2;
+
 /** Length of the `past_due` payment-failure grace window in days (sending preserved). */
 export const PAST_DUE_GRACE_DAYS = 7;
 
@@ -116,10 +118,20 @@ const includedOrganizationsForPlan = (plan: Plan) => {
   return PRO_INCLUDED_ORGANIZATIONS;
 };
 
-/** Total Organizations allowed under a Billing Account's Plan and add-ons. */
-export const organizationLimitFor = (plan: Plan, extraOrganizations: number) =>
-  includedOrganizationsForPlan(plan) +
-  (plan === "agency" ? extraOrganizations : 0);
+/** Total Organizations allowed under a Billing Account's Plan, status, and add-ons. */
+export const organizationLimitFor = (
+  plan: Plan,
+  extraOrganizations: number,
+  status?: BillingStatus
+) => {
+  const planLimit =
+    includedOrganizationsForPlan(plan) +
+    (plan === "agency" ? extraOrganizations : 0);
+
+  return status === "trialing" || status === "beta"
+    ? Math.max(TRIAL_ORGANIZATION_LIMIT, planLimit)
+    : planLimit;
+};
 
 /** Effective combined monthly send limit for a Billing Account (`beta` defaults to 1M/mo when unset). */
 export const monthlySendLimitFor = (account: {

@@ -188,7 +188,6 @@ export class OrganizationsApi extends HttpApiGroup.make("organizations")
         SignInRequiredError,
         OrganizationNotFoundError,
         InsufficientRoleError,
-        BillingAccountReadOnlyError,
         RecentSignInRequiredError,
         RateLimitedError,
       ],

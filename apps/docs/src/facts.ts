@@ -427,7 +427,7 @@ export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
 export const PRICING_FAQS = [
   {
     answer:
-      "Mailquilt Cloud is currently in invite-only hosted beta ($0 while enabled), and public launch plans will start with a 14-day free trial (up to 10,000 sends in 1 Organization). Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
+      "Mailquilt Cloud is currently in invite-only hosted beta ($0 while enabled), and public launch plans will start with a 14-day free trial (up to 10,000 sends across 2 Organizations). Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
     question: "How do trials and beta accounts work on Mailquilt Cloud?",
   },
   {
