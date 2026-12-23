@@ -1,8 +1,7 @@
 import type {
   SendFailed,
-  SendGridAccount,
   SendGridAccountInspection,
-  StoredSendGridCredentials,
+  SendGridCredentials,
 } from "@repo/domain";
 import { Context } from "effect";
 import type { DateTime, Effect, Redacted } from "effect";
@@ -11,10 +10,9 @@ import type { ProviderFeedback } from "./delivery-feedback.ts";
 import type { InvalidSendGridWebhook } from "./invalid-sendgrid-webhook.ts";
 import type { Provider } from "./provider-port.ts";
 
-/** Which SendGrid account a SendGrid Provider Connection sends through, and its credentials. */
+/** Credentials for sending through SendGrid Email API v3. */
 export interface SendGridSettings {
-  readonly account: typeof SendGridAccount.Type;
-  readonly credentials: typeof StoredSendGridCredentials.Type;
+  readonly credentials: typeof SendGridCredentials.Type;
 }
 
 /** Input for pre-save SendGrid API key scope inspection and authenticated domain discovery. */

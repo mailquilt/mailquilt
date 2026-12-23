@@ -1,10 +1,10 @@
 import type {
   DomainName,
-  MailgunAccount,
   MailgunAccountInspection,
+  MailgunCredentials,
   MailgunRegion,
+  MailgunTarget,
   SendFailed,
-  StoredMailgunCredentials,
 } from "@repo/domain";
 import { Context } from "effect";
 import type { DateTime, Effect, Option, Redacted } from "effect";
@@ -13,10 +13,10 @@ import type { ProviderFeedback } from "./delivery-feedback.ts";
 import type { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
 import type { Provider } from "./provider-port.ts";
 
-/** Which Mailgun account a Mailgun Provider Connection sends through, and its credentials. */
+/** Which Mailgun target a send uses, and its API key. */
 export interface MailgunSettings {
-  readonly account: typeof MailgunAccount.Type;
-  readonly credentials: typeof StoredMailgunCredentials.Type;
+  readonly account: typeof MailgunTarget.Type;
+  readonly credentials: typeof MailgunCredentials.Type;
 }
 
 /** Input for pre-save Mailgun API key inspection and domain discovery. */

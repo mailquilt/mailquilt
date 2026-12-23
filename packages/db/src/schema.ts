@@ -202,7 +202,7 @@ export const instance = pgTable(
     ),
     check(
       "instance_system_mailer_provider_check",
-      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses')`
+      sql`${table.systemMailerProvider} is null or ${table.systemMailerProvider} in ('smtp', 'ses', 'mailgun', 'postmark', 'sendgrid')`
     ),
     check(
       "instance_system_mailer_credentials_check",

@@ -9,7 +9,14 @@ import type {
   ProviderConnectionWithCredentials,
   StoredNewProviderConnection,
 } from "@repo/core";
-import type { OrganizationId } from "@repo/domain";
+import type {
+  OrganizationId,
+  SmtpCredentials,
+  StoredMailgunCredentials,
+  StoredPostmarkCredentials,
+  StoredSendGridCredentials,
+  StoredSesCredentials,
+} from "@repo/domain";
 import {
   CredentialsRequired,
   MailgunAccount,
@@ -18,14 +25,9 @@ import {
   PostmarkAccount,
   ProviderConnectionSchema,
   ProviderConnectionNotFound,
+  ProviderKindSchema,
   SendGridAccount,
   SesAccount,
-  SmtpCredentials,
-  SmtpServer,
-  StoredMailgunCredentials,
-  StoredPostmarkCredentials,
-  StoredSendGridCredentials,
-  StoredSesCredentials,
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import {
@@ -41,6 +43,20 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import {
+  decodeStoredMailgunCredentials as decodeMailgunCredentials,
+  decodeStoredPostmarkCredentials as decodePostmarkCredentials,
+  decodeStoredSendGridCredentials as decodeSendGridCredentials,
+  decodeStoredSesCredentials as decodeSesCredentials,
+  decodeSmtpCredentials,
+  encodeStoredMailgunCredentials as encodeMailgunCredentials,
+  encodeStoredPostmarkCredentials as encodePostmarkCredentials,
+  encodeStoredSendGridCredentials as encodeSendGridCredentials,
+  encodeStoredSesCredentials as encodeSesCredentials,
+  encodeSmtpCredentials,
+  encodeSmtpServer as encodeServer,
+  withoutCredentials as maskCredentialError,
+} from "./provider-codecs.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import {
   providerConnections,
@@ -50,9 +66,7 @@ import {
 
 const decodeConnection = Schema.decodeUnknownEffect(ProviderConnectionSchema);
 
-const decodeProvider = Schema.decodeUnknownEffect(
-  Schema.Literals(["ses", "smtp", "mailgun", "postmark", "sendgrid"])
-);
+const decodeProvider = Schema.decodeUnknownEffect(ProviderKindSchema);
 
 const StoredMailgunAccountJson = Schema.toCodecJson(MailgunAccount);
 
@@ -62,12 +76,6 @@ const decodeStoredMailgunAccountJson = Schema.decodeUnknownEffect(
 
 const encodeMailgunAccount = Schema.encodeEffect(MailgunAccount);
 
-const MailgunCredentialsJson = Schema.fromJsonString(StoredMailgunCredentials);
-
-const encodeMailgunCredentials = Schema.encodeEffect(MailgunCredentialsJson);
-
-const decodeMailgunCredentials = Schema.decodeEffect(MailgunCredentialsJson);
-
 const StoredPostmarkAccountJson = Schema.toCodecJson(PostmarkAccount);
 
 const decodeStoredPostmarkAccountJson = Schema.decodeUnknownEffect(
@@ -76,14 +84,6 @@ const decodeStoredPostmarkAccountJson = Schema.decodeUnknownEffect(
 
 const encodePostmarkAccount = Schema.encodeEffect(PostmarkAccount);
 
-const PostmarkCredentialsJson = Schema.fromJsonString(
-  StoredPostmarkCredentials
-);
-
-const encodePostmarkCredentials = Schema.encodeEffect(PostmarkCredentialsJson);
-
-const decodePostmarkCredentials = Schema.decodeEffect(PostmarkCredentialsJson);
-
 const StoredSendGridAccountJson = Schema.toCodecJson(SendGridAccount);
 
 const decodeStoredSendGridAccountJson = Schema.decodeUnknownEffect(
@@ -91,14 +91,6 @@ const decodeStoredSendGridAccountJson = Schema.decodeUnknownEffect(
 );
 
 const encodeSendGridAccount = Schema.encodeEffect(SendGridAccount);
-
-const SendGridCredentialsJson = Schema.fromJsonString(
-  StoredSendGridCredentials
-);
-
-const encodeSendGridCredentials = Schema.encodeEffect(SendGridCredentialsJson);
-
-const decodeSendGridCredentials = Schema.decodeEffect(SendGridCredentialsJson);
 
 const SesAccountSettings = Schema.Struct({
   authMode: SesAccount.fields.authMode,
@@ -129,30 +121,10 @@ const StoredSesAccountJson = Schema.toCodecJson(
 const decodeStoredSesAccountJson =
   Schema.decodeUnknownEffect(StoredSesAccountJson);
 
-const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
-
-const SesCredentialsJson = Schema.fromJsonString(StoredSesCredentials);
-
-const encodeSmtpCredentials = Schema.encodeEffect(SmtpCredentialsJson);
-
-const decodeSmtpCredentials = Schema.decodeEffect(SmtpCredentialsJson);
-
-const encodeSesCredentials = Schema.encodeEffect(SesCredentialsJson);
-
-const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
-
-const encodeServer = Schema.encodeEffect(SmtpServer);
-
 const encodeAccount = Schema.encodeEffect(SesAccountSettings);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
-const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(
-      () => new Error("Provider Connection credentials didn't convert")
-    ),
-    Effect.orDie
-  );
+const withoutCredentials = maskCredentialError("Provider Connection");
 
 type Target = StoredNewProviderConnection | ProviderConnectionChanges;
 

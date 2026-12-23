@@ -33,10 +33,6 @@ import {
 const TEST_API_KEY = "test-sg-aaaa";
 
 const SETTINGS: SendGridSettings = {
-  account: {
-    webhookConfigured: true,
-    webhookId: "sg_wh_1",
-  },
   credentials: {
     apiKey: Redacted.make(TEST_API_KEY),
   },

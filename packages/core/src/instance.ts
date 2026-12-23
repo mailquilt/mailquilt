@@ -1,6 +1,11 @@
 import type {
   CredentialsRequired,
+  MailgunCredentials,
+  MailgunTarget,
+  PostmarkCredentials,
+  PostmarkTarget,
   Sender,
+  SendGridCredentials,
   SesCredentials,
   SetupClosed,
   SignUpPolicy,
@@ -54,6 +59,20 @@ export type SavedSystemMailer =
       readonly provider: "ses";
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly from: typeof Sender.Type;
+      readonly mailgun: typeof MailgunTarget.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly from: typeof Sender.Type;
+      readonly postmark: typeof PostmarkTarget.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly from: typeof Sender.Type;
     };
 
 /**
@@ -72,6 +91,23 @@ export type SystemMailerChanges =
       readonly from: typeof Sender.Type;
       readonly ses: typeof SystemMailerSesAccount.Type;
       readonly credentials: "keep" | typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly from: typeof Sender.Type;
+      readonly mailgun: typeof MailgunTarget.Type;
+      readonly credentials: "keep" | typeof MailgunCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly from: typeof Sender.Type;
+      readonly postmark: typeof PostmarkTarget.Type;
+      readonly credentials: "keep" | typeof PostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly from: typeof Sender.Type;
+      readonly credentials: "keep" | typeof SendGridCredentials.Type;
     };
 
 const settingsFromTarget = (target: SystemMailerTarget) => {
@@ -80,6 +116,32 @@ const settingsFromTarget = (target: SystemMailerTarget) => {
       from: target.from,
       provider: "ses" as const,
       ses: target.ses,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (target.provider === "mailgun") {
+    return {
+      from: target.from,
+      mailgun: target.mailgun,
+      provider: "mailgun" as const,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (target.provider === "postmark") {
+    return {
+      from: target.from,
+      postmark: target.postmark,
+      provider: "postmark" as const,
+      source: "environment" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (target.provider === "sendgrid") {
+    return {
+      from: target.from,
+      provider: "sendgrid" as const,
       source: "environment" as const,
     } satisfies SystemMailerSettings;
   }
@@ -99,6 +161,32 @@ const settingsFromSaved = (saved: SavedSystemMailer) => {
       from: saved.from,
       provider: "ses" as const,
       ses: saved.ses,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (saved.provider === "mailgun") {
+    return {
+      from: saved.from,
+      mailgun: saved.mailgun,
+      provider: "mailgun" as const,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (saved.provider === "postmark") {
+    return {
+      from: saved.from,
+      postmark: saved.postmark,
+      provider: "postmark" as const,
+      source: "settings" as const,
+    } satisfies SystemMailerSettings;
+  }
+
+  if (saved.provider === "sendgrid") {
+    return {
+      from: saved.from,
+      provider: "sendgrid" as const,
       source: "settings" as const,
     } satisfies SystemMailerSettings;
   }

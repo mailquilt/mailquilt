@@ -201,6 +201,9 @@ const SECURITY_NAME = {
 };
 
 const PROVIDER_NAME = {
+  mailgun: "Mailgun",
+  postmark: "Postmark",
+  sendgrid: "SendGrid",
   ses: "Amazon SES",
   smtp: "SMTP server",
 } as const;
@@ -235,6 +238,38 @@ const EnvironmentProviderRows = ({
         <Setting label="Access key">Configured</Setting>
       </>
     );
+  }
+
+  if (mailer.provider === "mailgun") {
+    return (
+      <>
+        <Setting label="Region">{mailer.mailgun.region.toUpperCase()}</Setting>
+        <Setting label="Domain">
+          <Breakable value={mailer.mailgun.domain} />
+        </Setting>
+        <Setting label="API key">Configured</Setting>
+      </>
+    );
+  }
+
+  if (mailer.provider === "postmark") {
+    return (
+      <>
+        <Setting label="Message stream">
+          <Breakable value={mailer.postmark.messageStream} />
+        </Setting>
+        <Setting label="Stream type">
+          {mailer.postmark.streamType === "broadcast"
+            ? "Broadcast"
+            : "Transactional"}
+        </Setting>
+        <Setting label="Server token">Configured</Setting>
+      </>
+    );
+  }
+
+  if (mailer.provider === "sendgrid") {
+    return <Setting label="API key">Configured</Setting>;
   }
 
   return (
@@ -1254,9 +1289,32 @@ const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
     return null;
   }
 
-  return mailer.provider === "ses" ? (
-    `Amazon SES (${mailer.ses.region})`
-  ) : (
+  if (mailer.provider === "ses") {
+    return `Amazon SES (${mailer.ses.region})`;
+  }
+
+  if (mailer.provider === "mailgun") {
+    return (
+      <>
+        Mailgun ({mailer.mailgun.region.toUpperCase()},{" "}
+        <Breakable value={mailer.mailgun.domain} />)
+      </>
+    );
+  }
+
+  if (mailer.provider === "postmark") {
+    return (
+      <>
+        Postmark (<Breakable value={mailer.postmark.messageStream} />)
+      </>
+    );
+  }
+
+  if (mailer.provider === "sendgrid") {
+    return "SendGrid";
+  }
+
+  return (
     <>
       SMTP (<Breakable value={mailer.smtp.host} />)
     </>

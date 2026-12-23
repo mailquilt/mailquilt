@@ -55,10 +55,15 @@ export const PostmarkStreamName = Schema.Trim.check(
   noNulCharacters
 );
 
-/** Which Postmark Message Stream a Postmark Provider Connection sends through. Holds no credentials. */
-export const PostmarkAccount = Schema.Struct({
+/** Minimal send target for a Postmark Message Stream. Holds no credentials or webhook metadata. */
+export const PostmarkTarget = Schema.Struct({
   messageStream: PostmarkMessageStreamId,
   streamType: PostmarkStreamTypeSchema,
+});
+
+/** Which Postmark Message Stream a Postmark Provider Connection sends through. Holds no credentials. */
+export const PostmarkAccount = Schema.Struct({
+  ...PostmarkTarget.fields,
   webhookConfigured: Schema.Boolean,
 });
 

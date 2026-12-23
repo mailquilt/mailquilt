@@ -1,10 +1,17 @@
 import type {
   MailgunConnection,
+  MailgunCredentials,
+  MailgunTarget,
   PostmarkConnection,
+  PostmarkCredentials,
+  PostmarkTarget,
   SendGridConnection,
+  SendGridCredentials,
   SesConnection,
+  SesCredentials,
   SmtpConnection,
   SmtpCredentials,
+  SmtpServer,
   StoredMailgunCredentials,
   StoredPostmarkCredentials,
   StoredSendGridCredentials,
@@ -17,6 +24,7 @@ import { PostmarkProvider } from "./postmark-provider.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SesProvider } from "./ses-provider.ts";
+import type { SesAccountInput } from "./ses-provider.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 
 /**
@@ -52,13 +60,43 @@ export type ProviderConnectionWithCredentials =
     };
 
 /**
- * Sends one email through a Provider Connection, with the adapter for its
- * Provider. This is the one place that picks an adapter for a connection, so
- * a new Provider adds its case here and the use cases that send don't change
- * (ADR 0015).
+ * Minimal provider target and opened credentials for sending without an org
+ * `ProviderConnection` row (used by `SystemMailer` via `sendThrough`).
+ */
+export type ProviderSendTarget =
+  | {
+      readonly provider: "smtp";
+      readonly smtp: typeof SmtpServer.Type;
+      readonly credentials: Option.Option<typeof SmtpCredentials.Type>;
+    }
+  | {
+      readonly provider: "ses";
+      readonly ses: SesAccountInput;
+      readonly credentials: typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly mailgun: typeof MailgunTarget.Type;
+      readonly credentials: typeof MailgunCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly postmark: typeof PostmarkTarget.Type;
+      readonly credentials: typeof PostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly credentials: typeof SendGridCredentials.Type;
+    };
+
+/**
+ * Sends one email through a Provider Connection or minimal send target, with
+ * the adapter for its Provider. This is the one place that picks an adapter
+ * for sending, so a new Provider adds its case here and the use cases that
+ * send (including System Mailer) don't duplicate dispatch (ADR 0015).
  */
 export const sendThrough = (
-  opened: ProviderConnectionWithCredentials,
+  opened: ProviderConnectionWithCredentials | ProviderSendTarget,
   email: OutgoingEmail
 ) =>
   Effect.gen(function* sendThroughConnection() {
@@ -66,7 +104,10 @@ export const sendThrough = (
       const ses = yield* SesProvider;
 
       return yield* ses.send(
-        { account: opened.connection.ses, credentials: opened.credentials },
+        {
+          account: "connection" in opened ? opened.connection.ses : opened.ses,
+          credentials: opened.credentials,
+        },
         email
       );
     }
@@ -75,7 +116,11 @@ export const sendThrough = (
       const mailgun = yield* MailgunProvider;
 
       return yield* mailgun.send(
-        { account: opened.connection.mailgun, credentials: opened.credentials },
+        {
+          account:
+            "connection" in opened ? opened.connection.mailgun : opened.mailgun,
+          credentials: opened.credentials,
+        },
         email
       );
     }
@@ -85,7 +130,10 @@ export const sendThrough = (
 
       return yield* postmark.send(
         {
-          account: opened.connection.postmark,
+          account:
+            "connection" in opened
+              ? opened.connection.postmark
+              : opened.postmark,
           credentials: opened.credentials,
         },
         email
@@ -95,19 +143,16 @@ export const sendThrough = (
     if (opened.provider === "sendgrid") {
       const sendgrid = yield* SendGridProvider;
 
-      return yield* sendgrid.send(
-        {
-          account: opened.connection.sendgrid,
-          credentials: opened.credentials,
-        },
-        email
-      );
+      return yield* sendgrid.send({ credentials: opened.credentials }, email);
     }
 
     const smtp = yield* SmtpProvider;
 
     return yield* smtp.send(
-      { credentials: opened.credentials, server: opened.connection.smtp },
+      {
+        credentials: opened.credentials,
+        server: "connection" in opened ? opened.connection.smtp : opened.smtp,
+      },
       email
     );
   });

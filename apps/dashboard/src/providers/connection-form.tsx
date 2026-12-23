@@ -26,9 +26,11 @@ import type {
   MailgunAccount,
   MailgunAccountInspection,
   MailgunRegion,
+  MailgunTarget,
   OrganizationId,
   PostmarkAccount,
   PostmarkStreamType,
+  PostmarkTarget,
   ProviderSetupSessionId,
   Sender,
   SendGridAccount,
@@ -241,27 +243,28 @@ export interface SavedSesAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A Mailgun account already saved, as the API shows it: its region, domain, and webhook status, never its API key. */
+/** A Mailgun account already saved, as the API shows it: its region, domain, and optional webhook status, never its API key. */
 export interface SavedMailgunAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly mailgun: typeof MailgunAccount.Type;
+  readonly mailgun: typeof MailgunAccount.Type | typeof MailgunTarget.Type;
   readonly emailsPerMinute?: number | null;
 }
 
-/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and webhook status, never its Server API token. */
+/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and optional webhook status, never its Server API token. */
 export interface SavedPostmarkAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly postmark: typeof PostmarkAccount.Type;
+  readonly postmark: typeof PostmarkAccount.Type | typeof PostmarkTarget.Type;
   readonly emailsPerMinute?: number | null;
 }
 
-/** A SendGrid account already saved, as the API shows it: its webhook status, never its API key. */
+/** A SendGrid account already saved, as the API shows it: optional webhook status, never its API key. */
 export interface SavedSendGridAccount {
   readonly name?: string;
+  readonly provider?: "sendgrid";
   readonly from: typeof Sender.Type;
-  readonly sendgrid: typeof SendGridAccount.Type;
+  readonly sendgrid?: typeof SendGridAccount.Type;
   readonly emailsPerMinute?: number | null;
 }
 
@@ -376,7 +379,9 @@ const isPostmark = (
 const isSendGrid = (
   connection: SavedConnection | undefined
 ): connection is SavedSendGridAccount =>
-  connection !== undefined && "sendgrid" in connection;
+  connection !== undefined &&
+  ("sendgrid" in connection ||
+    ("provider" in connection && connection.provider === "sendgrid"));
 
 const isServer = (
   connection: SavedConnection | undefined

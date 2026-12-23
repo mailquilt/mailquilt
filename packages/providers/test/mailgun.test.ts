@@ -251,7 +251,6 @@ describe("Mailgun provider adapter", () => {
             account: {
               domain: "mg.example.com",
               region: "us",
-              webhookConfigured: true,
             },
             credentials: { apiKey: Redacted.make(SECRET_API_KEY) },
           },
@@ -276,7 +275,6 @@ describe("Mailgun provider adapter", () => {
             account: {
               domain: "eu.example.com",
               region: "eu",
-              webhookConfigured: false,
             },
             credentials: { apiKey: Redacted.make(SECRET_API_KEY) },
           },
@@ -338,7 +336,6 @@ describe("Mailgun provider adapter", () => {
               account: {
                 domain: "mg.example.com",
                 region: "us",
-                webhookConfigured: false,
               },
               credentials: { apiKey: Redacted.make(SECRET_API_KEY) },
             },
@@ -372,7 +369,6 @@ describe("Mailgun provider adapter", () => {
           account: {
             domain: "mg.example.com",
             region: "us" as const,
-            webhookConfigured: false,
           },
           credentials: { apiKey: Redacted.make(SECRET_API_KEY) },
         };

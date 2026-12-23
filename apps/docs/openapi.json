@@ -22797,6 +22797,157 @@
                     },
                     "required": ["provider", "from", "ses"],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "enum": ["mailgun"]
+                      },
+                      "from": {
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["email"],
+                        "additionalProperties": false
+                      },
+                      "mailgun": {
+                        "type": "object",
+                        "properties": {
+                          "domain": {
+                            "type": "string"
+                          },
+                          "region": {
+                            "type": "string",
+                            "enum": ["us", "eu"]
+                          }
+                        },
+                        "required": ["domain", "region"],
+                        "additionalProperties": false
+                      },
+                      "credentials": {
+                        "type": "object",
+                        "properties": {
+                          "apiKey": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["apiKey"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["provider", "from", "mailgun"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "enum": ["postmark"]
+                      },
+                      "from": {
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["email"],
+                        "additionalProperties": false
+                      },
+                      "postmark": {
+                        "type": "object",
+                        "properties": {
+                          "messageStream": {
+                            "type": "string"
+                          },
+                          "streamType": {
+                            "type": "string",
+                            "enum": ["broadcast", "transactional"]
+                          }
+                        },
+                        "required": ["messageStream", "streamType"],
+                        "additionalProperties": false
+                      },
+                      "credentials": {
+                        "type": "object",
+                        "properties": {
+                          "serverToken": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["serverToken"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["provider", "from", "postmark"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "enum": ["sendgrid"]
+                      },
+                      "from": {
+                        "type": "object",
+                        "properties": {
+                          "email": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": ["email"],
+                        "additionalProperties": false
+                      },
+                      "credentials": {
+                        "type": "object",
+                        "properties": {
+                          "apiKey": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["apiKey"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": ["provider", "from"],
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -22805,7 +22956,7 @@
           "required": true
         },
         "summary": "Update System Mailer",
-        "description": "Configures the instance's System Mailer (SMTP or Amazon SES) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+        "description": "Configures the instance's System Mailer (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid) unless overridden by `SYSTEM_MAILER_*` environment variables. Requires instance admin.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
     "/api/instance/settings/system-mailer/test": {
@@ -24071,6 +24222,139 @@
                   }
                 },
                 "required": ["source", "from", "provider", "ses"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": ["settings", "environment"]
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["email", "name"],
+                    "additionalProperties": false
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": ["mailgun"]
+                  },
+                  "mailgun": {
+                    "type": "object",
+                    "properties": {
+                      "domain": {
+                        "type": "string"
+                      },
+                      "region": {
+                        "type": "string",
+                        "enum": ["us", "eu"]
+                      }
+                    },
+                    "required": ["domain", "region"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["source", "from", "provider", "mailgun"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": ["settings", "environment"]
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["email", "name"],
+                    "additionalProperties": false
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": ["postmark"]
+                  },
+                  "postmark": {
+                    "type": "object",
+                    "properties": {
+                      "messageStream": {
+                        "type": "string"
+                      },
+                      "streamType": {
+                        "type": "string",
+                        "enum": ["broadcast", "transactional"]
+                      }
+                    },
+                    "required": ["messageStream", "streamType"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["source", "from", "provider", "postmark"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": ["settings", "environment"]
+                  },
+                  "from": {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["email", "name"],
+                    "additionalProperties": false
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": ["sendgrid"]
+                  }
+                },
+                "required": ["source", "from", "provider"],
                 "additionalProperties": false
               },
               {

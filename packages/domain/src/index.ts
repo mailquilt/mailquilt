@@ -695,6 +695,7 @@ export {
   MailgunConnection,
   MailgunCredentials,
   MailgunRegionSchema,
+  MailgunTarget,
   MailgunWebhookSetupResult,
   MailgunWebhookSigningKeyInput,
   StoredMailgunCredentials,
@@ -714,6 +715,7 @@ export {
   PostmarkMessageStreamId,
   PostmarkStreamName,
   PostmarkStreamTypeSchema,
+  PostmarkTarget,
   PostmarkWebhookSecretInput,
   PostmarkWebhookSetupResult,
   StoredPostmarkCredentials,
@@ -747,7 +749,12 @@ export {
 
 export { SendGridNotificationsUrl } from "./sendgrid-notifications-url.ts";
 
-export { ProviderConnectionSchema } from "./provider-connection-schema.ts";
+export {
+  ProviderConnectionSchema,
+  ProviderKindSchema,
+} from "./provider-connection-schema.ts";
+
+export type { ProviderKind } from "./provider-connection-schema.ts";
 
 export {
   MailgunAccountInspection,

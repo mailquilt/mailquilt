@@ -4,15 +4,21 @@ import type {
   SystemMailerChanges,
   SystemMailerTarget,
 } from "@repo/core";
+import type {
+  MailgunCredentials,
+  PostmarkCredentials,
+  SendGridCredentials,
+  SesCredentials,
+  SmtpCredentials,
+} from "@repo/domain";
 import {
   CredentialsRequired,
+  MailgunTarget,
   normalizeSenderName,
+  PostmarkTarget,
   Sender,
-  SesCredentials,
   SetupClosed,
   SignUpPolicySchema,
-  SmtpCredentials,
-  SmtpServer,
   SystemMailerSesAccount,
 } from "@repo/domain";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -21,6 +27,21 @@ import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import { Database } from "./database.ts";
+import {
+  decodeMailgunCredentials,
+  decodePostmarkCredentials,
+  decodeSendGridCredentials,
+  decodeSesCredentials,
+  decodeSmtpCredentials,
+  decodeSmtpServer,
+  encodeMailgunCredentials,
+  encodePostmarkCredentials,
+  encodeSendGridCredentials,
+  encodeSesCredentials,
+  encodeSmtpCredentials,
+  encodeSmtpServer,
+  withoutCredentials as maskCredentialError,
+} from "./provider-codecs.ts";
 import { accounts, instance, users } from "./schema.ts";
 
 const SIGN_UP_BEFORE_SETUP = "invite-only";
@@ -33,34 +54,20 @@ const decodeSignUp = Schema.decodeUnknownEffect(SignUpPolicySchema);
 
 const decodeSender = Schema.decodeUnknownEffect(Sender);
 
-const decodeSmtpServer = Schema.decodeUnknownEffect(SmtpServer);
-
-const encodeSmtpServer = Schema.encodeEffect(SmtpServer);
-
 const decodeSesAccount = Schema.decodeUnknownEffect(SystemMailerSesAccount);
 
 const encodeSesAccount = Schema.encodeEffect(SystemMailerSesAccount);
 
-const SmtpCredentialsJson = Schema.fromJsonString(SmtpCredentials);
+const decodeMailgunTarget = Schema.decodeUnknownEffect(MailgunTarget);
 
-const SesCredentialsJson = Schema.fromJsonString(SesCredentials);
+const encodeMailgunTarget = Schema.encodeEffect(MailgunTarget);
 
-const encodeSmtpCredentials = Schema.encodeEffect(SmtpCredentialsJson);
+const decodePostmarkTarget = Schema.decodeUnknownEffect(PostmarkTarget);
 
-const decodeSmtpCredentials = Schema.decodeEffect(SmtpCredentialsJson);
-
-const encodeSesCredentials = Schema.encodeEffect(SesCredentialsJson);
-
-const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
+const encodePostmarkTarget = Schema.encodeEffect(PostmarkTarget);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
-const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(
-      () => new Error("System Mailer credentials didn't convert")
-    ),
-    Effect.orDie
-  );
+const withoutCredentials = maskCredentialError("System Mailer");
 
 type NewCredentials =
   | {
@@ -70,30 +77,75 @@ type NewCredentials =
   | {
       readonly provider: "ses";
       readonly credentials: typeof SesCredentials.Type;
+    }
+  | {
+      readonly provider: "mailgun";
+      readonly credentials: typeof MailgunCredentials.Type;
+    }
+  | {
+      readonly provider: "postmark";
+      readonly credentials: typeof PostmarkCredentials.Type;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly credentials: typeof SendGridCredentials.Type;
     };
 
 const enteredCredentials = (changes: SystemMailerChanges) => {
-  if (changes.provider === "ses") {
-    return changes.credentials === "keep"
-      ? Option.none<NewCredentials>()
-      : Option.some<NewCredentials>({
-          credentials: changes.credentials,
-          provider: "ses",
-        });
+  if (changes.credentials === "keep") {
+    return Option.none<NewCredentials>();
   }
 
-  return changes.credentials === "keep"
-    ? Option.none<NewCredentials>()
-    : Option.some<NewCredentials>({
-        credentials: changes.credentials,
-        provider: "smtp",
-      });
+  if (changes.provider === "ses") {
+    return Option.some<NewCredentials>({
+      credentials: changes.credentials,
+      provider: "ses",
+    });
+  }
+
+  if (changes.provider === "mailgun") {
+    return Option.some<NewCredentials>({
+      credentials: changes.credentials,
+      provider: "mailgun",
+    });
+  }
+
+  if (changes.provider === "postmark") {
+    return Option.some<NewCredentials>({
+      credentials: changes.credentials,
+      provider: "postmark",
+    });
+  }
+
+  if (changes.provider === "sendgrid") {
+    return Option.some<NewCredentials>({
+      credentials: changes.credentials,
+      provider: "sendgrid",
+    });
+  }
+
+  return Option.some<NewCredentials>({
+    credentials: changes.credentials,
+    provider: "smtp",
+  });
 };
 
 const settingsOf = (changes: SystemMailerChanges) =>
   Effect.gen(function* settingsOfMailer() {
     if (changes.provider === "ses") {
       return yield* encodeSesAccount(changes.ses);
+    }
+
+    if (changes.provider === "mailgun") {
+      return yield* encodeMailgunTarget(changes.mailgun);
+    }
+
+    if (changes.provider === "postmark") {
+      return yield* encodePostmarkTarget(changes.postmark);
+    }
+
+    if (changes.provider === "sendgrid") {
+      return {};
     }
 
     return yield* encodeSmtpServer(changes.smtp);
@@ -105,6 +157,22 @@ const credentialsJsonOf = (target: NewCredentials) =>
     Effect.gen(function* credentialsJson() {
       if (target.provider === "ses") {
         return Option.some(yield* encodeSesCredentials(target.credentials));
+      }
+
+      if (target.provider === "mailgun") {
+        return Option.some(yield* encodeMailgunCredentials(target.credentials));
+      }
+
+      if (target.provider === "postmark") {
+        return Option.some(
+          yield* encodePostmarkCredentials(target.credentials)
+        );
+      }
+
+      if (target.provider === "sendgrid") {
+        return Option.some(
+          yield* encodeSendGridCredentials(target.credentials)
+        );
       }
 
       if (Option.isNone(target.credentials)) {
@@ -155,6 +223,29 @@ const savedMailer = (row: MailerRow | undefined) =>
       });
     }
 
+    if (row.provider === "mailgun") {
+      return Option.some<SavedSystemMailer>({
+        from,
+        mailgun: yield* decodeMailgunTarget(row.settings),
+        provider: "mailgun",
+      });
+    }
+
+    if (row.provider === "postmark") {
+      return Option.some<SavedSystemMailer>({
+        from,
+        postmark: yield* decodePostmarkTarget(row.settings),
+        provider: "postmark",
+      });
+    }
+
+    if (row.provider === "sendgrid") {
+      return Option.some<SavedSystemMailer>({
+        from,
+        provider: "sendgrid",
+      });
+    }
+
     return Option.some<SavedSystemMailer>({
       from,
       provider: "smtp",
@@ -162,6 +253,32 @@ const savedMailer = (row: MailerRow | undefined) =>
       smtp: yield* decodeSmtpServer(row.settings),
     });
   });
+
+const sameTargetPredicate = (
+  changes: SystemMailerChanges,
+  settingsJson: string
+) => {
+  if (changes.provider === "ses") {
+    return sql`${instance.systemMailerSettings}->>'region' = ${changes.ses.region}`;
+  }
+
+  if (changes.provider === "mailgun") {
+    return and(
+      sql`${instance.systemMailerSettings}->>'region' = ${changes.mailgun.region}`,
+      sql`${instance.systemMailerSettings}->>'domain' = ${changes.mailgun.domain}`
+    );
+  }
+
+  if (changes.provider === "postmark") {
+    return sql`${instance.systemMailerSettings}->>'messageStream' = ${changes.postmark.messageStream}`;
+  }
+
+  if (changes.provider === "sendgrid") {
+    return sql`true`;
+  }
+
+  return sql`${instance.systemMailerSettings} = ${settingsJson}::jsonb`;
+};
 
 /**
  * The install in Postgres: its one `instance` row and who its instance admin
@@ -212,22 +329,25 @@ export const InstanceLive = Layer.effect(
           ? yield* sealedColumns(entered.value)
           : {};
 
-        const sameSettings = sql`${instance.systemMailerSettings} = ${JSON.stringify(settings)}::jsonb`;
-
-        // WARNING: an SMTP server with no saved sign-in (or no saved mailer yet) has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same settings.
+        // WARNING: an SMTP server with no saved sign-in (or no saved mailer yet) has nothing to keep, so it may move anywhere; anything else keeps its credentials only for the same Provider and the same target.
         let keptOnlyForTheSameTarget: ReturnType<typeof and> | undefined;
 
         if (changes.credentials === "keep") {
+          const sameTarget = sameTargetPredicate(
+            changes,
+            JSON.stringify(settings)
+          );
+
           keptOnlyForTheSameTarget =
             changes.provider === "smtp"
               ? or(
                   isNull(instance.systemMailerCredentials),
-                  and(eq(instance.systemMailerProvider, "smtp"), sameSettings)
+                  and(eq(instance.systemMailerProvider, "smtp"), sameTarget)
                 )
               : and(
                   eq(instance.systemMailerProvider, changes.provider),
                   isNotNull(instance.systemMailerCredentials),
-                  sameSettings
+                  sameTarget
                 );
         }
 
@@ -424,6 +544,53 @@ export const InstanceLive = Layer.effect(
               from: mailer.from,
               provider: "ses",
               ses: mailer.ses,
+            });
+          }
+
+          if (mailer.provider === "mailgun") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodeMailgunCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              credentials,
+              from: mailer.from,
+              mailgun: mailer.mailgun,
+              provider: "mailgun",
+            });
+          }
+
+          if (mailer.provider === "postmark") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodePostmarkCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              credentials,
+              from: mailer.from,
+              postmark: mailer.postmark,
+              provider: "postmark",
+            });
+          }
+
+          if (mailer.provider === "sendgrid") {
+            const credentials = yield* withoutCredentials(
+              Effect.flatMap(
+                Effect.fromOption(openedJson),
+                decodeSendGridCredentials
+              )
+            );
+
+            return Option.some<SystemMailerTarget>({
+              credentials,
+              from: mailer.from,
+              provider: "sendgrid",
             });
           }
 

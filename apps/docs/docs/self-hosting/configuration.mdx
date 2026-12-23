@@ -55,7 +55,7 @@ Mailquilt validates every environment variable on startup before running databas
 
 Account emails (email verification, magic links, password resets, security alerts, and Organization invitations) are sent through the **System Mailer**. You can configure it in the dashboard under **Instance settings → Account emails**, or lock it via environment variables.
 
-Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Mailquilt infers `smtp` or `ses` automatically from the variables set. Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
+Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disables edits there (`409 SystemMailerFromEnvironment`). Mailquilt infers `smtp`, `ses`, `mailgun`, `postmark`, or `sendgrid` automatically from the variables set. Set all required variables for **one** provider, or leave all `SYSTEM_MAILER_*` variables unset.
 
 | Variable | Applies to | Description |
 | --- | --- | --- |
@@ -69,6 +69,13 @@ Setting `SYSTEM_MAILER_*` variables takes precedence over the dashboard and disa
 | `SYSTEM_MAILER_SES_REGION` | Amazon SES | AWS Region code (for example `us-east-1`). |
 | `SYSTEM_MAILER_SES_ACCESS_KEY_ID` | Amazon SES | IAM access key ID with `ses:SendEmail`. |
 | `SYSTEM_MAILER_SES_SECRET_ACCESS_KEY` | Amazon SES | IAM secret access key. |
+| `SYSTEM_MAILER_MAILGUN_REGION` | Mailgun | Mailgun API region: `us` (`api.mailgun.net`) or `eu` (`api.eu.mailgun.net`). |
+| `SYSTEM_MAILER_MAILGUN_DOMAIN` | Mailgun | Verified Mailgun sending domain. |
+| `SYSTEM_MAILER_MAILGUN_API_KEY` | Mailgun | Mailgun sending API key. |
+| `SYSTEM_MAILER_POSTMARK_SERVER_TOKEN` | Postmark | Postmark Server API token. |
+| `SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM` | Postmark | Postmark Message Stream ID (for example `outbound`). |
+| `SYSTEM_MAILER_POSTMARK_STREAM_TYPE` | Postmark | Optional stream type: `transactional` (default) or `broadcast`. |
+| `SYSTEM_MAILER_SENDGRID_API_KEY` | SendGrid | SendGrid API key with Mail Send permission. |
 
 ## S3-compatible object storage
 
