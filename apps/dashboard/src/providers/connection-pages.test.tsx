@@ -1749,16 +1749,239 @@ describe("Also use these credentials for Account emails", () => {
     );
   });
 
-  it("hides the checkbox on unsupported providers, hosted installs, already-configured installs, and edit mode", async () => {
+  it("saves Mailgun, SendGrid, and Postmark (Transactional) for Account emails too when checked", async () => {
+    const savedSystemMailers: unknown[] = [];
+
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    server.use(
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, async ({ request }) => {
+        const body = Schema.decodeUnknownSync(Body)(await request.json());
+
+        if (body.provider === "mailgun") {
+          return HttpResponse.json(
+            {
+              createdAt: "2026-12-20T09:00:00.000Z",
+              defaultForCampaigns: true,
+              defaultForTransactional: true,
+              emailsPerMinute: null,
+              from: { email: "news@mg.acme.example", name: null },
+              id: "pcn_01h455vb4pex5vsknk084sn02x",
+              mailgun: {
+                domain: "mg.acme.example",
+                region: "eu",
+                webhookConfigured: true,
+              },
+              name: "Mailgun EU",
+              provider: "mailgun",
+            },
+            { status: 201 }
+          );
+        }
+
+        if (body.provider === "sendgrid") {
+          return HttpResponse.json(
+            {
+              createdAt: "2026-12-20T09:00:00.000Z",
+              defaultForCampaigns: true,
+              defaultForTransactional: true,
+              emailsPerMinute: null,
+              from: { email: "news@acme.example", name: null },
+              id: "pcn_01h455vb4pex5vsknk084sn02y",
+              name: "SendGrid Main",
+              provider: "sendgrid",
+              sendgrid: { webhookConfigured: true, webhookId: "wh_123" },
+            },
+            { status: 201 }
+          );
+        }
+
+        return HttpResponse.json(
+          {
+            createdAt: "2026-12-20T09:00:00.000Z",
+            defaultForCampaigns: false,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: null },
+            id: "pcn_01h455vb4pex5vsknk084sn02z",
+            name: "Postmark Transactional",
+            postmark: {
+              messageStream: "outbound",
+              streamType: "transactional",
+              webhookConfigured: true,
+            },
+            provider: "postmark",
+          },
+          { status: 201 }
+        );
+      }),
+      http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
+        savedSystemMailers.push(await request.json());
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: {
+            from: { email: "news@acme.example", name: null },
+            provider: "sendgrid",
+            source: "settings",
+          },
+          telemetry: { enabled: true, source: "settings" },
+        });
+      })
+    );
+
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^Mailgun$/u);
+
+    const mailgunCopy = await screen.findByText(
+      /Also saves this Mailgun connection/u
+    );
+
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    type("Name", "Mailgun EU");
+    fireEvent.click(screen.getByRole("radio", { name: "EU" }));
+    fireEvent.change(
+      screen.getByLabelText("Mailgun API key", { selector: "input" }),
+      { target: { value: "mg-key-1" } }
+    );
+    type("Sending domain", "mg.acme.example");
+    type("From email", "news@mg.acme.example");
+    submit();
+    await screen.findByText("Saved Account emails too");
+
+    cleanup();
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^SendGrid$/u);
+
+    const sendGridCopy = await screen.findByText(
+      /Also saves this SendGrid connection/u
+    );
+
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    type("Name", "SendGrid Main");
+    fireEvent.change(
+      screen.getByLabelText("SendGrid API key", { selector: "input" }),
+      { target: { value: "SG.key-2" } }
+    );
+    type("From email", "news@acme.example");
+    submit();
+    await screen.findByText("Saved Account emails too");
+
+    cleanup();
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^Postmark$/u);
+
+    const postmarkBroadcastChecks = {
+      accountEmailsRegion: screen.queryByRole("region", {
+        name: "Account emails",
+      }),
+      broadcastDisclaimer: screen.queryByText(
+        /Broadcast streams aren’t offered/iu
+      ),
+    };
+
+    fireEvent.click(screen.getByRole("radio", { name: "Transactional" }));
+
+    const postmarkCopy = await screen.findByText(
+      /Also saves this Postmark connection/u
+    );
+
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    type("Name", "Postmark Transactional");
+    fireEvent.change(
+      screen.getByLabelText("Server API token", { selector: "input" }),
+      { target: { value: "pm-token-3" } }
+    );
+    type("Message stream ID", "outbound");
+    type("From email", "news@acme.example");
+    submit();
+    await screen.findByText("Saved Account emails too");
+
+    expect({
+      hasMailgunCopy: mailgunCopy !== null,
+      hasPostmarkCopy: postmarkCopy !== null,
+      hasSendGridCopy: sendGridCopy !== null,
+      postmarkBroadcastChecks,
+      savedSystemMailers,
+    }).toStrictEqual({
+      hasMailgunCopy: true,
+      hasPostmarkCopy: true,
+      hasSendGridCopy: true,
+      postmarkBroadcastChecks: {
+        accountEmailsRegion: null,
+        broadcastDisclaimer: null,
+      },
+      savedSystemMailers: [
+        {
+          credentials: { apiKey: "mg-key-1" },
+          from: { email: "news@mg.acme.example", name: null },
+          mailgun: { domain: "mg.acme.example", region: "eu" },
+          provider: "mailgun",
+        },
+        {
+          credentials: { apiKey: "SG.key-2" },
+          from: { email: "news@acme.example", name: null },
+          provider: "sendgrid",
+        },
+        {
+          credentials: { serverToken: "pm-token-3" },
+          from: { email: "news@acme.example", name: null },
+          postmark: { messageStream: "outbound", streamType: "transactional" },
+          provider: "postmark",
+        },
+      ],
+    });
+  });
+
+  it("hides and resets the checkbox for Postmark Broadcast, hosted installs, already-configured installs, and edit mode", async () => {
     mockSelfHostedInstance({ hosted: false, systemMailer: null });
     server.use(http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])));
 
     renderAsInstanceAdmin(<ConnectPage organization={organization} />);
-    await chooseProvider(/^SMTP server$/u);
-    await screen.findByRole("region", { name: "Account emails" });
+    await chooseProvider(/^Postmark$/u);
 
-    await chooseProvider(/^Mailgun$/u);
-    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+    const initialRegion = screen.queryByRole("region", {
+      name: "Account emails",
+    });
+
+    const initialDisclaimer = screen.queryByText(
+      /Broadcast streams aren’t offered/iu
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Transactional" }));
+
+    const checkbox = await screen.findByRole("checkbox", {
+      name: "Also use these credentials for Account emails",
+    });
+
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    const checkedAfterClick = checkbox.getAttribute("aria-checked");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Broadcast" }));
+
+    const broadcastRegion = screen.queryByRole("region", {
+      name: "Account emails",
+    });
+
+    const broadcastDisclaimer = screen.queryByText(
+      /Broadcast streams aren’t offered/iu
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Transactional" }));
+
+    const resetCheckbox = await screen.findByRole("checkbox", {
+      name: "Also use these credentials for Account emails",
+    });
+
+    const checkedAfterReset = resetCheckbox.getAttribute("aria-checked");
 
     cleanup();
 
@@ -1766,7 +1989,10 @@ describe("Also use these credentials for Account emails", () => {
     renderAsInstanceAdmin(<ConnectPage organization={organization} />);
     await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
-    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+
+    const hostedRegion = screen.queryByRole("region", {
+      name: "Account emails",
+    });
 
     cleanup();
 
@@ -1783,7 +2009,10 @@ describe("Also use these credentials for Account emails", () => {
     renderAsInstanceAdmin(<ConnectPage organization={organization} />);
     await chooseProvider(/^SMTP server$/u);
     await screen.findByLabelText("Name");
-    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+
+    const configuredRegion = screen.queryByRole("region", {
+      name: "Account emails",
+    });
 
     cleanup();
 
@@ -1795,8 +2024,31 @@ describe("Also use these credentials for Account emails", () => {
       />
     );
     await screen.findByDisplayValue("Postmark");
-    expect(
-      within(document.body).queryByRole("region", { name: "Account emails" })
-    ).toBeNull();
+
+    const editRegion = within(document.body).queryByRole("region", {
+      name: "Account emails",
+    });
+
+    expect({
+      broadcastDisclaimer,
+      broadcastRegion,
+      checkedAfterClick,
+      checkedAfterReset,
+      configuredRegion,
+      editRegion,
+      hostedRegion,
+      initialDisclaimer,
+      initialRegion,
+    }).toStrictEqual({
+      broadcastDisclaimer: null,
+      broadcastRegion: null,
+      checkedAfterClick: "true",
+      checkedAfterReset: "false",
+      configuredRegion: null,
+      editRegion: null,
+      hostedRegion: null,
+      initialDisclaimer: null,
+      initialRegion: null,
+    });
   });
 });

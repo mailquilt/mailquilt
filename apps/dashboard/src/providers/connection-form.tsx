@@ -26,9 +26,11 @@ import type {
   MailgunAccount,
   MailgunAccountInspection,
   MailgunRegion,
+  MailgunTarget,
   OrganizationId,
   PostmarkAccount,
   PostmarkStreamType,
+  PostmarkTarget,
   ProviderSetupSessionId,
   Sender,
   SendGridAccount,
@@ -241,27 +243,28 @@ export interface SavedSesAccount {
   readonly emailsPerMinute?: number | null;
 }
 
-/** A Mailgun account already saved, as the API shows it: its region, domain, and webhook status, never its API key. */
+/** A Mailgun account already saved, as the API shows it: its region, domain, and optional webhook status, never its API key. */
 export interface SavedMailgunAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly mailgun: typeof MailgunAccount.Type;
+  readonly mailgun: typeof MailgunAccount.Type | typeof MailgunTarget.Type;
   readonly emailsPerMinute?: number | null;
 }
 
-/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and webhook status, never its Server API token. */
+/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and optional webhook status, never its Server API token. */
 export interface SavedPostmarkAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly postmark: typeof PostmarkAccount.Type;
+  readonly postmark: typeof PostmarkAccount.Type | typeof PostmarkTarget.Type;
   readonly emailsPerMinute?: number | null;
 }
 
-/** A SendGrid account already saved, as the API shows it: its webhook status, never its API key. */
+/** A SendGrid account already saved, as the API shows it: its optional webhook status, never its API key. */
 export interface SavedSendGridAccount {
   readonly name?: string;
   readonly from: typeof Sender.Type;
-  readonly sendgrid: typeof SendGridAccount.Type;
+  readonly provider?: "sendgrid";
+  readonly sendgrid?: typeof SendGridAccount.Type;
   readonly emailsPerMinute?: number | null;
 }
 
@@ -376,7 +379,9 @@ const isPostmark = (
 const isSendGrid = (
   connection: SavedConnection | undefined
 ): connection is SavedSendGridAccount =>
-  connection !== undefined && "sendgrid" in connection;
+  connection !== undefined &&
+  ("sendgrid" in connection ||
+    ("provider" in connection && connection.provider === "sendgrid"));
 
 const isServer = (
   connection: SavedConnection | undefined
@@ -456,18 +461,25 @@ const mailgunDefaultsFor = (connection?: SavedConnection) => {
   };
 };
 
-const postmarkDefaultsFor = (connection?: SavedConnection) => {
+const postmarkDefaultsFor = (
+  connection: SavedConnection | undefined,
+  named: boolean
+) => {
   if (!isPostmark(connection)) {
     return {
-      postmarkMessageStream: "",
-      postmarkStreamType: "broadcast" as const,
+      postmarkMessageStream: named ? "" : "outbound",
+      postmarkStreamType: named
+        ? ("broadcast" as const)
+        : ("transactional" as const),
       postmarkTokenChoice: "new" as const,
     };
   }
 
   return {
     postmarkMessageStream: connection.postmark.messageStream,
-    postmarkStreamType: connection.postmark.streamType,
+    postmarkStreamType: named
+      ? connection.postmark.streamType
+      : ("transactional" as const),
     postmarkTokenChoice: "keep" as const,
   };
 };
@@ -562,12 +574,13 @@ const withProviderDraft = (
 const defaultsFor = (
   connection?: SavedConnection,
   defaultProvider: Provider = "smtp",
-  draft: typeof ProviderDraftSchema.Type | null = null
+  draft: typeof ProviderDraftSchema.Type | null = null,
+  named = true
 ) => {
   const server = isServer(connection) ? connection : undefined;
   const sesDefaults = sesDefaultsFor(connection);
   const mailgunDefaults = mailgunDefaultsFor(connection);
-  const postmarkDefaults = postmarkDefaultsFor(connection);
+  const postmarkDefaults = postmarkDefaultsFor(connection, named);
   const sendGridDefaults = sendGridDefaultsFor(connection);
 
   const values: typeof ConnectionFormValues.Encoded = {
@@ -715,7 +728,8 @@ const sesResultFrom = (
 const resultFrom = (
   value: typeof ConnectionFormValues.Type,
   setupSession?: SesSetupSession,
-  existingRoleMode = false
+  existingRoleMode = false,
+  named = true
 ) => {
   const from = { email: value.fromEmail, name: value.fromName };
 
@@ -758,7 +772,7 @@ const resultFrom = (
   if (value.provider === "postmark") {
     const postmark = {
       messageStream: decodePostmarkMessageStream(value.postmarkMessageStream),
-      streamType: value.postmarkStreamType,
+      streamType: named ? value.postmarkStreamType : ("transactional" as const),
     };
 
     const base = {
@@ -1258,6 +1272,85 @@ const mailgunAccountAbout = (chooseProvider: boolean) =>
     ? "The Mailgun region Mailquilt sends through."
     : "The Mailgun region and sending domain Mailquilt sends through.";
 
+const mailgunDomainAbout = (assistantOrgId: OrganizationId | undefined) =>
+  assistantOrgId === undefined
+    ? "A sending domain verified in Mailgun."
+    : "Pick a discovered domain above, or enter one verified in Mailgun.";
+
+const postmarkStreamCopy = (named: boolean) =>
+  named
+    ? {
+        description:
+          "Use a Broadcast stream for Campaigns, or outbound for transactional mail only.",
+        placeholder: "broadcast",
+      }
+    : {
+        description:
+          "Defaults to outbound. Use a transactional Message Stream for account emails.",
+        placeholder: "outbound",
+      };
+
+const PostmarkStreamTypeField = ({
+  field,
+  onSelectBroadcast,
+}: {
+  field: AnyFieldApi;
+  onSelectBroadcast: () => void;
+}) => {
+  const streamType = Schema.decodeUnknownSync(PostmarkStreamTypeSchema)(
+    field.state.value
+  );
+
+  return (
+    <Radio.Group
+      appearance="segmented"
+      legend="Stream type"
+      name={field.name}
+      onValueChange={(value) => {
+        const nextStreamType = Schema.decodeUnknownSync(
+          PostmarkStreamTypeSchema
+        )(value);
+
+        field.handleChange(nextStreamType);
+
+        if (nextStreamType === "broadcast") {
+          onSelectBroadcast();
+        }
+      }}
+      value={streamType}
+    >
+      {POSTMARK_STREAM_TYPE_OPTIONS.map((option) => (
+        <Radio.Item
+          key={option.value}
+          label={option.label}
+          value={option.value}
+        />
+      ))}
+    </Radio.Group>
+  );
+};
+
+const shouldSaveAsAccountEmails = (
+  result: ConnectionFormResult,
+  offerAccountEmails: boolean | undefined,
+  chooseProvider: boolean,
+  nested: boolean,
+  hasConnection: boolean
+) =>
+  offerAccountEmails === true &&
+  chooseProvider &&
+  !nested &&
+  !hasConnection &&
+  isAccountEmailEligible(result);
+
+const showWebhookResetWarning = (
+  named: boolean,
+  connection: SavedConnection | undefined,
+  guard: "mailgun" | "postmark"
+) =>
+  named &&
+  (guard === "mailgun" ? isMailgun(connection) : isPostmark(connection));
+
 const clearSmtpFields = (
   setField: (
     name:
@@ -1364,26 +1457,14 @@ const senderEmailForIdentity = (
   return `${localPart || "news"}@${identity.identity.toLowerCase()}`;
 };
 
-const SYSTEM_MAILER_PROVIDERS = [
-  {
-    description:
-      "Any provider’s SMTP settings, such as Postmark, Mailgun, Cloudflare Email or your own relay.",
-    label: "SMTP server",
-    value: "smtp",
-  },
-  {
-    description: "Amazon SES with an IAM access key.",
-    label: "Amazon SES",
-    value: "ses",
-  },
-] as const;
-
 const PROVIDERS = [
   {
     description:
       "$0.10 per 1,000 emails. 1-click AWS setup with automatic bounce and complaint tracking.",
     label: "Amazon SES",
     recommended: true,
+    systemMailerDescription:
+      "Low-cost sending using an IAM access key and verified sender in your SES Region.",
     value: "ses",
   },
   {
@@ -1391,6 +1472,8 @@ const PROVIDERS = [
       "Fast 2-minute setup with native Broadcast streams and automatic bounce webhooks.",
     label: "Postmark",
     recommended: false,
+    systemMailerDescription:
+      "Fast setup with a Server API token and transactional Message Stream.",
     value: "postmark",
   },
   {
@@ -1398,6 +1481,8 @@ const PROVIDERS = [
       "Native API connection with sending domain discovery and signed webhooks.",
     label: "Mailgun",
     recommended: false,
+    systemMailerDescription:
+      "Send through a verified Mailgun domain in the US or EU region.",
     value: "mailgun",
   },
   {
@@ -1405,6 +1490,8 @@ const PROVIDERS = [
       "API key scope discovery and automatic bounce and complaint webhooks.",
     label: "SendGrid",
     recommended: false,
+    systemMailerDescription:
+      "Send through a verified sender or authenticated domain with an API key.",
     value: "sendgrid",
   },
   {
@@ -1412,9 +1499,19 @@ const PROVIDERS = [
       "One-click presets for Resend, Cloudflare Email, Brevo, Microsoft 365, or any custom relay.",
     label: "SMTP server",
     recommended: false,
+    systemMailerDescription:
+      "Any provider’s SMTP settings, such as Resend, Cloudflare Email, or your own relay.",
     value: "smtp",
   },
 ] as const;
+
+const ACCOUNT_EMAIL_PROVIDER_NAME: Record<Provider, string> = {
+  mailgun: "Mailgun",
+  postmark: "Postmark",
+  sendgrid: "SendGrid",
+  ses: "Amazon SES",
+  smtp: "SMTP",
+};
 
 const POSTMARK_STREAM_TYPE_OPTIONS: readonly {
   readonly label: string;
@@ -1574,9 +1671,9 @@ const ProviderPickerControl = ({
       value={currentProvider}
     >
       <Radio.Legend className="sr-only">Provider</Radio.Legend>
-      {SYSTEM_MAILER_PROVIDERS.map((option) => (
+      {PROVIDERS.map((option) => (
         <Radio.Item
-          description={option.description}
+          description={option.systemMailerDescription}
           key={option.value}
           label={option.label}
           value={option.value}
@@ -1780,9 +1877,10 @@ const useDraftInitialValues = ({
       defaultsFor(
         connection,
         defaultProvider,
-        draftOrgId === undefined ? null : readProviderDraft(draftOrgId)
+        draftOrgId === undefined ? null : readProviderDraft(draftOrgId),
+        named
       ),
-    [connection, defaultProvider, draftOrgId]
+    [connection, defaultProvider, draftOrgId, named]
   );
 
   const handleCancel =
@@ -1822,9 +1920,9 @@ const AccountEmailsShortcutSection = ({
           className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle"
           id={hintId}
         >
-          Also saves this {provider === "ses" ? "Amazon SES" : "SMTP"}{" "}
-          connection for Account emails (password resets, campaign pause alerts,
-          and team invitations). Change anytime in Instance settings.
+          Also saves this {ACCOUNT_EMAIL_PROVIDER_NAME[provider]} connection for
+          Account emails (password resets, campaign pause alerts, and team
+          invitations). Change anytime in Instance settings.
         </p>
         {checked ? fromEmailField : null}
       </div>
@@ -1833,19 +1931,14 @@ const AccountEmailsShortcutSection = ({
   );
 };
 
-const isAccountEmailEligible = (
-  result: ConnectionFormResult,
-  offerAccountEmails: boolean | undefined,
-  chooseProvider: boolean,
-  nested: boolean,
-  hasConnection: boolean
-) =>
-  offerAccountEmails === true &&
-  chooseProvider &&
-  !nested &&
-  !hasConnection &&
-  (result.provider === "smtp" ||
-    (result.provider === "ses" && result.ses.authMode === "access-key"));
+/** Whether a saved connection payload can also be used for Account emails. */
+export const isAccountEmailEligible = (connection: ConnectionFormResult) =>
+  connection.provider === "smtp" ||
+  (connection.provider === "ses" && connection.ses.authMode === "access-key") ||
+  connection.provider === "mailgun" ||
+  connection.provider === "sendgrid" ||
+  (connection.provider === "postmark" &&
+    connection.postmark.streamType === "transactional");
 
 const nextAccountEmailsState = (current: boolean, authMode: SesAuthMode) =>
   authMode === "iam-role" ? false : current;
@@ -1856,13 +1949,18 @@ const canShowAccountEmailsShortcut = (
   nested: boolean,
   hasConnection: boolean,
   provider: Provider,
-  isSesRole: boolean
+  isSesRole: boolean,
+  postmarkStreamType: PostmarkStreamType
 ) =>
   offerAccountEmails === true &&
   chooseProvider &&
   !nested &&
   !hasConnection &&
-  (provider === "smtp" || (provider === "ses" && !isSesRole));
+  (provider === "smtp" ||
+    provider === "mailgun" ||
+    provider === "sendgrid" ||
+    (provider === "ses" && !isSesRole) ||
+    (provider === "postmark" && postmarkStreamType === "transactional"));
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
@@ -1922,7 +2020,7 @@ export const ConnectionForm = ({
   named?: boolean;
   /** Whether the form sits inside a page section, so its own sections are subsections. */
   nested?: boolean;
-  /** Whether to offer reusing SMTP or access-key SES credentials for Account emails. */
+  /** Whether to offer reusing eligible provider credentials for Account emails. */
   offerAccountEmails?: boolean;
   /** Toggles whether the discovered Sending Domain is added automatically. */
   onAutoAddDomainChange?: (checked: boolean) => void;
@@ -2010,10 +2108,11 @@ export const ConnectionForm = ({
         const result = resultFrom(
           Schema.decodeSync(ConnectionFormValues)(value),
           setupSession,
-          existingSesRole
+          existingSesRole,
+          named
         );
 
-        const eligibleForAccountEmails = isAccountEmailEligible(
+        const eligibleForAccountEmails = shouldSaveAsAccountEmails(
           result,
           offerAccountEmails,
           chooseProvider,
@@ -2157,6 +2256,7 @@ export const ConnectionForm = ({
 
   const sesAuthMode = sesAuthModeFor(setupSession, existingSesRole);
   const isSesRole = sesAuthMode === "iam-role";
+  const showWebhooks = chooseProvider && named;
 
   const sesCredentialListeners = {
     onChange: clearDiscoveredDomain,
@@ -2776,7 +2876,7 @@ export const ConnectionForm = ({
           />
         )}
       </form.Field>
-      {isMailgun(connection) ? (
+      {showWebhookResetWarning(named, connection, "mailgun") ? (
         <form.Subscribe
           selector={(state) => ({
             domain: state.values.mailgunDomain,
@@ -2934,14 +3034,14 @@ export const ConnectionForm = ({
       </Part>
       <OptionalBlock when={chooseProvider}>
         <Part
-          about="Pick a discovered domain above, or enter one verified in Mailgun."
+          about={mailgunDomainAbout(assistantOrgId)}
           nested={nested}
           title="Domain"
         >
           {mailgunDomainField}
         </Part>
       </OptionalBlock>
-      <WebhookSetupPart nested={nested} show={chooseProvider}>
+      <WebhookSetupPart nested={nested} show={showWebhooks}>
         <form.Field name="autoConfigureWebhook">
           {(field) => (
             <MailgunWebhookSection
@@ -3021,6 +3121,11 @@ export const ConnectionForm = ({
                           "postmarkStreamType",
                           stream.streamType
                         );
+
+                        if (stream.streamType === "broadcast") {
+                          setAlsoUseForAccountEmails(false);
+                        }
+
                         requireNewPostmarkTokenIfTargetChanged();
                       }}
                       organizationId={assistantOrgId}
@@ -3052,16 +3157,15 @@ export const ConnectionForm = ({
               autoCapitalize="none"
               autoComplete="off"
               className={FIELD}
-              description="Use a Broadcast stream for Campaigns, or outbound for transactional mail only."
+              {...postmarkStreamCopy(named)}
               field={field}
               label="Message stream ID"
-              placeholder="broadcast"
               size="base"
               spellCheck={false}
             />
           )}
         </form.Field>
-        {isPostmark(connection) ? (
+        {showWebhookResetWarning(named, connection, "postmark") ? (
           <form.Subscribe
             selector={(state) => state.values.postmarkMessageStream}
           >
@@ -3072,37 +3176,18 @@ export const ConnectionForm = ({
             }
           </form.Subscribe>
         ) : null}
-        <form.Field name="postmarkStreamType">
-          {(field) => {
-            const streamType = Schema.decodeUnknownSync(
-              PostmarkStreamTypeSchema
-            )(field.state.value);
-
-            return (
-              <Radio.Group
-                appearance="segmented"
-                legend="Stream type"
-                name={field.name}
-                onValueChange={(value) =>
-                  field.handleChange(
-                    Schema.decodeUnknownSync(PostmarkStreamTypeSchema)(value)
-                  )
-                }
-                value={streamType}
-              >
-                {POSTMARK_STREAM_TYPE_OPTIONS.map((option) => (
-                  <Radio.Item
-                    key={option.value}
-                    label={option.label}
-                    value={option.value}
-                  />
-                ))}
-              </Radio.Group>
-            );
-          }}
-        </form.Field>
+        <OptionalBlock when={named}>
+          <form.Field name="postmarkStreamType">
+            {(field) => (
+              <PostmarkStreamTypeField
+                field={field}
+                onSelectBroadcast={() => setAlsoUseForAccountEmails(false)}
+              />
+            )}
+          </form.Field>
+        </OptionalBlock>
       </Part>
-      <WebhookSetupPart nested={nested} show={chooseProvider}>
+      <WebhookSetupPart nested={nested} show={showWebhooks}>
         <form.Field name="autoConfigureWebhook">
           {(field) => <PostmarkWebhookCheckbox field={field} />}
         </form.Field>
@@ -3181,7 +3266,7 @@ export const ConnectionForm = ({
           }
         </form.Subscribe>
       </Part>
-      <WebhookSetupPart nested={nested} show={chooseProvider}>
+      <WebhookSetupPart nested={nested} show={showWebhooks}>
         <form.Field name="autoConfigureWebhook">
           {(field) => (
             <SendGridWebhookSection
@@ -3208,7 +3293,7 @@ export const ConnectionForm = ({
       noValidate
       onSubmit={(event) => submitForm(event, form)}
     >
-      {chooseProvider ? (
+      <OptionalBlock when={chooseProvider}>
         <Part
           about="Where Mailquilt hands your email to be delivered."
           nested={nested}
@@ -3226,8 +3311,8 @@ export const ConnectionForm = ({
             )}
           </form.Field>
         </Part>
-      ) : null}
-      {named ? (
+      </OptionalBlock>
+      <OptionalBlock when={named}>
         <Part
           about="What it’s called in Mailquilt, so you can tell connections apart."
           nested={nested}
@@ -3250,7 +3335,7 @@ export const ConnectionForm = ({
             )}
           </form.Subscribe>
         </Part>
-      ) : null}
+      </OptionalBlock>
       <form.Subscribe selector={(state) => state.values.provider}>
         {(provider) => sectionsByProvider[provider]}
       </form.Subscribe>
@@ -3285,15 +3370,21 @@ export const ConnectionForm = ({
           </form.Subscribe>
         </Part>
       ) : null}
-      <form.Subscribe selector={(state) => state.values.provider}>
-        {(provider) => {
+      <form.Subscribe
+        selector={(state) => ({
+          postmarkStreamType: state.values.postmarkStreamType,
+          provider: state.values.provider,
+        })}
+      >
+        {({ postmarkStreamType, provider }) => {
           const canOfferAccountEmails = canShowAccountEmailsShortcut(
             offerAccountEmails,
             chooseProvider,
             nested,
             connection !== undefined,
             provider,
-            isSesRole
+            isSesRole,
+            postmarkStreamType
           );
 
           const formActions = (

@@ -29,6 +29,7 @@ import {
   clearProviderDraft,
   ConnectionForm,
   connectionFailureMessage,
+  isAccountEmailEligible,
 } from "./connection-form.tsx";
 import type { ConnectionFormResult } from "./connection-form.tsx";
 import { sesSetupSessionFailure } from "./provider-assistants.tsx";
@@ -218,8 +219,7 @@ const AdminOnlyConnectionState = ({ description }: { description: string }) => (
 );
 
 /**
- * Connects an SMTP server or an SES account, then opens its test email on
- * Providers.
+ * Connects a Provider Connection, then opens its test email on Providers.
  */
 export const ConnectPage = ({
   organization,
@@ -406,10 +406,7 @@ export const ConnectPage = ({
               };
 
               const eligibleForAccountEmails =
-                saveAsAccountEmails &&
-                (connection.provider === "smtp" ||
-                  (connection.provider === "ses" &&
-                    connection.ses.authMode === "access-key"));
+                saveAsAccountEmails && isAccountEmailEligible(connection);
 
               if (eligibleForAccountEmails) {
                 updateSystemMailer.mutate(systemMailerPayloadFrom(connection), {

@@ -39,7 +39,7 @@ Sensitive actions—managing Provider Connections and SMTP bounce mailboxes, cre
 The user who completes first-run setup becomes the **Instance admin** and can open **Instance settings** in the dashboard:
 
 - **Who can sign up:** Toggle between **Invite-only** (default) and open registration.
-- **Account emails (System Mailer):** Configure the instance-level sender (SMTP or Amazon SES) used exclusively for Mailquilt's own account emails—verification, magic links, password resets, invitations, security alerts, and auto-pause notices. Setting `SYSTEM_MAILER_*` environment variables overrides the dashboard and locks edits (`409 SystemMailerFromEnvironment`). See [Configuration Reference](/self-hosting/configuration#system-mailer) for exact variables.
+- **Account emails (System Mailer):** Configure the instance-level sender (SMTP, Amazon SES, Mailgun, Postmark, or SendGrid) used exclusively for Mailquilt's own account emails—verification, magic links, password resets, invitations, security alerts, and auto-pause notices. Setting `SYSTEM_MAILER_*` environment variables overrides the dashboard and locks edits (`409 SystemMailerFromEnvironment`). See [Configuration Reference](/self-hosting/configuration#system-mailer) for exact variables.
 - **Organizations:** View instance Organizations and suspend or unsuspend an Organization when needed.
 - **Usage telemetry:** Enable or disable anonymous, non-PII server-side usage telemetry (also controlled by `DISABLE_TELEMETRY=true` or `DO_NOT_TRACK=1`).
 
