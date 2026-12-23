@@ -2832,3 +2832,54 @@ export const automationStepCounts = pgTable(
     ),
   ]
 );
+
+/**
+ * Per-user opt-out preference for hosted onboarding lifecycle emails
+ * (Welcome, Stalled Setup, Trial Ending). A missing row means opted in.
+ */
+export const onboardingEmailPreferences = pgTable(
+  "onboarding_email_preferences",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(true),
+    unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "onboarding_email_preferences_unsubscribed_at_check",
+      sql`(not ${table.enabled}) = (${table.unsubscribedAt} is not null)`
+    ),
+  ]
+);
+
+/**
+ * Idempotent record of hosted onboarding lifecycle emails already claimed for
+ * a user. `scope_id` is `""` for `welcome`, the Organization ID for
+ * `stalled_setup`, and the Billing Account ID for `trial_ending_day_10` /
+ * `trial_ending_day_13`.
+ */
+export const onboardingLifecycleEmails = pgTable(
+  "onboarding_lifecycle_emails",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emailKind: text("email_kind").notNull(),
+    scopeId: text("scope_id").notNull().default(""),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.userId, table.emailKind, table.scopeId],
+      name: "onboarding_lifecycle_emails_pkey",
+    }),
+    index("onboarding_lifecycle_emails_sent_at_idx").on(table.sentAt),
+    check(
+      "onboarding_lifecycle_emails_kind_check",
+      sql`${table.emailKind} in ('welcome', 'stalled_setup', 'trial_ending_day_10', 'trial_ending_day_13')`
+    ),
+  ]
+);

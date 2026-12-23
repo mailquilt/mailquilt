@@ -127,6 +127,105 @@
         "description": "Verifies the signed-in user's current password and refreshes the active session's `created_at` timestamp so sensitive actions can proceed without leaving the page. Rate-limited to 10 attempts per 15 minutes per user and 20 per IP.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/account/onboarding-emails": {
+      "get": {
+        "tags": ["account"],
+        "operationId": "account.getOnboardingEmailPreferences",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OnboardingEmailPreferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingEmailPreferencesEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get onboarding email preferences",
+        "description": "Returns whether the signed-in user receives hosted onboarding lifecycle emails (Welcome, Stalled Setup, Trial Ending). Returns `hosted: false` and `enabled: false` on self-hosted installs.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      },
+      "put": {
+        "tags": ["account"],
+        "operationId": "account.updateOnboardingEmailPreferences",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OnboardingEmailPreferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingEmailPreferencesEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["enabled"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "summary": "Update onboarding email preferences",
+        "description": "Enables or disables hosted onboarding lifecycle emails for the signed-in user. No-op returning `hosted: false, enabled: false` on self-hosted installs.\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations": {
       "get": {
         "tags": ["organizations"],
@@ -32691,6 +32790,19 @@
           }
         },
         "required": ["_tag", "limit", "plan"],
+        "additionalProperties": false
+      },
+      "OnboardingEmailPreferencesEncoded": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "hosted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["enabled", "hosted"],
         "additionalProperties": false
       },
       "PasswordNotSetEncoded": {

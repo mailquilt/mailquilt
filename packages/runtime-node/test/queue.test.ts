@@ -19,6 +19,8 @@ import {
   IncomingWebhooks,
   Integrations,
   MailgunProvider,
+  OnboardingEmails,
+  OperatorPostalAddress,
   Organizations,
   PollSmtpBounceMailbox,
   PostmarkProvider,
@@ -1301,6 +1303,7 @@ const workerPorts = (overrides?: {
   readonly contactEvents?: Layer.Layer<ContactEvents>;
   readonly contactImports?: Layer.Layer<ContactImports>;
   readonly incomingWebhooks?: Layer.Layer<IncomingWebhooks>;
+  readonly onboardingEmails?: Layer.Layer<OnboardingEmails>;
   readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
   readonly securityEvents?: Layer.Layer<SecurityEvents>;
 }) =>
@@ -1327,6 +1330,8 @@ const workerPorts = (overrides?: {
       Layer.mock(IncomingWebhooks, {
         pruneExpiredSamples: () => Effect.succeed(0),
       }),
+    overrides?.onboardingEmails ?? Layer.mock(OnboardingEmails, {}),
+    Layer.succeed(OperatorPostalAddress, { address: Option.none() }),
     Layer.succeed(EventRetention, { window: 13 }),
     overrides?.securityEvents ??
       Layer.mock(SecurityEvents, {

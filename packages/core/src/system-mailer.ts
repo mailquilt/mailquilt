@@ -46,12 +46,13 @@ import { SmtpProvider } from "./smtp-provider.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 
-/** One of Mailquilt's own account emails, in plain text with an optional HTML part. */
+/** One of Mailquilt's own account emails, in plain text with an optional HTML part and headers. */
 export interface SystemEmail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
   readonly html?: string;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**

@@ -15,6 +15,7 @@ import { SquareChip } from "../brand/quilt-block.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { CopyIcon, WarningCircleIcon } from "../icons/icons.tsx";
+import { useInstanceStatus } from "../instance/instance-api.ts";
 import { ActionDialog, useDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { EmptyState, LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
@@ -32,6 +33,7 @@ import {
   refreshSession,
   UNREACHABLE_MESSAGE,
 } from "./auth-client.ts";
+import { OnboardingEmailsSection } from "./onboarding-emails-section.tsx";
 import { PasswordField } from "./password-field.tsx";
 import { encodeQrMatrix } from "./qr-code.ts";
 import {
@@ -70,7 +72,7 @@ const sessionRevokeErrorMessage = (error: Error | null) => {
   return "Mailquilt couldn’t revoke that session. Check your connection, then try again.";
 };
 
-export type AccountSecurityTab = "sessions" | "two-factor";
+export type AccountSecurityTab = "emails" | "sessions" | "two-factor";
 
 const SESSIONS_QUERY_KEY = ["account", "sessions"] as const;
 
@@ -1193,7 +1195,7 @@ const SessionsTab = () => {
   );
 };
 
-const TABS: readonly {
+const BASE_TABS: readonly {
   readonly id: AccountSecurityTab;
   readonly label: string;
 }[] = [
@@ -1201,12 +1203,20 @@ const TABS: readonly {
   { id: "sessions", label: "Sessions" },
 ];
 
-const isAccountSecurityTab = (value: string): value is AccountSecurityTab =>
-  TABS.some((tab) => tab.id === value);
+const HOSTED_TABS: readonly {
+  readonly id: AccountSecurityTab;
+  readonly label: string;
+}[] = [...BASE_TABS, { id: "emails", label: "Emails" }];
+
+const isAccountSecurityTab = (
+  value: string,
+  tabs: readonly { readonly id: AccountSecurityTab }[]
+): value is AccountSecurityTab => tabs.some((tab) => tab.id === value);
 
 /**
- * Account security page (`/account`): two-factor authentication setup/management
- * and active sessions list with single and bulk revocation (#32, #33).
+ * Account security page (`/account`): two-factor authentication setup/management,
+ * active sessions list with single and bulk revocation (#32, #33), and hosted
+ * onboarding email preferences when `MAILQUILT_HOSTED=true`.
  */
 export const AccountSecurityPage = ({
   activeTab = "two-factor",
@@ -1215,19 +1225,51 @@ export const AccountSecurityPage = ({
 }) => {
   const navigate = useNavigate();
   const tabsId = useId();
+  const instanceStatus = useInstanceStatus();
+  const hosted = instanceStatus.data?.hosted === true;
+
+  const waitingForEmailsTab =
+    activeTab === "emails" && instanceStatus.isPending;
+
+  const tabs = hosted ? HOSTED_TABS : BASE_TABS;
+
+  const resolvedTab: AccountSecurityTab =
+    activeTab === "emails" && !hosted && !waitingForEmailsTab
+      ? "two-factor"
+      : activeTab;
+
+  const activeTabVisible = tabs.some((tab) => tab.id === resolvedTab);
+
+  let panel: React.ReactNode = <TwoFactorTab />;
+
+  if (waitingForEmailsTab) {
+    panel = (
+      <div className="pt-2">
+        <PatchLoader />
+      </div>
+    );
+  } else if (resolvedTab === "sessions") {
+    panel = <SessionsTab />;
+  } else if (resolvedTab === "emails") {
+    panel = <OnboardingEmailsSection />;
+  }
 
   return (
     <PageFrame>
       <div className="mq-capped">
         <PageHeader
-          description="Protect your account with two-factor authentication and manage signed-in devices."
+          description={
+            hosted
+              ? "Protect your account, manage signed-in devices, and control onboarding email preferences."
+              : "Protect your account with two-factor authentication and manage signed-in devices."
+          }
           title="Account security"
         />
         <div className="mt-6">
           <Tabs
             indicatorClassName="mq-tabs-indicator"
             onValueChange={(value) => {
-              if (!isAccountSecurityTab(value)) {
+              if (!isAccountSecurityTab(value, tabs)) {
                 return;
               }
 
@@ -1236,13 +1278,13 @@ export const AccountSecurityPage = ({
                 to: "/account",
               });
             }}
-            tabs={TABS.map((tab) => ({
+            tabs={tabs.map((tab) => ({
               label: tab.label,
               render: (props) => (
                 <button
                   {...props}
                   aria-controls={
-                    tab.id === activeTab
+                    tab.id === resolvedTab
                       ? `${tabsId}-panel-${tab.id}`
                       : undefined
                   }
@@ -1252,16 +1294,18 @@ export const AccountSecurityPage = ({
               ),
               value: tab.id,
             }))}
-            value={activeTab}
+            value={activeTabVisible ? resolvedTab : "two-factor"}
             variant="underline"
           />
         </div>
         <div
-          aria-labelledby={`${tabsId}-tab-${activeTab}`}
-          id={`${tabsId}-panel-${activeTab}`}
+          aria-labelledby={
+            activeTabVisible ? `${tabsId}-tab-${resolvedTab}` : undefined
+          }
+          id={`${tabsId}-panel-${resolvedTab}`}
           role="tabpanel"
         >
-          {activeTab === "two-factor" ? <TwoFactorTab /> : <SessionsTab />}
+          {panel}
         </div>
       </div>
     </PageFrame>

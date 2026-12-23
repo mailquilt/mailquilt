@@ -15,6 +15,8 @@ import {
   deploymentModeLayer,
   handleQueueMessage,
   HoneypotCaptchaLive,
+  OnboardingEmails,
+  OperatorPostalAddress,
   passwordBreachCheckerDisabled,
   PublicPagesUrl,
   PublicUrl,
@@ -137,6 +139,7 @@ type DatabasePorts =
   | PgClient.PgClient
   | SqlClient.SqlClient
   | AbuseContact
+  | OperatorPostalAddress
   | PublicPagesUrl
   | PublicUrl
   | TlsAllowConfig
@@ -292,6 +295,8 @@ interface TestAppOptions {
   readonly tlsAllowSecret?: string;
   /** Optional abuse contact email (`ABUSE_EMAIL`). */
   readonly abuseEmail?: string;
+  /** Optional physical postal address (`OPERATOR_POSTAL_ADDRESS`). */
+  readonly operatorPostalAddress?: string;
   /** Optional Turnstile token sent by the harness when signing in `INSTANCE_ADMIN` in hosted mode. */
   readonly setupTurnstileToken?: string;
   /** Whether `DISABLE_TELEMETRY=true` / `DO_NOT_TRACK=1` is simulated on this test app. */
@@ -574,6 +579,11 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
             Layer.succeed(AbuseContact, {
               email: Option.fromNullishOr(options.abuseEmail),
             })
+          ),
+          Layer.provideMerge(
+            Layer.succeed(OperatorPostalAddress, {
+              address: Option.fromNullishOr(options.operatorPostalAddress),
+            })
           )
         )
       );
@@ -661,47 +671,68 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
         Effect.provideService(FetchHttpClient.Fetch, fetchInProcess)
       );
 
-      const context = Context.make(ApiClient, client).pipe(
-        Context.add(AppFetch, fetchInProcess),
-        Context.add(AppFetchWithClock, fetchWithClock),
-        Context.add(SnsSigner, snsSigner),
-        Context.add(
-          BillingAccounts,
-          Context.get(databasePorts, BillingAccounts)
-        ),
-        Context.add(PublicUrl, Context.get(databasePorts, PublicUrl)),
-        Context.add(Campaigns, Context.get(databasePorts, Campaigns)),
-        Context.add(
-          ContactEventPartitions,
-          Context.get(databasePorts, ContactEventPartitions)
-        ),
-        Context.add(ContactEvents, Context.get(databasePorts, ContactEvents)),
-        Context.add(ContactImports, Context.get(databasePorts, ContactImports)),
-        Context.add(
-          DeliveryEventPartitions,
-          Context.get(databasePorts, DeliveryEventPartitions)
-        ),
-        Context.add(
-          DeliveryFeedback,
-          Context.get(databasePorts, DeliveryFeedback)
-        ),
-        Context.add(SecurityEvents, Context.get(databasePorts, SecurityEvents)),
-        Context.add(SignedTokens, Context.get(databasePorts, SignedTokens)),
-        Context.add(
-          SmtpBounceMailboxes,
-          Context.get(databasePorts, SmtpBounceMailboxes)
-        ),
-        Context.add(
-          TransactionalMessages,
-          Context.get(databasePorts, TransactionalMessages)
-        ),
-        Context.add(
-          QueueWorker,
-          queueWorker(Context.merge(databasePorts, fakes))
-        ),
-        Context.merge(fakes),
-        Context.merge(database)
-      );
+      const context = Context.make(ApiClient, client)
+        .pipe(
+          Context.add(AppFetch, fetchInProcess),
+          Context.add(AppFetchWithClock, fetchWithClock),
+          Context.add(SnsSigner, snsSigner),
+          Context.add(
+            BillingAccounts,
+            Context.get(databasePorts, BillingAccounts)
+          ),
+          Context.add(
+            OnboardingEmails,
+            Context.get(databasePorts, OnboardingEmails)
+          ),
+          Context.add(
+            OperatorPostalAddress,
+            Context.get(databasePorts, OperatorPostalAddress)
+          ),
+          Context.add(
+            PublicPagesUrl,
+            Context.get(databasePorts, PublicPagesUrl)
+          ),
+          Context.add(PublicUrl, Context.get(databasePorts, PublicUrl)),
+          Context.add(Campaigns, Context.get(databasePorts, Campaigns)),
+          Context.add(
+            ContactEventPartitions,
+            Context.get(databasePorts, ContactEventPartitions)
+          ),
+          Context.add(ContactEvents, Context.get(databasePorts, ContactEvents)),
+          Context.add(
+            ContactImports,
+            Context.get(databasePorts, ContactImports)
+          ),
+          Context.add(
+            DeliveryEventPartitions,
+            Context.get(databasePorts, DeliveryEventPartitions)
+          ),
+          Context.add(
+            DeliveryFeedback,
+            Context.get(databasePorts, DeliveryFeedback)
+          ),
+          Context.add(
+            SecurityEvents,
+            Context.get(databasePorts, SecurityEvents)
+          ),
+          Context.add(SignedTokens, Context.get(databasePorts, SignedTokens)),
+          Context.add(
+            SmtpBounceMailboxes,
+            Context.get(databasePorts, SmtpBounceMailboxes)
+          ),
+          Context.add(
+            TransactionalMessages,
+            Context.get(databasePorts, TransactionalMessages)
+          )
+        )
+        .pipe(
+          Context.add(
+            QueueWorker,
+            queueWorker(Context.merge(databasePorts, fakes))
+          ),
+          Context.merge(fakes),
+          Context.merge(database)
+        );
 
       const install = options.install ?? "open";
 

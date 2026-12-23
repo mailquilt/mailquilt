@@ -22,6 +22,7 @@ import { IntegrationsLive } from "./integrations.ts";
 import { InvitationsLive } from "./invitations.ts";
 import { ListsLive } from "./lists.ts";
 import { MembersLive } from "./members.ts";
+import { OnboardingEmailsLive } from "./onboarding-emails.ts";
 import { OrganizationsLive } from "./organizations.ts";
 import { PreferencesLive } from "./preferences.ts";
 import { ProviderConnectionsLive } from "./provider-connections.ts";
@@ -68,6 +69,7 @@ export const DatabasePortsLive = Layer.mergeAll(
   InvitationsLive,
   ListsLive,
   MembersLive,
+  OnboardingEmailsLive,
   OrganizationsLive,
   PreferencesLive,
   ProviderConnectionsLive,

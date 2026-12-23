@@ -3,8 +3,11 @@ import type {
   BillingAccounts,
   Instance,
   Invitations,
+  OnboardingEmails,
   Organizations,
+  PublicPagesUrl,
   RateLimitDecision,
+  SignedTokens,
   SystemMailer,
   TelemetryCaptureInput,
 } from "@repo/core";
@@ -19,6 +22,7 @@ import {
   sendEmailVerification,
   sendMagicLinkEmail,
   sendPasswordResetEmail,
+  sendWelcomeOnboardingEmail,
   setUpAndSignUp,
   Telemetry,
   TURNSTILE_RESPONSE_FIELD,
@@ -451,10 +455,13 @@ export const makeAuth: Effect.Effect<
   | DeploymentMode
   | Instance
   | Invitations
+  | OnboardingEmails
   | Organizations
   | PasswordBreachChecker
+  | PublicPagesUrl
   | RateLimiter
   | SecurityEvents
+  | SignedTokens
   | SqlClient.SqlClient
   | SystemMailer
 > = Effect.gen(function* makeAuth() {
@@ -473,10 +480,13 @@ export const makeAuth: Effect.Effect<
     | DeploymentMode
     | Instance
     | Invitations
+    | OnboardingEmails
     | Organizations
     | PasswordBreachChecker
+    | PublicPagesUrl
     | RateLimiter
     | SecurityEvents
+    | SignedTokens
     | SystemMailer
   >();
 
@@ -1245,6 +1255,17 @@ export const makeAuth: Effect.Effect<
         user: {
           create: {
             after: async (user, ctx) => {
+              const path = ctx?.path ?? "";
+
+              const isOAuthCreation =
+                path.startsWith("/callback/") || path === "/sign-in/social";
+
+              if (hosted && isOAuthCreation && user.emailVerified === true) {
+                await runPromise(
+                  sendWelcomeOnboardingEmail(UserIdSchema.make(user.id))
+                );
+              }
+
               if (Option.isNone(telemetry) || !telemetry.value.enabled) {
                 return;
               }
@@ -1252,8 +1273,6 @@ export const makeAuth: Effect.Effect<
               const viaInvitation = await runPromise(
                 hasPendingInvitationForEmail(user.email)
               ).catch(() => false);
-
-              const path = ctx?.path ?? "";
 
               let authMethod: "password" | "magic_link" | "google" | "github" =
                 "password";
@@ -1517,7 +1536,7 @@ export const makeAuth: Effect.Effect<
         }),
       },
       emailVerification: {
-        afterEmailVerification: (user) => {
+        afterEmailVerification: async (user) => {
           captureAuthTelemetry({
             dedupKey: user.id,
             event: "email_verified",
@@ -1525,7 +1544,11 @@ export const makeAuth: Effect.Effect<
             userId: hosted ? UserIdSchema.make(user.id) : undefined,
           });
 
-          return Promise.resolve();
+          if (hosted) {
+            await runPromise(
+              sendWelcomeOnboardingEmail(UserIdSchema.make(user.id))
+            );
+          }
         },
         autoSignInAfterVerification: true,
         sendOnSignUp: true,

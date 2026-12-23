@@ -2,7 +2,9 @@ import { MailquiltApi } from "@repo/contract";
 import {
   confirmAccountStepUp,
   getAccountStepUpStatus,
+  getMyOnboardingEmailPreferences,
   STEP_UP_USER_LIMIT,
+  updateMyOnboardingEmailPreferences,
 } from "@repo/core";
 import { verifyPassword } from "better-auth/crypto";
 import { Effect } from "effect";
@@ -13,7 +15,7 @@ import { signedIn } from "./auth/signed-in.ts";
 
 /**
  * Signed-in account endpoints for confirming sensitive actions in place
- * without leaving the current page.
+ * and managing hosted onboarding email preferences.
  */
 export const AccountHandlers = HttpApiBuilder.group(
   MailquiltApi,
@@ -36,5 +38,11 @@ export const AccountHandlers = HttpApiBuilder.group(
           ),
           signedIn
         )
+      )
+      .handle("getOnboardingEmailPreferences", () =>
+        getMyOnboardingEmailPreferences.pipe(signedIn)
+      )
+      .handle("updateOnboardingEmailPreferences", ({ payload }) =>
+        updateMyOnboardingEmailPreferences(payload.enabled).pipe(signedIn)
       )
 );

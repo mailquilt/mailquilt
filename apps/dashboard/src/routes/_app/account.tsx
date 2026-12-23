@@ -6,7 +6,7 @@ import { droppedIfInvalid } from "../../search-in-url.ts";
 
 const AccountSearch = Schema.Struct({
   tab: Schema.optionalKey(
-    droppedIfInvalid(Schema.Literals(["two-factor", "sessions"]))
+    droppedIfInvalid(Schema.Literals(["two-factor", "sessions", "emails"]))
   ),
 });
 
