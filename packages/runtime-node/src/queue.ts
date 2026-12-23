@@ -90,7 +90,7 @@ import {
 import type { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { fromBunSql, PgBoss } from "pg-boss";
-import type { BamEvent, BamStatusSummary } from "pg-boss";
+import type { BamEvent, BamStatusSummary, Warning, WorkOptions } from "pg-boss";
 
 export const TRANSACTIONAL_QUEUE = "send-transactional";
 
@@ -112,13 +112,17 @@ export const LEGACY_MESSAGES_QUEUE = "mailquilt";
 
 const MAINTENANCE_QUEUE = "maintenance";
 
-export const TRANSACTIONAL_QUEUE_CONCURRENCY = 4;
+export const TRANSACTIONAL_QUEUE_CONCURRENCY = 8;
 
-export const AUTOMATION_QUEUE_CONCURRENCY = 4;
+export const AUTOMATION_QUEUE_CONCURRENCY = 8;
 
-export const CAMPAIGN_SCALE_QUEUE_CONCURRENCY = 4;
+export const CAMPAIGN_SCALE_QUEUE_CONCURRENCY = 8;
 
-export const CAMPAIGN_QUEUE_CONCURRENCY = 2;
+export const CAMPAIGN_QUEUE_CONCURRENCY = 4;
+
+export const CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY = 4;
+
+export const CAMPAIGN_QUEUE_GROUP_CONCURRENCY = 2;
 
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
@@ -127,6 +131,16 @@ export const SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY = 1;
 export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
 
 export const MAINTENANCE_QUEUE_CONCURRENCY = 1;
+
+const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
+
+export const DEFAULT_QUEUE_POOL_MAX = 5;
+
+export const MIN_QUEUE_POOL_MAX = 2;
+
+export const MAX_QUEUE_POOL_MAX = 50;
+
+export const DEFAULT_QUEUE_LISTEN_NOTIFY = true;
 
 const MARGIN_SECONDS = 300;
 
@@ -314,6 +328,39 @@ export type BossErrorEvent =
       readonly name?: string | undefined;
     };
 
+/** Warning payload emitted by pg-boss's `"warning"` event. */
+export type BossWarningEvent = Warning;
+
+const WarningTypeSchema = Schema.Struct({
+  type: Schema.optional(Schema.String),
+});
+
+const decodeWarningType = Schema.decodeUnknownOption(WarningTypeSchema);
+
+const serializeWarningData = (warning: BossWarningEvent) => {
+  let serialized: string | undefined;
+
+  try {
+    serialized = JSON.stringify(warning.data);
+  } catch {
+    serialized = undefined;
+  }
+
+  return serialized !== undefined && serialized !== "{}"
+    ? scrubLogText(serialized)
+    : undefined;
+};
+
+const warningTypeOf = (warning: BossWarningEvent) =>
+  Option.match(decodeWarningType(warning.data), {
+    onNone: () => Option.none<string>(),
+    onSome: (parsed) => {
+      const type = parsed.type?.trim() ?? "";
+
+      return type.length > 0 ? Option.some(scrubLogText(type)) : Option.none();
+    },
+  });
+
 export const logBossError = (error: BossErrorEvent) =>
   Effect.logError("The queue hit an error").pipe(
     Effect.annotateLogs({
@@ -321,11 +368,31 @@ export const logBossError = (error: BossErrorEvent) =>
     })
   );
 
+export const logBossWarning = (warning: BossWarningEvent) => {
+  const detail = serializeWarningData(warning);
+  const warningType = warningTypeOf(warning);
+
+  let logged = Effect.logWarning("The queue emitted a warning").pipe(
+    Effect.annotateLogs("reason", scrubLogText(warning.message))
+  );
+
+  if (detail !== undefined) {
+    logged = Effect.annotateLogs(logged, "detail", detail);
+  }
+
+  if (Option.isSome(warningType)) {
+    logged = Effect.annotateLogs(logged, "warningType", warningType.value);
+  }
+
+  return logged;
+};
+
 /**
  * Maximum time pg-boss waits for in-flight jobs during graceful shutdown.
  * Paired with `QueueWorkersLive` stopping new polls immediately on SIGTERM,
- * HTTP drain (10s), and System Mailer drain (10s), total shutdown stays inside
- * `compose.yaml`'s 45s `stop_grace_period`.
+ * HTTP drain (10s), System Mailer drain (10s), telemetry flush (2s), and queue
+ * SQL pool close (5s), total shutdown stays inside `compose.yaml`'s 60s
+ * `stop_grace_period`.
  */
 export const BOSS_STOP_TIMEOUT_MS = 20_000;
 
@@ -348,6 +415,82 @@ const BAM_DRAIN_POLL_INTERVAL_MS = 100;
 
 const SQL_CLOSE_TIMEOUT_SECONDS = 5;
 
+const parseQueuePoolMax = (raw: string | undefined) => {
+  const trimmed = raw?.trim() ?? "";
+
+  if (trimmed === "") {
+    return Effect.succeed(DEFAULT_QUEUE_POOL_MAX);
+  }
+
+  if (!WHOLE_NUMBER.test(trimmed)) {
+    return Effect.die(
+      new Error(
+        `QUEUE_POOL_MAX must be a whole number from ${MIN_QUEUE_POOL_MAX} to ${MAX_QUEUE_POOL_MAX}.`
+      )
+    );
+  }
+
+  const value = Number(trimmed);
+
+  if (
+    !Number.isSafeInteger(value) ||
+    value < MIN_QUEUE_POOL_MAX ||
+    value > MAX_QUEUE_POOL_MAX
+  ) {
+    return Effect.die(
+      new Error(
+        `QUEUE_POOL_MAX must be a whole number from ${MIN_QUEUE_POOL_MAX} to ${MAX_QUEUE_POOL_MAX}.`
+      )
+    );
+  }
+
+  return Effect.succeed(value);
+};
+
+const parseQueueListenNotify = (raw: string | undefined) => {
+  const normalized = raw?.trim().toLowerCase() ?? "";
+
+  if (normalized === "" || normalized === "true" || normalized === "1") {
+    return Effect.succeed(true);
+  }
+
+  if (normalized === "false" || normalized === "0") {
+    return Effect.succeed(false);
+  }
+
+  return Effect.die(
+    new Error('QUEUE_LISTEN_NOTIFY must be "true", "false", "1", or "0".')
+  );
+};
+
+/**
+ * Reads and validates `QUEUE_POOL_MAX` (default 5, range 2..50) and
+ * `QUEUE_LISTEN_NOTIFY` (default `true`) from the environment.
+ */
+export const readQueueConfig = Effect.gen(function* queueConfig() {
+  const rawPoolMax = yield* Config.option(Config.String("QUEUE_POOL_MAX")).pipe(
+    Effect.orDie
+  );
+
+  const rawListenNotify = yield* Config.option(
+    Config.String("QUEUE_LISTEN_NOTIFY")
+  ).pipe(Effect.orDie);
+
+  const poolMax = yield* parseQueuePoolMax(Option.getOrUndefined(rawPoolMax));
+
+  const listenNotify = yield* parseQueueListenNotify(
+    Option.getOrUndefined(rawListenNotify)
+  );
+
+  return { listenNotify, poolMax };
+});
+
+/**
+ * Startup validation layer that fails fast on invalid `QUEUE_POOL_MAX` or
+ * `QUEUE_LISTEN_NOTIFY` values before boot migrations run.
+ */
+export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
+
 /**
  * Runtime `PgBoss` constructor options for `BossLive`.
  *
@@ -358,11 +501,15 @@ const SQL_CLOSE_TIMEOUT_SECONDS = 5;
  * warnings while preventing unbounded `REINDEX INDEX CONCURRENTLY` under the
  * role's 30s `statement_timeout`).
  */
-export const createRuntimeBossOptions = (db: ReturnType<typeof fromBunSql>) =>
+export const createRuntimeBossOptions = (
+  db: ReturnType<typeof fromBunSql>,
+  options?: { readonly useListenNotify?: boolean }
+) =>
   ({
     db,
     migrate: false,
     reindex: false,
+    useListenNotify: options?.useListenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY,
   }) as const;
 
 /**
@@ -534,10 +681,10 @@ export class Boss extends Context.Service<Boss, QueueBoss>()(
 
 export interface BossLifecycle {
   readonly createQueue: PgBoss["createQueue"];
-  readonly on: (
-    event: "error",
-    listener: (error: BossErrorEvent) => void
-  ) => void;
+  readonly on: {
+    (event: "error", listener: (error: BossErrorEvent) => void): void;
+    (event: "warning", listener: (warning: BossWarningEvent) => void): void;
+  };
   readonly start: () => Promise<void>;
   readonly stop: PgBoss["stop"];
   readonly updateQueue: PgBoss["updateQueue"];
@@ -545,9 +692,10 @@ export interface BossLifecycle {
 
 const toUpdateQueueOptions = (
   options:
-    | typeof TRANSACTIONAL_QUEUE_OPTIONS
-    | typeof AUTOMATION_QUEUE_OPTIONS
-    | typeof CAMPAIGN_SCALE_QUEUE_OPTIONS
+    | (typeof TRANSACTIONAL_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof AUTOMATION_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof CAMPAIGN_SCALE_QUEUE_OPTIONS & { readonly notify: boolean })
+    | (typeof CAMPAIGN_QUEUE_OPTIONS & { readonly notify: boolean })
     | typeof CAMPAIGN_QUEUE_OPTIONS
     | typeof MAINTENANCE_QUEUE_OPTIONS
     | typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS
@@ -563,10 +711,14 @@ const toUpdateQueueOptions = (
       }
     : options;
 
-export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
+export const acquireBoss = <T extends BossLifecycle>(
+  create: () => T,
+  options?: { readonly listenNotify?: boolean }
+) =>
   Effect.gen(function* setupBoss() {
     const context = yield* Effect.context<never>();
     const runFork = Effect.runForkWith(context);
+    const listenNotify = options?.listenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY;
 
     const boss = yield* Effect.acquireRelease(
       Effect.promise(async () => {
@@ -574,6 +726,9 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
 
         instance.on("error", (error) => {
           runFork(logBossError(error));
+        });
+        instance.on("warning", (warning) => {
+          runFork(logBossWarning(warning));
         });
 
         await instance.start();
@@ -588,20 +743,29 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
 
     yield* Effect.forEach(
       [
-        [TRANSACTIONAL_QUEUE, TRANSACTIONAL_QUEUE_OPTIONS],
-        [AUTOMATION_QUEUE, AUTOMATION_QUEUE_OPTIONS],
-        [CAMPAIGN_SCALE_QUEUE, CAMPAIGN_SCALE_QUEUE_OPTIONS],
-        [CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
+        [
+          TRANSACTIONAL_QUEUE,
+          { ...TRANSACTIONAL_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          AUTOMATION_QUEUE,
+          { ...AUTOMATION_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [
+          CAMPAIGN_SCALE_QUEUE,
+          { ...CAMPAIGN_SCALE_QUEUE_OPTIONS, notify: listenNotify },
+        ],
+        [CAMPAIGN_QUEUE, { ...CAMPAIGN_QUEUE_OPTIONS, notify: listenNotify }],
         [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
         [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
         [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
         [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
       ] as const,
-      ([name, options]) =>
-        Effect.promise(() => boss.createQueue(name, options)).pipe(
+      ([name, queueOptions]) =>
+        Effect.promise(() => boss.createQueue(name, queueOptions)).pipe(
           Effect.andThen(
             Effect.promise(() =>
-              boss.updateQueue(name, toUpdateQueueOptions(options))
+              boss.updateQueue(name, toUpdateQueueOptions(queueOptions))
             )
           )
         ),
@@ -614,6 +778,7 @@ export const acquireBoss = <T extends BossLifecycle>(create: () => T) =>
 const BossLive = Layer.effect(
   Boss,
   Effect.gen(function* startBoss() {
+    const { listenNotify, poolMax } = yield* readQueueConfig;
     const url = yield* Config.Redacted("DATABASE_URL");
 
     const sql = yield* Effect.acquireRelease(
@@ -621,6 +786,7 @@ const BossLive = Layer.effect(
         () =>
           new SQL({
             connection: { application_name: "mailquilt-queue" },
+            max: poolMax,
             url: Redacted.value(url),
           })
       ),
@@ -630,30 +796,36 @@ const BossLive = Layer.effect(
         ).pipe(Effect.ignore)
     );
 
-    return yield* acquireBoss(() => {
-      const instance = new PgBoss(createRuntimeBossOptions(fromBunSql(sql)));
+    return yield* acquireBoss(
+      () => {
+        const instance = new PgBoss(
+          createRuntimeBossOptions(fromBunSql(sql), {
+            useListenNotify: listenNotify,
+          })
+        );
 
-      return {
-        createQueue: instance.createQueue.bind(instance),
-        insert: instance.insert.bind(instance),
-        offWork: instance.offWork.bind(instance),
-        on: (event, listener) => {
-          instance.on(event, listener);
-        },
-        schedule: instance.schedule.bind(instance),
-        start: async () => {
-          await instance.start();
-        },
-        stop: instance.stop.bind(instance),
-        updateQueue: instance.updateQueue.bind(instance),
-        work: instance.work.bind(instance),
-      };
-    });
+        return {
+          createQueue: instance.createQueue.bind(instance),
+          insert: instance.insert.bind(instance),
+          offWork: instance.offWork.bind(instance),
+          on: instance.on.bind(instance),
+          schedule: instance.schedule.bind(instance),
+          start: async () => {
+            await instance.start();
+          },
+          stop: instance.stop.bind(instance),
+          updateQueue: instance.updateQueue.bind(instance),
+          work: instance.work.bind(instance),
+        };
+      },
+      { listenNotify }
+    );
   })
 );
 
 interface QueueJobPayload {
   readonly data: typeof QueueMessageSchema.Encoded;
+  group?: { readonly id: string };
   singletonKey?: string;
   startAfter?: Date;
 }
@@ -747,6 +919,10 @@ const PgBossQueueLive = Layer.effectContext(
               const queue = yield* queueFor(message, resolveLane);
 
               const payload: QueueJobPayload = { data };
+
+              if (message._tag === "SendCampaignBatch") {
+                payload.group = { id: message.organizationId };
+              }
 
               if (message._tag === "PollSmtpBounceMailbox") {
                 payload.singletonKey = message.providerConnectionId;
@@ -1129,13 +1305,30 @@ export const runMaintenanceJob = (jobId: string) =>
     }
   });
 
-const workOptionsFor = (
-  localConcurrency: number,
-  pollingIntervalSeconds?: number
-) =>
-  pollingIntervalSeconds === undefined
-    ? { localConcurrency }
-    : { localConcurrency, pollingIntervalSeconds };
+const workOptionsFor = (options: {
+  readonly burstWhenBatchFull?: boolean | undefined;
+  readonly localConcurrency: number;
+  readonly localGroupConcurrency?: number | undefined;
+  readonly pollingIntervalSeconds?: number | undefined;
+}) => {
+  const resolved: WorkOptions = {
+    localConcurrency: options.localConcurrency,
+  };
+
+  if (options.burstWhenBatchFull !== undefined) {
+    resolved.burstWhenBatchFull = options.burstWhenBatchFull;
+  }
+
+  if (options.localGroupConcurrency !== undefined) {
+    resolved.localGroupConcurrency = options.localGroupConcurrency;
+  }
+
+  if (options.pollingIntervalSeconds !== undefined) {
+    resolved.pollingIntervalSeconds = options.pollingIntervalSeconds;
+  }
+
+  return resolved;
+};
 
 /**
  * Starts consuming queued messages across all priority queues, and schedules
@@ -1193,13 +1386,20 @@ export const makeQueueWorkersLive = (options?: {
 
       const registerMessageWorker = (
         queueName: string,
-        localConcurrency: number
+        workerOptions: {
+          readonly burstWhenBatchFull?: boolean;
+          readonly localConcurrency: number;
+          readonly localGroupConcurrency?: number;
+        }
       ) =>
         Effect.acquireRelease(
           Effect.promise(() =>
             boss.work(
               queueName,
-              workOptionsFor(localConcurrency, options?.pollingIntervalSeconds),
+              workOptionsFor({
+                ...workerOptions,
+                pollingIntervalSeconds: options?.pollingIntervalSeconds,
+              }),
               async (jobs) => {
                 await Promise.all(
                   jobs.map((job) =>
@@ -1217,36 +1417,41 @@ export const makeQueueWorkersLive = (options?: {
             ).pipe(Effect.ignore)
         );
 
-      yield* registerMessageWorker(
-        TRANSACTIONAL_QUEUE,
-        TRANSACTIONAL_QUEUE_CONCURRENCY
-      );
-      yield* registerMessageWorker(
-        AUTOMATION_QUEUE,
-        AUTOMATION_QUEUE_CONCURRENCY
-      );
-      yield* registerMessageWorker(
-        CAMPAIGN_SCALE_QUEUE,
-        CAMPAIGN_SCALE_QUEUE_CONCURRENCY
-      );
-      yield* registerMessageWorker(CAMPAIGN_QUEUE, CAMPAIGN_QUEUE_CONCURRENCY);
-      yield* registerMessageWorker(
-        POLL_SMTP_BOUNCES_QUEUE,
-        POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY
-      );
-      yield* registerMessageWorker(
-        LEGACY_MESSAGES_QUEUE,
-        LEGACY_MESSAGES_QUEUE_CONCURRENCY
-      );
+      yield* registerMessageWorker(TRANSACTIONAL_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
+      });
+      yield* registerMessageWorker(AUTOMATION_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: AUTOMATION_QUEUE_CONCURRENCY,
+      });
+      yield* registerMessageWorker(CAMPAIGN_SCALE_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+        localGroupConcurrency: CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
+      });
+      yield* registerMessageWorker(CAMPAIGN_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: CAMPAIGN_QUEUE_CONCURRENCY,
+        localGroupConcurrency: CAMPAIGN_QUEUE_GROUP_CONCURRENCY,
+      });
+      yield* registerMessageWorker(POLL_SMTP_BOUNCES_QUEUE, {
+        burstWhenBatchFull: true,
+        localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
+      });
+      yield* registerMessageWorker(LEGACY_MESSAGES_QUEUE, {
+        localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
+      });
 
       yield* Effect.acquireRelease(
         Effect.promise(() =>
           boss.work(
             SMTP_BOUNCE_SCHEDULER_QUEUE,
-            workOptionsFor(
-              SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
-              options?.pollingIntervalSeconds
-            ),
+            workOptionsFor({
+              burstWhenBatchFull: true,
+              localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
+              pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            }),
             async (jobs) => {
               await Promise.all(
                 jobs.map((job) =>
@@ -1285,10 +1490,11 @@ export const makeQueueWorkersLive = (options?: {
         Effect.promise(() =>
           boss.work(
             MAINTENANCE_QUEUE,
-            workOptionsFor(
-              MAINTENANCE_QUEUE_CONCURRENCY,
-              options?.pollingIntervalSeconds
-            ),
+            workOptionsFor({
+              burstWhenBatchFull: true,
+              localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
+              pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            }),
             async (jobs) => {
               await Promise.all(
                 jobs.map((job) =>

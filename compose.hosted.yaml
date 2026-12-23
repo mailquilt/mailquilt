@@ -83,6 +83,18 @@
 #                 broadcast; defaults to transactional).
 #     SendGrid:   SYSTEM_MAILER_SENDGRID_API_KEY.
 #
+# Database and queue pool tuning (optional):
+#
+#   DATABASE_POOL_MAX       maximum connections in the application Postgres pool
+#                           (2 to 200; 25 by default).
+#   DATABASE_POOL_MIN       minimum warm connections in the application Postgres
+#                           pool (0 to 50, <= DATABASE_POOL_MAX; 2 by default).
+#   QUEUE_POOL_MAX          maximum connections in the pg-boss SQL pool
+#                           (2 to 50; 5 by default).
+#   QUEUE_LISTEN_NOTIFY     enables Postgres LISTEN/NOTIFY wakeups for active
+#                           delivery queues (true by default; set false behind
+#                           transaction-mode PgBouncer).
+#
 # OpenTelemetry OTLP export (optional; structured JSON logs always go to stdout):
 #
 #   OTEL_EXPORTER_OTLP_ENDPOINT
@@ -142,6 +154,10 @@ services:
       SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM: ${SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM:-}
       SYSTEM_MAILER_POSTMARK_STREAM_TYPE: ${SYSTEM_MAILER_POSTMARK_STREAM_TYPE:-}
       SYSTEM_MAILER_SENDGRID_API_KEY: ${SYSTEM_MAILER_SENDGRID_API_KEY:-}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
+      DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
+      QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
+      QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}

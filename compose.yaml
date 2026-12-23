@@ -82,10 +82,11 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
-    # On stop, the app gives a batch it's sending up to 30 seconds, then hands
-    # it back to the queue to retry. Docker's default 10 seconds would kill it
-    # first, and the batch would wait for its heartbeat to lapse instead.
-    stop_grace_period: 45s
+    # On stop, sequential shutdown finalizers drain HTTP (up to 10s), the System
+    # Mailer (up to 10s), telemetry (2s), in-flight pg-boss jobs (up to 20s),
+    # and the queue SQL pool (5s) — up to 47s total. Docker's default 10s would
+    # kill the process early and leave in-flight batches waiting for heartbeat expiry.
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s
@@ -99,6 +100,12 @@ services:
   postgres:
     image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - work_mem=16MB
     environment:
       POSTGRES_USER: mailquilt
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
