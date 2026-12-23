@@ -1,6 +1,4 @@
-import { Banner, Button, Input } from "@cloudflare/kumo";
-import { Dialog } from "@cloudflare/kumo/primitives/dialog";
-import { Drawer } from "@cloudflare/kumo/primitives/drawer";
+import { Banner, Input } from "@cloudflare/kumo";
 import type {
   AutomationSummary,
   List,
@@ -9,15 +7,7 @@ import type {
   Tag,
 } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
@@ -30,11 +20,14 @@ import {
   TagIcon,
   WarningCircleIcon,
   WarningIcon,
-  XIcon,
 } from "../icons/icons.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { SearchablePicker } from "../layout/searchable-picker.tsx";
 import type { SearchablePickerOption } from "../layout/searchable-picker.tsx";
+import {
+  SplitBrowserDialog,
+  useScrollDownCue,
+} from "../layout/split-browser-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import {
   AUTOMATION_BLUEPRINT_GROUPS,
@@ -56,89 +49,8 @@ import {
   useCreateAutomation,
 } from "./automations-api.ts";
 
-const DESKTOP = "(min-width: 640px)";
-const WIDE_DESKTOP = "(min-width: 1024px)";
-
-const subscribeToMedia = (queryString: string, onChange: () => void) => {
-  const query = window.matchMedia(queryString);
-  query.addEventListener("change", onChange);
-
-  return () => query.removeEventListener("change", onChange);
-};
-
-const subscribeToDesktop = (onChange: () => void) =>
-  subscribeToMedia(DESKTOP, onChange);
-
-const subscribeToWideDesktop = (onChange: () => void) =>
-  subscribeToMedia(WIDE_DESKTOP, onChange);
-
-const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
-const isWideDesktopNow = () => window.matchMedia(WIDE_DESKTOP).matches;
-const isFalseWhilePrerendering = () => false;
-
-const DISMISSALS_HELD_WHILE_BUSY = new Set([
-  "close-press",
-  "close-watcher",
-  "escape-key",
-  "outside-press",
-  "swipe",
-  "trigger-press",
-]);
-
-const SHEET_MOTION = "mq-sheet-motion";
-
 const isBlueprintId = (value: string): value is AutomationBlueprintId =>
   FLAT_AUTOMATION_BLUEPRINTS.some((item) => item.id === value);
-
-const isReachableFocusTarget = (
-  target: HTMLElement | null
-): target is HTMLElement =>
-  target !== null &&
-  target.isConnected &&
-  target.closest("[inert]") === null &&
-  !target.matches(":disabled");
-
-const resolveFinalFocus = (target: HTMLElement | null) =>
-  isReachableFocusTarget(target)
-    ? target
-    : document.querySelector<HTMLElement>("#main");
-
-const useScrollDownCue = (ref: React.RefObject<HTMLElement | null>) => {
-  const [canScrollDown, setCanScrollDown] = useState(false);
-
-  const handleScroll = useCallback(() => {
-    const node = ref.current;
-
-    if (node === null) {
-      return;
-    }
-
-    setCanScrollDown(
-      node.scrollHeight - node.scrollTop - node.clientHeight > 4
-    );
-  }, [ref]);
-
-  useEffect(() => {
-    const node = ref.current;
-
-    if (node === null) {
-      return;
-    }
-
-    handleScroll();
-
-    const observer = new ResizeObserver(handleScroll);
-    observer.observe(node);
-
-    if (node.firstElementChild !== null) {
-      observer.observe(node.firstElementChild);
-    }
-
-    return () => observer.disconnect();
-  }, [ref, handleScroll]);
-
-  return { canScrollDown, handleScroll };
-};
 
 const BlueprintStepIcon = ({
   kind,
@@ -402,10 +314,10 @@ const AutomationBlueprintRail = ({
   };
 
   return (
-    <div className="relative flex min-h-0 w-[288px] shrink-0 flex-col border-r border-kumo-hairline bg-kumo-base">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-kumo-base">
       <nav
         aria-label="Automation blueprints"
-        className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-4"
+        className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-3.5"
         onScroll={handleScroll}
         ref={navRef}
       >
@@ -624,11 +536,13 @@ const BlueprintMissingBanner = ({
 };
 
 const BlueprintProviderSummary = ({
+  className = "",
   provider,
 }: {
+  readonly className?: string;
   readonly provider: ProviderConnection | null;
 }) => (
-  <p className="mt-2.5 text-xs leading-relaxed text-kumo-subtle">
+  <p className={`text-xs leading-relaxed text-kumo-subtle ${className}`}>
     {provider === null ? (
       "No provider connected yet. You can edit the draft and connect one before publishing."
     ) : (
@@ -664,6 +578,7 @@ const BlueprintSetupFields = ({
   onSubmit,
   onTagChange,
   onTargetTagChange,
+  showProviderSummary,
   tagId,
   tagOptions,
   tagsEmpty,
@@ -689,6 +604,7 @@ const BlueprintSetupFields = ({
   readonly onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
   readonly onTagChange: (value: string) => void;
   readonly onTargetTagChange: (value: string) => void;
+  readonly showProviderSummary: boolean;
   readonly tagId: string;
   readonly tagOptions: readonly SearchablePickerOption[];
   readonly tagsEmpty: boolean;
@@ -850,7 +766,12 @@ const BlueprintSetupFields = ({
         ) : null}
       </div>
 
-      <BlueprintProviderSummary provider={defaultProvider} />
+      {showProviderSummary ? (
+        <BlueprintProviderSummary
+          className="mt-2.5"
+          provider={defaultProvider}
+        />
+      ) : null}
     </form>
   );
 };
@@ -868,7 +789,7 @@ const DesktopBlueprintPreview = ({
   return (
     <div className="relative flex min-h-48 flex-1 flex-col">
       <div
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-recessed px-5 py-3.5"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-recessed px-5 py-4"
         onScroll={previewCue.handleScroll}
         ref={previewRef}
       >
@@ -888,295 +809,6 @@ const DesktopBlueprintPreview = ({
   );
 };
 
-const BlueprintDesktopShell = ({
-  blockedByMissingResource,
-  busy,
-  description,
-  finalFocus,
-  formId,
-  isWideDesktop,
-  missingBanner,
-  missingKey,
-  onExitComplete,
-  onOpenChange,
-  onSelect,
-  open,
-  preview,
-  railFocusRef,
-  selected,
-  selectFocusRef,
-  setupFields,
-  stepCountLabel,
-}: {
-  readonly blockedByMissingResource: boolean;
-  readonly busy: boolean;
-  readonly description: string;
-  readonly finalFocus: React.RefObject<HTMLElement | null>;
-  readonly formId: string;
-  readonly isWideDesktop: boolean;
-  readonly missingBanner: React.ReactNode;
-  readonly missingKey: string;
-  readonly onExitComplete: () => void;
-  readonly onOpenChange: (
-    nextOpen: boolean,
-    details: {
-      readonly cancel: () => void;
-      readonly event?: { readonly defaultPrevented?: boolean };
-      readonly reason: string;
-    }
-  ) => void;
-  readonly onSelect: (id: AutomationBlueprintId) => void;
-  readonly open: boolean;
-  readonly preview: BlueprintPreviewModel;
-  readonly railFocusRef: React.RefObject<HTMLButtonElement | null>;
-  readonly selected: ReturnType<typeof findAutomationBlueprint>;
-  readonly selectFocusRef: React.RefObject<HTMLSelectElement | null>;
-  readonly setupFields: React.ReactNode;
-  readonly stepCountLabel: string;
-}) => (
-  <Dialog.Root
-    onOpenChange={onOpenChange}
-    onOpenChangeComplete={(isOpen) => {
-      if (isOpen) {
-        if (isWideDesktop) {
-          railFocusRef.current?.focus();
-        } else {
-          selectFocusRef.current?.focus();
-        }
-
-        return;
-      }
-
-      const target = resolveFinalFocus(finalFocus.current);
-      target?.focus({ preventScroll: true });
-      onExitComplete();
-    }}
-    open={open}
-  >
-    <Dialog.Portal>
-      <Dialog.Backdrop className="fixed inset-0 z-60 bg-(--mq-scrim) transition-opacity duration-150 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
-      <div className="fixed inset-0 z-61 flex items-center justify-center p-4 lg:p-6">
-        <Dialog.Popup className="flex h-[min(86vh,720px)] w-full max-w-[1040px] flex-col overflow-hidden rounded-2xl border border-kumo-line bg-kumo-base shadow-sheet transition duration-150 outline-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0">
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-kumo-hairline px-5 py-3.5">
-            <div className="min-w-0">
-              <Dialog.Title className="font-display text-display-sm font-semibold text-kumo-strong">
-                Automation blueprints
-              </Dialog.Title>
-              <Dialog.Description className="mt-0.5 text-sm text-kumo-subtle">
-                Pick a starter flow to create an editable draft in your
-                organization.
-              </Dialog.Description>
-            </div>
-            <Dialog.Close
-              aria-label="Close automation blueprints"
-              className="mq-press flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-kumo-focus disabled:opacity-50"
-              disabled={busy}
-            >
-              <XIcon aria-hidden="true" className="size-4" />
-            </Dialog.Close>
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-            {isWideDesktop ? (
-              <AutomationBlueprintRail
-                disabled={busy}
-                initialFocusRef={railFocusRef}
-                onSelect={onSelect}
-                selectedId={selected.id}
-              />
-            ) : null}
-
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
-              {isWideDesktop ? null : (
-                <BlueprintPickerSelect
-                  disabled={busy}
-                  onSelect={onSelect}
-                  selectRef={selectFocusRef}
-                  selectedId={selected.id}
-                />
-              )}
-
-              <div className="flex shrink-0 flex-wrap items-start justify-between gap-3 border-b border-kumo-hairline bg-kumo-base px-5 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-display text-base font-semibold text-kumo-strong">
-                    {selected.name}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-kumo-subtle">
-                    {description}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <SquareChip>{selected.triggerLabel}</SquareChip>
-                  <SquareChip>{stepCountLabel}</SquareChip>
-                </div>
-              </div>
-
-              <DesktopBlueprintPreview
-                key={`${selected.id}:${missingKey}`}
-                missingBanner={missingBanner}
-                preview={preview}
-              />
-
-              <div className="shrink-0">{setupFields}</div>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-kumo-hairline bg-kumo-base px-5 py-3">
-            <Dialog.Close
-              disabled={busy}
-              render={<Button variant="secondary" />}
-            >
-              Cancel
-            </Dialog.Close>
-            <BusyButton
-              busy={busy}
-              busyLabel="Creating draft…"
-              disabled={blockedByMissingResource && !busy}
-              form={formId}
-              type="submit"
-              variant="primary"
-            >
-              Create draft
-            </BusyButton>
-          </div>
-        </Dialog.Popup>
-      </div>
-    </Dialog.Portal>
-  </Dialog.Root>
-);
-
-const BlueprintPhoneDrawer = ({
-  blockedByMissingResource,
-  busy,
-  finalFocus,
-  formId,
-  missingBanner,
-  onExitComplete,
-  onOpenChange,
-  onSelect,
-  open,
-  preview,
-  selected,
-  selectFocusRef,
-  setupFields,
-  stepCountLabel,
-}: {
-  readonly blockedByMissingResource: boolean;
-  readonly busy: boolean;
-  readonly finalFocus: React.RefObject<HTMLElement | null>;
-  readonly formId: string;
-  readonly missingBanner: React.ReactNode;
-  readonly onExitComplete: () => void;
-  readonly onOpenChange: (
-    nextOpen: boolean,
-    details: {
-      readonly cancel: () => void;
-      readonly event?: { readonly defaultPrevented?: boolean };
-      readonly reason: string;
-    }
-  ) => void;
-  readonly onSelect: (id: AutomationBlueprintId) => void;
-  readonly open: boolean;
-  readonly preview: BlueprintPreviewModel;
-  readonly selected: ReturnType<typeof findAutomationBlueprint>;
-  readonly selectFocusRef: React.RefObject<HTMLSelectElement | null>;
-  readonly setupFields: React.ReactNode;
-  readonly stepCountLabel: string;
-}) => (
-  <Drawer.Root
-    disablePointerDismissal={busy}
-    onOpenChange={onOpenChange}
-    onOpenChangeComplete={(isOpen) => {
-      if (!isOpen) {
-        onExitComplete();
-      }
-    }}
-    open={open}
-  >
-    <Drawer.Portal>
-      <Drawer.Backdrop
-        className={`fixed inset-0 z-60 bg-(--mq-scrim) transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 ${SHEET_MOTION}`}
-      />
-      <Drawer.Viewport
-        className="fixed inset-0 z-61 flex items-end"
-        data-base-ui-swipe-ignore={busy ? "" : undefined}
-      >
-        <Drawer.Popup
-          className={`mq-sheet-popup flex h-[calc(100svh-1.5rem)] w-full [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] flex-col overflow-hidden rounded-t-2xl bg-kumo-base shadow-sheet outline-none data-[ending-style]:[transform:translate3d(0,100%,0)] data-[starting-style]:[transform:translate3d(0,100%,0)] ${SHEET_MOTION}`}
-          finalFocus={() => resolveFinalFocus(finalFocus.current)}
-        >
-          {busy ? null : (
-            <span
-              aria-hidden="true"
-              className="mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-kumo-line"
-            />
-          )}
-          <div className="shrink-0 border-b border-kumo-hairline px-4 pt-3 pb-3">
-            <Drawer.Title className="font-display text-display-sm font-semibold text-kumo-strong">
-              Automation blueprints
-            </Drawer.Title>
-            <Drawer.Description className="mt-0.5 text-sm text-kumo-subtle">
-              Pick a starter flow to create an editable draft in your
-              organization.
-            </Drawer.Description>
-          </div>
-
-          <div className="shrink-0">
-            <BlueprintPickerSelect
-              disabled={busy}
-              onSelect={onSelect}
-              selectRef={selectFocusRef}
-              selectedId={selected.id}
-            />
-          </div>
-
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-base">
-            <div className="bg-kumo-recessed px-4 py-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="min-w-0 text-xs text-kumo-subtle">
-                  {selected.railSummary}
-                </p>
-                <SquareChip className="shrink-0">{stepCountLabel}</SquareChip>
-              </div>
-              <BlueprintFlowPreview
-                isDesktop={false}
-                missingBanner={missingBanner}
-                preview={preview}
-              />
-            </div>
-            {setupFields}
-          </div>
-
-          <div className="flex shrink-0 flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-4 pt-3 pb-sheet-bottom">
-            <BusyButton
-              busy={busy}
-              busyLabel="Creating draft…"
-              className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-              disabled={blockedByMissingResource && !busy}
-              form={formId}
-              type="submit"
-              variant="primary"
-            >
-              Create draft
-            </BusyButton>
-            <Drawer.Close
-              disabled={busy}
-              render={
-                <Button
-                  className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-                  variant="secondary"
-                />
-              }
-            >
-              Cancel
-            </Drawer.Close>
-          </div>
-        </Drawer.Popup>
-      </Drawer.Viewport>
-    </Drawer.Portal>
-  </Drawer.Root>
-);
-
 interface AutomationBlueprintsDialogProps {
   readonly connections: readonly ProviderConnection[];
   readonly finalFocus: React.RefObject<HTMLElement | null>;
@@ -1193,10 +825,9 @@ interface AutomationBlueprintsDialogProps {
 }
 
 /**
- * Split-pane Automation blueprints browser (`Dialog.Root` on desktop,
- * `Drawer.Root` bottom sheet on phones). Lets users inspect starter flows
- * rendered in Mailquilt's flowchart grammar and create an editable draft in
- * one step.
+ * Split-pane Automation blueprints browser built on `SplitBrowserDialog`.
+ * Lets users inspect starter flows rendered in Mailquilt's flowchart grammar
+ * and create an editable draft in one step.
  */
 export const AutomationBlueprintsDialog = ({
   connections,
@@ -1237,26 +868,6 @@ export const AutomationBlueprintsDialog = ({
   const selectFocusRef = useRef<HTMLSelectElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const eventInputRef = useRef<HTMLInputElement | null>(null);
-
-  const isDesktopWidth = useSyncExternalStore(
-    subscribeToDesktop,
-    isDesktopNow,
-    isFalseWhilePrerendering
-  );
-
-  const isWideDesktop = useSyncExternalStore(
-    subscribeToWideDesktop,
-    isWideDesktopNow,
-    isFalseWhilePrerendering
-  );
-
-  const [openedOnDesktop, setOpenedOnDesktop] = useState<boolean | null>(null);
-
-  if (open && openedOnDesktop === null) {
-    setOpenedOnDesktop(isDesktopWidth);
-  }
-
-  const isDesktop = openedOnDesktop ?? isDesktopWidth;
 
   const listOptions = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -1339,11 +950,6 @@ export const AutomationBlueprintsDialog = ({
       )
     : null;
 
-  const handleExitComplete = () => {
-    setOpenedOnDesktop(null);
-    onExited?.();
-  };
-
   const handleSelect = (nextId: AutomationBlueprintId) => {
     if (busy) {
       return;
@@ -1412,33 +1018,6 @@ export const AutomationBlueprintsDialog = ({
     });
   };
 
-  const handleOpenChange = (
-    nextOpen: boolean,
-    details: {
-      readonly cancel: () => void;
-      readonly event?: { readonly defaultPrevented?: boolean };
-      readonly reason: string;
-    }
-  ) => {
-    if (
-      !nextOpen &&
-      details.reason === "escape-key" &&
-      details.event?.defaultPrevented === true
-    ) {
-      details.cancel();
-
-      return;
-    }
-
-    if (!nextOpen && busy && DISMISSALS_HELD_WHILE_BUSY.has(details.reason)) {
-      details.cancel();
-
-      return;
-    }
-
-    onOpenChange(nextOpen);
-  };
-
   const missingBanner = (
     <BlueprintMissingBanner
       missingList={missingList}
@@ -1447,7 +1026,10 @@ export const AutomationBlueprintsDialog = ({
     />
   );
 
-  const setupFields = (
+  const stepCountLabel =
+    selected.stepCount === 1 ? "1 step" : `${selected.stepCount} steps`;
+
+  const renderSetupFields = (showProviderSummary: boolean) => (
     <BlueprintSetupFields
       apiError={apiError}
       busy={busy}
@@ -1480,6 +1062,7 @@ export const AutomationBlueprintsDialog = ({
       onSubmit={handleSubmit}
       onTagChange={setTagId}
       onTargetTagChange={setTargetTagId}
+      showProviderSummary={showProviderSummary}
       tagId={resolvedTagId}
       tagOptions={tagOptions}
       tagsEmpty={tagsEmpty}
@@ -1488,50 +1071,98 @@ export const AutomationBlueprintsDialog = ({
     />
   );
 
-  const stepCountLabel =
-    selected.stepCount === 1 ? "1 step" : `${selected.stepCount} steps`;
-
-  if (isDesktop) {
-    return (
-      <BlueprintDesktopShell
-        blockedByMissingResource={blockedByMissingResource}
-        busy={busy}
-        description={description}
-        finalFocus={finalFocus}
-        formId={formId}
-        isWideDesktop={isWideDesktop}
-        missingBanner={missingBanner}
-        missingKey={`${missingList}:${missingTag}`}
-        onExitComplete={handleExitComplete}
-        onOpenChange={handleOpenChange}
-        onSelect={handleSelect}
-        open={open}
-        preview={preview}
-        railFocusRef={railFocusRef}
-        selected={selected}
-        selectFocusRef={selectFocusRef}
-        setupFields={setupFields}
-        stepCountLabel={stepCountLabel}
-      />
-    );
-  }
-
   return (
-    <BlueprintPhoneDrawer
-      blockedByMissingResource={blockedByMissingResource}
+    <SplitBrowserDialog
       busy={busy}
+      closeLabel="Close automation blueprints"
+      compactPicker={
+        <BlueprintPickerSelect
+          disabled={busy}
+          onSelect={handleSelect}
+          selectRef={selectFocusRef}
+          selectedId={selected.id}
+        />
+      }
+      description="Pick a starter flow to create an editable draft in your organization."
+      desktopBody={
+        <>
+          <DesktopBlueprintPreview
+            key={`${selected.id}:${missingList}:${missingTag}`}
+            missingBanner={missingBanner}
+            preview={preview}
+          />
+          <div className="shrink-0">{renderSetupFields(false)}</div>
+        </>
+      }
+      desktopFooterAction={
+        <BusyButton
+          busy={busy}
+          busyLabel="Creating draft…"
+          disabled={blockedByMissingResource && !busy}
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          Create draft
+        </BusyButton>
+      }
+      desktopFooterLeft={
+        <BlueprintProviderSummary provider={defaults.defaultProvider} />
+      }
       finalFocus={finalFocus}
-      formId={formId}
-      missingBanner={missingBanner}
-      onExitComplete={handleExitComplete}
-      onOpenChange={handleOpenChange}
-      onSelect={handleSelect}
+      initialFocusCompact={selectFocusRef}
+      initialFocusDesktop={railFocusRef}
+      onExited={onExited}
+      onOpenChange={onOpenChange}
       open={open}
-      preview={preview}
-      selected={selected}
-      selectFocusRef={selectFocusRef}
-      setupFields={setupFields}
-      stepCountLabel={stepCountLabel}
+      paneDescription={description}
+      paneHeaderActions={
+        <div className="flex shrink-0 items-center gap-1.5">
+          <SquareChip>{selected.triggerLabel}</SquareChip>
+          <SquareChip>{stepCountLabel}</SquareChip>
+        </div>
+      }
+      paneTitle={selected.name}
+      phoneBody={
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-base">
+          <div className="bg-kumo-recessed px-4 py-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="min-w-0 text-xs text-kumo-subtle">
+                {selected.railSummary}
+              </p>
+              <SquareChip className="shrink-0">{stepCountLabel}</SquareChip>
+            </div>
+            <BlueprintFlowPreview
+              isDesktop={false}
+              missingBanner={missingBanner}
+              preview={preview}
+            />
+          </div>
+          {renderSetupFields(true)}
+        </div>
+      }
+      phoneFooterAction={
+        <BusyButton
+          busy={busy}
+          busyLabel="Creating draft…"
+          className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
+          disabled={blockedByMissingResource && !busy}
+          form={formId}
+          type="submit"
+          variant="primary"
+        >
+          Create draft
+        </BusyButton>
+      }
+      railContent={
+        <AutomationBlueprintRail
+          disabled={busy}
+          initialFocusRef={railFocusRef}
+          onSelect={handleSelect}
+          selectedId={selected.id}
+        />
+      }
+      title="Automation blueprints"
     />
   );
 };

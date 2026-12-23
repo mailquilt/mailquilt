@@ -554,4 +554,79 @@ describe("TemplatesPage starter browser", () => {
     await within(dialog).findByRole("heading", { name: "Verify email" });
     expect(getCount).toBe(1);
   });
+
+  it("filters starter templates in the desktop rail, consumes Escape to clear before closing, and restores focus on Clear filter", async () => {
+    server.use(http.get(TEMPLATES_URL, () => HttpResponse.json(EMPTY_PAGE)));
+
+    renderWithOrganizations(
+      <TemplatesPage
+        onSearch={vi.fn<(next: TemplateSearch) => void>()}
+        organization={organization}
+        search={{ starters: 1 }}
+      />
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Starter templates",
+    });
+
+    await within(dialog).findByTitle("Preview of the email");
+
+    const filterInput = within(dialog).getByRole("textbox", {
+      name: "Filter starter templates",
+    });
+
+    fireEvent.change(filterInput, {
+      target: { value: "Subscription receipt" },
+    });
+
+    const nav = within(dialog).getByRole("navigation", {
+      name: "Starter templates",
+    });
+
+    const receiptButton = within(nav).getByRole("button", {
+      name: "Subscription receipt",
+    });
+
+    expect({
+      countLabel: within(dialog).queryByText(`1/${STARTER_EMAILS.length}`),
+      filteredButtons: within(nav).getAllByRole("button").length,
+    }).toStrictEqual({
+      countLabel: expect.anything(),
+      filteredButtons: 1,
+    });
+
+    fireEvent.click(receiptButton);
+    await within(dialog).findByRole("heading", {
+      name: "Subscription receipt",
+    });
+
+    fireEvent.keyDown(filterInput, { key: "Escape" });
+
+    expect({
+      dialogOpen:
+        screen.queryByRole("dialog", { name: "Starter templates" }) !== null,
+      queryAfterEscape:
+        filterInput instanceof HTMLInputElement ? filterInput.value : null,
+    }).toStrictEqual({
+      dialogOpen: true,
+      queryAfterEscape: "",
+    });
+
+    fireEvent.change(filterInput, { target: { value: "zzzz-no-match" } });
+
+    expect(
+      within(dialog).getByText("No templates match “zzzz-no-match”.")
+    ).toBeTruthy();
+
+    fireEvent.click(within(nav).getByRole("button", { name: "Clear filter" }));
+
+    expect({
+      focusedFilter: document.activeElement === filterInput,
+      restoredCount: within(nav).getAllByRole("button").length,
+    }).toStrictEqual({
+      focusedFilter: true,
+      restoredCount: STARTER_EMAILS.length,
+    });
+  });
 });

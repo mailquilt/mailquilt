@@ -83,7 +83,7 @@ const PRODUCT_ONBOARDING_META: AutomationBlueprintMeta = {
   group: "lifecycle",
   id: "product-onboarding",
   name: "Product onboarding drip",
-  railSummary: "3 event-triggered emails after signup",
+  railSummary: "3 event-triggered emails",
   stepCount: 5,
   triggerKind: "event_recorded",
   triggerLabel: "Event recorded",
