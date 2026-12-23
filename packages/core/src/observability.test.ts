@@ -5,7 +5,9 @@ import {
   Exit,
   Fiber,
   Layer,
+  Metric,
   Option,
+  Redacted,
   Schema,
 } from "effect";
 import {
@@ -18,6 +20,13 @@ import {
 } from "effect/http";
 import { TestClock, TestConsole } from "effect/testing";
 
+import { MetricsConfig, MetricsConfigFromEnv } from "./metrics-config.ts";
+import {
+  classifyHttpRouteGroup,
+  recordEmailSendMetrics,
+  recordHttpRequestMetrics,
+  recordQueueJobMetrics,
+} from "./metrics.ts";
 import {
   ObservabilityFromEnv,
   parseOtlpEndpoint,
@@ -75,6 +84,14 @@ const runTracedGet = (url: string) =>
       )
     );
   });
+
+const readMetricsConfigWith = (env: Record<string, string>) =>
+  Effect.gen(function* readMetrics() {
+    return yield* MetricsConfig;
+  }).pipe(
+    Effect.provide(MetricsConfigFromEnv),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
 
 describe("observability", () => {
   it.effect("parses OTLP endpoint and rejects invalid URLs", () =>
@@ -144,7 +161,7 @@ describe("observability", () => {
   );
 
   it.effect(
-    "exports traces and logs over OTLP while keeping JSON console logs when OTEL_EXPORTER_OTLP_ENDPOINT is set",
+    "exports traces, logs, and metrics over OTLP while keeping JSON console logs when OTEL_EXPORTER_OTLP_ENDPOINT is set",
     () =>
       Effect.gen(function* otlpEnabled() {
         const { client, requests } = makeRecordingHttpClient();
@@ -157,6 +174,22 @@ describe("observability", () => {
         };
 
         const lines = yield* Effect.gen(function* run() {
+          yield* recordHttpRequestMetrics({
+            durationMs: 12.5,
+            method: "GET",
+            routeGroup: "api",
+            status: 200,
+          });
+          yield* recordEmailSendMetrics({
+            durationMs: 42,
+            outcome: "sent",
+            provider: "smtp",
+          });
+          yield* recordQueueJobMetrics({
+            durationMs: 18,
+            outcome: "completed",
+            queue: "send-transactional",
+          });
           yield* Effect.logInfo("Handled request").pipe(
             Effect.withSpan("http.request")
           );
@@ -171,6 +204,7 @@ describe("observability", () => {
               )
             )
           ),
+          Effect.provideService(Metric.MetricRegistry, new Map()),
           Effect.provide(TestConsole.layer)
         );
 
@@ -190,8 +224,14 @@ describe("observability", () => {
             request.url === "https://otlp.example.test/collector/v1/logs"
         );
 
+        const metricRequests = requests.filter(
+          (request) =>
+            request.url === "https://otlp.example.test/collector/v1/metrics"
+        );
+
         assert.isAtLeast(traceRequests.length, 1);
         assert.isAtLeast(logRequests.length, 1);
+        assert.isAtLeast(metricRequests.length, 1);
 
         for (const request of requests) {
           assert.strictEqual(request.headers.authorization, "Bearer tok-123");
@@ -203,6 +243,10 @@ describe("observability", () => {
 
         const logBody = logRequests.map((request) => request.body).join("\n");
 
+        const metricBody = metricRequests
+          .map((request) => request.body)
+          .join("\n");
+
         assert.include(traceBody, "mailquilt-test");
         assert.include(traceBody, "0.2.0");
         assert.include(traceBody, "http.request");
@@ -210,6 +254,15 @@ describe("observability", () => {
         assert.include(logBody, "mailquilt-test");
         assert.include(logBody, "0.2.0");
         assert.include(logBody, "Handled request");
+
+        assert.include(metricBody, "mailquilt-test");
+        assert.include(metricBody, "0.2.0");
+        assert.include(metricBody, "mailquilt_http_requests_total");
+        assert.include(metricBody, "mailquilt_http_request_duration_ms");
+        assert.include(metricBody, "mailquilt_email_sends_total");
+        assert.include(metricBody, "mailquilt_provider_send_duration_ms");
+        assert.include(metricBody, "mailquilt_queue_jobs_total");
+        assert.include(metricBody, "mailquilt_queue_job_duration_ms");
       })
   );
 
@@ -225,6 +278,12 @@ describe("observability", () => {
         };
 
         yield* Effect.gen(function* run() {
+          yield* recordHttpRequestMetrics({
+            durationMs: 3,
+            method: "GET",
+            routeGroup: "health",
+            status: 200,
+          });
           yield* Effect.logInfo("No export").pipe(Effect.withSpan("noop"));
         }).pipe(
           Effect.provide(
@@ -235,6 +294,7 @@ describe("observability", () => {
               )
             )
           ),
+          Effect.provideService(Metric.MetricRegistry, new Map()),
           Effect.provide(TestConsole.layer)
         );
 
@@ -404,4 +464,59 @@ describe("observability", () => {
         }
       })
   );
+
+  it.effect(
+    "loads optional METRICS_SECRET in MetricsConfigFromEnv (unset/blank disables, non-empty trims)",
+    () =>
+      Effect.gen(function* testMetricsConfigFromEnv() {
+        const unset = yield* readMetricsConfigWith({});
+        const empty = yield* readMetricsConfigWith({ METRICS_SECRET: "" });
+
+        const whitespace = yield* readMetricsConfigWith({
+          METRICS_SECRET: "   ",
+        });
+
+        const configured = yield* readMetricsConfigWith({
+          METRICS_SECRET: "  prom-scrape-secret  ",
+        });
+
+        assert.isTrue(Option.isNone(unset.secret));
+        assert.isTrue(Option.isNone(empty.secret));
+        assert.isTrue(Option.isNone(whitespace.secret));
+        assert.isTrue(Option.isSome(configured.secret));
+
+        if (Option.isSome(configured.secret)) {
+          assert.strictEqual(
+            Redacted.value(configured.secret.value),
+            "prom-scrape-secret"
+          );
+        }
+      })
+  );
+
+  it("classifies HTTP paths into fixed low-cardinality route groups", () => {
+    assert.strictEqual(classifyHttpRouteGroup("/health"), "health");
+    assert.strictEqual(
+      classifyHttpRouteGroup("/api/internal/metrics"),
+      "internal"
+    );
+    assert.strictEqual(
+      classifyHttpRouteGroup("/api/auth/sign-in/email"),
+      "auth"
+    );
+    assert.strictEqual(classifyHttpRouteGroup("/api/webhooks/smtp"), "webhook");
+    assert.strictEqual(classifyHttpRouteGroup("/webhooks/ses"), "webhook");
+    assert.strictEqual(
+      classifyHttpRouteGroup("/api/organizations/org_123/contacts"),
+      "api"
+    );
+    assert.strictEqual(classifyHttpRouteGroup("/t/o"), "tracking_open");
+    assert.strictEqual(classifyHttpRouteGroup("/t/c"), "tracking_click");
+    assert.strictEqual(classifyHttpRouteGroup("/images/img_123"), "image");
+    assert.strictEqual(
+      classifyHttpRouteGroup("/unsubscribe/tok"),
+      "public_page"
+    );
+    assert.strictEqual(classifyHttpRouteGroup("/public-pages.css"), "static");
+  });
 });

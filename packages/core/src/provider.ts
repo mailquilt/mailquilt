@@ -17,9 +17,10 @@ import type {
   StoredSendGridCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
-import { Effect, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Option, Predicate } from "effect";
 
 import { MailgunProvider } from "./mailgun-provider.ts";
+import { recordEmailSendMetrics } from "./metrics.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
@@ -89,17 +90,11 @@ export type ProviderSendTarget =
       readonly credentials: typeof SendGridCredentials.Type;
     };
 
-/**
- * Sends one email through a Provider Connection or minimal send target, with
- * the adapter for its Provider. This is the one place that picks an adapter
- * for sending, so a new Provider adds its case here and the use cases that
- * send (including System Mailer) don't duplicate dispatch (ADR 0015).
- */
-export const sendThrough = (
+const dispatchSendThrough = (
   opened: ProviderConnectionWithCredentials | ProviderSendTarget,
   email: OutgoingEmail
 ) =>
-  Effect.gen(function* sendThroughConnection() {
+  Effect.gen(function* dispatchProviderSend() {
     if (opened.provider === "ses") {
       const ses = yield* SesProvider;
 
@@ -155,6 +150,59 @@ export const sendThrough = (
       },
       email
     );
+  });
+
+const classifySendOutcome = (exit: Exit.Exit<unknown, unknown>) => {
+  if (Exit.isSuccess(exit)) {
+    return "sent" as const;
+  }
+
+  if (Cause.hasInterruptsOnly(exit.cause)) {
+    return null;
+  }
+
+  const error = Cause.squash(exit.cause);
+
+  if (Predicate.isTagged(error, "SendDeferred")) {
+    return "deferred" as const;
+  }
+
+  if (Predicate.isTagged(error, "SendBounced")) {
+    return "bounced" as const;
+  }
+
+  return "failed" as const;
+};
+
+const NANOS_PER_MS = 1_000_000;
+
+/**
+ * Sends one email through a Provider Connection or minimal send target, with
+ * the adapter for its Provider. This is the one place that picks an adapter
+ * for sending, so a new Provider adds its case here and the use cases that
+ * send (including System Mailer) don't duplicate dispatch (ADR 0015).
+ */
+export const sendThrough = (
+  opened: ProviderConnectionWithCredentials | ProviderSendTarget,
+  email: OutgoingEmail
+) =>
+  Effect.gen(function* sendThroughConnection() {
+    const clock = yield* Clock.Clock;
+    const startedAt = yield* clock.monotonicTimeNanos;
+    const exit = yield* Effect.exit(dispatchSendThrough(opened, email));
+    const endedAt = yield* clock.monotonicTimeNanos;
+    const durationMs = Math.max(0, Number(endedAt - startedAt) / NANOS_PER_MS);
+    const outcome = classifySendOutcome(exit);
+
+    if (outcome !== null) {
+      yield* recordEmailSendMetrics({
+        durationMs,
+        outcome,
+        provider: opened.provider,
+      });
+    }
+
+    return yield* exit;
   });
 
 const SECONDS_PER_MINUTE = 60;

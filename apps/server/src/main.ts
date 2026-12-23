@@ -5,6 +5,7 @@ import {
   API_ROUTER_CONFIG,
   ApiLive,
   AuthConfigFromEnv,
+  RuntimeMetricsSamplerLive,
   SecurityHeadersMiddleware,
 } from "@repo/api";
 import {
@@ -14,6 +15,7 @@ import {
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
+  MetricsConfigFromEnv,
   ObservabilityFromEnv,
   parseOptionalBooleanFlag,
   SesSetupConfigFromEnv,
@@ -85,8 +87,9 @@ const HttpServerLive = Layer.unwrap(
   })
 );
 
-const ObservabilityLive = ObservabilityFromEnv.pipe(
-  Layer.provide(FetchHttpClient.layer)
+const ObservabilityLive = Layer.mergeAll(
+  ObservabilityFromEnv.pipe(Layer.provide(FetchHttpClient.layer)),
+  RuntimeMetricsSamplerLive
 );
 
 const UpdateCheckerLive = UpdateCheckerFromEnv.pipe(
@@ -166,6 +169,7 @@ const BaseConfigLive = Layer.mergeAll(
   EventRetentionFromEnv,
   ImapClientLive,
   MailgunProviderLive,
+  MetricsConfigFromEnv,
   PasswordBreachCheckerLive,
   PostmarkProviderLive,
   SendGridProviderLive,

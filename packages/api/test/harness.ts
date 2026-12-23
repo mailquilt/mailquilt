@@ -15,6 +15,7 @@ import {
   deploymentModeLayer,
   handleQueueMessage,
   HoneypotCaptchaLive,
+  MetricsConfig,
   OnboardingEmails,
   OperatorPostalAddress,
   passwordBreachCheckerDisabled,
@@ -139,6 +140,7 @@ type DatabasePorts =
   | PgClient.PgClient
   | SqlClient.SqlClient
   | AbuseContact
+  | MetricsConfig
   | OperatorPostalAddress
   | PublicPagesUrl
   | PublicUrl
@@ -293,6 +295,8 @@ interface TestAppOptions {
   readonly trackingCnameTarget?: string;
   /** Optional internal TLS allow bearer secret (`TLS_ALLOW_SECRET`); disabled when omitted. */
   readonly tlsAllowSecret?: string;
+  /** Optional internal Prometheus metrics bearer secret (`METRICS_SECRET`); disabled when omitted. */
+  readonly metricsSecret?: string;
   /** Optional abuse contact email (`ABUSE_EMAIL`). */
   readonly abuseEmail?: string;
   /** Optional physical postal address (`OPERATOR_POSTAL_ADDRESS`). */
@@ -573,6 +577,14 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
                 options.tlsAllowSecret === undefined
                   ? Option.none()
                   : Option.some(Redacted.make(options.tlsAllowSecret)),
+            })
+          ),
+          Layer.provideMerge(
+            Layer.succeed(MetricsConfig, {
+              secret:
+                options.metricsSecret === undefined
+                  ? Option.none()
+                  : Option.some(Redacted.make(options.metricsSecret)),
             })
           ),
           Layer.provideMerge(

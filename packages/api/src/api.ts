@@ -29,6 +29,7 @@ import { InvitationsHandlers } from "./invitations.ts";
 import { LegalRoutes } from "./legal/routes.ts";
 import { ListsHandlers } from "./lists.ts";
 import { MembersHandlers } from "./members.ts";
+import { HttpMetricsMiddleware, MetricsRoutes } from "./metrics.ts";
 import { OnboardingUnsubscribeRoutes } from "./onboarding-unsubscribe/routes.ts";
 import { OpenApiRoutes } from "./openapi.ts";
 import { OrganizationsHandlers } from "./organizations.ts";
@@ -109,7 +110,11 @@ const isHostAllowedForRequest = (
   const requestHostname = extractRequestHostname(request);
   const pathname = extractRequestPathname(request);
 
-  if (pathname === "/health" || pathname === "/api/internal/tls-allow") {
+  if (
+    pathname === "/health" ||
+    pathname === "/api/internal/tls-allow" ||
+    pathname === "/api/internal/metrics"
+  ) {
     return requestHostname !== publicPagesHostname;
   }
 
@@ -296,6 +301,7 @@ export const ApiLive = Layer.mergeAll(
     ConfirmRoutes,
     ImageServeRoutes,
     LegalRoutes,
+    MetricsRoutes,
     OnboardingUnsubscribeRoutes,
     OpenApiRoutes,
     PreferencesRoutes,
@@ -311,5 +317,6 @@ export const ApiLive = Layer.mergeAll(
     TrackingRoutes,
     UnsubscribeRoutes
   ).pipe(Layer.provide(OriginIsolationRouteMiddleware)),
+  HttpMetricsMiddleware,
   SecurityHeadersMiddleware
 );

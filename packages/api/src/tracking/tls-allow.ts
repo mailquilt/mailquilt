@@ -1,9 +1,8 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 import { isTlsDomainAllowed, TlsAllowConfig } from "@repo/core";
 import { Effect, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
+import { isInternalBearerAuthorized } from "../internal-bearer.ts";
 import { API_CSP } from "../security-headers.ts";
 
 const INTERNAL_TLS_HEADERS = {
@@ -14,32 +13,6 @@ const INTERNAL_TLS_HEADERS = {
   "X-Frame-Options": "DENY",
   "X-Robots-Tag": "noindex",
 } as const;
-
-const BEARER_PREFIX = "Bearer ";
-
-const sha256 = (value: string) =>
-  createHash("sha256").update(value, "utf-8").digest();
-
-const isBearerAuthorized = (
-  authorizationHeader: string | undefined,
-  expectedSecret: string
-) => {
-  if (
-    authorizationHeader === undefined ||
-    !authorizationHeader.startsWith(BEARER_PREFIX)
-  ) {
-    return false;
-  }
-
-  const provided = authorizationHeader.slice(BEARER_PREFIX.length);
-
-  if (provided === "") {
-    return false;
-  }
-
-  // WARNING: hash both inputs to a fixed 32-byte digest before `timingSafeEqual` so differing lengths never throw or leak secret length.
-  return timingSafeEqual(sha256(provided), sha256(expectedSecret));
-};
 
 const readSingleDomainParam = (url: string) => {
   const parsed = URL.parse(url, "http://localhost");
@@ -70,7 +43,7 @@ const tlsAllow = Effect.gen(function* handleTlsAllow() {
   const request = yield* HttpServerRequest.HttpServerRequest;
 
   if (
-    !isBearerAuthorized(
+    !isInternalBearerAuthorized(
       request.headers.authorization,
       Redacted.value(config.secret.value)
     )
