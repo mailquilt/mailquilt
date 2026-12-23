@@ -114,6 +114,7 @@ export const optOutOnboardingEmails = (token: string) =>
   Effect.gen(function* optOutOnboarding() {
     const userId = yield* verifyOnboardingUnsubscribeToken(token);
     const onboardingEmails = yield* OnboardingEmails;
+    const previous = yield* onboardingEmails.getPreference(userId);
     const now = yield* DateTime.now;
     const updated = yield* onboardingEmails.setPreference(userId, false, now);
 
@@ -121,11 +122,13 @@ export const optOutOnboardingEmails = (token: string) =>
       return yield* new InvalidToken();
     }
 
-    yield* captureTelemetry({
-      event: "onboarding_email_unsubscribed",
-      properties: { source: "one_click_link" },
-      userId,
-    });
+    if (Option.getOrElse(previous, () => true)) {
+      yield* captureTelemetry({
+        event: "onboarding_email_unsubscribed",
+        properties: { source: "one_click_link" },
+        userId,
+      });
+    }
   });
 
 /** Reads the signed-in user's onboarding lifecycle email preference. */

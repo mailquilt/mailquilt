@@ -652,7 +652,10 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
               from: SES.from,
               name: "SES Renamed",
               provider: "ses",
-              ses: SES.ses,
+              ses: {
+                ...SES.ses,
+                configurationSetName: "feedback-events",
+              },
             },
           });
 
@@ -660,6 +663,10 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
 
           if (renamed.provider === "ses") {
             assert.strictEqual(renamed.ses.productionAccessEnabled, false);
+            assert.strictEqual(
+              renamed.ses.configurationSetName,
+              "feedback-events"
+            );
           }
 
           const refreshed = yield* client.providerConnections.update({

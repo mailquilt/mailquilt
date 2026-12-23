@@ -1951,6 +1951,26 @@ export const BillingAccountsLive = Layer.effect(
                   });
                 }
 
+                const [priorSend] = yield* db
+                  .execute<{ readonly has_sends: boolean }>(sql`
+                    select exists (
+                      select 1 from billing_usage_periods
+                      where billing_account_id = ${existing.id}
+                        and sent_count > 0
+                    ) as has_sends
+                  `)
+                  .pipe(
+                    Effect.map(({ rows }) => rows),
+                    Effect.orDie
+                  );
+
+                if (priorSend?.has_sends === true) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Trial extensions are only available before your first email is sent.",
+                  });
+                }
+
                 if (existing.providerSubscriptionId !== null) {
                   return yield* new TrialExtensionNotEligible({
                     detail:

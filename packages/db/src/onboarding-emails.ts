@@ -215,6 +215,10 @@ export const OnboardingEmailsLive = Layer.effect(
                       where members.user_id = ${users.id}
                     )`,
                     sql`not exists (
+                      select 1 from billing_accounts
+                      where billing_accounts.owner_user_id = ${users.id}
+                    )`,
+                    sql`not exists (
                       select 1 from invitations
                       where lower(invitations.email) = lower(${users.email})
                         and invitations.accepted_at is null
@@ -338,6 +342,11 @@ export const OnboardingEmailsLive = Layer.effect(
                         select 1 from transactional_messages
                         where organization_id = ${org.id}
                           and status = 'sent'
+                      )
+                      or exists (
+                        select 1 from billing_usage_periods
+                        where organization_id = ${org.id}
+                          and sent_count > 0
                       )
                     ) as has_sent
                   `)

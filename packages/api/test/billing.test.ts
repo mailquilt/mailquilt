@@ -1877,12 +1877,51 @@ layer(
 
         assert.strictEqual(sentExtendErr._tag, "TrialExtensionNotEligible");
 
+        const legacyAccount = yield* signedInAccount;
+        const legacyOwner = yield* clientWithCookie(legacyAccount.cookie);
+
+        const legacyOrg = yield* legacyOwner.organizations.create({
+          payload: { name: "Legacy Usage Org" },
+        });
+
+        const legacyParams = { organizationId: legacyOrg.id };
+
+        const legacyBefore = yield* legacyOwner.billing.get({
+          params: legacyParams,
+        });
+
+        const legacyBillingId = legacyBefore.billingAccount?.id;
+        assert.isDefined(legacyBillingId);
+
         const nowDate = yield* DateTime.now;
         const periodStart = DateTime.toDateUtc(nowDate);
 
         const periodEnd = DateTime.toDateUtc(
           DateTime.addDuration(nowDate, Duration.days(14))
         );
+
+        yield* sql`
+          insert into billing_usage_periods (
+            billing_account_id,
+            organization_id,
+            period_start,
+            period_end,
+            sent_count
+          )
+          values (
+            ${legacyBillingId},
+            ${legacyOrg.id},
+            ${periodStart},
+            ${periodEnd},
+            5
+          )
+        `;
+
+        const legacyExtendErr = yield* legacyOwner.billing
+          .extendTrial({ params: legacyParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(legacyExtendErr._tag, "TrialExtensionNotEligible");
 
         yield* sql`
           insert into billing_usage_periods (

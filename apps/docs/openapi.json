@@ -22005,8 +22005,15 @@
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
-                    "type": "string",
-                    "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "trackOpens": {
                     "type": "boolean"

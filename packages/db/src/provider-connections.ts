@@ -583,19 +583,25 @@ export const ProviderConnectionsLive = Layer.effect(
             existing.settings
           ).pipe(Effect.orDie);
 
-          const sameTarget =
+          const sameAccount =
             existingAccount.region === changes.ses.region &&
             existingAccount.authMode === changes.ses.authMode &&
             existingAccount.roleArn === changes.ses.roleArn &&
-            existingAccount.configurationSetName ===
-              changes.ses.configurationSetName &&
             changes.credentials === "keep";
+
+          const sameTarget =
+            sameAccount &&
+            existingAccount.configurationSetName ===
+              changes.ses.configurationSetName;
 
           if (sameTarget && changes.ses.snsConfirmedAt === undefined) {
             ({ snsConfirmedAt } = existingAccount);
           }
 
-          if (sameTarget && changes.ses.productionAccessEnabled === undefined) {
+          if (
+            sameAccount &&
+            changes.ses.productionAccessEnabled === undefined
+          ) {
             ({ sesProductionAccessEnabled } = existing);
           }
         }
