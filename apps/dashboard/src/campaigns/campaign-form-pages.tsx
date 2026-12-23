@@ -37,7 +37,7 @@ import { useConfirmationToast } from "../layout/toast.tsx";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { useTemplate } from "../templates/templates-api.ts";
 import { CampaignForm } from "./campaign-form.tsx";
-import { CampaignSetupNeeded, isReadyToWrite } from "./campaign-setup.tsx";
+import { CampaignSetupNeeded } from "./campaign-setup.tsx";
 import {
   campaignKey,
   useCampaign,
@@ -101,6 +101,9 @@ const saveFailureMessage = (failure: Error | null, saving: string) => {
   });
 };
 
+const hasAudience = (lists: readonly unknown[], segments: readonly unknown[]) =>
+  lists.length > 0 || segments.length > 0;
+
 const useChoices = (organization: Organization) => {
   const lists = useLists(organization.id);
   const segments = useSegments(organization.id);
@@ -112,7 +115,7 @@ const useChoices = (organization: Organization) => {
     lists.data !== undefined &&
     segments.data !== undefined &&
     connections.data !== undefined &&
-    isReadyToWrite(connections.data, lists.data, segments.data)
+    hasAudience(lists.data, segments.data)
   ) {
     setFormWasReady(true);
   }
@@ -163,7 +166,7 @@ const useChoices = (organization: Organization) => {
       );
     }
 
-    if (!isReadyToWrite(connections.data, lists.data, segments.data)) {
+    if (!hasAudience(lists.data, segments.data)) {
       return (
         <InPlaceOfForm>
           <CampaignSetupNeeded
@@ -425,21 +428,25 @@ export const NewCampaignPage = ({
         initialSegmentId={selectedSegment?.id}
         key={`${templateId ?? "blank"}:${segmentId ?? ""}`}
         lists={choices.lists}
-        onSaveAndTest={(draft, { allowNextNavigation }) => {
-          setSavingAction("test");
-          create.mutate(draft, {
-            onError: choices.refetchDeleted,
-            onSuccess: (campaign) => {
-              allowNextNavigation();
-              toasts.add({ title: "Draft saved" });
-              void navigate({
-                params: { campaignId: campaign.id },
-                search: { sendTest: 1 },
-                to: "/campaigns/$campaignId",
-              });
-            },
-          });
-        }}
+        onSaveAndTest={
+          choices.connections.length === 0
+            ? undefined
+            : (draft, { allowNextNavigation }) => {
+                setSavingAction("test");
+                create.mutate(draft, {
+                  onError: choices.refetchDeleted,
+                  onSuccess: (campaign) => {
+                    allowNextNavigation();
+                    toasts.add({ title: "Draft saved" });
+                    void navigate({
+                      params: { campaignId: campaign.id },
+                      search: { sendTest: 1 },
+                      to: "/campaigns/$campaignId",
+                    });
+                  },
+                });
+              }
+        }
         onSubmit={(draft, { allowNextNavigation }) => {
           setSavingAction("save");
           create.mutate(draft, {
@@ -599,29 +606,33 @@ export const EditCampaignPage = ({
           connections={choices.connections}
           failureMessage={saveFailureMessage(update.error, "your changes")}
           lists={choices.lists}
-          onSaveAndTest={(changed, { markSaved }) => {
-            setSavingAction("test");
-            update.mutate(changed, {
-              onError: (failure) => {
-                choices.refetchDeleted(failure);
+          onSaveAndTest={
+            choices.connections.length === 0
+              ? undefined
+              : (changed, { markSaved }) => {
+                  setSavingAction("test");
+                  update.mutate(changed, {
+                    onError: (failure) => {
+                      choices.refetchDeleted(failure);
 
-                if (failure instanceof CampaignNotDraft) {
-                  staleDraft.current = true;
+                      if (failure instanceof CampaignNotDraft) {
+                        staleDraft.current = true;
+                      }
+                    },
+                    onSuccess: async (saved) => {
+                      markSaved();
+                      setLockedDraft(saved);
+                      await updateQueryData(
+                        queryClient,
+                        campaignKey(organization.id, campaignId),
+                        () => saved
+                      );
+                      toasts.add({ title: "Changes saved" });
+                      testing.setOpen(true);
+                    },
+                  });
                 }
-              },
-              onSuccess: async (saved) => {
-                markSaved();
-                setLockedDraft(saved);
-                await updateQueryData(
-                  queryClient,
-                  campaignKey(organization.id, campaignId),
-                  () => saved
-                );
-                toasts.add({ title: "Changes saved" });
-                testing.setOpen(true);
-              },
-            });
-          }}
+          }
           onSubmit={(changed, { allowNextNavigation }) => {
             setSavingAction("save");
             update.mutate(changed, {

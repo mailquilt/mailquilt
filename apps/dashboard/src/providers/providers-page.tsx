@@ -18,8 +18,12 @@ import { loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
 import { formatCount, formatDay } from "../audience/format.ts";
-import { SquareChip } from "../brand/quilt-block.tsx";
+import { QuiltStatusBlock, SquareChip } from "../brand/quilt-block.tsx";
+import { domainOf } from "../domains/dns-records.ts";
 import {
+  ArrowSquareOutIcon,
+  CheckIcon,
+  CopyIcon,
   DotsThreeIcon,
   EnvelopeBlockIcon,
   EnvelopeSimpleIcon,
@@ -31,6 +35,7 @@ import {
   PencilSimpleIcon,
   PlusIcon,
   TrashIcon,
+  WarningIcon,
 } from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
@@ -46,6 +51,12 @@ import {
   useMakeTransactionalDefault,
   useProviderConnections,
 } from "./providers-api.ts";
+import {
+  buildSesProductionAccessTemplate,
+  copySesRequestTemplate,
+  isSesSandboxConnection,
+  sesAccountConsoleUrl,
+} from "./ses-sandbox.ts";
 import { TestEmailDialog } from "./test-email-dialog.tsx";
 
 const ENCRYPTION_NAME: Record<SmtpSecurity, string> = {
@@ -255,14 +266,14 @@ const ConnectionActions = ({
       {canManage ? (
         <span className="flex items-center justify-end gap-2 max-sm:justify-start">
           <Button
-            className="max-sm:h-9 max-sm:px-3"
+            className="h-9 px-3"
             icon={PaperPlaneTiltIcon}
             onClick={() => {
               setTestIntro(undefined);
               testing.setOpen(true);
             }}
             ref={testButton}
-            size="sm"
+            size="base"
             variant="secondary"
           >
             Send test
@@ -361,8 +372,16 @@ const ConnectionBadges = ({
     return null;
   }
 
+  if (connection.defaultForCampaigns && connection.defaultForTransactional) {
+    return (
+      <span className="inline-flex shrink-0 items-center">
+        <SquareChip tone="strong">Default</SquareChip>
+      </span>
+    );
+  }
+
   return (
-    <span className="mt-1.5 mb-1 flex flex-wrap gap-1.5">
+    <span className="inline-flex flex-wrap items-center gap-1.5">
       {connection.defaultForCampaigns ? (
         <SquareChip tone="strong">Campaigns default</SquareChip>
       ) : null}
@@ -492,24 +511,41 @@ const COLUMNS = helper.columns([
       const { connection, organization } = row.original;
       const canManage = hasOrgRole(organization.role, "admin");
 
+      const redundantProviderName =
+        connection.provider === "ses" &&
+        connection.name.toLowerCase().includes("amazon ses");
+
       return (
-        <span className="flex items-center gap-3 py-2 max-sm:py-0">
+        <span className="flex items-center gap-3 py-3.5 max-sm:py-0">
           <span
             aria-hidden="true"
             className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--mq-block-ink) text-kumo-inverse max-sm:hidden"
           >
             <EnvelopeSimpleIcon className="size-4" />
           </span>
-          <span className="min-w-0">
-            <span className="block font-medium wrap-anywhere text-kumo-strong">
-              {connection.name}
-            </span>
-            <ConnectionBadges connection={connection} />
-            <span className="block text-sm text-kumo-subtle">
-              {PROVIDER_NAME[connection.provider]}, connected{" "}
-              <span className="whitespace-nowrap">
-                {formatDay(connection.createdAt)}
+          <span className="min-w-0 space-y-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-medium wrap-anywhere text-kumo-strong">
+                {connection.name}
               </span>
+              <ConnectionBadges connection={connection} />
+            </span>
+            <span className="block text-sm text-kumo-subtle">
+              {redundantProviderName ? (
+                <>
+                  Connected{" "}
+                  <span className="whitespace-nowrap">
+                    {formatDay(connection.createdAt)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {PROVIDER_NAME[connection.provider]}, connected{" "}
+                  <span className="whitespace-nowrap">
+                    {formatDay(connection.createdAt)}
+                  </span>
+                </>
+              )}
             </span>
             <FeedbackStatus canManage={canManage} connection={connection} />
           </span>
@@ -524,11 +560,11 @@ const COLUMNS = helper.columns([
       const from = getValue();
 
       return from.name === null ? (
-        <span className="block py-2 text-base text-kumo-strong max-sm:py-0">
+        <span className="block py-3.5 text-base text-kumo-strong max-sm:py-0">
           <Breakable value={from.email} />
         </span>
       ) : (
-        <span className="block py-2 max-sm:py-0">
+        <span className="block space-y-0.5 py-3.5 max-sm:py-0">
           <span className="block text-base font-medium text-kumo-strong sm:font-normal">
             {from.name}
           </span>
@@ -544,15 +580,23 @@ const COLUMNS = helper.columns([
   helper.accessor((row) => row.connection, {
     cell: ({ getValue }) => {
       const connection = getValue();
+      const sandbox = isSesSandboxConnection(connection);
 
       return (
-        <span className="block py-2">
+        <span className="block space-y-1 py-3.5">
           <span className="block">
             <Breakable value={sendsThrough(connection)} />
           </span>
-          <span className="block text-sm text-kumo-subtle">
-            {rateOf(connection)}
-          </span>
+          {sandbox ? (
+            <span className="inline-flex items-center gap-1.5 text-sm font-medium text-(--mq-warning-text)">
+              <QuiltStatusBlock tone="warn" />
+              Sandbox, 200/day
+            </span>
+          ) : (
+            <span className="block text-sm text-kumo-subtle">
+              {rateOf(connection)}
+            </span>
+          )}
         </span>
       );
     },
@@ -610,6 +654,170 @@ const AREAS = {
   sendsAs: "sub",
   server: "hide",
 } satisfies Record<string, StackedArea>;
+
+type SesConnection = Extract<ProviderConnection, { readonly provider: "ses" }>;
+
+const formatConnectionNames = (connections: readonly SesConnection[]) => {
+  const [first, second] = connections;
+
+  if (connections.length === 1 && first !== undefined) {
+    return first.name;
+  }
+
+  if (connections.length === 2 && first !== undefined && second !== undefined) {
+    return `${first.name} and ${second.name}`;
+  }
+
+  const leading = connections.slice(0, -1).map((item) => item.name);
+  const last = connections.at(-1)?.name ?? "";
+
+  return `${leading.join(", ")}, and ${last}`;
+};
+
+const SesSandboxBanner = ({
+  connections,
+  organization,
+}: {
+  readonly connections: readonly SesConnection[];
+  readonly organization: Organization;
+}) => {
+  const toasts = useConfirmationToast();
+  const [copied, setCopied] = useState(false);
+
+  const [primary] = connections;
+
+  if (primary === undefined) {
+    return null;
+  }
+
+  const isMultiple = connections.length > 1;
+  const domain = domainOf(primary.from.email);
+  const snsConfigured = primary.ses.snsConfirmedAt !== null;
+
+  const template = buildSesProductionAccessTemplate({
+    domain,
+    organizationName: organization.name,
+    region: primary.ses.region,
+    snsConfigured,
+  });
+
+  const handleCopy = async () => {
+    const ok = await copySesRequestTemplate({
+      domain,
+      organizationName: organization.name,
+      region: primary.ses.region,
+      snsConfigured,
+      toasts,
+    });
+
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const title = isMultiple
+    ? `${connections.length} Amazon SES connections are in Sandbox mode`
+    : `${primary.name} is in Sandbox mode`;
+
+  const description = isMultiple
+    ? `${formatConnectionNames(connections)} can only deliver to verified addresses (200 emails/day). Request production access in AWS for each region to email subscribers.`
+    : "AWS only delivers to verified addresses (200 emails/day). Request production access in AWS to email subscribers.";
+
+  return (
+    <section
+      aria-label="Amazon SES Sandbox mode"
+      className="mt-4 rounded-xl border border-(--mq-warning-border) bg-(--mq-warning-bg) p-4 sm:px-5 sm:py-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 max-sm:flex-col max-sm:items-stretch">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <WarningIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-(--mq-warning-text)"
+          />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h2 className="text-base font-semibold text-(--mq-warning-text)">
+              {title}
+            </h2>
+            <p className="text-sm leading-5 text-pretty text-(--mq-warning-text)">
+              {description}
+            </p>
+            {isMultiple ? (
+              <ul className="mt-2.5 space-y-2 max-sm:space-y-0 max-sm:divide-y max-sm:divide-(--mq-warning-border)">
+                {connections.map((connection) => (
+                  <li
+                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-(--mq-warning-text) max-sm:flex-col max-sm:items-start max-sm:py-2 max-sm:first:pt-0 max-sm:last:pb-0"
+                    key={connection.id}
+                  >
+                    <span className="min-w-0 wrap-anywhere">
+                      <strong className="font-medium">{connection.name}</strong>{" "}
+                      ({connection.ses.region})
+                    </span>
+                    <a
+                      className="inline-flex shrink-0 items-center gap-1 rounded-sm font-medium underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                      href={sesAccountConsoleUrl(connection.ses.region)}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      Open AWS console
+                      <ArrowSquareOutIcon
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0"
+                      />
+                      <span className="sr-only">
+                        {" "}
+                        for {connection.name} (opens in a new tab)
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+          <Button
+            className="h-9 max-sm:w-full max-sm:justify-center"
+            icon={copied ? CheckIcon : CopyIcon}
+            onClick={() => {
+              handleCopy();
+            }}
+            size="base"
+            type="button"
+            variant="secondary"
+          >
+            {copied ? "Copied" : "Copy AWS request template"}
+          </Button>
+          {isMultiple ? null : (
+            <LinkButton
+              className="h-9 max-sm:w-full max-sm:justify-center"
+              href={sesAccountConsoleUrl(primary.ses.region)}
+              rel="noopener noreferrer"
+              size="base"
+              target="_blank"
+              variant="secondary"
+            >
+              Open AWS console
+              <ArrowSquareOutIcon
+                aria-hidden="true"
+                className="size-3.5 shrink-0"
+              />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </LinkButton>
+          )}
+        </div>
+      </div>
+      <details className="mt-3 pl-6.5 max-sm:pl-0">
+        <summary className="w-fit cursor-pointer rounded-sm text-sm font-medium text-(--mq-warning-text) underline decoration-current/50 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus">
+          Preview request template
+        </summary>
+        <pre className="mt-3 overflow-x-auto rounded-lg border border-(--mq-warning-border) bg-kumo-base p-3.5 font-mono text-xs leading-5 whitespace-pre-wrap text-kumo-default">
+          {template}
+        </pre>
+      </details>
+    </section>
+  );
+};
 
 const ConnectionsTable = ({ rows }: { rows: readonly ConnectionRow[] }) => {
   const table = useTable({
@@ -689,6 +897,7 @@ export const ProvidersPage = ({
 
   const connected = connections.data ?? [];
   const canManage = hasOrgRole(organization.role, "admin");
+  const sandboxConnections = connected.filter(isSesSandboxConnection);
 
   const body = () => {
     if (connections.data === undefined) {
@@ -745,6 +954,12 @@ export const ProvidersPage = ({
       <TableRegion bordered label="Providers">
         {body()}
       </TableRegion>
+      {sandboxConnections.length > 0 ? (
+        <SesSandboxBanner
+          connections={sandboxConnections}
+          organization={organization}
+        />
+      ) : null}
     </TablePage>
   );
 };

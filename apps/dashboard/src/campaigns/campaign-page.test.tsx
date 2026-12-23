@@ -42,6 +42,7 @@ import {
   campaignPageDefaults,
   DRAFT,
   OFFERS,
+  ORGANIZATION,
   POSTMARK,
   ready,
   RECIPIENT_COUNT,
@@ -1529,12 +1530,26 @@ describe("one campaign's page", () => {
     );
     renderPage();
 
-    const toggle = await screen.findByRole("button", {
-      name: /Ready to send/u,
+    const checklist = await screen.findByRole("region", {
+      name: "Ready to send",
     });
 
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const toggle = within(checklist).getByRole("button", {
+      name: /Show 4 passed checks/u,
+    });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("Consider Sample-first sending")).toBeDefined();
+    expect(
+      screen.queryByText("500 contacts will receive this campaign.")
+    ).toBeNull();
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      screen.getByText("500 contacts will receive this campaign.")
+    ).toBeDefined();
   });
 
   it("shows pre-flight checks in decisions.md precedence order and promotes Schedule beside Send now", async () => {
@@ -1556,6 +1571,14 @@ describe("one campaign's page", () => {
         },
         recipients: 0,
       }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: null,
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
       http.get(CAMPAIGN, () =>
         HttpResponse.json({ ...DRAFT, trackOpens: true })
       )
@@ -1616,5 +1639,378 @@ describe("one campaign's page", () => {
       )
     ).toBeDefined();
     expect(onTestOpened).toHaveBeenCalledOnce();
+  });
+
+  it("blocks a draft with providerConnectionId null using Connect a provider when no providers exist", async () => {
+    server.use(
+      ...ready({ connections: [] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({ ...DRAFT, providerConnectionId: null })
+      )
+    );
+    renderPage();
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect({
+      actionHref: within(checklist)
+        .getByRole("link", { name: "Connect a provider" })
+        .getAttribute("href"),
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+      title: within(checklist).getByText("No sending provider connected")
+        .textContent,
+    }).toStrictEqual({
+      actionHref: "/providers/new",
+      scheduleDisabled: true,
+      sendDisabled: true,
+      title: "Action required: No sending provider connected",
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "More campaign actions" })
+    );
+    expect(screen.queryByRole("menuitem", { name: "Send test" })).toBeNull();
+  });
+
+  it("blocks a draft with providerConnectionId null using Edit draft when providers now exist", async () => {
+    server.use(
+      ...ready({ connections: [POSTMARK] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({ ...DRAFT, providerConnectionId: null })
+      )
+    );
+    renderPage();
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect({
+      actionHref: within(checklist)
+        .getByRole("link", { name: "Edit draft" })
+        .getAttribute("href"),
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+      title: within(checklist).getByText("No sending provider connected")
+        .textContent,
+    }).toStrictEqual({
+      actionHref: `/campaigns/${DRAFT.id}/edit`,
+      scheduleDisabled: true,
+      sendDisabled: true,
+      title: "Action required: No sending provider connected",
+    });
+  });
+
+  it("blocks a hosted trialing org exceeding the 10k trial cap and disables both Send now and Schedule", async () => {
+    server.use(
+      ...ready({ hosted: true, recipients: 12_400 }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T09:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 10_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T09:00:00.000Z",
+            trialExtendedAt: null,
+            updatedAt: "2026-12-10T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            alert100SentAt: null,
+            alert80SentAt: null,
+            combinedAllowance: null,
+            combinedSentCount: null,
+            combinedSoftBufferLimit: null,
+            highVolumeVerificationRequestedAt: null,
+            monthlyAllowance: 10_000,
+            organizationBreakdown: null,
+            periodEnd: "2026-12-24T09:00:00.000Z",
+            periodStart: "2026-12-10T09:00:00.000Z",
+            sentCount: 0,
+            softBufferLimit: 11_000,
+          },
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect({
+      billingHref: within(checklist)
+        .getByRole("link", { name: "Choose a plan" })
+        .getAttribute("href"),
+      detail: within(checklist).getByText(
+        "12,400 recipients exceeds your 10,000-send trial limit."
+      ).textContent,
+      passedCollapsed: screen.queryByText("Postal address") === null,
+      passedToggle:
+        within(checklist).queryByRole("button", {
+          name: /Show 4 passed checks/u,
+        }) !== null,
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+      title: within(checklist).getByText("Exceeds free trial send limit")
+        .textContent,
+    }).toStrictEqual({
+      billingHref: "/billing",
+      detail: "12,400 recipients exceeds your 10,000-send trial limit.",
+      passedCollapsed: true,
+      passedToggle: true,
+      scheduleDisabled: true,
+      sendDisabled: true,
+      title: "Action required: Exceeds free trial send limit",
+    });
+  });
+
+  it("shows non-owner copy instead of Choose a plan when a member hits the trial cap", async () => {
+    const memberOrg = Schema.decodeUnknownSync(Organization)({
+      ...ACME,
+      role: "member",
+    });
+
+    server.use(
+      ...ready({
+        hosted: true,
+        organization: { ...ACME, role: "member" },
+        recipients: 5000,
+      }),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T09:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            firstSendAt: null,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 10_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: "usr_01h455vb4pex5vsknk084sn02q",
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-24T09:00:00.000Z",
+            trialExtendedAt: null,
+            updatedAt: "2026-12-10T09:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: {
+            alert100SentAt: null,
+            alert80SentAt: null,
+            combinedAllowance: null,
+            combinedSentCount: null,
+            combinedSoftBufferLimit: null,
+            highVolumeVerificationRequestedAt: null,
+            monthlyAllowance: 10_000,
+            organizationBreakdown: null,
+            periodEnd: "2026-12-24T09:00:00.000Z",
+            periodStart: "2026-12-10T09:00:00.000Z",
+            sentCount: 6000,
+            softBufferLimit: 11_000,
+          },
+        })
+      ),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage(memberOrg);
+
+    const checklist = await screen.findByRole("region", {
+      name: "Before you send",
+    });
+
+    expect({
+      choosePlanLink: within(checklist).queryByRole("link", {
+        name: "Choose a plan",
+      }),
+      detail: within(checklist).getByText(
+        "5,000 recipients exceeds your 4,000 remaining trial sends."
+      ).textContent,
+      ownerNote: within(checklist).getByText(
+        "Ask the account owner to choose a plan."
+      ).textContent,
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+    }).toStrictEqual({
+      choosePlanLink: null,
+      detail: "5,000 recipients exceeds your 4,000 remaining trial sends.",
+      ownerNote: "Ask the account owner to choose a plan.",
+      scheduleDisabled: true,
+      sendDisabled: true,
+    });
+  });
+
+  it("never calls billing on self-hosted installs for a draft campaign", async () => {
+    let billingCalled = false;
+
+    server.use(
+      ...ready({ hosted: false, recipients: 12_400 }),
+      http.get(`${ORGANIZATION}/billing`, () => {
+        billingCalled = true;
+
+        return HttpResponse.json({});
+      }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    await screen.findByRole("region", { name: "Ready to send" });
+    expect({
+      billingCalled,
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+    }).toStrictEqual({
+      billingCalled: false,
+      sendDisabled: false,
+    });
+  });
+
+  it("shows a non-blocking Amazon SES Sandbox note with template copy and AWS console link", async () => {
+    const sesSandbox = {
+      createdAt: "2026-12-10T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@acme.example", name: "Acme News" },
+      id: POSTMARK.id,
+      name: "Amazon SES (Oregon)",
+      provider: "ses",
+      ses: {
+        authMode: "access-key",
+        configurationSetName: null,
+        productionAccessEnabled: false,
+        region: "us-west-2",
+        roleArn: null,
+        snsConfirmedAt: "2026-12-10T09:05:00.000Z",
+      },
+    };
+
+    server.use(
+      ...ready({ connections: [sesSandbox], recipients: 412 }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    const checklist = await screen.findByRole("region", {
+      name: "Ready to send",
+    });
+
+    const consoleLink = within(checklist).getByRole("link", {
+      name: /Open AWS console/u,
+    });
+
+    expect({
+      consoleHref: consoleLink.getAttribute("href"),
+      consoleRel: consoleLink.getAttribute("rel"),
+      scheduleDisabled: screen
+        .getByRole("button", { name: "Schedule" })
+        .hasAttribute("disabled"),
+      sendDisabled: screen
+        .getByRole("button", { name: "Send now" })
+        .hasAttribute("disabled"),
+      title: within(checklist).getByText("Amazon SES is in Sandbox mode")
+        .textContent,
+    }).toStrictEqual({
+      consoleHref:
+        "https://us-west-2.console.aws.amazon.com/ses/home?region=us-west-2#/account",
+      consoleRel: "noopener noreferrer",
+      scheduleDisabled: false,
+      sendDisabled: false,
+      title: "Warning: Amazon SES is in Sandbox mode",
+    });
+
+    fireEvent.click(
+      within(checklist).getByRole("button", {
+        name: "Copy AWS request template",
+      })
+    );
+
+    await expect(navigator.clipboard.readText()).resolves.toContain(
+      "acme.example"
+    );
+  });
+
+  it("hides the Amazon SES Sandbox note when productionAccessEnabled is true or null", async () => {
+    const sesProduction = {
+      createdAt: "2026-12-10T09:00:00.000Z",
+      defaultForCampaigns: true,
+      defaultForTransactional: true,
+      emailsPerMinute: null,
+      from: { email: "news@acme.example", name: "Acme News" },
+      id: POSTMARK.id,
+      name: "Amazon SES (Oregon)",
+      provider: "ses",
+      ses: {
+        authMode: "access-key",
+        configurationSetName: null,
+        productionAccessEnabled: true,
+        region: "us-west-2",
+        roleArn: null,
+        snsConfirmedAt: null,
+      },
+    };
+
+    server.use(
+      ...ready({ connections: [sesProduction], recipients: 412 }),
+      http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
+    );
+    renderPage();
+
+    await screen.findByRole("region", { name: "Ready to send" });
+    expect(screen.queryByText("Amazon SES is in Sandbox mode")).toBeNull();
   });
 });

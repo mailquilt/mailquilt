@@ -50,11 +50,16 @@ const submit = (name: string) =>
 
 type DraftFixture = Omit<
   typeof DRAFT,
-  "excludedListIds" | "excludedSegmentIds" | "listIds" | "segmentIds"
+  | "excludedListIds"
+  | "excludedSegmentIds"
+  | "listIds"
+  | "providerConnectionId"
+  | "segmentIds"
 > & {
   readonly excludedListIds: readonly string[];
   readonly excludedSegmentIds: readonly string[];
   readonly listIds: readonly string[];
+  readonly providerConnectionId: string | null;
   readonly segmentIds: readonly string[];
 };
 
@@ -250,14 +255,83 @@ describe("writing and editing a campaign", () => {
     );
   });
 
-  it("says what's missing when there's no connection to send through", async () => {
-    server.use(...ready({ connections: [] }));
-    renderWithOrganizations(<NewCampaignPage organization={organization} />);
+  it("lets a draft be created and saved with providerConnectionId null when no provider is connected", async () => {
+    const create = answerWith({ ...DRAFT, providerConnectionId: null }, 201);
 
-    await expect(
-      screen.findByRole("heading", { name: "Connect a provider first" })
-    ).resolves.toBeDefined();
-    expect(screen.queryByLabelText("Subject")).toBeNull();
+    server.use(
+      ...ready({ connections: [] }),
+      http.post(CAMPAIGNS, create.handler)
+    );
+
+    const router = renderWithOrganizations(
+      <NewCampaignPage organization={organization} />
+    );
+
+    await screen.findByLabelText("Subject");
+    const notice = screen.getByRole("note");
+
+    expect(notice.textContent).toContain(
+      "No provider connected yet. Save this draft first, then connect a provider before sending."
+    );
+    expect(within(notice).queryByRole("link")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Save & send test" })
+    ).toBeNull();
+
+    type("From name (optional)", "Fernhill Coffee");
+    type("From email", "news@acme.example");
+    type("Reply-to email (optional)", "hello@acme.example");
+    type("Subject", "December roast: Ethiopia Guji Hambela");
+    type("Content", "<p>Hello</p>");
+    submit("Save draft");
+
+    await expect(create.received).resolves.toStrictEqual({
+      excludedListIds: [],
+      excludedSegmentIds: [],
+      from: { email: "news@acme.example", name: "Fernhill Coffee" },
+      html: "<p>Hello</p>",
+      listIds: [ROAST.id],
+      providerConnectionId: null,
+      replyTo: "hello@acme.example",
+      segmentIds: [],
+      subject: "December roast: Ethiopia Guji Hambela",
+    });
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/campaigns/${DRAFT.id}`)
+    );
+  });
+
+  it("lets a draft be edited when no provider is connected and hides Save & send test", async () => {
+    const update = answerWith({ ...DRAFT, providerConnectionId: null }, 200);
+
+    server.use(
+      ...ready({ connections: [] }),
+      http.get(CAMPAIGN, () =>
+        HttpResponse.json({ ...DRAFT, providerConnectionId: null })
+      ),
+      http.put(CAMPAIGN, update.handler)
+    );
+    renderWithOrganizations(
+      <EditCampaignPage
+        campaignId={CampaignIdSchema.make(DRAFT.id)}
+        organization={organization}
+      />
+    );
+
+    await screen.findByDisplayValue(DRAFT.subject);
+    expect(screen.getByRole("note").textContent).toContain(
+      "No provider connected yet. Save this draft first, then connect a provider before sending."
+    );
+    expect(
+      screen.queryByRole("button", { name: "Save & send test" })
+    ).toBeNull();
+    type("Subject", "Updated without provider");
+    submit("Save changes");
+
+    await expect(update.received).resolves.toMatchObject({
+      providerConnectionId: null,
+      subject: "Updated without provider",
+    });
   });
 
   it("saves a changed draft and goes back to its page", async () => {

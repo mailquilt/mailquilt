@@ -7,6 +7,7 @@ import type {
   Campaign,
   List,
   Organization,
+  OrganizationBilling,
   ProviderConnection,
   Segment,
   SendingDomain,
@@ -24,10 +25,22 @@ import {
   statusOf,
   warningsIn,
 } from "../domains/dns-records.ts";
-import { CaretDownIcon, CheckIcon, LockSimpleIcon } from "../icons/icons.tsx";
+import {
+  ArrowSquareOutIcon,
+  CaretDownIcon,
+  CheckIcon,
+  CopyIcon,
+  LockSimpleIcon,
+} from "../icons/icons.tsx";
 import { useDialog } from "../layout/action-dialog.tsx";
+import { useConfirmationToast } from "../layout/toast.tsx";
 import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
+import {
+  copySesRequestTemplate,
+  isSesSandboxConnection,
+  sesAccountConsoleUrl,
+} from "../providers/ses-sandbox.ts";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
 import { failedToCount } from "./list-choice.tsx";
 import type { SendRefusal } from "./send-campaign-dialog.tsx";
@@ -40,26 +53,68 @@ export type Problem =
   | "domain-held"
   | "suspended"
   | "tracking-domain"
+  | "trial-cap"
   | "already";
+
+/** Remaining trial send capacity derived from a hosted trialing Billing Account. */
+export interface TrialCapInfo {
+  readonly allowance: number;
+  readonly remaining: number;
+  readonly sentCount: number;
+}
+
+/** Extracts remaining trial send capacity only for hosted Organizations currently on a trial. */
+export const resolveTrialCap = (billing: OrganizationBilling | undefined) => {
+  if (
+    billing === undefined ||
+    !billing.hosted ||
+    billing.billingAccount?.status !== "trialing" ||
+    billing.usage === null
+  ) {
+    return;
+  }
+
+  const allowance =
+    billing.usage.combinedAllowance ?? billing.usage.monthlyAllowance;
+
+  const sentCount = billing.usage.combinedSentCount ?? billing.usage.sentCount;
+
+  return {
+    allowance,
+    remaining: Math.max(0, allowance - sentCount),
+    sentCount,
+  } satisfies TrialCapInfo;
+};
 
 type CheckMark = "pass" | "warn" | "fail";
 
 type CheckAction =
   | {
+      readonly external?: boolean;
       readonly href: string;
       readonly label: string;
     }
   | {
       readonly dialog: "postal-address";
       readonly label: string;
+    }
+  | {
+      readonly domain: string;
+      readonly kind: "copy-ses-template";
+      readonly label: string;
+      readonly organizationName: string;
+      readonly region: string;
+      readonly snsConfigured: boolean;
     };
 
 interface PreflightCheck {
   readonly action?: CheckAction;
+  readonly actions?: readonly CheckAction[];
   readonly adminOnly?: boolean;
   readonly description: string;
   readonly id: string;
   readonly mark: CheckMark;
+  readonly ownerOnly?: boolean;
   readonly title: string;
 }
 
@@ -236,18 +291,46 @@ const buildTrackingCheck = ({
 };
 
 const buildConnectionCheck = ({
+  campaign,
   canManage,
   connection,
   connectionsCount,
   editHref,
   refusal,
 }: {
+  readonly campaign: Campaign;
   readonly canManage: boolean;
   readonly connection: ProviderConnection | undefined;
   readonly connectionsCount: number;
   readonly editHref: string;
   readonly refusal: SendRefusal | undefined;
 }) => {
+  if (campaign.providerConnectionId === null) {
+    const noConnections = connectionsCount === 0;
+
+    let action: CheckAction | undefined = {
+      href: editHref,
+      label: "Edit draft",
+    };
+
+    if (noConnections) {
+      action = canManage
+        ? { href: "/providers/new", label: "Connect a provider" }
+        : undefined;
+    }
+
+    return {
+      action,
+      adminOnly: noConnections && !canManage,
+      description: noConnections
+        ? "Connect a sending provider before sending this campaign."
+        : "Choose a sending provider in the draft before sending this campaign.",
+      id: "connection",
+      mark: "fail",
+      title: "No sending provider connected",
+    } satisfies PreflightCheck;
+  }
+
   if (connection === undefined || refusal === "connection") {
     const noConnections = connectionsCount === 0;
 
@@ -482,6 +565,83 @@ const buildSampleRecommendation = ({
   } satisfies PreflightCheck;
 };
 
+const buildTrialCapCheck = ({
+  counted,
+  isOwner,
+  trialCap,
+}: {
+  readonly counted: number | undefined;
+  readonly isOwner: boolean;
+  readonly trialCap: TrialCapInfo | undefined;
+}) => {
+  if (
+    trialCap === undefined ||
+    counted === undefined ||
+    counted <= trialCap.remaining
+  ) {
+    return;
+  }
+
+  const recipientWord = counted === 1 ? "recipient" : "recipients";
+  let description = `${formatCount(counted)} ${recipientWord} exceeds your ${formatCount(trialCap.remaining)} remaining trial sends.`;
+
+  if (trialCap.remaining === 0) {
+    description = `You’ve used all ${formatCount(trialCap.allowance)} trial sends. Choose a plan to send to ${contacts(counted)}.`;
+  } else if (trialCap.sentCount === 0) {
+    description = `${formatCount(counted)} ${recipientWord} exceeds your ${formatCount(trialCap.remaining)}-send trial limit.`;
+  }
+
+  return {
+    action: isOwner ? { href: "/billing", label: "Choose a plan" } : undefined,
+    description,
+    id: "trial-cap",
+    mark: "fail",
+    ownerOnly: !isOwner,
+    title: "Exceeds free trial send limit",
+  } satisfies PreflightCheck;
+};
+
+const buildSesSandboxCheck = ({
+  campaign,
+  connection,
+  organization,
+}: {
+  readonly campaign: Campaign;
+  readonly connection: ProviderConnection | undefined;
+  readonly organization: Organization;
+}) => {
+  if (!isSesSandboxConnection(connection)) {
+    return;
+  }
+
+  const { region } = connection.ses;
+  const domain = domainOf(campaign.from.email);
+  const snsConfigured = connection.ses.snsConfirmedAt !== null;
+
+  return {
+    actions: [
+      {
+        domain,
+        kind: "copy-ses-template",
+        label: "Copy AWS request template",
+        organizationName: organization.name,
+        region,
+        snsConfigured,
+      },
+      {
+        external: true,
+        href: sesAccountConsoleUrl(region),
+        label: "Open AWS console",
+      },
+    ],
+    description:
+      "Only verified addresses will receive this campaign until AWS grants production access.",
+    id: "ses-sandbox",
+    mark: "warn",
+    title: "Amazon SES is in Sandbox mode",
+  } satisfies PreflightCheck;
+};
+
 const buildPreflightChecks = ({
   campaign,
   connection,
@@ -495,8 +655,10 @@ const buildPreflightChecks = ({
   refusal,
   segments,
   trackingDomainRequired,
+  trialCap,
 }: Omit<CampaignPreflightProps, "problem">) => {
   const canManage = hasOrgRole(organization.role, "admin");
+  const isOwner = hasOrgRole(organization.role, "owner");
   const returnQuery = `returnToCampaign=${encodeURIComponent(campaign.id)}`;
   const checks: PreflightCheck[] = [];
 
@@ -521,6 +683,7 @@ const buildPreflightChecks = ({
 
   checks.push(
     buildConnectionCheck({
+      campaign,
       canManage,
       connection,
       connectionsCount,
@@ -539,6 +702,22 @@ const buildPreflightChecks = ({
       segments,
     })
   );
+
+  const trialCapCheck = buildTrialCapCheck({ counted, isOwner, trialCap });
+
+  if (trialCapCheck !== undefined) {
+    checks.push(trialCapCheck);
+  }
+
+  const sesSandbox = buildSesSandboxCheck({
+    campaign,
+    connection,
+    organization,
+  });
+
+  if (sesSandbox !== undefined) {
+    checks.push(sesSandbox);
+  }
 
   const sampleRecommendation = buildSampleRecommendation({
     campaign,
@@ -612,6 +791,109 @@ const MARK_SR_LABEL: Record<CheckMark, string> = {
   warn: "Warning: ",
 };
 
+const CopySesTemplateButton = ({
+  domain,
+  label,
+  organizationName,
+  region,
+  snsConfigured,
+}: Extract<CheckAction, { readonly kind: "copy-ses-template" }>) => {
+  const toasts = useConfirmationToast();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    const ok = await copySesRequestTemplate({
+      domain,
+      organizationName,
+      region,
+      snsConfigured,
+      toasts,
+    });
+
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  return (
+    <Button
+      className="h-9 max-sm:w-full max-sm:justify-center"
+      icon={copied ? CheckIcon : CopyIcon}
+      onClick={() => {
+        handleCopy();
+      }}
+      size="base"
+      type="button"
+      variant="secondary"
+    >
+      {copied ? "Copied" : label}
+    </Button>
+  );
+};
+
+const PreflightActionButton = ({
+  action,
+  mark,
+  onAddPostalAddress,
+  postalTriggerRef,
+}: {
+  readonly action: CheckAction;
+  readonly mark: CheckMark;
+  readonly onAddPostalAddress: () => void;
+  readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
+  if ("kind" in action) {
+    return <CopySesTemplateButton {...action} />;
+  }
+
+  if ("href" in action) {
+    if (action.external === true) {
+      return (
+        <LinkButton
+          className="h-9 max-sm:w-full max-sm:justify-center"
+          href={action.href}
+          rel="noopener noreferrer"
+          size="base"
+          target="_blank"
+          variant={mark === "fail" ? "primary" : "secondary"}
+        >
+          {action.label}
+          <ArrowSquareOutIcon
+            aria-hidden="true"
+            className="size-3.5 shrink-0"
+          />
+          <span className="sr-only"> (opens in a new tab)</span>
+        </LinkButton>
+      );
+    }
+
+    return (
+      <LinkButton
+        className="h-9 max-sm:w-full max-sm:justify-center"
+        href={action.href}
+        size="base"
+        variant={mark === "fail" ? "primary" : "secondary"}
+      >
+        {action.label}
+      </LinkButton>
+    );
+  }
+
+  return (
+    <Button
+      className="h-9 max-sm:w-full max-sm:justify-center"
+      onClick={onAddPostalAddress}
+      ref={postalTriggerRef}
+      size="base"
+      type="button"
+      variant={mark === "fail" ? "primary" : "secondary"}
+    >
+      {action.label}
+    </Button>
+  );
+};
+
 const PreflightRow = ({
   check,
   onAddPostalAddress,
@@ -621,29 +903,32 @@ const PreflightRow = ({
   readonly onAddPostalAddress: () => void;
   readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => {
+  const actionList =
+    check.actions ?? (check.action === undefined ? [] : [check.action]);
+
   let trailing: React.ReactNode = null;
 
-  if (check.action !== undefined) {
-    trailing =
-      "href" in check.action ? (
-        <LinkButton
-          href={check.action.href}
-          size="sm"
-          variant={check.mark === "fail" ? "primary" : "secondary"}
-        >
-          {check.action.label}
-        </LinkButton>
-      ) : (
-        <Button
-          onClick={onAddPostalAddress}
-          ref={postalTriggerRef}
-          size="sm"
-          type="button"
-          variant={check.mark === "fail" ? "primary" : "secondary"}
-        >
-          {check.action.label}
-        </Button>
-      );
+  if (actionList.length > 0) {
+    trailing = (
+      <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+        {actionList.map((action) => (
+          <PreflightActionButton
+            action={action}
+            key={action.label}
+            mark={check.mark}
+            onAddPostalAddress={onAddPostalAddress}
+            postalTriggerRef={postalTriggerRef}
+          />
+        ))}
+      </div>
+    );
+  } else if (check.ownerOnly === true) {
+    trailing = (
+      <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
+        <LockSimpleIcon aria-hidden="true" className="size-4 shrink-0" />
+        Ask the account owner to choose a plan.
+      </span>
+    );
   } else if (check.adminOnly === true) {
     trailing = (
       <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
@@ -654,7 +939,7 @@ const PreflightRow = ({
   }
 
   return (
-    <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 py-3">
+    <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 px-4 py-3.5 max-sm:flex-col max-sm:items-stretch">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="flex h-lh items-center">
           <PreflightMark mark={check.mark} />
@@ -670,7 +955,9 @@ const PreflightRow = ({
         </div>
       </div>
       {trailing === null ? null : (
-        <div className="flex shrink-0 items-center sm:pt-0.5">{trailing}</div>
+        <div className="flex shrink-0 items-center max-sm:w-full sm:pt-0.5">
+          {trailing}
+        </div>
       )}
     </li>
   );
@@ -690,10 +977,14 @@ interface CampaignPreflightProps {
   readonly refusal: SendRefusal | undefined;
   readonly segments: readonly Segment[];
   readonly trackingDomainRequired: boolean;
+  readonly trialCap?: TrialCapInfo;
 }
 
+const passedChecksLabel = (passed: number) =>
+  `${passed} ${passed === 1 ? "check" : "checks"} passed`;
+
 const summaryText = (passed: number, warnings: number) => {
-  const base = `${passed} ${passed === 1 ? "check" : "checks"} passed`;
+  const base = passedChecksLabel(passed);
 
   if (warnings === 0) {
     return base;
@@ -702,18 +993,27 @@ const summaryText = (passed: number, warnings: number) => {
   return `${base}, ${warnings} ${warnings === 1 ? "note" : "notes"}`;
 };
 
+const showPassedLabel = (passed: number, expanded: boolean) => {
+  if (expanded) {
+    return `Hide ${passed} passed ${passed === 1 ? "check" : "checks"}`;
+  }
+
+  return `Show ${passed} passed ${passed === 1 ? "check" : "checks"}`;
+};
+
 /**
  * Unified draft readiness checklist ordered by `docs/agents/decisions.md`
  * precedence: organization suspension, tracking domain, provider connection,
- * postal address, sending domain, audience, and optional recommendations.
+ * postal address, sending domain, audience, trial send cap, and optional notes.
  * Renders as `Before you send` when blocked, or a collapsible `Ready to send`
- * strip when all required checks pass.
+ * strip when all required checks pass. Passing checks collapse behind a toggle
+ * whenever blockers or notes are shown.
  */
 export const CampaignPreflight = ({
   problem,
   ...rest
 }: CampaignPreflightProps) => {
-  const [expanded, setExpanded] = useState<boolean | undefined>(undefined);
+  const [expanded, setExpanded] = useState(false);
   const postalDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -724,19 +1024,24 @@ export const CampaignPreflight = ({
   const checks = buildPreflightChecks(rest);
   const handleAddPostalAddress = () => postalDialog.setOpen(true);
 
+  const nonPassingChecks: PreflightCheck[] = [];
+  const passedChecks: PreflightCheck[] = [];
   let blockers = 0;
   let warnings = 0;
-  let passed = 0;
 
   for (const check of checks) {
     if (check.mark === "fail") {
       blockers += 1;
+      nonPassingChecks.push(check);
     } else if (check.mark === "warn") {
       warnings += 1;
+      nonPassingChecks.push(check);
     } else {
-      passed += 1;
+      passedChecks.push(check);
     }
   }
+
+  const passed = passedChecks.length;
 
   const dialog = (
     <PostalAddressDialog
@@ -750,20 +1055,44 @@ export const CampaignPreflight = ({
   );
 
   if (blockers > 0) {
+    const visibleChecks = expanded ? checks : nonPassingChecks;
+
     return (
       <section aria-label="Before you send">
         <LayerCard>
-          <LayerCard.Secondary className="my-0 flex-wrap justify-between gap-2 px-4 py-2.5 text-base">
-            <span className="font-semibold text-kumo-strong">
-              Before you send
+          <LayerCard.Secondary className="my-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 text-base">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <PreflightMark mark="fail" />
+              <span className="font-semibold text-kumo-strong">
+                Before you send
+              </span>
+              <span className="text-sm text-kumo-danger tabular-nums">
+                {blockers} {blockers === 1 ? "item" : "items"} to fix
+              </span>
+              {passed > 0 ? (
+                <span className="text-sm text-kumo-subtle tabular-nums">
+                  {passedChecksLabel(passed)}
+                </span>
+              ) : null}
             </span>
-            <span className="text-sm text-kumo-danger tabular-nums">
-              {blockers} {blockers === 1 ? "item" : "items"} to fix
-            </span>
+            {passed > 0 ? (
+              <button
+                aria-expanded={expanded}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                onClick={() => setExpanded(!expanded)}
+                type="button"
+              >
+                {showPassedLabel(passed, expanded)}
+                <CaretDownIcon
+                  aria-hidden="true"
+                  className={`size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
+                />
+              </button>
+            ) : null}
           </LayerCard.Secondary>
           <LayerCard.Primary className="p-0">
             <ul className="divide-y divide-kumo-hairline">
-              {checks.map((check) => (
+              {visibleChecks.map((check) => (
                 <PreflightRow
                   check={check}
                   key={check.id}
@@ -779,16 +1108,63 @@ export const CampaignPreflight = ({
     );
   }
 
-  const isOpen = expanded ?? warnings > 0;
+  if (warnings > 0) {
+    const visibleChecks = expanded ? checks : nonPassingChecks;
+
+    return (
+      <section aria-label="Ready to send">
+        <LayerCard>
+          <LayerCard.Secondary className="my-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 text-base">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+              <PreflightMark mark="warn" />
+              <span className="font-semibold text-kumo-strong">
+                Ready to send
+              </span>
+              <span className="text-sm text-kumo-subtle tabular-nums">
+                {summaryText(passed, warnings)}
+              </span>
+            </span>
+            {passed > 0 ? (
+              <button
+                aria-expanded={expanded}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium text-kumo-subtle hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                onClick={() => setExpanded(!expanded)}
+                type="button"
+              >
+                {showPassedLabel(passed, expanded)}
+                <CaretDownIcon
+                  aria-hidden="true"
+                  className={`size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
+                />
+              </button>
+            ) : null}
+          </LayerCard.Secondary>
+          <LayerCard.Primary className="p-0">
+            <ul className="divide-y divide-kumo-hairline">
+              {visibleChecks.map((check) => (
+                <PreflightRow
+                  check={check}
+                  key={check.id}
+                  onAddPostalAddress={handleAddPostalAddress}
+                  postalTriggerRef={postalTriggerRef}
+                />
+              ))}
+            </ul>
+          </LayerCard.Primary>
+        </LayerCard>
+        {dialog}
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Ready to send">
       <LayerCard>
         <LayerCard.Secondary className="my-0 p-0">
           <button
-            aria-expanded={isOpen}
+            aria-expanded={expanded}
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-base focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-kumo-focus"
-            onClick={() => setExpanded(!isOpen)}
+            onClick={() => setExpanded(!expanded)}
             type="button"
           >
             <span className="flex min-w-0 items-center gap-2.5">
@@ -802,11 +1178,11 @@ export const CampaignPreflight = ({
             </span>
             <CaretDownIcon
               aria-hidden="true"
-              className={`size-4 shrink-0 text-kumo-subtle transition-transform duration-150 motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
+              className={`size-4 shrink-0 text-kumo-subtle transition-transform duration-150 motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
             />
           </button>
         </LayerCard.Secondary>
-        {isOpen ? (
+        {expanded ? (
           <LayerCard.Primary className="p-0">
             <ul className="divide-y divide-kumo-hairline">
               {checks.map((check) => (
