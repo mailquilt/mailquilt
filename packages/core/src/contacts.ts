@@ -40,7 +40,7 @@ import {
   withSecurityEventTransaction,
 } from "./security-events.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
-import { bucketCount, Telemetry } from "./telemetry-port.ts";
+import { bucketCount, captureTelemetry, Telemetry } from "./telemetry-port.ts";
 
 /** How many Contacts are read per cursor-paged database batch during CSV export. */
 export const CONTACT_EXPORT_BATCH_SIZE = 500;
@@ -233,7 +233,8 @@ const exportEventSummary = (count: number, filter: ContactExportFilter) => {
 export const createContact = (
   email: string,
   lists: readonly ListId[],
-  fields: ContactFieldsPatch = {}
+  fields: ContactFieldsPatch = {},
+  options?: { readonly testContact?: boolean | undefined }
 ) =>
   Effect.gen(function* createOrganizationContact() {
     const contacts = yield* Contacts;
@@ -285,6 +286,14 @@ export const createContact = (
           value: created.fields[fieldKey] ?? null,
         });
       }
+    }
+
+    if (options?.testContact === true) {
+      yield* captureTelemetry({
+        event: "test_contact_added",
+        organizationId,
+        properties: {},
+      });
     }
 
     return created;

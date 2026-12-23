@@ -68,6 +68,8 @@ const encodedAccount = {
   readOnlySince: null,
   status: "active",
   trialEndsAt: null,
+  trialExtendedAt: null,
+  firstSendAt: null,
   updatedAt: "2026-12-15T00:00:00.000Z",
 } as const;
 
@@ -81,6 +83,7 @@ const buildBillingAccount = (
     deleteAfter: null,
     extraOrganizations: 0,
     extraVolumeBlocks: 0,
+    firstSendAt: null,
     graceEndsAt: null,
     hasProviderCustomer: true,
     hasProviderSubscription: true,
@@ -97,6 +100,7 @@ const buildBillingAccount = (
     readOnlySince: null,
     status: "active",
     trialEndsAt: null,
+    trialExtendedAt: null,
     updatedAt: DateTime.makeUnsafe("2026-12-15T00:00:00.000Z"),
     ...overrides,
   });

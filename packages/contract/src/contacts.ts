@@ -208,6 +208,7 @@ export class ContactsApi extends HttpApiGroup.make("contacts")
             Schema.isMaxLength(MAX_LISTS_FOR_NEW_CONTACT)
           )
         ),
+        testContact: Schema.optionalKey(Schema.Boolean),
       }),
       success: Contact.pipe(HttpApiSchema.status(201)),
     })

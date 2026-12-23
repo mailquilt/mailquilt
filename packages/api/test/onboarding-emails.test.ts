@@ -7,7 +7,9 @@ import {
 } from "@repo/core";
 import { SystemMailerOutbox } from "@repo/core/testing";
 import {
+  ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT,
   ONBOARDING_WELCOME_EMAIL_SUBJECT,
+  onboardingStalledFirstSendEmailSubject,
   onboardingStalledSetupEmailSubject,
   onboardingTrialEndingEmailSubject,
 } from "@repo/domain";
@@ -827,6 +829,134 @@ layer(
         assert.strictEqual(disabledAgain.enabled, false);
       })
   );
+
+  it.effect(
+    "sends stalled_no_org only to verified users with 0 orgs and no pending invitations after 24–48h, and stalled_first_send only to ready orgs with 0 sends after 72–96h",
+    () =>
+      Effect.gen(function* testStalledNoOrgAndFirstSend() {
+        const outbox = yield* SystemMailerOutbox;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+
+        const thirtyHoursAgo = DateTime.toDateUtc(
+          DateTime.subtractDuration(now, Duration.hours(30))
+        );
+
+        const eightyHoursAgo = DateTime.toDateUtc(
+          DateTime.subtractDuration(now, Duration.hours(80))
+        );
+
+        const noOrgEmail = uniqueEmail();
+        const noOrgCookie = yield* verifyUserAndGetCookie(noOrgEmail, true);
+        const noOrgClient = yield* clientWithCookie(noOrgCookie);
+
+        const noOrgUserRows = yield* sql<{ readonly id: string }>`
+          select id from users where email = ${noOrgEmail}
+        `;
+
+        const noOrgUserId = noOrgUserRows[0]?.id;
+        assert.isDefined(noOrgUserId);
+
+        yield* sql`
+          update users set created_at = ${thirtyHoursAgo} where id = ${noOrgUserId}
+        `;
+
+        const invitedEmail = uniqueEmail();
+        yield* verifyUserAndGetCookie(invitedEmail, true);
+
+        const invitedUserRows = yield* sql<{ readonly id: string }>`
+          select id from users where email = ${invitedEmail}
+        `;
+
+        const invitedUserId = invitedUserRows[0]?.id;
+        assert.isDefined(invitedUserId);
+
+        yield* sql`
+          update users set created_at = ${thirtyHoursAgo} where id = ${invitedUserId}
+        `;
+
+        const ownerEmail = uniqueEmail();
+        const ownerCookie = yield* verifyUserAndGetCookie(ownerEmail, true);
+        const ownerClient = yield* clientWithCookie(ownerCookie);
+
+        const readyOrg = yield* ownerClient.organizations.create({
+          payload: { name: "Ready Never Sent Org" },
+        });
+
+        yield* ownerClient.invitations.create({
+          params: { organizationId: readyOrg.id },
+          payload: { email: invitedEmail, role: "member" },
+        });
+
+        yield* sql`
+          insert into provider_connections (
+            id, organization_id, name, provider, from_email, settings
+          )
+          values (
+            ${"pcn_01jq8m4k9v2x7m3n5p8q1r2s3z"},
+            ${readyOrg.id},
+            'Test SMTP',
+            'smtp',
+            'news@ready.example',
+            '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb
+          )
+        `;
+
+        yield* sql`
+          insert into sending_domains (
+            id, organization_id, domain, dkim_selectors, last_check
+          )
+          values (
+            ${"sdm_01jq8m4k9v2x7m3n5p8q1r2s3z"},
+            ${readyOrg.id},
+            'ready.example',
+            ARRAY['mail'],
+            '{"status":"ready","checkedAt":"2026-12-20T00:00:00.000Z"}'::jsonb
+          )
+        `;
+
+        yield* sql`
+          update organizations set created_at = ${eightyHoursAgo} where id = ${readyOrg.id}
+        `;
+
+        const sweep = yield* maintainOnboardingLifecycleEmails;
+
+        assert.isAtLeast(sweep.stalledNoOrgSent, 1);
+        assert.isAtLeast(sweep.stalledFirstSendSent, 1);
+
+        const allSent = yield* outbox.sent;
+
+        const noOrgMails = allSent.filter(
+          (mail) =>
+            mail.to === noOrgEmail &&
+            mail.subject === ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT
+        );
+
+        assert.strictEqual(noOrgMails.length, 1);
+        assertLifecycleEmailCompliance(noOrgMails[0]);
+
+        const invitedMails = allSent.filter(
+          (mail) =>
+            mail.to === invitedEmail &&
+            mail.subject === ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT
+        );
+
+        assert.strictEqual(invitedMails.length, 0);
+
+        const firstSendSubject = onboardingStalledFirstSendEmailSubject(
+          readyOrg.name
+        );
+
+        const firstSendMails = allSent.filter(
+          (mail) => mail.to === ownerEmail && mail.subject === firstSendSubject
+        );
+
+        assert.strictEqual(firstSendMails.length, 1);
+        assertLifecycleEmailCompliance(firstSendMails[0]);
+
+        assert.isDefined(noOrgClient);
+      })
+  );
 });
 
 layer(
@@ -925,6 +1055,8 @@ layer(
         const sweep = yield* maintainOnboardingLifecycleEmails;
 
         assert.deepStrictEqual(sweep, {
+          stalledFirstSendSent: 0,
+          stalledNoOrgSent: 0,
           stalledSetupSent: 0,
           trialEndingSent: 0,
           welcomeSent: 0,

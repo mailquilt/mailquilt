@@ -62,6 +62,7 @@ const CREATED_SES = {
   ses: {
     authMode: "access-key",
     configurationSetName: null,
+    productionAccessEnabled: null,
     region: "eu-west-2",
     roleArn: null,
     snsConfirmedAt: null,
@@ -80,6 +81,7 @@ const CREATED_SES_ROLE = {
   ses: {
     authMode: "iam-role",
     configurationSetName: "mailquilt-events",
+    productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses-two",
     snsConfirmedAt: null,

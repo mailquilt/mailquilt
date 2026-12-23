@@ -36,6 +36,8 @@ import {
   READ_ONLY_RETENTION_DAYS,
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
+  TRIAL_EXTENSION_DAYS,
+  TrialExtensionNotEligible,
   UserIdSchema,
 } from "@repo/domain";
 import type { OrganizationId, Plan, ReadOnlyReminderDay } from "@repo/domain";
@@ -111,6 +113,7 @@ interface RawBillingAccountRow {
   readonly deleteAfter: Date | null;
   readonly extraOrganizations: number;
   readonly extraVolumeBlocks: number;
+  readonly firstSendAt: Date | null;
   readonly graceEndsAt: Date | null;
   readonly highVolumeVerificationRequestedAt: Date | null;
   readonly highVolumeVerifiedAt: Date | null;
@@ -124,6 +127,7 @@ interface RawBillingAccountRow {
   readonly readOnlySince: Date | null;
   readonly status: string;
   readonly trialEndsAt: Date | null;
+  readonly trialExtendedAt: Date | null;
   readonly updatedAt: Date;
 }
 
@@ -149,6 +153,7 @@ const buildBillingAccountPayload = (
       deleteAfter: toNullableUtc(row.deleteAfter),
       extraOrganizations: row.extraOrganizations,
       extraVolumeBlocks: row.extraVolumeBlocks,
+      firstSendAt: toNullableUtc(row.firstSendAt),
       graceEndsAt: toNullableUtc(row.graceEndsAt),
       hasProviderCustomer: row.providerCustomerId !== null,
       hasProviderSubscription: row.providerSubscriptionId !== null,
@@ -172,6 +177,7 @@ const buildBillingAccountPayload = (
       readOnlySince: toNullableUtc(row.readOnlySince),
       status,
       trialEndsAt: toNullableUtc(row.trialEndsAt),
+      trialExtendedAt: toNullableUtc(row.trialExtendedAt),
       updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
     };
   });
@@ -1729,6 +1735,17 @@ export const BillingAccountsLive = Layer.effect(
 
           const nowDate = DateTime.toDateUtc(now);
 
+          if (account.firstSendAt === null) {
+            yield* db
+              .execute(sql`
+                update billing_accounts
+                set first_send_at = coalesce(first_send_at, ${nowDate})
+                where id = ${account.id}
+                  and first_send_at is null
+              `)
+              .pipe(Effect.orDie);
+          }
+
           const { rows } = yield* db
             .execute<{
               readonly alert80SentAt: Date | null;
@@ -1886,6 +1903,145 @@ export const BillingAccountsLive = Layer.effect(
           }
 
           return Option.none<BillingUsageAlert>();
+        }),
+
+      extendTrial: (now) =>
+        Effect.gen(function* extendCurrentOrgTrial() {
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* extendTrialTx() {
+                const [orgRow] = yield* db
+                  .select({
+                    billingAccountId: organizations.billingAccountId,
+                  })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (orgRow === undefined || orgRow.billingAccountId === null) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const [existing] = yield* db
+                  .select()
+                  .from(billingAccounts)
+                  .where(eq(billingAccounts.id, orgRow.billingAccountId))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const nowDate = DateTime.toDateUtc(now);
+
+                if (existing.trialExtendedAt !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "This trial has already been extended once. Choose a plan in Billing to continue sending.",
+                  });
+                }
+
+                if (existing.firstSendAt !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Trial extensions are only available before your first email is sent.",
+                  });
+                }
+
+                const [priorSend] = yield* db
+                  .execute<{ readonly has_sends: boolean }>(sql`
+                    select exists (
+                      select 1 from billing_usage_periods
+                      where billing_account_id = ${existing.id}
+                        and sent_count > 0
+                    ) as has_sends
+                  `)
+                  .pipe(
+                    Effect.map(({ rows }) => rows),
+                    Effect.orDie
+                  );
+
+                if (priorSend?.has_sends === true) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Trial extensions are only available before your first email is sent.",
+                  });
+                }
+
+                if (existing.providerSubscriptionId !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Accounts with a subscription cannot extend a trial.",
+                  });
+                }
+
+                if (
+                  existing.status !== "trialing" &&
+                  existing.status !== "read_only"
+                ) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Only active or expired read-only trials can be extended.",
+                  });
+                }
+
+                if (
+                  existing.status === "read_only" &&
+                  (existing.deleteAfter === null ||
+                    existing.deleteAfter.getTime() <= nowDate.getTime())
+                ) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "The recovery window for this expired trial has passed.",
+                  });
+                }
+
+                const baseDate =
+                  existing.trialEndsAt !== null &&
+                  existing.trialEndsAt.getTime() > nowDate.getTime()
+                    ? existing.trialEndsAt
+                    : nowDate;
+
+                const newTrialEndsAt = addDaysDate(
+                  DateTime.fromDateUnsafe(baseDate),
+                  TRIAL_EXTENSION_DAYS
+                );
+
+                const [updated] = yield* db
+                  .update(billingAccounts)
+                  .set({
+                    deleteAfter: null,
+                    readOnlyLastReminderDay: null,
+                    readOnlySince: null,
+                    status: "trialing",
+                    trialEndsAt: newTrialEndsAt,
+                    trialExtendedAt: nowDate,
+                    updatedAt: nowDate,
+                  })
+                  .where(eq(billingAccounts.id, existing.id))
+                  .returning()
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const orgCount = yield* countOrganizations(updated.id);
+
+                const payload = yield* buildBillingAccountPayload(
+                  updated,
+                  orgCount
+                ).pipe(Effect.orDie);
+
+                return Option.some(
+                  yield* decodeBillingAccount(payload).pipe(Effect.orDie)
+                );
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
         }),
 
       requestHighVolumeVerification: (now) =>

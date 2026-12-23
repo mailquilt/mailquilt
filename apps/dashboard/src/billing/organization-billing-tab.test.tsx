@@ -64,6 +64,7 @@ const baseAccount = {
   deleteAfter: null,
   extraOrganizations: 0,
   extraVolumeBlocks: 0,
+  firstSendAt: null,
   graceEndsAt: null,
   hasProviderCustomer: true,
   hasProviderSubscription: true,
@@ -80,6 +81,7 @@ const baseAccount = {
   readOnlySince: null,
   status: "active",
   trialEndsAt: null,
+  trialExtendedAt: null,
   updatedAt: "2026-12-15T00:00:00.000Z",
 } as const;
 

@@ -1960,6 +1960,98 @@
         "description": "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
       }
     },
+    "/api/organizations/{organizationId}/billing/extend-trial": {
+      "post": {
+        "tags": ["billing"],
+        "operationId": "billing.extendTrial",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^org_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OrganizationBilling",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationBillingEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "SignInRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "InsufficientRole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientRoleEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "OrganizationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TrialExtensionNotEligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialExtensionNotEligibleEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "BillingNotConfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotConfiguredEncoded"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Extend trial by 7 days",
+        "description": "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (owner only).\n\nSession-only endpoint. Requires a signed-in browser session; API keys are rejected with 401 SignInRequired."
+      }
+    },
     "/api/organizations/{organizationId}/api-keys": {
       "get": {
         "tags": ["apiKeys"],
@@ -4994,6 +5086,9 @@
                       "pattern": "^lst_[0-7][0-9a-hjkmnp-tv-z]{25}$"
                     },
                     "maxItems": 100
+                  },
+                  "testContact": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["email"],
@@ -16783,8 +16878,15 @@
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
-                    "type": "string",
-                    "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "html": {
                     "type": "string",
@@ -17318,8 +17420,15 @@
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
-                    "type": "string",
-                    "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "html": {
                     "type": "string",
@@ -21329,6 +21438,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "fromStarter": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["name", "format", "html"],
@@ -21594,6 +21706,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "fromStarter": {
+                    "type": "boolean"
                   }
                 },
                 "required": ["name", "format", "html"],
@@ -21890,8 +22005,15 @@
                     "uniqueItems": true
                   },
                   "providerConnectionId": {
-                    "type": "string",
-                    "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^pcn_[0-7][0-9a-hjkmnp-tv-z]{25}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "trackOpens": {
                     "type": "boolean"
@@ -23505,6 +23627,16 @@
             "minimum": 0,
             "maximum": 100
           },
+          "firstSendAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "graceEndsAt": {
             "anyOf": [
               {
@@ -23652,6 +23784,16 @@
               }
             ]
           },
+          "trialExtendedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updatedAt": {
             "type": "string"
           }
@@ -23663,6 +23805,7 @@
           "deleteAfter",
           "extraOrganizations",
           "extraVolumeBlocks",
+          "firstSendAt",
           "graceEndsAt",
           "highVolumeVerificationRequestedAt",
           "highVolumeVerifiedAt",
@@ -23682,6 +23825,7 @@
           "sentCount",
           "status",
           "trialEndsAt",
+          "trialExtendedAt",
           "updatedAt"
         ],
         "additionalProperties": false
@@ -29072,6 +29216,16 @@
                   }
                 ]
               },
+              "productionAccessEnabled": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "region": {
                 "type": "string"
               },
@@ -29099,6 +29253,7 @@
             "required": [
               "authMode",
               "configurationSetName",
+              "productionAccessEnabled",
               "region",
               "roleArn",
               "snsConfirmedAt"
@@ -32297,6 +32452,20 @@
         ],
         "additionalProperties": false
       },
+      "TrialExtensionNotEligibleEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["TrialExtensionNotEligible"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "detail"],
+        "additionalProperties": false
+      },
       "BillingNotConfiguredEncoded": {
         "type": "object",
         "properties": {
@@ -32532,6 +32701,16 @@
             "minimum": 0,
             "maximum": 100
           },
+          "firstSendAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "graceEndsAt": {
             "anyOf": [
               {
@@ -32645,6 +32824,16 @@
               }
             ]
           },
+          "trialExtendedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updatedAt": {
             "type": "string"
           }
@@ -32656,6 +32845,7 @@
           "deleteAfter",
           "extraOrganizations",
           "extraVolumeBlocks",
+          "firstSendAt",
           "graceEndsAt",
           "hasProviderCustomer",
           "hasProviderSubscription",
@@ -32672,6 +32862,7 @@
           "readOnlySince",
           "status",
           "trialEndsAt",
+          "trialExtendedAt",
           "updatedAt"
         ],
         "additionalProperties": false

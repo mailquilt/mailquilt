@@ -1,5 +1,9 @@
 {
   "extends": "@repo/typescript-config/library.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["node"]
+  },
   "include": ["src", "test", "vitest.config.ts"]
 }

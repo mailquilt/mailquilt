@@ -171,6 +171,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "apiKeys.revoke",
   "billing.createCheckout",
   "billing.createPortal",
+  "billing.extendTrial",
   "billing.get",
   "billing.requestHighVolumeVerification",
   "billing.updatePlan",
@@ -337,6 +338,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
       description:
         "Records an owner's request for one-time >10M/month high-volume account verification so instance admins see pending requests (owner only).",
       summary: "Request high-volume verification",
+    },
+  ],
+  [
+    "billing.extendTrial",
+    {
+      description:
+        "Grants a one-time 7-day extension to an eligible hosted trial that has not yet sent an email or subscribed (owner only).",
+      summary: "Extend trial by 7 days",
     },
   ],
   [

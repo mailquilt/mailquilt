@@ -990,18 +990,22 @@ export const CampaignsLive = Layer.effect(
                   { lock: true }
                 );
 
-                const connection = yield* requireConnection(
-                  db,
-                  organization,
-                  draft.providerConnectionId
-                );
+                const connection =
+                  draft.providerConnectionId === null
+                    ? null
+                    : yield* requireConnection(
+                        db,
+                        organization,
+                        draft.providerConnectionId
+                      );
 
                 yield* db
                   .insert(campaigns)
                   .values({
                     ...draftColumns(
                       draft,
-                      connectionSupportsFeedback(connection)
+                      connection !== null &&
+                        connectionSupportsFeedback(connection)
                     ),
                     id,
                     organizationId: organization,
@@ -2935,18 +2939,22 @@ export const CampaignsLive = Layer.effect(
                 { lock: true }
               );
 
-              const connection = yield* requireConnection(
-                db,
-                organization,
-                draft.providerConnectionId
-              );
+              const connection =
+                draft.providerConnectionId === null
+                  ? null
+                  : yield* requireConnection(
+                      db,
+                      organization,
+                      draft.providerConnectionId
+                    );
 
               const [row] = yield* db
                 .update(campaigns)
                 .set({
                   ...draftColumns(
                     draft,
-                    connectionSupportsFeedback(connection)
+                    connection !== null &&
+                      connectionSupportsFeedback(connection)
                   ),
                   updatedAt: sql`now()`,
                 })

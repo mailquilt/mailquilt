@@ -290,6 +290,7 @@ export const SesConfigurationSetName = Schema.Trim.check(
 export const SesAccount = Schema.Struct({
   authMode: SesAuthModeSchema,
   configurationSetName: Schema.NullOr(SesConfigurationSetName),
+  productionAccessEnabled: Schema.NullOr(Schema.Boolean),
   region: SesRegion,
   roleArn: Schema.NullOr(AwsRoleArn),
   snsConfirmedAt: Schema.NullOr(Schema.DateTimeUtc),

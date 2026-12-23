@@ -717,4 +717,85 @@ layer(
         assert.isDefined(updatedGoalEvents[0]?.billingAccountId);
       })
   );
+
+  test.effect(
+    "emits template_created with from_starter and test_contact_added when flagged",
+    () =>
+      Effect.gen(function* onboardingTemplateAndTestContactTelemetry() {
+        const outbox = yield* TelemetryOutbox;
+        const client = yield* signedInClient;
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Onboarding Telemetry Org" },
+        });
+
+        const params = { organizationId: org.id };
+        yield* outbox.clear;
+
+        yield* client.templates.create({
+          params,
+          payload: {
+            format: "html",
+            fromStarter: true,
+            html: "<p>Starter</p>",
+            name: "Starter Template",
+          },
+        });
+
+        yield* client.templates.create({
+          params,
+          payload: {
+            format: "html",
+            html: "<p>Custom</p>",
+            name: "Custom Template",
+          },
+        });
+
+        const templateEvents = (yield* outbox.events).filter(
+          (entry) => entry.event === "template_created"
+        );
+
+        assert.strictEqual(templateEvents.length, 2);
+        assert.deepStrictEqual(templateEvents[0]?.properties, {
+          format: "html",
+          from_starter: true,
+        });
+        assert.deepStrictEqual(templateEvents[1]?.properties, {
+          format: "html",
+          from_starter: false,
+        });
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { doubleOptIn: false, name: "Test recipients" },
+        });
+
+        yield* outbox.clear;
+
+        yield* client.contacts.create({
+          params,
+          payload: {
+            email: "regular@example.com",
+            listIds: [list.id],
+          },
+        });
+
+        yield* client.contacts.create({
+          params,
+          payload: {
+            email: "test-owner@example.com",
+            listIds: [list.id],
+            testContact: true,
+          },
+        });
+
+        const testContactEvents = (yield* outbox.events).filter(
+          (entry) => entry.event === "test_contact_added"
+        );
+
+        assert.strictEqual(testContactEvents.length, 1);
+        assert.deepStrictEqual(testContactEvents[0]?.properties, {});
+        assert.strictEqual(testContactEvents[0]?.organizationId, org.id);
+      })
+  );
 });

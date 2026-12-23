@@ -1754,6 +1754,11 @@ const ENDPOINT_AUTH_MATRIX = {
           params: { organizationId },
         }),
     },
+  "POST /api/organizations/:organizationId/billing/extend-trial": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.billing.extendTrial({ params: { organizationId } }),
+  },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
     call: (client, { organizationId }) =>

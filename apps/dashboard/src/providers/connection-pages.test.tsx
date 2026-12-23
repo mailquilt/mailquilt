@@ -46,6 +46,7 @@ const SES = {
   ses: {
     authMode: "access-key",
     configurationSetName: null,
+    productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: null,
     snsConfirmedAt: null,
@@ -64,6 +65,7 @@ const SES_IAM_ROLE = {
   ses: {
     authMode: "iam-role",
     configurationSetName: "mailquilt-feedback",
+    productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: "arn:aws:iam::123456789012:role/mailquilt-ses",
     snsConfirmedAt: null,

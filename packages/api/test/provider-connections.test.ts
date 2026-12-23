@@ -541,6 +541,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           {
             authMode: "access-key",
             configurationSetName: null,
+            productionAccessEnabled: true,
             region: "eu-west-1",
             roleArn: null,
             snsConfirmedAt: null,
@@ -583,6 +584,7 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
           {
             authMode: "access-key",
             configurationSetName: null,
+            productionAccessEnabled: true,
             region: "eu-west-1",
             roleArn: null,
             snsConfirmedAt: null,
@@ -599,6 +601,101 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
             Redacted.value(settings.credentials.secretAccessKey),
             SECRET_ACCESS_KEY
           );
+        }
+      })
+  );
+
+  test.effect(
+    "persists SES productionAccessEnabled on create and preserves it on a benign edit keeping credentials",
+    () =>
+      Effect.gen(function* sesSandboxStatusPersisted() {
+        const { client, params } = yield* owner;
+        const sesOutbox = yield* SesOutbox;
+
+        yield* sesOutbox.setInspection({
+          canListIdentities: true,
+          identities: [],
+          max24HourSend: 200,
+          maxSendRate: 1,
+          productionAccessEnabled: false,
+          provider: "ses",
+          sendingEnabled: true,
+          sentLast24Hours: 0,
+        });
+
+        try {
+          const created = yield* client.providerConnections.create({
+            params,
+            payload: SES,
+          });
+
+          assert.strictEqual(created.provider, "ses");
+
+          if (created.provider === "ses") {
+            assert.strictEqual(created.ses.productionAccessEnabled, false);
+          }
+
+          yield* sesOutbox.setInspection({
+            canListIdentities: true,
+            identities: [],
+            max24HourSend: 50_000,
+            maxSendRate: 14,
+            productionAccessEnabled: true,
+            provider: "ses",
+            sendingEnabled: true,
+            sentLast24Hours: 0,
+          });
+
+          const renamed = yield* client.providerConnections.update({
+            params: { ...params, providerConnectionId: created.id },
+            payload: {
+              from: SES.from,
+              name: "SES Renamed",
+              provider: "ses",
+              ses: {
+                ...SES.ses,
+                configurationSetName: "feedback-events",
+              },
+            },
+          });
+
+          assert.strictEqual(renamed.provider, "ses");
+
+          if (renamed.provider === "ses") {
+            assert.strictEqual(renamed.ses.productionAccessEnabled, false);
+            assert.strictEqual(
+              renamed.ses.configurationSetName,
+              "feedback-events"
+            );
+          }
+
+          const refreshed = yield* client.providerConnections.update({
+            params: { ...params, providerConnectionId: created.id },
+            payload: {
+              credentials: SES.credentials,
+              from: SES.from,
+              name: "SES Refreshed",
+              provider: "ses",
+              ses: SES.ses,
+            },
+          });
+
+          assert.strictEqual(refreshed.provider, "ses");
+
+          if (refreshed.provider === "ses") {
+            assert.strictEqual(refreshed.ses.productionAccessEnabled, true);
+          }
+        } finally {
+          yield* sesOutbox.setInspection({
+            canListIdentities: true,
+            identities: [],
+            max24HourSend: 50_000,
+            maxSendRate: 14,
+            productionAccessEnabled: true,
+            provider: "ses",
+            sendingEnabled: true,
+            sentLast24Hours: 0,
+          });
         }
       })
   );
@@ -1137,12 +1234,14 @@ layer(TestApp, { timeout: "2 minutes" })("Provider Connections", (test) => {
         if (item !== undefined) {
           assert.isTrue(Object.hasOwn(item.ses, "authMode"));
           assert.isTrue(Object.hasOwn(item.ses, "configurationSetName"));
+          assert.isTrue(Object.hasOwn(item.ses, "productionAccessEnabled"));
           assert.isTrue(Object.hasOwn(item.ses, "region"));
           assert.isTrue(Object.hasOwn(item.ses, "roleArn"));
           assert.isTrue(Object.hasOwn(item.ses, "snsConfirmedAt"));
           assert.deepStrictEqual(item.ses, {
             authMode: "access-key",
             configurationSetName: null,
+            productionAccessEnabled: true,
             region: "eu-west-1",
             roleArn: null,
             snsConfirmedAt: null,

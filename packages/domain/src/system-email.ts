@@ -1168,6 +1168,15 @@ export const ONBOARDING_WELCOME_EMAIL_SUBJECT = "Welcome to Mailquilt Cloud";
 export const onboardingStalledSetupEmailSubject = (organizationName: string) =>
   `Need a hand finishing setup for ${organizationName}?`;
 
+/** Subject of the hosted Stalled No-Organization onboarding email. */
+export const ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT =
+  "Create your first Mailquilt organization";
+
+/** Subject of the hosted Stalled First-Send onboarding email for an Organization. */
+export const onboardingStalledFirstSendEmailSubject = (
+  organizationName: string
+) => `${organizationName} is ready to send its first email`;
+
 const clampTrialDaysLeft = (daysLeft: number) =>
   Math.max(1, Math.ceil(daysLeft));
 
@@ -1323,6 +1332,111 @@ export const onboardingStalledSetupEmailContent = (input: {
           ? { kind: "none" }
           : {
               buttonLabel: actionLabel,
+              kind: "action",
+              url: actionUrl,
+            },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of the hosted Stalled No-Organization email. */
+export const onboardingStalledNoOrgEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly postalAddress?: string | null | undefined;
+  readonly unsubscribeUrl?: string | null | undefined;
+}) => {
+  const subject = ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT;
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+
+  const actionUrl = trimmedOrigin === "" ? null : safeActionHref(trimmedOrigin);
+
+  const body =
+    "Your Mailquilt Cloud account is verified, and you haven't created an organization yet. Setting one up takes less than a minute—pick a name and you can connect your sending provider, import a list, or draft your first campaign right away.";
+
+  const textLines = ["Create your first organization", "", body];
+
+  if (actionUrl !== null) {
+    textLines.push("", "Create an organization:", "", actionUrl);
+  }
+
+  appendOnboardingTextFooter(textLines, input);
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(body),
+      footer: {
+        postalAddress: input.postalAddress,
+        unsubscribeUrl: input.unsubscribeUrl,
+      },
+      heading: "Create your first",
+      headingMuted: "organization",
+      note: "Your 14-day trial hasn't started yet—no card required. You can turn onboarding emails off anytime below.",
+      preheader:
+        "Pick an organization name to start your 14-day Mailquilt Cloud trial.",
+      section:
+        actionUrl === null
+          ? { kind: "none" }
+          : {
+              buttonLabel: "Create organization",
+              kind: "action",
+              url: actionUrl,
+            },
+      title: subject,
+    }),
+    subject,
+    text: textLines.join("\n"),
+  };
+};
+
+/** Renders the HTML and plain-text parts of the hosted Stalled First-Send email. */
+export const onboardingStalledFirstSendEmailContent = (input: {
+  readonly appOrigin?: string | null | undefined;
+  readonly organizationName: string;
+  readonly postalAddress?: string | null | undefined;
+  readonly unsubscribeUrl?: string | null | undefined;
+}) => {
+  const subject = onboardingStalledFirstSendEmailSubject(
+    input.organizationName
+  );
+
+  const trimmedOrigin = input.appOrigin?.trim() ?? "";
+
+  const actionUrl =
+    trimmedOrigin === ""
+      ? null
+      : safeActionHref(`${trimmedOrigin}/campaigns/new`);
+
+  const body = `${input.organizationName} has a sending provider and verified sending domain ready to go, and hasn't sent its first email yet. Add a test contact (even your own inbox) and send a quick campaign or transactional test to confirm delivery end to end.`;
+
+  const textLines = [`${input.organizationName} is ready to send`, "", body];
+
+  if (actionUrl !== null) {
+    textLines.push("", "Create a campaign:", "", actionUrl);
+  }
+
+  appendOnboardingTextFooter(textLines, input);
+
+  return {
+    html: renderInkFrameHtml({
+      appOrigin: input.appOrigin,
+      bodyHtml: escapeHtml(body),
+      footer: {
+        postalAddress: input.postalAddress,
+        unsubscribeUrl: input.unsubscribeUrl,
+      },
+      heading: "Ready for your first send:",
+      headingMuted: input.organizationName,
+      note: "Only organization owners and admins receive setup check-ins. You can turn onboarding emails off anytime below.",
+      preheader: `Your provider and domain are ready for ${input.organizationName}. Send a quick test email to verify delivery.`,
+      section:
+        actionUrl === null
+          ? { kind: "none" }
+          : {
+              buttonLabel: "Draft a campaign",
               kind: "action",
               url: actionUrl,
             },

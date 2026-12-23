@@ -100,6 +100,10 @@ export const RecordingSesProviderLive = Layer.effectContext(
           return yield* Ref.get(inspection);
         }),
       maxSendRate: () => Ref.get(maxSendRate),
+      productionAccessEnabled: () =>
+        Ref.get(inspection).pipe(
+          Effect.map((value) => Option.some(value.productionAccessEnabled))
+        ),
       send: (settings, email) =>
         Effect.gen(function* send() {
           const failure = yield* Ref.getAndSet(nextFailure, Option.none());

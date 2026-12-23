@@ -861,6 +861,29 @@ export const sesProviderLayer = Layer.effect(
           Effect.orElseSucceed(() => Option.none<number>())
         ),
 
+      productionAccessEnabled: (settings) =>
+        request(settings, "GET", ACCOUNT_PATH).pipe(
+          Effect.flatMap((response) => {
+            if (response.status >= 200 && response.status < 300) {
+              return Effect.succeed(response);
+            }
+
+            return response.stream.pipe(
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.ignore,
+              Effect.andThen(HttpClientResponse.filterStatusOk(response))
+            );
+          }),
+          Effect.flatMap((response) => response.json),
+          Effect.flatMap(decodeAccount),
+          Effect.map((account) =>
+            Option.fromUndefinedOr(account.ProductionAccessEnabled)
+          ),
+          Effect.timeout(REQUEST_TIMEOUT),
+          Effect.orElseSucceed(() => Option.none<boolean>())
+        ),
+
       send: (settings, email) =>
         Effect.gen(function* send() {
           const response = yield* request(

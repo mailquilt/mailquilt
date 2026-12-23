@@ -5,6 +5,7 @@ import type {
   ContactFieldType,
   ContactImportSourcePlatform,
   DnsHost,
+  OnboardingEmailKind,
   OnboardingGoal,
   OrganizationId,
   Plan,
@@ -367,6 +368,7 @@ export type TelemetryEvent =
       readonly event: "template_created";
       readonly properties: {
         readonly format: TemplateFormat;
+        readonly from_starter: boolean;
       };
     }
   | {
@@ -403,6 +405,26 @@ export type TelemetryEvent =
     }
   | {
       readonly event: "billing_trial_expired";
+      readonly properties: Record<string, never>;
+    }
+  | {
+      readonly event: "billing_trial_extended";
+      readonly properties: Record<string, never>;
+    }
+  | {
+      readonly event: "onboarding_email_sent";
+      readonly properties: {
+        readonly email_kind: OnboardingEmailKind;
+      };
+    }
+  | {
+      readonly event: "onboarding_email_unsubscribed";
+      readonly properties: {
+        readonly source: "one_click_link" | "account_settings";
+      };
+    }
+  | {
+      readonly event: "test_contact_added";
       readonly properties: Record<string, never>;
     }
   | {

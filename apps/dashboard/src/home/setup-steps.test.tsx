@@ -1355,7 +1355,7 @@ describe("setup steps", () => {
         { doubleOptIn: false, name: "Test recipients" },
       ]);
       expect(contactPayloads).toStrictEqual([
-        { email: "ada@example.com", listIds: [LIST_ID] },
+        { email: "ada@example.com", listIds: [LIST_ID], testContact: true },
       ]);
     });
 
@@ -1624,7 +1624,7 @@ describe("setup steps", () => {
         { doubleOptIn: false, name: "Test recipients" },
       ]);
       expect(contactPayloads).toStrictEqual([
-        { email: "ada@example.com", listIds: [NEW_LIST_ID] },
+        { email: "ada@example.com", listIds: [NEW_LIST_ID], testContact: true },
       ]);
     });
   });

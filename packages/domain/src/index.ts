@@ -1041,7 +1041,11 @@ export {
   invitationEmailSubject,
   MAGIC_LINK_EMAIL_SUBJECT,
   magicLinkEmailContent,
+  ONBOARDING_STALLED_NO_ORG_EMAIL_SUBJECT,
   ONBOARDING_WELCOME_EMAIL_SUBJECT,
+  onboardingStalledFirstSendEmailContent,
+  onboardingStalledFirstSendEmailSubject,
+  onboardingStalledNoOrgEmailContent,
   onboardingStalledSetupEmailContent,
   onboardingStalledSetupEmailSubject,
   onboardingTrialEndingEmailContent,
@@ -1161,6 +1165,7 @@ export {
   SetBillingAccountHighVolumeVerificationInput,
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
+  TRIAL_EXTENSION_DAYS,
   UpdateBillingPlanInput,
 } from "./billing.ts";
 
@@ -1202,5 +1207,7 @@ export { HighVolumeVerificationRequired } from "./high-volume-verification-requi
 export { OrganizationLimitReached } from "./organization-limit-reached.ts";
 
 export { PlanVolumeLimitReached } from "./plan-volume-limit-reached.ts";
+
+export { TrialExtensionNotEligible } from "./trial-extension-not-eligible.ts";
 
 export type { PlanVolumeLimitScope } from "./plan-volume-limit-reached.ts";

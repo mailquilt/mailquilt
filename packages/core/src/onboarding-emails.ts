@@ -1,5 +1,7 @@
 import {
   OnboardingEmailPreferences,
+  onboardingStalledFirstSendEmailContent,
+  onboardingStalledNoOrgEmailContent,
   onboardingStalledSetupEmailContent,
   onboardingTrialEndingEmailContent,
   onboardingWelcomeEmailContent,
@@ -18,6 +20,7 @@ import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { SystemMailer } from "./system-mailer.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 import { unsubscribeHeaders } from "./unsubscribe.ts";
 
 /** One verified, opted-in recipient claimed for a hosted onboarding email. */
@@ -33,9 +36,15 @@ export interface StalledSetupEmailClaim extends OnboardingRecipient {
   readonly organizationName: string;
 }
 
+/** Claimed Stalled First-Send email for an Organization owner or admin. */
+export interface StalledFirstSendEmailClaim extends OnboardingRecipient {
+  readonly organizationName: string;
+}
+
 /** Claimed Trial Ending email with remaining days rounded up for the daily sweep window. */
 export interface TrialEndingEmailClaim extends OnboardingRecipient {
   readonly daysLeft: number;
+  readonly emailKind: "trial_ending_day_10" | "trial_ending_day_13";
 }
 
 /**
@@ -63,6 +72,12 @@ export class OnboardingEmails extends Context.Service<
     readonly claimDueStalledSetupEmails: (
       now: DateTime.Utc
     ) => Effect.Effect<readonly StalledSetupEmailClaim[]>;
+    readonly claimDueStalledNoOrgEmails: (
+      now: DateTime.Utc
+    ) => Effect.Effect<readonly OnboardingRecipient[]>;
+    readonly claimDueStalledFirstSendEmails: (
+      now: DateTime.Utc
+    ) => Effect.Effect<readonly StalledFirstSendEmailClaim[]>;
     readonly claimDueTrialEndingEmails: (
       now: DateTime.Utc
     ) => Effect.Effect<readonly TrialEndingEmailClaim[]>;
@@ -99,11 +114,20 @@ export const optOutOnboardingEmails = (token: string) =>
   Effect.gen(function* optOutOnboarding() {
     const userId = yield* verifyOnboardingUnsubscribeToken(token);
     const onboardingEmails = yield* OnboardingEmails;
+    const previous = yield* onboardingEmails.getPreference(userId);
     const now = yield* DateTime.now;
     const updated = yield* onboardingEmails.setPreference(userId, false, now);
 
     if (!updated) {
       return yield* new InvalidToken();
+    }
+
+    if (Option.getOrElse(previous, () => true)) {
+      yield* captureTelemetry({
+        event: "onboarding_email_unsubscribed",
+        properties: { source: "one_click_link" },
+        userId,
+      });
     }
   });
 
@@ -137,8 +161,17 @@ export const updateMyOnboardingEmailPreferences = (enabled: boolean) =>
 
     const onboardingEmails = yield* OnboardingEmails;
     const now = yield* DateTime.now;
+    const previous = yield* onboardingEmails.getPreference(user.id);
 
     yield* onboardingEmails.setPreference(user.id, enabled, now);
+
+    if (!enabled && !Option.contains(previous, false)) {
+      yield* captureTelemetry({
+        event: "onboarding_email_unsubscribed",
+        properties: { source: "account_settings" },
+        userId: user.id,
+      });
+    }
 
     return new OnboardingEmailPreferences({ enabled, hosted: true });
   });
@@ -217,6 +250,12 @@ export const sendWelcomeOnboardingEmail = (userId: UserId) =>
       unsubscribeUrl,
     });
 
+    yield* captureTelemetry({
+      event: "onboarding_email_sent",
+      properties: { email_kind: "welcome" },
+      userId: claimed.value.userId,
+    });
+
     return true;
   }).pipe(
     catchNonInterruptCause((cause) =>
@@ -242,6 +281,8 @@ export const maintainOnboardingLifecycleEmails = Effect.gen(
 
     if (!hosted) {
       return {
+        stalledFirstSendSent: 0,
+        stalledNoOrgSent: 0,
         stalledSetupSent: 0,
         trialEndingSent: 0,
         welcomeSent: 0,
@@ -269,6 +310,37 @@ export const maintainOnboardingLifecycleEmails = Effect.gen(
         to: claim.email,
         unsubscribeUrl,
       });
+
+      yield* captureTelemetry({
+        event: "onboarding_email_sent",
+        properties: { email_kind: "welcome" },
+        userId: claim.userId,
+      });
+    }
+
+    const stalledNoOrgClaims =
+      yield* onboardingEmails.claimDueStalledNoOrgEmails(now);
+
+    for (const claim of stalledNoOrgClaims) {
+      const unsubscribeUrl = yield* onboardingUnsubscribeUrl(claim.userId);
+
+      const rendered = onboardingStalledNoOrgEmailContent({
+        appOrigin,
+        postalAddress,
+        unsubscribeUrl,
+      });
+
+      yield* sendLifecycleMessage({
+        rendered,
+        to: claim.email,
+        unsubscribeUrl,
+      });
+
+      yield* captureTelemetry({
+        event: "onboarding_email_sent",
+        properties: { email_kind: "stalled_no_org" },
+        userId: claim.userId,
+      });
     }
 
     const stalledClaims =
@@ -291,6 +363,38 @@ export const maintainOnboardingLifecycleEmails = Effect.gen(
         to: claim.email,
         unsubscribeUrl,
       });
+
+      yield* captureTelemetry({
+        event: "onboarding_email_sent",
+        properties: { email_kind: "stalled_setup" },
+        userId: claim.userId,
+      });
+    }
+
+    const stalledFirstSendClaims =
+      yield* onboardingEmails.claimDueStalledFirstSendEmails(now);
+
+    for (const claim of stalledFirstSendClaims) {
+      const unsubscribeUrl = yield* onboardingUnsubscribeUrl(claim.userId);
+
+      const rendered = onboardingStalledFirstSendEmailContent({
+        appOrigin,
+        organizationName: claim.organizationName,
+        postalAddress,
+        unsubscribeUrl,
+      });
+
+      yield* sendLifecycleMessage({
+        rendered,
+        to: claim.email,
+        unsubscribeUrl,
+      });
+
+      yield* captureTelemetry({
+        event: "onboarding_email_sent",
+        properties: { email_kind: "stalled_first_send" },
+        userId: claim.userId,
+      });
     }
 
     const trialClaims = yield* onboardingEmails.claimDueTrialEndingEmails(now);
@@ -310,9 +414,17 @@ export const maintainOnboardingLifecycleEmails = Effect.gen(
         to: claim.email,
         unsubscribeUrl,
       });
+
+      yield* captureTelemetry({
+        event: "onboarding_email_sent",
+        properties: { email_kind: claim.emailKind },
+        userId: claim.userId,
+      });
     }
 
     return {
+      stalledFirstSendSent: stalledFirstSendClaims.length,
+      stalledNoOrgSent: stalledNoOrgClaims.length,
       stalledSetupSent: stalledClaims.length,
       trialEndingSent: trialClaims.length,
       welcomeSent: welcomeClaims.length,

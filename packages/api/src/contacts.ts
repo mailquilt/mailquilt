@@ -67,7 +67,8 @@ export const ContactsHandlers = HttpApiBuilder.group(
         createContact(
           payload.email,
           payload.listIds ?? [],
-          payload.fields ?? {}
+          payload.fields ?? {},
+          { testContact: payload.testContact }
         ).pipe(
           authorizeOrganizationWrite(params.organizationId, {
             extraScopes: requireListScopes("write", payload),

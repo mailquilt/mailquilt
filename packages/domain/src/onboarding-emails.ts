@@ -3,6 +3,8 @@ import { Schema } from "effect";
 const OnboardingEmailKindSchema = Schema.Literals([
   "welcome",
   "stalled_setup",
+  "stalled_no_org",
+  "stalled_first_send",
   "trial_ending_day_10",
   "trial_ending_day_13",
 ]);

@@ -133,6 +133,7 @@ export const TemplateDraft = Schema.Struct({
   mjml: Schema.optionalKey(Schema.NullOr(TemplateMjml)),
   html: TemplateHtml,
   text: Schema.optionalKey(Schema.NullOr(TemplateText)),
+  fromStarter: Schema.optionalKey(Schema.Boolean),
 }).check(
   Schema.makeFilter(
     (draft) => {
@@ -176,7 +177,7 @@ export const CampaignFromTemplateDraft = Schema.Struct({
   from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
-  providerConnectionId: ProviderConnectionIdSchema,
+  providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   trackOpens: Schema.optionalKey(Schema.Boolean),
   trackClicks: Schema.optionalKey(Schema.Boolean),
 }).check(

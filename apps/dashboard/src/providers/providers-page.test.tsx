@@ -49,6 +49,7 @@ const SES = {
   ses: {
     authMode: "access-key",
     configurationSetName: null,
+    productionAccessEnabled: null,
     region: "eu-west-1",
     roleArn: null,
     snsConfirmedAt: null,
