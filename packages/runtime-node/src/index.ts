@@ -14,11 +14,11 @@ export { MailgunProviderLive } from "./mailgun.ts";
 
 export { migrateOnBoot } from "./migrate.ts";
 
-export { PostgresPortsLive } from "./postgres.ts";
+export { DatabasePoolConfigFromEnv, PostgresPortsLive } from "./postgres.ts";
 
 export { PostmarkProviderLive } from "./postmark.ts";
 
-export { QueueWorkersLive } from "./queue.ts";
+export { QueueConfigFromEnv, QueueWorkersLive } from "./queue.ts";
 
 export { SendGridProviderLive } from "./sendgrid.ts";
 

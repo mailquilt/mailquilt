@@ -486,6 +486,12 @@ export const readQueueConfig = Effect.gen(function* queueConfig() {
 });
 
 /**
+ * Startup validation layer that fails fast on invalid `QUEUE_POOL_MAX` or
+ * `QUEUE_LISTEN_NOTIFY` values before boot migrations run.
+ */
+export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
+
+/**
  * Runtime `PgBoss` constructor options for `BossLive`.
  *
  * Schema installation, upgrades, and BAM async index builds run during

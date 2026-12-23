@@ -102,6 +102,14 @@ export const readDatabasePoolConfig = Effect.gen(
   }
 );
 
+/**
+ * Startup validation layer that fails fast on invalid `DATABASE_POOL_MAX` or
+ * `DATABASE_POOL_MIN` values before boot migrations run.
+ */
+export const DatabasePoolConfigFromEnv = Layer.effectDiscard(
+  readDatabasePoolConfig
+);
+
 const PostgresLive = Layer.unwrap(
   readDatabasePoolConfig.pipe(
     Effect.map(({ maxConnections, minConnections }) =>
