@@ -233,7 +233,7 @@ const UsageAlertBanner = ({
       <BusyButton
         busy={requestVerificationBusy ?? false}
         busyLabel="Requesting…"
-        className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
         onClick={(event) => onAction(cta.kind, event.currentTarget)}
         size="sm"
         type="button"
@@ -245,7 +245,7 @@ const UsageAlertBanner = ({
   } else if (canAct) {
     actionControl = (
       <Button
-        className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
         onClick={(event) => onAction(cta.kind, event.currentTarget)}
         size="sm"
         type="button"
@@ -326,7 +326,7 @@ const ExtendTrialStrip = ({
         <BusyButton
           busy={extendTrial.isPending}
           busyLabel="Extending…"
-          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
           onClick={handleExtend}
           size="sm"
           type="button"
@@ -747,7 +747,7 @@ const ReadOnlyBanner = ({
         </div>
         {isOwner ? (
           <Button
-            className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
             onClick={onReactivate}
             size="sm"
             type="button"
@@ -1165,7 +1165,7 @@ const PastDueBanner = ({
           <BusyButton
             busy={portalBusy}
             busyLabel="Opening billing portal…"
-            className="shrink-0 max-sm:h-10 max-sm:w-full max-sm:justify-center"
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
             disabled={!billingConfigured}
             onClick={onOpenPortal}
             size="sm"

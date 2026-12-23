@@ -3714,7 +3714,7 @@ const InspectorFooter = ({
         <div className="grid grid-cols-2 gap-2">
           <Button
             aria-label="Move step up"
-            className="w-full justify-center max-xl:h-10"
+            className="w-full justify-center max-xl:h-10 max-xl:text-base"
             disabled={!canMoveUp}
             onClick={() => {
               lastMoveDirectionRef.current = "up";
@@ -3729,7 +3729,7 @@ const InspectorFooter = ({
           </Button>
           <Button
             aria-label="Move step down"
-            className="w-full justify-center max-xl:h-10"
+            className="w-full justify-center max-xl:h-10 max-xl:text-base"
             disabled={!canMoveDown}
             onClick={() => {
               lastMoveDirectionRef.current = "down";
@@ -3747,7 +3747,7 @@ const InspectorFooter = ({
       <div className="flex items-center justify-between gap-2 max-xl:flex-col-reverse max-xl:items-stretch">
         {canDeleteStep && selectedStep !== undefined ? (
           <Button
-            className="max-xl:h-11 max-xl:w-full max-xl:justify-center"
+            className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-xl:text-base"
             onClick={(event) =>
               onDeleteStep(selectedStep.id, event.currentTarget)
             }
@@ -3761,7 +3761,7 @@ const InspectorFooter = ({
           <span />
         )}
         <Button
-          className="max-xl:h-11 max-xl:w-full max-xl:justify-center"
+          className="max-xl:h-11 max-xl:w-full max-xl:justify-center max-xl:text-base"
           onClick={onClose}
           ref={doneRef}
           size="sm"

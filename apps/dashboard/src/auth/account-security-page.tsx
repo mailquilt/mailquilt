@@ -1140,7 +1140,7 @@ const SessionsTab = () => {
                     }
                     busy={revoking}
                     busyLabel="Revoking…"
-                    className="max-sm:h-11 max-sm:px-3"
+                    className="max-sm:h-11 max-sm:px-3 max-sm:text-base"
                     onClick={() => handleRevokeOne(session.token)}
                     size="sm"
                     type="button"

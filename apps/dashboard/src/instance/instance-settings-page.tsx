@@ -994,7 +994,7 @@ const InstanceOrganizationsSection = () => {
             />
             <Input
               aria-label="Search organizations"
-              className="w-full pl-9 max-sm:h-11 max-sm:text-lg pointer-coarse:h-11 pointer-coarse:text-lg"
+              className="w-full pl-9 max-sm:text-lg pointer-coarse:text-lg"
               onChange={(event) => {
                 setSearch(event.target.value);
                 setPage(0);

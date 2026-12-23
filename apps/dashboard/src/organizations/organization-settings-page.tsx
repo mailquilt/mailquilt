@@ -404,7 +404,7 @@ const TrackingDomainSection = ({
   if (canManage) {
     actionControl = (
       <LinkButton
-        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
         href="/settings/tracking-domain"
         size="sm"
         variant={actionVariant}
@@ -415,7 +415,7 @@ const TrackingDomainSection = ({
   } else if (trackingDomain !== null) {
     actionControl = (
       <LinkButton
-        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+        className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
         href="/settings/tracking-domain"
         size="sm"
         variant="secondary"

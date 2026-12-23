@@ -411,7 +411,7 @@ const TestSendPrerequisiteStatus = ({
           <BusyButton
             busy={retryingPrerequisites}
             busyLabel="Retrying…"
-            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+            className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
             onClick={onRetryPrerequisites}
             size="sm"
             type="button"

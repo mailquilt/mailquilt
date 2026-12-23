@@ -733,13 +733,12 @@ const SubscriptionsSection = ({
                   icon={PlusIcon}
                   onClick={onAddToList}
                   ref={emptyAddButton}
-                  size="sm"
                   variant="primary"
                 >
                   Add to list
                 </Button>
               ) : (
-                <LinkButton href="/lists" size="sm" variant="primary">
+                <LinkButton href="/lists" variant="primary">
                   Create a list
                 </LinkButton>
               )
@@ -950,7 +949,7 @@ const CustomFieldsTabPanel = ({
       {customFields.length === 0 ? (
         <EmptyState
           actions={
-            <LinkButton href="/contacts/fields" size="sm" variant="secondary">
+            <LinkButton href="/contacts/fields" variant="secondary">
               Manage custom fields
             </LinkButton>
           }
@@ -1306,7 +1305,7 @@ const ContactDetailContent = ({
               </InlineCopyText>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:flex-none">
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:*:h-11 max-sm:*:min-w-fit max-sm:*:flex-1 max-sm:*:justify-center max-sm:*:whitespace-nowrap max-sm:[&>[aria-haspopup=menu]]:size-11 max-sm:[&>[aria-haspopup=menu]]:flex-none">
             <Button
               onClick={() => editingEmail.setOpen(true)}
               ref={editEmailButton}
