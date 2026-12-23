@@ -20,6 +20,8 @@ import { Context, Effect, Option, Schema } from "effect";
 import { createCampaignWithOrigin } from "./campaigns.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
+import { CurrentUser } from "./current-user.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
 import { plainTextOf } from "./plain-text.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
 
@@ -155,12 +157,22 @@ export const createTemplate = (draft: typeof TemplateDraft.Type) =>
     const input = yield* normalizeTemplateDraft(draft);
     const templates = yield* Templates;
     const organizationId = yield* currentOrganizationId;
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+    const user = yield* Effect.serviceOption(CurrentUser);
     const created = yield* templates.create(input);
+
+    const userId =
+      Option.isSome(deployment) &&
+      deployment.value.hosted &&
+      Option.isSome(user)
+        ? user.value.id
+        : undefined;
 
     yield* captureTelemetry({
       event: "template_created",
       organizationId,
       properties: { format: created.format },
+      userId,
     });
 
     return created;
@@ -182,8 +194,26 @@ export const updateTemplate = (
   Effect.gen(function* updateOrganizationTemplate() {
     const input = yield* normalizeTemplateDraft(draft);
     const templates = yield* Templates;
+    const organizationId = yield* currentOrganizationId;
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+    const user = yield* Effect.serviceOption(CurrentUser);
+    const updated = yield* templates.update(id, input);
 
-    return yield* templates.update(id, input);
+    const userId =
+      Option.isSome(deployment) &&
+      deployment.value.hosted &&
+      Option.isSome(user)
+        ? user.value.id
+        : undefined;
+
+    yield* captureTelemetry({
+      event: "template_updated",
+      organizationId,
+      properties: { format: updated.format },
+      userId,
+    });
+
+    return updated;
   });
 
 /** Deletes a Template in the current Organization. */

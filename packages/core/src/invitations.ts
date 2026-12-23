@@ -22,7 +22,7 @@ import {
   InvitationNotFound,
   PasswordCompromised,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { Captcha } from "./captcha.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -386,6 +386,8 @@ export const acceptInvitationWithNewAccount = (input: {
     const invitations = yield* Invitations;
 
     const accepted = yield* invitations.acceptWithNewAccount(input);
+    const deployment = yield* Effect.serviceOption(DeploymentMode);
+    const hosted = Option.isSome(deployment) && deployment.value.hosted;
 
     yield* captureTelemetry({
       event: "account_signed_up",
@@ -393,6 +395,7 @@ export const acceptInvitationWithNewAccount = (input: {
         auth_method: "password",
         via_invitation: true,
       },
+      userId: hosted ? accepted.userId : undefined,
     });
 
     yield* captureTelemetry({

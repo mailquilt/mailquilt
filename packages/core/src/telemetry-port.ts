@@ -1,12 +1,16 @@
 import type {
   ApiKeyScope,
+  BillingAccountId,
+  BillingInterval,
   ContactFieldType,
   ContactImportSourcePlatform,
   DnsHost,
   OrganizationId,
+  Plan,
   Role,
   SignUpPolicy,
   TemplateFormat,
+  UserId,
 } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 
@@ -44,6 +48,12 @@ type DurationBucket = "<5s" | "5-30s" | "30s-2m" | "2-10m" | "10m+";
 type LeadTimeBucket = "<1h" | "1-24h" | "1-7d" | "7d+";
 
 type ImageSizeBucket = "<100KB" | "100KB-1MB" | "1MB-5MB";
+
+type OnboardingGoal =
+  | "migrate_list"
+  | "start_newsletter"
+  | "client_brands"
+  | "transactional_api";
 
 /** Provider kind union for telemetry properties. */
 export type TelemetryProvider =
@@ -197,6 +207,16 @@ export type TelemetryEvent =
       readonly properties: {
         readonly auth_method: "password" | "magic_link" | "google" | "github";
         readonly via_invitation: boolean;
+      };
+    }
+  | {
+      readonly event: "email_verified";
+      readonly properties: Record<string, never>;
+    }
+  | {
+      readonly event: "onboarding_goal_set";
+      readonly properties: {
+        readonly goal: OnboardingGoal;
       };
     }
   | {
@@ -355,6 +375,42 @@ export type TelemetryEvent =
       };
     }
   | {
+      readonly event: "template_updated";
+      readonly properties: {
+        readonly format: TemplateFormat;
+      };
+    }
+  | {
+      readonly event: "transactional_message_sent";
+      readonly properties: {
+        readonly provider: TelemetryProvider;
+      };
+    }
+  | {
+      readonly event: "automation_activated";
+      readonly properties: {
+        readonly via: "publish" | "resume";
+      };
+    }
+  | {
+      readonly event: "billing_checkout_started";
+      readonly properties: {
+        readonly billing_interval: BillingInterval;
+        readonly plan: Plan;
+      };
+    }
+  | {
+      readonly event: "billing_trial_converted";
+      readonly properties: {
+        readonly billing_interval: BillingInterval;
+        readonly plan: Plan;
+      };
+    }
+  | {
+      readonly event: "billing_trial_expired";
+      readonly properties: Record<string, never>;
+    }
+  | {
       readonly event: "image_uploaded";
       readonly properties: {
         readonly mime_type:
@@ -427,10 +483,14 @@ export type TelemetryEvent =
 
 /** Input accepted by `Telemetry.capture`. */
 export type TelemetryCaptureInput = TelemetryEvent & {
+  /** Optional opaque Billing Account ID (`bac_…`), attached only when `MAILQUILT_HOSTED=true`. */
+  readonly billingAccountId?: BillingAccountId | undefined;
   /** Optional deterministic deduplication seed hashed into an RFC 4122 UUIDv5 (never sent raw). */
   readonly dedupKey?: string | undefined;
   /** Acting Organization ID, used as `distinct_id` only when `MAILQUILT_HOSTED=true`. */
   readonly organizationId?: OrganizationId | undefined;
+  /** Optional opaque User ID, attached only when `MAILQUILT_HOSTED=true`. */
+  readonly userId?: UserId | undefined;
 };
 
 /** Port: anonymous, non-PII, server-side product telemetry (ADR 0024). */

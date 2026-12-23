@@ -13,6 +13,7 @@ import {
   BillingAccountIdSchema,
   BillingAccountNotFound,
   BillingAccountReadOnly,
+  BillingIntervalSchema,
   BillingPlanChangeNotAllowed,
   BillingStatusSchema,
   billingUsagePeriodFor,
@@ -35,6 +36,7 @@ import {
   READ_ONLY_RETENTION_DAYS,
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
+  UserIdSchema,
 } from "@repo/domain";
 import type { OrganizationId, Plan, ReadOnlyReminderDay } from "@repo/domain";
 import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
@@ -89,6 +91,8 @@ const decodeInstanceBillingAccount = Schema.decodeUnknownEffect(
 );
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+
+const decodeBillingInterval = Schema.decodeUnknownEffect(BillingIntervalSchema);
 
 const decodePlan = Schema.decodeUnknownEffect(PlanSchema);
 
@@ -1210,9 +1214,25 @@ export const BillingAccountsLive = Layer.effect(
           }
         }
 
+        const trialConverted =
+          target.status === "trialing" && nextStatus === "active"
+            ? {
+                billingAccountId: BillingAccountIdSchema.make(target.id),
+                billingInterval: yield* decodeBillingInterval(
+                  nextInterval
+                ).pipe(Effect.orDie),
+                ownerUserId:
+                  target.ownerUserId === null
+                    ? null
+                    : UserIdSchema.make(target.ownerUserId),
+                plan: nextPlan,
+              }
+            : null;
+
         return {
           notification: null,
           status: "processed",
+          trialConverted,
         } satisfies AppliedBillingWebhookResult;
       });
 
@@ -2336,7 +2356,10 @@ export const BillingAccountsLive = Layer.effect(
                     lte(billingAccounts.trialEndsAt, nowDate)
                   )
                 )
-                .returning({ id: billingAccounts.id })
+                .returning({
+                  id: billingAccounts.id,
+                  ownerUserId: billingAccounts.ownerUserId,
+                })
                 .pipe(Effect.orDie);
 
               const expiredGrace = yield* db
@@ -2368,7 +2391,16 @@ export const BillingAccountsLive = Layer.effect(
                 nowDate
               );
 
-              return transitionedIds.length;
+              return {
+                expiredGraceCount: expiredGrace.length,
+                expiredTrials: expiredTrials.map((row) => ({
+                  billingAccountId: BillingAccountIdSchema.make(row.id),
+                  ownerUserId:
+                    row.ownerUserId === null
+                      ? null
+                      : UserIdSchema.make(row.ownerUserId),
+                })),
+              };
             })
           )
           .pipe(Effect.orDie),

@@ -37,6 +37,7 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 const MINUTE_MILLIS = 60_000;
 
@@ -500,7 +501,15 @@ export const deliverTransactionalMessage = (
             Effect.flatMap((at) =>
               messages.recordSent(row.id, sent.messageId, at)
             ),
-            Effect.andThen(recordHostedAcceptedSend)
+            Effect.andThen(recordHostedAcceptedSend),
+            Effect.andThen(
+              captureTelemetry({
+                dedupKey: `first-transactional:${message.organizationId}`,
+                event: "transactional_message_sent",
+                organizationId: message.organizationId,
+                properties: { provider: active.provider },
+              })
+            )
           ),
       })
     );

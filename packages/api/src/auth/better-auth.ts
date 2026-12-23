@@ -1272,6 +1272,7 @@ export const makeAuth: Effect.Effect<
                   auth_method: authMethod,
                   via_invitation: viaInvitation,
                 },
+                userId: hosted ? UserIdSchema.make(user.id) : undefined,
               });
             },
             before: async (user, ctx) => {
@@ -1516,6 +1517,16 @@ export const makeAuth: Effect.Effect<
         }),
       },
       emailVerification: {
+        afterEmailVerification: (user) => {
+          captureAuthTelemetry({
+            dedupKey: user.id,
+            event: "email_verified",
+            properties: {},
+            userId: hosted ? UserIdSchema.make(user.id) : undefined,
+          });
+
+          return Promise.resolve();
+        },
         autoSignInAfterVerification: true,
         sendOnSignUp: true,
         sendVerificationEmail: ({ user, url }) =>
