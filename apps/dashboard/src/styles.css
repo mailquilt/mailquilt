@@ -281,8 +281,11 @@
     [data-kumo-component="Select"][data-kumo-part="trigger"],
     [data-kumo-component="Combobox"][data-kumo-part="trigger"],
     .mq-picker-button
-  ):focus-visible,
-[data-theme="mailquilt"] [data-slot="input-group"]:has(input:focus-visible) {
+  ):not([aria-invalid="true"], [class~="!ring-kumo-danger"]):focus-visible,
+[data-theme="mailquilt"]
+  [data-slot="input-group"]:not(:has([aria-invalid="true"])):has(
+    input:focus-visible
+  ) {
   outline: 2px solid transparent;
   box-shadow:
     0 0 0 1px var(--mq-focus-border),

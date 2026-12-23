@@ -1,6 +1,6 @@
 # Mailquilt for Agencies
 
-> Isolated customer Organizations under simple flat Cloud pricing ($99/month for 5 Organizations + $15/month per additional Organization; $0 during invite-only hosted beta).
+> Isolated customer Organizations under simple flat Cloud pricing ($99/month for 5 Organizations + $15/month per additional Organization; 14-day free trial, no credit card required, up to 10,000 emails and 2 Organizations).
 
 - Canonical agencies page: https://mailquilt.com/agencies
 - Pricing breakdown: https://mailquilt.com/pricing.md

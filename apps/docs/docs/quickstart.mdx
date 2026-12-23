@@ -6,21 +6,18 @@ sidebar:
   order: 2
 ---
 
-Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted beta account) to sending your first real Campaign with live DKIM/DMARC verification, unsubscribe links, and delivery reporting.
+Follow this walkthrough to go from a fresh Mailquilt deployment (or a Mailquilt Cloud trial) to sending your first real Campaign with live DKIM/DMARC verification, unsubscribe links, and delivery reporting.
 
 ## Before you begin
 
 - **Self-hosting?** Start Mailquilt first with [Docker Compose](/self-hosting/docker) or [Coolify](/self-hosting/coolify) and complete first-run setup.
-- **Using hosted beta?** Sign in to your Mailquilt account and create or open your **Organization**.
+- **Using Mailquilt Cloud?** Start your **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations) and sign in.
 
 ## Send your first Campaign
 
 <Steps>
-  <Step title="Add your Organization's physical postal address">
-    Every Campaign email includes your Organization's name and physical postal address in both the HTML and plain-text footers, and Mailquilt blocks sending until one is saved (`409 PostalAddressRequired`).
-
-    As an Organization **admin** or **owner**, open the Organization switcher in the sidebar → **Organization settings → General → Postal address**, enter your physical mailing address, and save.
-
+  <Step title="Create your Organization">
+    Name your first **Organization** on Home to hold one brand's Contacts, Campaigns, and sending settings. You can optionally pick what you are starting with (**Migrate a list**, **Start a newsletter**, **Client brands**, or **Transactional API**) so Home tailors Steps 4 and 5 to your workflow.
   </Step>
 
   <Step title="Connect a sending Provider">
@@ -49,7 +46,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
   <Step title="Create a List and add Contacts">
     Open **Audience → Lists** and create your first List (for example `Product updates`). To switch between single opt-in and double opt-in or edit the confirmation email, open **Audience → Lists → `<list>` → Double opt-in**.
 
-    Then populate your audience from **Audience → Contacts**:
+    Then populate your audience from **Audience → Contacts** (or click **Add a test contact** on Home Step 4 to send yourself a quick first test):
     - Add a single Contact directly, or
     - Click **Import CSV** to upload up to 10 MiB / 100,000 rows, map columns to `email` and any typed custom fields (**Contacts → Custom fields**), and assign target Lists, or
     - Enable a hosted signup page (`/subscribe/<slug>`) from **Audience → Lists → `<list>` → Signup form**, or
@@ -58,7 +55,7 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
   </Step>
 
   <Step title="Design a Template">
-    Open **Send → Templates → New template** and pick your authoring mode:
+    Open **Send → Templates → New template** (or click **Browse starters** to pick a starter layout) and pick your authoring mode:
 
     - **Visual:** drag-and-drop email builder (`@mailquilt/editor`) with Liquid merge tags (for example `{{ first_name | default: "there" }}`) and optional S3-backed image uploads.
     - **MJML:** write responsive MJML compiled directly in the browser.
@@ -68,7 +65,9 @@ Follow this walkthrough to go from a fresh Mailquilt deployment (or a hosted bet
 
   </Step>
 
-  <Step title="Create, preview, and send a Campaign">
+  <Step title="Add your postal address, preview, and send a Campaign">
+    Every Campaign email includes your Organization's name and physical postal address in both the HTML and plain-text footers (`409 PostalAddressRequired` until saved). If you haven't added one yet, Mailquilt prompts you inline at Home Step 5 and on your Campaign draft via **Add postal address** (also available anytime under **Organization settings → General → Postal address**).
+
     From your Template, click **Use in campaign** (or go to **Send → Campaigns → New campaign**):
 
     1. Set the **Subject**, **From name**, and **From email** (at your verified Sending Domain), and confirm the **Provider Connection**.

@@ -182,6 +182,11 @@ describe("sign-up form", () => {
       await expect(
         screen.findByText("Complete the verification challenge and try again.")
       ).resolves.toBeDefined();
+      expect(
+        screen
+          .getByRole("group", { name: "Human verification" })
+          .getAttribute("aria-invalid")
+      ).toBe("true");
       expect(requestCount).toBe(0);
 
       widgetCallback?.("signup-turnstile-token");
@@ -252,11 +257,19 @@ describe("sign-up form", () => {
 
       expect({
         divider: screen.getByText("or with email").textContent,
+        githubText: screen.getByRole("button", {
+          name: "Continue with GitHub",
+        }).textContent,
+        googleText: screen.getByRole("button", {
+          name: "Continue with Google",
+        }).textContent,
         submitLabel: screen.getByRole("button", {
           name: "Start 14-day free trial",
         }).textContent,
       }).toStrictEqual({
         divider: "or with email",
+        githubText: "GitHub",
+        googleText: "Google",
         submitLabel: "Start 14-day free trial",
       });
 

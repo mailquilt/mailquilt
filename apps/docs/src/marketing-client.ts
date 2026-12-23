@@ -569,8 +569,8 @@ const initPricingCalculators = (signal: AbortSignal) => {
       calcRoot,
       "[data-r-plan-sub]",
       state.isAnnual
-        ? `Flat fee billed annually ($${bill.planAnnualYearly.toLocaleString("en-US")}/yr · $0 in beta)`
-        : "Flat software fee ($0 during beta)"
+        ? `Flat fee billed annually ($${bill.planAnnualYearly.toLocaleString("en-US")}/yr)`
+        : "Flat software fee"
     );
     setText(calcRoot, "[data-r-prov-name]", bill.providerName);
     setText(calcRoot, "[data-r-prov-rate]", bill.providerDescription);
@@ -580,7 +580,11 @@ const initPricingCalculators = (signal: AbortSignal) => {
       "[data-r-total-val]",
       `${totalPrefix}${bill.combinedMonthly.toLocaleString("en-US")}`
     );
-    setText(calcRoot, "[data-r-beta-note]", `${provFormatted}/mo in $0 beta`);
+    setText(
+      calcRoot,
+      "[data-r-beta-note]",
+      `${PRICING.trialDaysAtLaunch}-day free trial, no card required`
+    );
     setText(
       calcRoot,
       "[data-r-esp]",
@@ -804,20 +808,20 @@ const initPricingCalculators = (signal: AbortSignal) => {
 
         if (proSub) {
           proSub.textContent = state.isAnnual
-            ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · $0 during beta`
-            : `$0 during beta · ${PRICING.trialDaysAtLaunch}-day trial at launch`;
+            ? `$${PRICING.proAnnualYearly}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
+            : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`;
         }
 
         if (scaleSub) {
           scaleSub.textContent = state.isAnnual
-            ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · $0 during beta`
-            : `$0 during beta · ${PRICING.trialDaysAtLaunch}-day trial at launch`;
+            ? `$${PRICING.scaleAnnualYearly.toLocaleString("en-US")}/yr (${PRICING.annualMonthsFree} months free) · ${PRICING.trialDaysAtLaunch}-day free trial`
+            : `${PRICING.trialDaysAtLaunch}-day free trial · No credit card required`;
         }
 
         if (agencySub) {
           agencySub.textContent = state.isAnnual
-            ? `$${PRICING.agencyAnnualYearly}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org · $0 during beta`
-            : `$0 during beta · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo per extra Org)`;
+            ? `$${PRICING.agencyAnnualYearly}/yr for ${PRICING.agencyIncludedOrgs} Orgs + $${PRICING.agencyAnnualExtraOrgYearly}/yr per extra Org · ${PRICING.trialDaysAtLaunch}-day free trial`
+            : `${PRICING.trialDaysAtLaunch}-day free trial · Includes ${PRICING.agencyIncludedOrgs} Orgs (+$${PRICING.agencyExtraOrgMonthly}/mo per extra Org)`;
         }
 
         if (billingLive) {

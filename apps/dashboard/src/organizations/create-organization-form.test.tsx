@@ -134,7 +134,13 @@ describe("create organization form", () => {
 
     renderWithOrganizations(<FormOnHome />);
 
-    const firstRadio = await screen.findByRole("radio", {
+    const goalGroup = await screen.findByRole("radiogroup", {
+      name: /What are you starting with\?/u,
+    });
+
+    expect(goalGroup).toBeDefined();
+
+    const firstRadio = screen.getByRole("radio", {
       name: /Migrate a list/u,
     });
 
@@ -151,6 +157,51 @@ describe("create organization form", () => {
 
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     expect(document.activeElement).toBe(firstRadio);
+  });
+
+  it("disables the name field, goal radios, and Clear button while creating an organization", async () => {
+    const createRequest = Promise.withResolvers<undefined>();
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", async () => {
+        await createRequest.promise;
+
+        return HttpResponse.json(ACME, { status: 201 });
+      })
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+
+    fireEvent.click(
+      await screen.findByRole("radio", { name: /Transactional API/u })
+    );
+    await submitName("Acme Newsletter");
+
+    await expect
+      .poll(() => screen.queryByRole("button", { name: "Creating…" }))
+      .not.toBeNull();
+
+    const nameInput = screen.getByLabelText("Organization name");
+    const clearButton = screen.getByRole("button", { name: "Clear" });
+
+    expect({
+      clearDisabled:
+        clearButton instanceof HTMLButtonElement && clearButton.disabled,
+      nameDisabled: nameInput instanceof HTMLInputElement && nameInput.disabled,
+      radiosDisabled: screen
+        .getAllByRole("radio")
+        .every((radio) => radio.getAttribute("aria-disabled") === "true"),
+    }).toStrictEqual({
+      clearDisabled: true,
+      nameDisabled: true,
+      radiosDisabled: true,
+    });
+
+    createRequest.resolve(undefined);
+    await expect
+      .poll(() => screen.queryByRole("button", { name: "Creating…" }))
+      .toBeNull();
   });
 
   it("clears a stale server error banner when the organization name changes", async () => {

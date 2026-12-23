@@ -101,10 +101,11 @@ export const SignUpForm = ({
     (socialProviders.google || socialProviders.github);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3.5">
       {hasSocial ? (
         <SocialButtons
           callbackURL="/"
+          compact
           errorCallbackURL="/sign-in"
           onRequireTurnstile={requireTurnstile}
           onResetTurnstile={resetTurnstile}
@@ -131,6 +132,7 @@ export const SignUpForm = ({
         }
         busy={signUp.isPending}
         busyLabel="Creating account…"
+        compact
         onSubmit={(account) => {
           if (turnstileSiteKey && !turnstileToken) {
             requireTurnstile();

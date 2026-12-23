@@ -42,6 +42,7 @@ export const SignUpPage = () => {
   return (
     <SignedOutOnly>
       <AuthHeading
+        compact
         description={
           hosted
             ? "Start your 14-day free trial. No credit card required, up to 10,000 emails and 2 organizations."
@@ -63,7 +64,7 @@ export const SignUpPage = () => {
         socialProviders={socialProviders}
         turnstileSiteKey={turnstileSiteKey}
       />
-      <p className="mt-6 text-center text-base text-kumo-subtle">
+      <p className="mt-4 text-center text-base text-kumo-subtle">
         Already have an account?{" "}
         <Link
           className="inline-flex min-h-6 items-center font-medium"

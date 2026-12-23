@@ -52,12 +52,43 @@ const GitHubMark = () => (
   </svg>
 );
 
+const SocialProviderButton = ({
+  activeProvider,
+  compact,
+  label,
+  mark,
+  onSelect,
+  provider,
+}: {
+  readonly activeProvider: "github" | "google" | null;
+  readonly compact: boolean;
+  readonly label: string;
+  readonly mark: React.ReactNode;
+  readonly onSelect: (provider: "github" | "google") => void;
+  readonly provider: "github" | "google";
+}) => (
+  <BusyButton
+    aria-disabled={activeProvider !== null && activeProvider !== provider}
+    aria-label={compact ? `Continue with ${label}` : undefined}
+    busy={activeProvider === provider}
+    busyLabel="Continuing…"
+    className="w-full justify-center gap-2.5 max-sm:h-11"
+    onClick={() => onSelect(provider)}
+    type="button"
+    variant="secondary"
+  >
+    {mark}
+    {compact ? label : `Continue with ${label}`}
+  </BusyButton>
+);
+
 /**
  * Shared Google and GitHub OAuth sign-in buttons, used on Sign in, Sign up,
  * and Invitation acceptance.
  */
 export const SocialButtons = ({
   callbackURL = "/",
+  compact = false,
   dividerLabel = "or with email",
   errorCallbackURL = "/sign-in",
   onRequireTurnstile,
@@ -68,6 +99,7 @@ export const SocialButtons = ({
   turnstileToken,
 }: {
   readonly callbackURL?: string;
+  readonly compact?: boolean;
   readonly dividerLabel?: string;
   readonly errorCallbackURL?: string;
   readonly onRequireTurnstile: () => void;
@@ -116,9 +148,10 @@ export const SocialButtons = ({
   };
 
   const activeProvider = social.isPending ? social.variables.provider : null;
+  const sideBySide = compact && providers.google && providers.github;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={`flex flex-col ${compact ? "gap-3" : "gap-4"}`}>
       {social.data?.error ? (
         <Banner
           icon={<WarningCircleIcon />}
@@ -135,34 +168,30 @@ export const SocialButtons = ({
           variant="error"
         />
       ) : null}
-      <div className="flex flex-col gap-2.5">
+      <div
+        className={
+          sideBySide ? "grid grid-cols-2 gap-2.5" : "flex flex-col gap-2.5"
+        }
+      >
         {providers.google ? (
-          <BusyButton
-            aria-disabled={social.isPending && activeProvider !== "google"}
-            busy={activeProvider === "google"}
-            busyLabel="Continuing…"
-            className="w-full justify-center gap-2.5 max-sm:h-11"
-            onClick={() => startSocial("google")}
-            type="button"
-            variant="secondary"
-          >
-            <GoogleMark />
-            Continue with Google
-          </BusyButton>
+          <SocialProviderButton
+            activeProvider={activeProvider}
+            compact={compact}
+            label="Google"
+            mark={<GoogleMark />}
+            onSelect={startSocial}
+            provider="google"
+          />
         ) : null}
         {providers.github ? (
-          <BusyButton
-            aria-disabled={social.isPending && activeProvider !== "github"}
-            busy={activeProvider === "github"}
-            busyLabel="Continuing…"
-            className="w-full justify-center gap-2.5 max-sm:h-11"
-            onClick={() => startSocial("github")}
-            type="button"
-            variant="secondary"
-          >
-            <GitHubMark />
-            Continue with GitHub
-          </BusyButton>
+          <SocialProviderButton
+            activeProvider={activeProvider}
+            compact={compact}
+            label="GitHub"
+            mark={<GitHubMark />}
+            onSelect={startSocial}
+            provider="github"
+          />
         ) : null}
       </div>
       <div className="flex items-center gap-3 text-xs text-kumo-subtle">

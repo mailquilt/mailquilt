@@ -210,8 +210,8 @@ describe("sign-up page", () => {
         .textContent,
     }).toMatchObject({
       divider: "or with email",
-      github: expect.stringContaining("Continue with GitHub"),
-      google: expect.stringContaining("Continue with Google"),
+      github: "GitHub",
+      google: "Google",
       submit: "Start 14-day free trial",
     });
 
