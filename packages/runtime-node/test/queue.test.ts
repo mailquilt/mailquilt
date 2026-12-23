@@ -88,9 +88,9 @@ import type {
   BamEvent,
   BamStatusSummary,
   Job,
-  QueueOptions,
   ScheduleOptions,
   StopOptions,
+  UpdateQueueOptions,
   WorkHandler,
   WorkOptions,
 } from "pg-boss";
@@ -105,26 +105,34 @@ import {
   BOSS_STOP_TIMEOUT_MS,
   CAMPAIGN_QUEUE,
   CAMPAIGN_QUEUE_CONCURRENCY,
+  CAMPAIGN_QUEUE_GROUP_CONCURRENCY,
   CAMPAIGN_QUEUE_OPTIONS,
   CAMPAIGN_SCALE_QUEUE,
   CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+  CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
   CAMPAIGN_SCALE_QUEUE_OPTIONS,
   consumeQueueJobs,
   createMigrationBossOptions,
   createRuntimeBossOptions,
+  DEFAULT_QUEUE_LISTEN_NOTIFY,
+  DEFAULT_QUEUE_POOL_MAX,
   LEGACY_MESSAGES_QUEUE,
   LEGACY_MESSAGES_QUEUE_CONCURRENCY,
   logBossError,
+  logBossWarning,
   MAINTENANCE_QUEUE_CONCURRENCY,
   MAINTENANCE_QUEUE_OPTIONS,
   makeQueueWorkersLive,
+  MAX_QUEUE_POOL_MAX,
   migratePgBoss,
+  MIN_QUEUE_POOL_MAX,
   PG_BOSS_MIGRATION_SESSION_STATEMENTS,
   PgBossLive,
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
   QueueWorkersLive,
+  readQueueConfig,
   runMaintenanceJob,
   runPgBossMigration,
   SMTP_BOUNCE_SCHEDULER_QUEUE,
@@ -134,7 +142,12 @@ import {
   TRANSACTIONAL_QUEUE_CONCURRENCY,
   TRANSACTIONAL_QUEUE_OPTIONS,
 } from "../src/queue.ts";
-import type { BossErrorEvent } from "../src/queue.ts";
+import type { BossErrorEvent, BossWarningEvent } from "../src/queue.ts";
+
+const readQueueConfigWith = (env: Record<string, string>) =>
+  readQueueConfig.pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
 
 const MAINTENANCE_QUEUE = "maintenance";
 
@@ -190,13 +203,13 @@ const runtimeQueueIn = (url: string) =>
     )
   );
 
-const queueIn = (url: string) =>
+const queueIn = (url: string, extraEnv?: Record<string, string>) =>
   PgBossLive.pipe(
     Layer.provideMerge(PgClient.layer({ url: Redacted.make(url) })),
     Layer.provide(Layer.effectDiscard(migratePgBoss)),
     Layer.provide(
       ConfigProvider.layer(
-        ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
+        ConfigProvider.fromEnv({ env: { DATABASE_URL: url, ...extraEnv } })
       )
     )
   );
@@ -400,9 +413,10 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
 
           return yield* sql<{
             readonly name: string;
+            readonly groupId: string | null;
             readonly data: { readonly _tag: string; readonly batch?: number };
           }>`
-            select name, data
+            select name, group_id as "groupId", data
             from pgboss.job
             order by name asc, data->>'_tag' asc, coalesce((data->>'batch')::int, -1) asc
           `.withoutTransform;
@@ -411,25 +425,44 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         assert.deepStrictEqual(
           rows.map((row) => ({
             batch: row.data.batch,
+            groupId: row.groupId,
             name: row.name,
             tag: row.data._tag,
           })),
           [
             {
               batch: undefined,
+              groupId: null,
               name: AUTOMATION_QUEUE,
               tag: "AdvanceAutomationRun",
             },
-            { batch: 2, name: CAMPAIGN_QUEUE, tag: "SendCampaignBatch" },
-            { batch: 0, name: CAMPAIGN_SCALE_QUEUE, tag: "SendCampaignBatch" },
-            { batch: 1, name: CAMPAIGN_SCALE_QUEUE, tag: "SendCampaignBatch" },
+            {
+              batch: 2,
+              groupId: standardOrgId,
+              name: CAMPAIGN_QUEUE,
+              tag: "SendCampaignBatch",
+            },
+            {
+              batch: 0,
+              groupId: standardOrgId,
+              name: CAMPAIGN_SCALE_QUEUE,
+              tag: "SendCampaignBatch",
+            },
+            {
+              batch: 1,
+              groupId: scaleOrgId,
+              name: CAMPAIGN_SCALE_QUEUE,
+              tag: "SendCampaignBatch",
+            },
             {
               batch: undefined,
+              groupId: null,
               name: TRANSACTIONAL_QUEUE,
               tag: "SendConfirmationEmail",
             },
             {
               batch: undefined,
+              groupId: null,
               name: TRANSACTIONAL_QUEUE,
               tag: "SendTransactionalMessage",
             },
@@ -495,7 +528,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
   );
 
   it.effect(
-    "isolates send-transactional, send-automation, and send-campaign-scale from a saturated send-campaign queue and interleaves a smaller Pro Campaign",
+    "isolates send-transactional, send-automation, and send-campaign-scale from a saturated send-campaign queue and prevents one slow Organization from starving another on send-campaign",
     () =>
       Effect.gen(function* priorityAndFairnessIsolation() {
         const url = yield* emptyDatabase;
@@ -524,7 +557,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           "cmp_01h455vb4pex5vsknk084sn02c"
         );
 
-        const proWorkersSaturated = yield* Deferred.make<undefined>();
+        const largeOrgAtGroupCap = yield* Deferred.make<undefined>();
         const releaseProBatches = yield* Deferred.make<undefined>();
         const transactionalDone = yield* Deferred.make<undefined>();
         const confirmationDone = yield* Deferred.make<undefined>();
@@ -533,7 +566,8 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         const smallProDone = yield* Deferred.make<undefined>();
         const allLargeDone = yield* Deferred.make<undefined>();
 
-        const activeProBlocking = yield* Ref.make(0);
+        const activeLargeCount = yield* Ref.make(0);
+        const peakLargeConcurrency = yield* Ref.make(0);
         const completedLargeBatches = yield* Ref.make<readonly number[]>([]);
         const completionOrder = yield* Ref.make<readonly string[]>([]);
 
@@ -555,16 +589,20 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         const fairnessCampaigns = Layer.mock(Campaigns, {
           // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
           get: () => Effect.succeed({ status: "sending" } as never),
-          queuedBatch: (id, batchNumber) =>
+          queuedBatch: (id) =>
             Effect.gen(function* handleBatch() {
-              if (id === largeCampaignId && batchNumber < 2) {
+              if (id === largeCampaignId) {
                 const count = yield* Ref.updateAndGet(
-                  activeProBlocking,
+                  activeLargeCount,
                   (n) => n + 1
                 );
 
-                if (count >= CAMPAIGN_QUEUE_CONCURRENCY) {
-                  yield* Deferred.succeed(proWorkersSaturated, undefined);
+                yield* Ref.update(peakLargeConcurrency, (peak) =>
+                  Math.max(peak, count)
+                );
+
+                if (count >= CAMPAIGN_QUEUE_GROUP_CONCURRENCY) {
+                  yield* Deferred.succeed(largeOrgAtGroupCap, undefined);
                 }
 
                 yield* Deferred.await(releaseProBatches);
@@ -590,6 +628,8 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 yield* recordCompletion("small-pro-campaign");
                 yield* Deferred.succeed(smallProDone, undefined);
               } else if (id === largeCampaignId) {
+                yield* Ref.update(activeLargeCount, (n) => Math.max(0, n - 1));
+
                 const next = yield* Ref.modify(nextLargeBatch, (cursor) =>
                   cursor < totalLargeBatches
                     ? [cursor, cursor + 1]
@@ -681,7 +721,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               }),
             ]);
 
-            yield* Deferred.await(proWorkersSaturated);
+            yield* Deferred.await(largeOrgAtGroupCap);
 
             yield* queue.enqueue([
               new SendTransactionalMessage({
@@ -723,15 +763,24 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 Deferred.await(confirmationDone),
                 Deferred.await(automationDone),
                 Deferred.await(scaleCampaignDone),
+                Deferred.await(smallProDone),
               ],
               { concurrency: "unbounded" }
             );
 
             assert.isEmpty(yield* Ref.get(completedLargeBatches));
+            assert.isAtMost(
+              yield* Ref.get(peakLargeConcurrency),
+              CAMPAIGN_QUEUE_GROUP_CONCURRENCY
+            );
 
             yield* Deferred.succeed(releaseProBatches, undefined);
-            yield* Deferred.await(smallProDone);
             yield* Deferred.await(allLargeDone);
+
+            assert.isAtMost(
+              yield* Ref.get(peakLargeConcurrency),
+              CAMPAIGN_QUEUE_GROUP_CONCURRENCY
+            );
 
             const order = yield* Ref.get(completionOrder);
             const smallIndex = order.indexOf("small-pro-campaign");
@@ -742,8 +791,64 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
 
             assert.isAtLeast(smallIndex, 0);
             assert.isBelow(smallIndex, lastLargeIndex);
-          })
+          }).pipe(
+            Effect.ensuring(Deferred.succeed(releaseProBatches, undefined))
+          )
         ).pipe(Effect.provide(basePorts));
+      })
+  );
+
+  it.effect(
+    "persists notify=true on the four active delivery queues by default and turns it off when QUEUE_LISTEN_NOTIFY=false",
+    () =>
+      Effect.gen(function* togglesQueueNotifyFlag() {
+        const url = yield* emptyDatabase;
+
+        const readNotifyFlags = Effect.gen(function* queryQueueNotify() {
+          const sql = yield* SqlClient.SqlClient;
+
+          const rows = yield* sql<{
+            readonly name: string;
+            readonly notify: boolean;
+          }>`
+            select name, notify
+            from pgboss.queue
+            where name not like '__pgboss__%'
+            order by name asc
+          `.withoutTransform;
+
+          return Object.fromEntries(rows.map((row) => [row.name, row.notify]));
+        });
+
+        const enabledFlags = yield* readNotifyFlags.pipe(
+          Effect.provide(queueIn(url))
+        );
+
+        assert.deepStrictEqual(enabledFlags, {
+          [AUTOMATION_QUEUE]: true,
+          [CAMPAIGN_QUEUE]: true,
+          [CAMPAIGN_SCALE_QUEUE]: true,
+          [LEGACY_MESSAGES_QUEUE]: false,
+          [MAINTENANCE_QUEUE]: false,
+          [POLL_SMTP_BOUNCES_QUEUE]: false,
+          [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
+          [TRANSACTIONAL_QUEUE]: true,
+        });
+
+        const disabledFlags = yield* readNotifyFlags.pipe(
+          Effect.provide(queueIn(url, { QUEUE_LISTEN_NOTIFY: "false" }))
+        );
+
+        assert.deepStrictEqual(disabledFlags, {
+          [AUTOMATION_QUEUE]: false,
+          [CAMPAIGN_QUEUE]: false,
+          [CAMPAIGN_SCALE_QUEUE]: false,
+          [LEGACY_MESSAGES_QUEUE]: false,
+          [MAINTENANCE_QUEUE]: false,
+          [POLL_SMTP_BOUNCES_QUEUE]: false,
+          [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
+          [TRANSACTIONAL_QUEUE]: false,
+        });
       })
   );
 
@@ -975,12 +1080,14 @@ const LogEntrySchema = Schema.fromJsonString(
   Schema.Struct({
     annotations: Schema.Struct({
       attempt: Schema.optional(Schema.Number),
+      detail: Schema.optional(Schema.String),
       jobId: Schema.optional(Schema.String),
       messageType: Schema.optional(Schema.String),
       organizationId: Schema.optional(Schema.String),
       queue: Schema.optional(Schema.String),
       reason: Schema.optional(Schema.String),
       task: Schema.optional(Schema.String),
+      warningType: Schema.optional(Schema.String),
     }),
     level: Schema.String,
     message: Schema.String,
@@ -1241,6 +1348,46 @@ describe("Node queue consumer", () => {
   );
 
   vitestIt.effect(
+    "scrubs secrets and email addresses when logging pg-boss warnings",
+    () =>
+      Effect.gen(function* scrubbedBossWarning() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        yield* logBossWarning({
+          data: {
+            index: "job_common_i1",
+            type: "index_bloat",
+            values: [
+              "bob@example.com",
+              "postgres://admin:topsecret@db.internal:5432/mailquilt",
+              "Bearer tok_999",
+              "mq_live_abc",
+            ],
+          },
+          message:
+            "index_bloat warning for alice@example.com on postgres://admin:s3cr3t@db.internal:5432/mailquilt",
+        }).pipe(Effect.provide(loggerLayer));
+
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "WARN");
+        assert.strictEqual(entry.message, "The queue emitted a warning");
+        assert.strictEqual(entry.annotations.warningType, "index_bloat");
+        assert.include(entry.annotations.reason ?? "", "index_bloat warning");
+        assert.include(entry.annotations.detail ?? "", "job_common_i1");
+        assert.notInclude(line, "alice@example.com");
+        assert.notInclude(line, "bob@example.com");
+        assert.notInclude(line, "s3cr3t");
+        assert.notInclude(line, "topsecret");
+        assert.notInclude(line, "tok_999");
+        assert.notInclude(line, "mq_live_abc");
+      })
+  );
+
+  vitestIt.effect(
     "marks a Contact CSV import failed when its final queue retry exhausts",
     () =>
       Effect.gen(function* exhaustedContactImport() {
@@ -1457,25 +1604,36 @@ describe("QueueWorkersLive and maintenance", () => {
         ]);
         assert.deepStrictEqual(workOptions, {
           [AUTOMATION_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: AUTOMATION_QUEUE_CONCURRENCY,
           },
-          [CAMPAIGN_QUEUE]: { localConcurrency: CAMPAIGN_QUEUE_CONCURRENCY },
+          [CAMPAIGN_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: CAMPAIGN_QUEUE_CONCURRENCY,
+            localGroupConcurrency: CAMPAIGN_QUEUE_GROUP_CONCURRENCY,
+          },
           [CAMPAIGN_SCALE_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+            localGroupConcurrency: CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
           },
           [LEGACY_MESSAGES_QUEUE]: {
             localConcurrency: LEGACY_MESSAGES_QUEUE_CONCURRENCY,
           },
           [MAINTENANCE_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: MAINTENANCE_QUEUE_CONCURRENCY,
           },
           [POLL_SMTP_BOUNCES_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
           },
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
           },
           [TRANSACTIONAL_QUEUE]: {
+            burstWhenBatchFull: true,
             localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
           },
         });
@@ -1712,25 +1870,31 @@ describe("QueueWorkersLive and maintenance", () => {
   );
 
   vitestIt.effect(
-    "stops pg-boss if queue setup fails after start, and configures retry backoff on the maintenance queue",
+    "stops pg-boss if queue setup fails after start, registers error and warning listeners, and configures retry backoff and notify options",
     () =>
       Effect.gen(function* bossAcquireCleanup() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
         const created: {
           readonly name: string;
-          readonly options: QueueOptions | undefined;
+          readonly options: Parameters<PgBoss["createQueue"]>[1];
         }[] = [];
 
         const updated: {
           readonly name: string;
-          readonly options: QueueOptions | undefined;
+          readonly options: UpdateQueueOptions | undefined;
         }[] = [];
 
-        const listeners: ((error: BossErrorEvent) => void)[] = [];
+        const errorListeners: ((error: BossErrorEvent) => void)[] = [];
+        const warningListeners: ((warning: BossWarningEvent) => void)[] = [];
 
         let stoppedWith: StopOptions | undefined;
 
         const failingExit = yield* acquireBoss(() => ({
-          createQueue: (name: string, options?: QueueOptions) => {
+          createQueue: (
+            name: string,
+            options?: Parameters<PgBoss["createQueue"]>[1]
+          ) => {
             created.push({ name, options });
 
             if (name === MAINTENANCE_QUEUE) {
@@ -1739,43 +1903,65 @@ describe("QueueWorkersLive and maintenance", () => {
 
             return Promise.resolve();
           },
-          on: (_event, listener) => {
-            listeners.push(listener);
+          on: (
+            ...args:
+              | ["error", (error: BossErrorEvent) => void]
+              | ["warning", (warning: BossWarningEvent) => void]
+          ) => {
+            if (args[0] === "error") {
+              errorListeners.push(args[1]);
+            } else {
+              warningListeners.push(args[1]);
+            }
           },
-          start: () => Promise.resolve(),
+          start: () => {
+            for (const listener of warningListeners) {
+              listener({
+                data: { index: "job_common_i2", type: "index_bloat" },
+                message: "index bloat detected",
+              });
+            }
+
+            return Promise.resolve();
+          },
           stop: (options?: StopOptions) => {
             stoppedWith = options;
 
             return Promise.resolve();
           },
-          updateQueue: (name: string, options?: QueueOptions) => {
+          updateQueue: (name: string, options?: UpdateQueueOptions) => {
             updated.push({ name, options });
 
             return Promise.resolve();
           },
-        })).pipe(Effect.scoped, Effect.exit);
+        })).pipe(Effect.scoped, Effect.provide(loggerLayer), Effect.exit);
 
         assert.isTrue(Exit.isFailure(failingExit));
-        assert.strictEqual(listeners.length, 1);
+        assert.strictEqual(errorListeners.length, 1);
+        assert.strictEqual(warningListeners.length, 1);
+        assert.strictEqual(lines.length, 1);
+        const warningEntry = decodeLogEntry(lines[0] ?? "");
+        assert.strictEqual(warningEntry.level, "WARN");
+        assert.strictEqual(warningEntry.annotations.warningType, "index_bloat");
         assert.deepStrictEqual(stoppedWith, {
           graceful: true,
           timeout: BOSS_STOP_TIMEOUT_MS,
         });
         assert.deepStrictEqual(
           created.find((entry) => entry.name === TRANSACTIONAL_QUEUE)?.options,
-          TRANSACTIONAL_QUEUE_OPTIONS
+          { ...TRANSACTIONAL_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === AUTOMATION_QUEUE)?.options,
-          AUTOMATION_QUEUE_OPTIONS
+          { ...AUTOMATION_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === CAMPAIGN_SCALE_QUEUE)?.options,
-          CAMPAIGN_SCALE_QUEUE_OPTIONS
+          { ...CAMPAIGN_SCALE_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === CAMPAIGN_QUEUE)?.options,
-          CAMPAIGN_QUEUE_OPTIONS
+          { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === POLL_SMTP_BOUNCES_QUEUE)
@@ -1796,6 +1982,40 @@ describe("QueueWorkersLive and maintenance", () => {
           created.find((entry) => entry.name === MAINTENANCE_QUEUE)?.options,
           MAINTENANCE_QUEUE_OPTIONS
         );
+
+        const disabledCreated: {
+          readonly name: string;
+          readonly options: Parameters<PgBoss["createQueue"]>[1];
+        }[] = [];
+
+        yield* acquireBoss(
+          () => ({
+            createQueue: (
+              name: string,
+              options?: Parameters<PgBoss["createQueue"]>[1]
+            ) => {
+              disabledCreated.push({ name, options });
+
+              return Promise.resolve();
+            },
+            on: () => {},
+            start: () => Promise.resolve(),
+            stop: () => Promise.resolve(),
+            updateQueue: () => Promise.resolve(),
+          }),
+          { listenNotify: false }
+        ).pipe(Effect.scoped);
+
+        assert.deepStrictEqual(
+          disabledCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
+            ?.options,
+          { ...TRANSACTIONAL_QUEUE_OPTIONS, notify: false }
+        );
+        assert.deepStrictEqual(
+          disabledCreated.find((entry) => entry.name === CAMPAIGN_QUEUE)
+            ?.options,
+          { ...CAMPAIGN_QUEUE_OPTIONS, notify: false }
+        );
       })
   );
 
@@ -1813,7 +2033,18 @@ describe("QueueWorkersLive and maintenance", () => {
           db,
           migrate: false,
           reindex: false,
+          useListenNotify: DEFAULT_QUEUE_LISTEN_NOTIFY,
         });
+
+        assert.deepStrictEqual(
+          createRuntimeBossOptions(db, { useListenNotify: false }),
+          {
+            db,
+            migrate: false,
+            reindex: false,
+            useListenNotify: false,
+          }
+        );
 
         assert.deepStrictEqual(createMigrationBossOptions(url), {
           application_name: "mailquilt-queue-migrate",
@@ -1826,6 +2057,105 @@ describe("QueueWorkersLive and maintenance", () => {
           schedule: false,
           supervise: false,
         });
+      })
+  );
+
+  vitestIt.effect(
+    "validates QUEUE_POOL_MAX and QUEUE_LISTEN_NOTIFY at startup with fail-fast errors",
+    () =>
+      Effect.gen(function* validatesQueueEnvConfig() {
+        assert.deepStrictEqual(yield* readQueueConfigWith({}), {
+          listenNotify: DEFAULT_QUEUE_LISTEN_NOTIFY,
+          poolMax: DEFAULT_QUEUE_POOL_MAX,
+        });
+
+        assert.deepStrictEqual(
+          yield* readQueueConfigWith({
+            QUEUE_LISTEN_NOTIFY: "  ",
+            QUEUE_POOL_MAX: "",
+          }),
+          {
+            listenNotify: DEFAULT_QUEUE_LISTEN_NOTIFY,
+            poolMax: DEFAULT_QUEUE_POOL_MAX,
+          }
+        );
+
+        assert.deepStrictEqual(
+          yield* readQueueConfigWith({
+            QUEUE_LISTEN_NOTIFY: "false",
+            QUEUE_POOL_MAX: String(MIN_QUEUE_POOL_MAX),
+          }),
+          {
+            listenNotify: false,
+            poolMax: MIN_QUEUE_POOL_MAX,
+          }
+        );
+
+        assert.deepStrictEqual(
+          yield* readQueueConfigWith({
+            QUEUE_LISTEN_NOTIFY: "0",
+            QUEUE_POOL_MAX: String(MAX_QUEUE_POOL_MAX),
+          }),
+          {
+            listenNotify: false,
+            poolMax: MAX_QUEUE_POOL_MAX,
+          }
+        );
+
+        assert.deepStrictEqual(
+          yield* readQueueConfigWith({
+            QUEUE_LISTEN_NOTIFY: "TRUE",
+            QUEUE_POOL_MAX: "12",
+          }),
+          {
+            listenNotify: true,
+            poolMax: 12,
+          }
+        );
+
+        for (const badPoolMax of ["0", "1", "51", "-1", "3.5", "05", "abc"]) {
+          const exit = yield* readQueueConfigWith({
+            QUEUE_POOL_MAX: badPoolMax,
+          }).pipe(Effect.exit);
+
+          assert.isTrue(
+            Exit.isFailure(exit),
+            `Expected QUEUE_POOL_MAX=${badPoolMax} to fail`
+          );
+        }
+
+        for (const badNotify of ["yes", "no", "off", "2"]) {
+          const exit = yield* readQueueConfigWith({
+            QUEUE_LISTEN_NOTIFY: badNotify,
+          }).pipe(Effect.exit);
+
+          assert.isTrue(
+            Exit.isFailure(exit),
+            `Expected QUEUE_LISTEN_NOTIFY=${badNotify} to fail`
+          );
+        }
+
+        const layerExit = yield* Layer.build(
+          PgBossLive.pipe(
+            Layer.provide(
+              PgClient.layer({
+                url: Redacted.make("postgres://invalid:invalid@127.0.0.1:1/db"),
+              })
+            ),
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    DATABASE_URL: "postgres://invalid:invalid@127.0.0.1:1/db",
+                    QUEUE_POOL_MAX: "999",
+                  },
+                })
+              )
+            )
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(layerExit));
       })
   );
 
