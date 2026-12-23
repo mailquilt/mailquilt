@@ -137,6 +137,9 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
   const evictEntry = (organizationId: OrganizationId, imageId: ImageId) => {
     generation += 1;
     const key = imageCacheKey(organizationId, imageId);
+
+    inFlight.delete(key);
+
     const existing = entries.get(key);
 
     if (existing !== undefined) {

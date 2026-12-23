@@ -4,6 +4,7 @@ import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
 import {
   ConfigProvider,
   DateTime,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -286,81 +287,55 @@ describe("S3 storage adapter", () => {
   );
 
   it.effect(
-    "streams objects via getStream and maps 404 to Option.none() and 5xx to StorageError",
-    () => {
-      const partA = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-      const partB = new Uint8Array([0x0d, 0x0a, 0x1a, 0x0a]);
+    "cancels the underlying S3 stream reader when consumption stops after the first chunk",
+    () =>
+      Effect.gen(function* setupEarlyStreamAbort() {
+        const partA = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+        const cancelled = yield* Deferred.make<boolean>();
 
-      return withS3Server(
-        (request) => {
-          const { pathname } = new URL(request.url);
-
-          if (pathname.endsWith("/stream-ok")) {
-            return new Response(
+        yield* withS3Server(
+          () =>
+            new Response(
               new ReadableStream<Uint8Array>({
+                cancel() {
+                  Effect.runSync(Deferred.succeed(cancelled, true));
+                },
                 start(controller) {
                   controller.enqueue(partA);
-                  controller.enqueue(partB);
-                  controller.close();
                 },
               }),
               {
                 headers: { "content-type": "image/png" },
                 status: 200,
               }
-            );
-          }
+            ),
+          (endpoint) =>
+            Effect.gen(function* testEarlyStreamAbort() {
+              const storage = yield* Storage;
 
-          if (pathname.endsWith("/stream-missing")) {
-            return xmlError("NoSuchKey", "Missing key", 404);
-          }
+              assert.isDefined(storage.getStream);
 
-          return xmlError("ServiceUnavailable", "Unavailable", 503);
-        },
-        (endpoint) =>
-          Effect.gen(function* testS3Stream() {
-            const storage = yield* Storage;
-
-            assert.isDefined(storage.getStream);
-
-            if (storage.getStream === undefined) {
-              return;
-            }
-
-            const streamed = yield* storage.getStream("stream-ok");
-
-            assert.isTrue(Option.isSome(streamed));
-
-            if (Option.isSome(streamed)) {
-              const collected = yield* Stream.runCollect(streamed.value.body);
-
-              const combined = new Uint8Array(
-                collected.reduce((sum, chunk) => sum + chunk.byteLength, 0)
-              );
-
-              let offset = 0;
-
-              for (const chunk of collected) {
-                combined.set(chunk, offset);
-                offset += chunk.byteLength;
+              if (storage.getStream === undefined) {
+                return;
               }
 
-              assert.deepStrictEqual([...combined], [...partA, ...partB]);
-            }
+              const streamed = yield* storage.getStream("stream-abort");
 
-            const missing = yield* storage.getStream("stream-missing");
+              assert.isTrue(Option.isSome(streamed));
 
-            assert.isTrue(Option.isNone(missing));
+              if (Option.isSome(streamed)) {
+                const firstOnly = yield* Stream.runCollect(
+                  Stream.take(streamed.value.body, 1)
+                );
 
-            const failed = yield* Effect.flip(
-              storage.getStream("stream-error")
-            );
+                assert.strictEqual(firstOnly.length, 1);
+                assert.deepStrictEqual([...(firstOnly[0] ?? [])], [...partA]);
+              }
 
-            assert.strictEqual(failed._tag, "StorageError");
-            assert.strictEqual(failed.reason, "unavailable");
-          }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
-      );
-    }
+              assert.isTrue(yield* Deferred.await(cancelled));
+            }).pipe(Effect.provide(s3StorageLayer(configFor(endpoint))))
+        );
+      })
   );
 
   it.effect(

@@ -186,10 +186,16 @@ const responseCompression = HttpMiddleware.compression({
   minSize: 1024,
 });
 
+const MAX_ACCEPT_ENCODING_LENGTH = 1024;
+
+const isAuthRoute = (pathname: string) =>
+  pathname === "/api/auth" || pathname.startsWith("/api/auth/");
+
 /**
  * Global `HttpRouter` middleware that negotiates `br`, `gzip`, and `deflate`
- * compression for compressible responses >= 1 KiB while skipping responses that
- * already carry `Content-Encoding` (such as precompressed static assets).
+ * compression for compressible responses >= 1 KiB while skipping `/api/auth/*`
+ * responses and responses that already carry `Content-Encoding` (such as
+ * precompressed static assets).
  */
 export const HttpCompressionMiddleware = HttpRouter.middleware(
   Effect.gen(function* makeHttpCompressionMiddleware() {
@@ -198,9 +204,17 @@ export const HttpCompressionMiddleware = HttpRouter.middleware(
     return <E, R>(
       httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
     ) =>
-      responseCompression(httpEffect).pipe(
-        Effect.provideService(HttpPlatform.HttpPlatform, platform)
-      );
+      Effect.gen(function* compressIfAllowed() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+
+        if (isAuthRoute(extractRequestPathname(request))) {
+          return yield* httpEffect;
+        }
+
+        return yield* responseCompression(httpEffect).pipe(
+          Effect.provideService(HttpPlatform.HttpPlatform, platform)
+        );
+      });
   }),
   { global: true }
 );
@@ -232,7 +246,7 @@ const negotiatePrecompressedEncoding = (
   hasBr: boolean,
   hasGzip: boolean
 ) => {
-  if (header === undefined) {
+  if (header === undefined || header.length > MAX_ACCEPT_ENCODING_LENGTH) {
     return;
   }
 
@@ -240,9 +254,10 @@ const negotiatePrecompressedEncoding = (
 
   for (const part of header.split(",")) {
     const member = part
-      .trim()
-      .toLowerCase()
-      .replaceAll(/[ \t]*;[ \t]*/gu, ";");
+      .split(";")
+      .map((segment) => segment.trim())
+      .join(";")
+      .toLowerCase();
 
     if (member === "") {
       continue;
@@ -339,7 +354,9 @@ const loadMemoryAsset = (
       br,
       compressible,
       contentType,
-      etag: `"${digest.slice(0, 16)}"`,
+      etag: compressible
+        ? `W/"${digest.slice(0, 16)}"`
+        : `"${digest.slice(0, 16)}"`,
       gzip,
       hash12,
       lastModified: stat.mtime.toUTCString(),

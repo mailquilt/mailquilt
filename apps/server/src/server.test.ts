@@ -1043,6 +1043,26 @@ describe("makeDashboardLive prefix guard and hosted origin isolation", () => {
         "body{}"
       );
 
+      const paddedGzipCss = await app.handler(
+        new Request("https://pages.mailquilt.test/public-pages.css", {
+          headers: { "accept-encoding": "gzip ; q=0.9 , br ; q=0" },
+        })
+      );
+
+      assert.strictEqual(paddedGzipCss.status, 200);
+      assert.strictEqual(paddedGzipCss.headers.get("content-encoding"), "gzip");
+
+      const oversizedEncodingCss = await app.handler(
+        new Request("https://pages.mailquilt.test/public-pages.css", {
+          headers: {
+            "accept-encoding": `a${" ".repeat(20_000)}b`,
+          },
+        })
+      );
+
+      assert.strictEqual(oversizedEncodingCss.status, 200);
+      assert.isNull(oversizedEncodingCss.headers.get("content-encoding"));
+
       const assetEtag = assetOnAppHost.headers.get("etag");
 
       assert.isNotNull(assetEtag);
