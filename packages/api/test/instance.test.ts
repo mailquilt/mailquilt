@@ -765,6 +765,18 @@ layer(makeTestApp({ install: "invite-only", systemMailer: "smtp" }), {
 
         assert.strictEqual(movedMailgunDomain._tag, "CredentialsRequired");
 
+        const movedMailgunRegion = yield* admin.instance
+          .updateSystemMailer({
+            payload: {
+              from: FROM,
+              mailgun: { domain: "mg.example.com", region: "us" },
+              provider: "mailgun",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(movedMailgunRegion._tag, "CredentialsRequired");
+
         const renamedMailgun = yield* admin.instance.updateSystemMailer({
           payload: {
             from: { email: FROM.email, name: "Mailgun Mailer" },

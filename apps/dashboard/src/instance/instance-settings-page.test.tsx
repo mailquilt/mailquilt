@@ -387,6 +387,34 @@ describe("Instance settings", () => {
     expect(screen.queryByLabelText("Host")).toBeNull();
   });
 
+  it("shows API-saved Mailgun, Postmark, and SendGrid system mailers as read-only summaries with test send", async () => {
+    answerSettings({
+      signUp: "invite-only",
+      systemMailer: {
+        from: { email: "accounts@example.com", name: "Example Mail" },
+        postmark: {
+          messageStream: "outbound",
+          streamType: "transactional",
+        },
+        provider: "postmark",
+        source: "settings",
+      },
+    });
+    renderPage();
+
+    await expect(
+      screen.findByText("PUT /api/instance/settings/system-mailer")
+    ).resolves.toBeDefined();
+    expect(document.querySelector("dl")?.textContent).toContain(
+      "ProviderPostmarkMessage streamoutboundStream typeTransactionalServer tokenConfigured"
+    );
+    expect(
+      screen.getByRole("button", { name: "Send test email" })
+    ).toBeDefined();
+    expect(screen.queryByLabelText("Server API token")).toBeNull();
+    expect(screen.queryByLabelText("Host")).toBeNull();
+  });
+
   it("lists organizations and lets an instance admin suspend and unsuspend them", async () => {
     let suspendPayload: unknown;
     let unsuspended = false;

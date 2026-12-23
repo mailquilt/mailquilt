@@ -287,29 +287,50 @@ const EnvironmentProviderRows = ({
   );
 };
 
+const SystemMailerSummaryCard = ({
+  mailer,
+}: {
+  mailer: SystemMailerSettings;
+}) => (
+  <div className="rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
+    <dl className="grid grid-cols-[7.25rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-base sm:grid-cols-[8rem_minmax(0,1fr)]">
+      <Setting label="Provider">{PROVIDER_NAME[mailer.provider]}</Setting>
+      <EnvironmentProviderRows mailer={mailer} />
+      <Setting label="From">
+        {mailer.from.name === null ? (
+          <Breakable value={mailer.from.email} />
+        ) : (
+          <>
+            {mailer.from.name}
+            <span className="block text-sm text-kumo-subtle">
+              <Breakable value={mailer.from.email} />
+            </span>
+          </>
+        )}
+      </Setting>
+    </dl>
+  </div>
+);
+
 const SetByEnvironment = ({ mailer }: { mailer: SystemMailerSettings }) => (
   <>
-    <div className="rounded-lg bg-kumo-elevated px-4 py-3.5 ring ring-kumo-hairline">
-      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-base sm:grid-cols-[6.5rem_minmax(0,1fr)]">
-        <Setting label="Provider">{PROVIDER_NAME[mailer.provider]}</Setting>
-        <EnvironmentProviderRows mailer={mailer} />
-        <Setting label="From">
-          {mailer.from.name === null ? (
-            <Breakable value={mailer.from.email} />
-          ) : (
-            <>
-              {mailer.from.name}
-              <span className="block text-sm text-kumo-subtle">
-                <Breakable value={mailer.from.email} />
-              </span>
-            </>
-          )}
-        </Setting>
-      </dl>
-    </div>
+    <SystemMailerSummaryCard mailer={mailer} />
     <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
       Set by <code className="mq-inline-mono">SYSTEM_MAILER_*</code> environment
       variables on the server. Change them there and restart Mailquilt.
+    </p>
+  </>
+);
+
+const ConfiguredViaApi = ({ mailer }: { mailer: SystemMailerSettings }) => (
+  <>
+    <SystemMailerSummaryCard mailer={mailer} />
+    <p className="-mt-2 text-sm leading-5 text-pretty text-kumo-subtle">
+      Configured via the API. Update it through{" "}
+      <code className="mq-inline-mono">
+        PUT /api/instance/settings/system-mailer
+      </code>
+      .
     </p>
   </>
 );
@@ -600,10 +621,18 @@ const SystemMailerSection = ({
       />
     );
 
-  if (mailer?.source === "environment") {
+  if (
+    mailer !== null &&
+    (mailer.source === "environment" ||
+      (mailer.provider !== "smtp" && mailer.provider !== "ses"))
+  ) {
     return (
       <SettingsSection about={about} title="Account emails">
-        <SetByEnvironment mailer={mailer} />
+        {mailer.source === "environment" ? (
+          <SetByEnvironment mailer={mailer} />
+        ) : (
+          <ConfiguredViaApi mailer={mailer} />
+        )}
         <div className="flex justify-start">
           <Button
             onClick={() => testDialog.setOpen(true)}
