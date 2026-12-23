@@ -48,10 +48,10 @@ const BENCH_ADMIN = {
 } as const;
 
 const TRACKED_OPEN_PATTERN =
-  /src="(?<url>https?:\/\/[^"]+\/t\/o\?token=[^"]+)"/u;
+  /src="(?<url>https?:\/\/[^"/]+\/t\/o\?token=[^"]+)"/u;
 
 const TRACKED_CLICK_PATTERN =
-  /href="(?<url>https?:\/\/[^"]+\/t\/c\?token=[^"]+)"/u;
+  /href="(?<url>https?:\/\/[^"/]+\/t\/c\?token=[^"]+)"/u;
 
 const BYTES_PER_MIB = 1024 * 1024;
 const IDLE_WINDOW_SECONDS = 10;

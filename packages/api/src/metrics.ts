@@ -5,10 +5,10 @@ import {
   recordRuntimeSnapshot,
   recordRuntimeSnapshotUnsafe,
 } from "@repo/core";
-import { Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 import {
+  HttpEffect,
   HttpRouter,
-  HttpServerError,
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
@@ -93,26 +93,26 @@ export const RuntimeMetricsSamplerLive = Layer.effectDiscard(
  */
 export const HttpMetricsMiddleware = HttpRouter.middleware(
   Effect.succeed((httpEffect) =>
-    Effect.gen(function* measureHttpRequest() {
-      const request = yield* HttpServerRequest.HttpServerRequest;
+    Effect.suspend(() => {
       const startedAt = performance.now();
-      const pathname = extractRequestPathname(request);
-      const routeGroup = classifyHttpRouteGroup(pathname);
-      const exit = yield* Effect.exit(httpEffect);
-      const durationMs = Math.max(0, performance.now() - startedAt);
 
-      const status = Exit.isSuccess(exit)
-        ? exit.value.status
-        : HttpServerError.causeResponseStripped(exit.cause)[0].status;
+      return HttpEffect.withPreResponseHandler(
+        httpEffect,
+        (request, response) => {
+          const durationMs = Math.max(0, performance.now() - startedAt);
 
-      yield* recordHttpRequestMetrics({
-        durationMs,
-        method: request.method,
-        routeGroup,
-        status,
-      });
+          const routeGroup = classifyHttpRouteGroup(
+            extractRequestPathname(request)
+          );
 
-      return yield* exit;
+          return recordHttpRequestMetrics({
+            durationMs,
+            method: request.method,
+            routeGroup,
+            status: response.status,
+          }).pipe(Effect.as(response));
+        }
+      );
     })
   ),
   { global: true }

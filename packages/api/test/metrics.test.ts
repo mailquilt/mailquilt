@@ -72,6 +72,10 @@ layer(
         const missingAuth = yield* scrape({ auth: null });
 
         assert.strictEqual(missingAuth.status, 401);
+        assert.strictEqual(
+          missingAuth.headers.get("www-authenticate"),
+          "Bearer"
+        );
         assertInternalSecurityHeaders(missingAuth);
 
         for (const badAuth of [
@@ -83,6 +87,10 @@ layer(
           const rejected = yield* scrape({ auth: badAuth });
 
           assert.strictEqual(rejected.status, 401);
+          assert.strictEqual(
+            rejected.headers.get("www-authenticate"),
+            "Bearer"
+          );
           assertInternalSecurityHeaders(rejected);
         }
 
@@ -91,6 +99,12 @@ layer(
         });
 
         assert.strictEqual(blockedOnPublicOrigin.status, 404);
+
+        const missingRouteResponse = yield* Effect.promise(() =>
+          fetchApp(`${APP_URL}/api/does-not-exist`)
+        );
+
+        assert.strictEqual(missingRouteResponse.status, 404);
 
         const healthResponse = yield* Effect.promise(() =>
           fetchApp(`${APP_URL}/health`)
@@ -113,6 +127,14 @@ layer(
         assert.include(
           body,
           'mailquilt_http_requests_total{method="GET",route_group="health",status_class="2xx"}'
+        );
+        assert.include(
+          body,
+          'mailquilt_http_requests_total{method="GET",route_group="api",status_class="4xx"}'
+        );
+        assert.notInclude(
+          body,
+          'mailquilt_http_requests_total{method="GET",route_group="api",status_class="5xx"}'
         );
         assert.include(
           body,
