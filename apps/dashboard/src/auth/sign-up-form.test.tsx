@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
@@ -189,6 +189,105 @@ describe("sign-up form", () => {
 
       await expect.poll(() => requestCount).toBe(1);
       expect(capturedHeader).toBe("signup-turnstile-token");
+      await expect.poll(() => resetCalls).toBe(1);
+    } finally {
+      delete window.turnstile;
+    }
+  });
+
+  it("shares Turnstile state between social buttons and email submit on hosted sign-up", async () => {
+    let socialTurnstileHeader: string | null = null;
+
+    let socialBody: {
+      readonly callbackURL?: string;
+      readonly errorCallbackURL?: string;
+      readonly provider?: string;
+    } | null = null;
+
+    let socialRequests = 0;
+    let resetCalls = 0;
+    let widgetCallback: ((token: string) => void) | undefined;
+
+    window.turnstile = {
+      remove: () => {},
+      render: (_container, options) => {
+        widgetCallback = options.callback;
+
+        return "signup-social-widget";
+      },
+      reset: () => {
+        resetCalls += 1;
+      },
+    };
+
+    server.use(
+      http.post("*/api/auth/sign-in/social", async ({ request }) => {
+        socialRequests += 1;
+        socialTurnstileHeader = request.headers.get("x-turnstile-token");
+        // SAFETY: Better Auth's social sign-in client sends a JSON object body.
+        socialBody = (await request.json()) as {
+          readonly callbackURL?: string;
+          readonly errorCallbackURL?: string;
+          readonly provider?: string;
+        };
+
+        return HttpResponse.json(
+          { code: "CAPTCHA_FAILED", message: "Captcha failed" },
+          { status: 403 }
+        );
+      })
+    );
+
+    try {
+      render(
+        <QueryClientProvider client={createTestQueryClient()}>
+          <SignUpForm
+            hosted
+            onSignedUp={() => {}}
+            socialProviders={{ github: true, google: true }}
+            turnstileSiteKey="0x4HOSTEDSITEKEY"
+          />
+        </QueryClientProvider>
+      );
+
+      expect({
+        divider: screen.getByText("or with email").textContent,
+        submitLabel: screen.getByRole("button", {
+          name: "Start 14-day free trial",
+        }).textContent,
+      }).toStrictEqual({
+        divider: "or with email",
+        submitLabel: "Start 14-day free trial",
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      );
+
+      await expect(
+        screen.findByText("Complete the verification challenge and try again.")
+      ).resolves.toBeDefined();
+      expect(socialRequests).toBe(0);
+
+      act(() => {
+        widgetCallback?.("shared-turnstile-token");
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      );
+
+      await expect.poll(() => socialRequests).toBe(1);
+      expect({
+        socialBody,
+        socialTurnstileHeader,
+      }).toMatchObject({
+        socialBody: {
+          callbackURL: "/",
+          errorCallbackURL: "/sign-in",
+          provider: "github",
+        },
+        socialTurnstileHeader: "shared-turnstile-token",
+      });
       await expect.poll(() => resetCalls).toBe(1);
     } finally {
       delete window.turnstile;

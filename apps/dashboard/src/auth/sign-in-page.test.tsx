@@ -58,6 +58,7 @@ const renderAuthRouter = ({
         setUp: true,
         signUp: "open",
         socialProviders: { github: false, google: false },
+        publicPagesOrigin: null,
         telemetryEnvDisabled: false,
         trackingCnameTarget: null,
         turnstileSiteKey: null,

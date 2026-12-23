@@ -1,5 +1,76 @@
-import { SetupGate } from "../instance/setup-gate.tsx";
+import { useLocation } from "@tanstack/react-router";
+
+import { SetupGate, useInstanceStatusOfGate } from "../instance/setup-gate.tsx";
 import { AuthLayout } from "./auth-layout.tsx";
+
+const TRAILING_SLASHES = /\/+$/u;
+
+const LEGAL_LINK_CLASS =
+  "inline-flex min-h-6 items-center rounded-sm underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus";
+
+const SignUpLegalFooter = ({
+  publicPagesOrigin,
+}: {
+  readonly publicPagesOrigin: string;
+}) => (
+  <p className="text-sm text-kumo-subtle">
+    By signing up, you agree to our{" "}
+    <a
+      className={LEGAL_LINK_CLASS}
+      href={`${publicPagesOrigin}/legal/terms`}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      Terms
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+    ,{" "}
+    <a
+      className={LEGAL_LINK_CLASS}
+      href={`${publicPagesOrigin}/legal/privacy`}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      Privacy
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+    , and{" "}
+    <a
+      className={LEGAL_LINK_CLASS}
+      href={`${publicPagesOrigin}/legal/acceptable-use`}
+      rel="noopener noreferrer"
+      target="_blank"
+    >
+      Acceptable Use
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+    .
+  </p>
+);
+
+const SignedOutAuthLayout = ({ children }: { children: React.ReactNode }) => {
+  const { pathname } = useLocation();
+  const status = useInstanceStatusOfGate();
+
+  const legalOrigin =
+    pathname.replace(TRAILING_SLASHES, "") === "/sign-up" &&
+    status.hosted &&
+    status.signUp === "open"
+      ? status.publicPagesOrigin
+      : null;
+
+  return (
+    <AuthLayout
+      footerNote={
+        legalOrigin === null ? undefined : (
+          <SignUpLegalFooter publicPagesOrigin={legalOrigin} />
+        )
+      }
+    >
+      {children}
+    </AuthLayout>
+  );
+};
 
 /**
  * Every signed-out page, behind the install's setup status: the whole page
@@ -7,6 +78,6 @@ import { AuthLayout } from "./auth-layout.tsx";
  */
 export const SignedOutPages = ({ children }: { children: React.ReactNode }) => (
   <SetupGate>
-    <AuthLayout>{children}</AuthLayout>
+    <SignedOutAuthLayout>{children}</SignedOutAuthLayout>
   </SetupGate>
 );

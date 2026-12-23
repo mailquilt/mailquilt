@@ -31,7 +31,9 @@ const SignUpClosed = () => (
  */
 export const SignUpPage = () => {
   const navigate = useNavigate();
-  const { signUp, turnstileSiteKey } = useInstanceStatusOfGate();
+
+  const { hosted, signUp, socialProviders, turnstileSiteKey } =
+    useInstanceStatusOfGate();
 
   if (signUp !== "open") {
     return <SignUpClosed />;
@@ -39,10 +41,17 @@ export const SignUpPage = () => {
 
   return (
     <SignedOutOnly>
-      <AuthHeading description="It takes a minute. You’ll confirm your email address to finish.">
+      <AuthHeading
+        description={
+          hosted
+            ? "Start your 14-day free trial. No credit card required, up to 10,000 emails and 2 organizations."
+            : "It takes a minute. You’ll confirm your email address to finish."
+        }
+      >
         Create your account
       </AuthHeading>
       <SignUpForm
+        hosted={hosted}
         onSignedUp={(email) => {
           rememberVerificationEmail(email);
 
@@ -51,6 +60,7 @@ export const SignUpPage = () => {
             to: "/check-your-inbox",
           });
         }}
+        socialProviders={socialProviders}
         turnstileSiteKey={turnstileSiteKey}
       />
       <p className="mt-6 text-center text-base text-kumo-subtle">
