@@ -87,7 +87,11 @@ import type { PostmarkProvider } from "./postmark-provider.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
-import { sendingRateOf, sendThrough } from "./provider.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
 import type { QueueMessage } from "./queue.ts";
@@ -1533,15 +1537,24 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       const reserved = yield* DateTime.now;
 
       if (DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+        const waitDuration = DateTime.distance(reserved, slot.value);
 
-        const refreshed = yield* loadConnection(batch.providerConnectionId);
+        yield* Effect.sleep(waitDuration);
 
-        if (refreshed._tag === "unavailable") {
-          yield* Ref.set(activeConnection, Option.none());
-          yield* Ref.set(serverFailure, Option.some(refreshed.failure));
-        } else {
-          yield* Ref.set(activeConnection, Option.some(refreshed.opened));
+        if (
+          Duration.isGreaterThanOrEqualTo(
+            waitDuration,
+            CREDENTIAL_RELOAD_WAIT_THRESHOLD
+          )
+        ) {
+          const refreshed = yield* loadConnection(batch.providerConnectionId);
+
+          if (refreshed._tag === "unavailable") {
+            yield* Ref.set(activeConnection, Option.none());
+            yield* Ref.set(serverFailure, Option.some(refreshed.failure));
+          } else {
+            yield* Ref.set(activeConnection, Option.some(refreshed.opened));
+          }
         }
       }
     });

@@ -3,7 +3,6 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import {
   InvalidMailgunWebhook,
   MailgunProvider,
-  OutboundGuard,
   SendDeferred,
 } from "@repo/core";
 import type {
@@ -41,6 +40,8 @@ import {
   quoteString,
 } from "nodemailer/lib/mime-funcs";
 
+import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+
 const MAILGUN_HOSTS: Record<MailgunRegion, string> = {
   eu: "api.eu.mailgun.net",
   us: "api.mailgun.net",
@@ -53,8 +54,6 @@ export const MAILGUN_SEND_TIMEOUT = Duration.seconds(15);
 
 /** Strict per-request timeout for Mailgun domain discovery and webhook setup calls. */
 export const MAILGUN_INSPECT_TIMEOUT = Duration.seconds(10);
-
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 const MAX_INSPECTED_DOMAINS = 10;
 
@@ -183,31 +182,6 @@ export const normalizeMailgunMessageId = (value: string) =>
 
 const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
   response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
-
-const boundedBodyText = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > MAX_RESPONSE_BYTES
-          ? Effect.fail(
-              new SendFailed({
-                detail: "Mailgun response exceeded maximum allowed size.",
-                reason: "failed",
-              })
-            )
-          : Effect.succeed(Uint8Array.from([...read, ...chunk]))
-    ),
-    Effect.mapError((streamFailure) =>
-      streamFailure._tag === "SendFailed"
-        ? streamFailure
-        : new SendFailed({
-            detail: "Mailgun response stream ended unexpectedly.",
-            reason: "failed",
-          })
-    ),
-    Effect.map((bytes) => new TextDecoder("utf-8").decode(bytes))
-  );
 
 const SendResponseSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -631,21 +605,12 @@ export const mailgunProviderLayer = Layer.effect(
   MailgunProvider,
   Effect.gen(function* makeMailgunProvider() {
     const http = yield* HttpClient.HttpClient;
-    const guard = yield* OutboundGuard;
+    const checkCachedHost = yield* makeCachedHostCheck("Mailgun");
 
     const checkHost = (region: MailgunRegion) => {
       const host = MAILGUN_HOSTS[region];
 
-      return guard.check(host, HTTPS_PORT).pipe(
-        Effect.mapError(
-          () =>
-            new SendFailed({
-              detail: "Mailgun host was refused by the outbound guard.",
-              reason: "blocked",
-            })
-        ),
-        Effect.as(host)
-      );
+      return checkCachedHost(host, HTTPS_PORT).pipe(Effect.as(host));
     };
 
     // WARNING: never include raw `HttpClientError` messages or API keys in returned errors.
@@ -680,7 +645,7 @@ export const mailgunProviderLayer = Layer.effect(
         );
 
         if (response.status >= 200 && response.status < 300) {
-          const text = yield* boundedBodyText(response);
+          const text = yield* boundedBodyText(response, "Mailgun");
 
           return { status: response.status, text };
         }
@@ -937,7 +902,7 @@ export const mailgunProviderLayer = Layer.effect(
             return yield* classifySendStatus(response.status);
           }
 
-          const text = yield* boundedBodyText(response);
+          const text = yield* boundedBodyText(response, "Mailgun");
           const decoded = decodeSendResponse(text);
 
           if (Option.isNone(decoded)) {

@@ -27,7 +27,11 @@ import {
 import type { CurrentOrganization } from "./current-organization.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
-import { sendingRateOf, sendThrough } from "./provider.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
 import type { SyncBounceKind } from "./send-bounced.ts";
@@ -254,7 +258,7 @@ const waitForTransactionalSendSlot = (
 ) =>
   Effect.gen(function* waitTransactionalSlot() {
     if (Option.isNone(rate)) {
-      return { _tag: "ready" as const, waited: false };
+      return { _tag: "ready" as const, shouldReloadCredentials: false };
     }
 
     const connections = yield* ProviderConnections;
@@ -271,12 +275,20 @@ const waitForTransactionalSendSlot = (
     const reserved = yield* DateTime.now;
 
     if (DateTime.isGreaterThan(slot.value, reserved)) {
-      yield* Effect.sleep(DateTime.distance(reserved, slot.value));
+      const waitDuration = DateTime.distance(reserved, slot.value);
 
-      return { _tag: "ready" as const, waited: true };
+      yield* Effect.sleep(waitDuration);
+
+      return {
+        _tag: "ready" as const,
+        shouldReloadCredentials: Duration.isGreaterThanOrEqualTo(
+          waitDuration,
+          CREDENTIAL_RELOAD_WAIT_THRESHOLD
+        ),
+      };
     }
 
-    return { _tag: "ready" as const, waited: false };
+    return { _tag: "ready" as const, shouldReloadCredentials: false };
   });
 
 const ensureSoftBufferOrFail = (messageId: TransactionalMessageId) =>
@@ -413,10 +425,6 @@ export const deliverTransactionalMessage = (
       return yield* claimAndFail(row.id, initial.failure);
     }
 
-    const queriedRemoteRate =
-      initial.opened.provider === "ses" &&
-      initial.opened.connection.emailsPerMinute === null;
-
     const rate = yield* sendingRateOf(initial.opened);
 
     const slotOutcome = yield* waitForTransactionalSendSlot(
@@ -429,7 +437,7 @@ export const deliverTransactionalMessage = (
       return;
     }
 
-    const { waited } = slotOutcome;
+    const { shouldReloadCredentials } = slotOutcome;
 
     const claimTime = yield* DateTime.now;
     const staleBefore = DateTime.subtractDuration(claimTime, CLAIM_EXPIRY);
@@ -445,7 +453,7 @@ export const deliverTransactionalMessage = (
 
     let active = initial.opened;
 
-    if (waited || queriedRemoteRate) {
+    if (shouldReloadCredentials) {
       const reloaded = yield* loadConnection(row.providerConnectionId);
 
       if (reloaded._tag === "unavailable") {

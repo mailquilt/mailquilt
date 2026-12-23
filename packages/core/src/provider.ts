@@ -17,7 +17,15 @@ import type {
   StoredSendGridCredentials,
   StoredSesCredentials,
 } from "@repo/domain";
-import { Cause, Clock, Effect, Exit, Option, Predicate } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+} from "effect";
 
 import { MailgunProvider } from "./mailgun-provider.ts";
 import { recordEmailSendMetrics } from "./metrics.ts";
@@ -207,14 +215,22 @@ export const sendThrough = (
 
 const SECONDS_PER_MINUTE = 60;
 
+/**
+ * Minimum send-slot sleep duration before a delivery worker reloads a
+ * Provider Connection's credentials from Postgres. Short slot sleeps reuse
+ * the already-opened credentials while longer sleeps pick up rotations or
+ * deletions promptly.
+ */
+export const CREDENTIAL_RELOAD_WAIT_THRESHOLD = Duration.seconds(5);
+
 // WARNING: SES gives every account at least 1 email a second, its sandbox's limit, so when the account's limit can't be read this rate never goes over it.
 const LOWEST_SES_RATE_PER_SECOND = 1;
 
 /**
  * The most emails a minute that go through a Provider Connection: its own
  * sending rate when it has one; for SES without one, the account's sending
- * limit, read now, or 1 a second when it can't be read; `None` for SMTP
- * without one.
+ * limit (cached by the SES adapter for 10 minutes per credential set), or 1 a
+ * second when it can't be read; `None` for SMTP without one.
  */
 export const sendingRateOf = (opened: ProviderConnectionWithCredentials) =>
   Effect.gen(function* sendingRateOfConnection() {

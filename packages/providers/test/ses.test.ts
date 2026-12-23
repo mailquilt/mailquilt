@@ -470,7 +470,15 @@ layer(SesLive)("SES Provider", (test) => {
           status: 403,
         });
 
-        const denied = yield* ses.maxSendRate(SETTINGS);
+        const restrictedSettings: SesSettings = {
+          ...SETTINGS,
+          credentials: {
+            accessKeyId: Redacted.make("AKIARESTRICTEDEXAMPLE"),
+            secretAccessKey: Redacted.make("restricted-secret-key"),
+          },
+        };
+
+        const denied = yield* ses.maxSendRate(restrictedSettings);
 
         assert.deepStrictEqual(limit, Option.some(14));
         assert.deepStrictEqual(denied, Option.none());
@@ -636,7 +644,15 @@ layer(SesLive)("SES Provider", (test) => {
 
       yield* endpoint.answerNextWith({ body, status: 403 });
 
-      const limit = yield* ses.maxSendRate(SETTINGS);
+      const uncachedSettings: SesSettings = {
+        ...SETTINGS,
+        credentials: {
+          accessKeyId: Redacted.make("AKIADRAINBODYEXAMPLE"),
+          secretAccessKey: Redacted.make("drain-body-secret-key"),
+        },
+      };
+
+      const limit = yield* ses.maxSendRate(uncachedSettings);
 
       assert.deepStrictEqual(limit, Option.none());
       assert.isTrue(consumed);
@@ -1254,6 +1270,305 @@ describe("SES Provider STS AssumeRole failures and timeouts", () => {
           recorded[0]?.request.url,
           "https://sts.eu-west-1.amazonaws.com/"
         );
+      })
+  );
+});
+
+const accountResponseWithRate = (rate: number) =>
+  JSON.stringify({
+    ProductionAccessEnabled: true,
+    SendQuota: {
+      Max24HourSend: 50_000,
+      MaxSendRate: rate,
+      SentLast24Hours: 12,
+    },
+    SendingEnabled: true,
+  });
+
+const stsXmlWithExpiration = (accessKeyId: string, expirationIso: string) => `
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>${accessKeyId}</AccessKeyId>
+      <SecretAccessKey>test-assumed-secret-key</SecretAccessKey>
+      <SessionToken>session-${accessKeyId}</SessionToken>
+      <Expiration>${expirationIso}</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+</AssumeRoleResponse>
+`;
+
+describe("SES Provider caching and single-flight deduplication", () => {
+  it.effect(
+    "deduplicates concurrent maxSendRate calls into one GetAccount request, caches for 10 minutes, invalidates on rotated credentials, and backs off transiently on 429",
+    () =>
+      Effect.gen(function* cachesAndDeduplicatesMaxSendRate() {
+        const accountCalls = yield* Ref.make(0);
+        const firstCallStarted = yield* Deferred.make<undefined>();
+        const releaseFirstCall = yield* Deferred.make<undefined>();
+        const currentRate = yield* Ref.make<number | "throttled">(14);
+
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* handleAccount() {
+            const callNumber = yield* Ref.updateAndGet(
+              accountCalls,
+              (count) => count + 1
+            );
+
+            if (callNumber === 1) {
+              yield* Deferred.succeed(firstCallStarted, undefined);
+              yield* Deferred.await(releaseFirstCall);
+            }
+
+            const state = yield* Ref.get(currentRate);
+
+            if (state === "throttled") {
+              return HttpClientResponse.fromWeb(
+                request,
+                Response.json(
+                  { message: "Rate exceeded" },
+                  {
+                    headers: {
+                      "x-amzn-errortype": "TooManyRequestsException",
+                    },
+                    status: 429,
+                  }
+                )
+              );
+            }
+
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(accountResponseWithRate(state), {
+                headers: { "content-type": "application/json" },
+                status: 200,
+              })
+            );
+          })
+        );
+
+        const providerLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http))
+        );
+
+        yield* Effect.gen(function* exerciseRateCache() {
+          const ses = yield* SesProvider;
+
+          const concurrentFibers = yield* Effect.forEach(
+            [1, 2, 3, 4, 5, 6],
+            () => Effect.forkChild(ses.maxSendRate(SETTINGS))
+          );
+
+          yield* Deferred.await(firstCallStarted);
+          yield* Deferred.succeed(releaseFirstCall, undefined);
+
+          const initialRates: Option.Option<number>[] = [];
+
+          for (const fiber of concurrentFibers) {
+            initialRates.push(yield* Fiber.join(fiber));
+          }
+
+          assert.deepStrictEqual(
+            initialRates,
+            [1, 2, 3, 4, 5, 6].map(() => Option.some(14))
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 1);
+
+          yield* Ref.set(currentRate, 28);
+          yield* TestClock.adjust("9 minutes");
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(SETTINGS),
+            Option.some(14)
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 1);
+
+          const rotatedSettings: SesSettings = {
+            ...SETTINGS,
+            credentials: {
+              accessKeyId: SETTINGS.credentials.accessKeyId,
+              secretAccessKey: Redacted.make("rotated-secret-access-key"),
+            },
+          };
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(rotatedSettings),
+            Option.some(28)
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 2);
+
+          yield* TestClock.adjust("2 minutes");
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(SETTINGS),
+            Option.some(28)
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 3);
+
+          const throttledSettings: SesSettings = {
+            ...SETTINGS,
+            credentials: {
+              accessKeyId: Redacted.make("AKIATHROTTLEDEXAMPLE"),
+              secretAccessKey: Redacted.make("throttled-secret-key"),
+            },
+          };
+
+          yield* Ref.set(currentRate, "throttled");
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(throttledSettings),
+            Option.none()
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 4);
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(throttledSettings),
+            Option.none()
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 4);
+
+          yield* Ref.set(currentRate, 42);
+          yield* TestClock.adjust("16 seconds");
+
+          assert.deepStrictEqual(
+            yield* ses.maxSendRate(throttledSettings),
+            Option.some(42)
+          );
+          assert.strictEqual(yield* Ref.get(accountCalls), 5);
+        }).pipe(Effect.provide(providerLayer));
+      })
+  );
+
+  it.effect(
+    "deduplicates concurrent STS AssumeRole calls on cold start and refreshes once after the 55-minute threshold",
+    () =>
+      Effect.gen(function* deduplicatesAssumeRole() {
+        const stsCalls = yield* Ref.make(0);
+        const firstStsStarted = yield* Deferred.make<undefined>();
+        const releaseFirstSts = yield* Deferred.make<undefined>();
+        const refreshStsStarted = yield* Deferred.make<undefined>();
+        const releaseRefreshSts = yield* Deferred.make<undefined>();
+        const sesTokens = yield* Ref.make<readonly string[]>([]);
+
+        const http = HttpClient.make((request) =>
+          Effect.gen(function* handleRequest() {
+            if (request.url.startsWith("https://sts.")) {
+              const callNumber = yield* Ref.updateAndGet(
+                stsCalls,
+                (count) => count + 1
+              );
+
+              if (callNumber === 1) {
+                yield* Deferred.succeed(firstStsStarted, undefined);
+                yield* Deferred.await(releaseFirstSts);
+
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response(
+                    stsXmlWithExpiration(
+                      "ASIA-INITIAL",
+                      "1970-01-01T01:00:00Z"
+                    ),
+                    {
+                      headers: { "content-type": "text/xml" },
+                      status: 200,
+                    }
+                  )
+                );
+              }
+
+              if (callNumber === 2) {
+                yield* Deferred.succeed(refreshStsStarted, undefined);
+                yield* Deferred.await(releaseRefreshSts);
+              }
+
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response(
+                  stsXmlWithExpiration(
+                    "ASIA-REFRESHED",
+                    "1970-01-01T02:00:00Z"
+                  ),
+                  {
+                    headers: { "content-type": "text/xml" },
+                    status: 200,
+                  }
+                )
+              );
+            }
+
+            const token = request.headers["x-amz-security-token"] ?? "";
+
+            yield* Ref.update(sesTokens, (tokens) => [...tokens, token]);
+
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(SENT.body, {
+                headers: { "content-type": "application/json" },
+                status: 200,
+              })
+            );
+          })
+        );
+
+        const sesLayer = sesProviderLayer.pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
+          Layer.provide(
+            sesSetupConfigLayer({
+              hostedAwsAccountId: Option.some(HOSTED_ACCOUNT_ID),
+              hostedAwsCredentials: Option.some(HOSTED_CREDENTIALS),
+            })
+          )
+        );
+
+        yield* Effect.gen(function* runConcurrentSends() {
+          const ses = yield* SesProvider;
+          const settings = roleSettings(CUSTOMER_ROLE_ARN);
+
+          const coldFibers = yield* Effect.forEach([1, 2, 3, 4, 5], () =>
+            Effect.forkChild(ses.send(settings, EMAIL))
+          );
+
+          yield* Deferred.await(firstStsStarted);
+          yield* Deferred.succeed(releaseFirstSts, undefined);
+
+          for (const fiber of coldFibers) {
+            yield* Fiber.join(fiber);
+          }
+
+          assert.strictEqual(yield* Ref.get(stsCalls), 1);
+
+          yield* TestClock.adjust("54 minutes");
+          yield* ses.send(settings, EMAIL);
+          assert.strictEqual(yield* Ref.get(stsCalls), 1);
+
+          yield* TestClock.adjust("2 minutes");
+
+          const refreshFibers = yield* Effect.forEach([1, 2, 3], () =>
+            Effect.forkChild(ses.send(settings, EMAIL))
+          );
+
+          yield* Deferred.await(refreshStsStarted);
+          yield* Deferred.succeed(releaseRefreshSts, undefined);
+
+          for (const fiber of refreshFibers) {
+            yield* Fiber.join(fiber);
+          }
+
+          assert.strictEqual(yield* Ref.get(stsCalls), 2);
+
+          const recordedTokens = yield* Ref.get(sesTokens);
+
+          assert.lengthOf(recordedTokens, 9);
+          assert.deepStrictEqual(
+            recordedTokens.slice(0, 6),
+            Array.from({ length: 6 }, () => "session-ASIA-INITIAL")
+          );
+          assert.deepStrictEqual(
+            recordedTokens.slice(6),
+            Array.from({ length: 3 }, () => "session-ASIA-REFRESHED")
+          );
+        }).pipe(Effect.provide(sesLayer));
       })
   );
 });

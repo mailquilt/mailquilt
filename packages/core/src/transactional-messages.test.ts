@@ -5,8 +5,9 @@ import {
   SendingDomainIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Ref } from "effect";
+import { DateTime, Effect, Fiber, Layer, Option, Redacted, Ref } from "effect";
 import { Dns } from "effect/net";
+import { TestClock } from "effect/testing";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import { RecordingMailgunProviderLive } from "./mailgun-outbox.ts";
@@ -19,8 +20,10 @@ import {
   SendingDomains,
 } from "./sending-domains.ts";
 import { RecordingSesProviderLive } from "./ses-outbox.ts";
+import { SesProvider } from "./ses-provider.ts";
 import { SignedTokens } from "./signed-tokens.ts";
 import { RecordingSmtpProviderLive } from "./smtp-outbox.ts";
+import { SmtpProvider } from "./smtp-provider.ts";
 import {
   deliverTransactionalMessage,
   TransactionalMessages,
@@ -39,6 +42,168 @@ const MSG_ID = TransactionalMessageIdSchema.make(
 const DOMAIN_ID = SendingDomainIdSchema.make("sdm_01h455vb4pex5vsknk084sn02q");
 
 const NOW = DateTime.makeUnsafe("2026-12-19T12:00:00Z");
+
+const runTransactionalWithWait = (
+  waitSeconds: number,
+  providerKind: "smtp" | "ses"
+) =>
+  Effect.gen(function* runCase() {
+    const loads = yield* Ref.make(0);
+    const sentSecrets = yield* Ref.make<readonly string[]>([]);
+
+    const messagesLayer = Layer.mock(TransactionalMessages, {
+      claim: () => Effect.succeed("claimed" as const),
+      loadForDelivery: () =>
+        Effect.succeed(
+          Option.some({
+            claimedAt: null,
+            fromEmail: "noreply@acme.example",
+            fromName: "Acme",
+            html: "<p>Hello</p>",
+            id: MSG_ID,
+            providerConnectionId: CONN_ID,
+            replyTo: null,
+            status: "queued" as const,
+            subject: "Hello",
+            text: "Hello",
+            toEmail: "alice@example.com",
+          })
+        ),
+      recordFailed: () => Effect.void,
+      recordSent: () => Effect.void,
+    });
+
+    const connectionsLayer = Layer.mock(ProviderConnections, {
+      takeSendSlot: (_id, _interval, now) =>
+        Effect.succeed(
+          Option.some(
+            waitSeconds === 0
+              ? now
+              : DateTime.add(now, { seconds: waitSeconds })
+          )
+        ),
+      withCredentials: () =>
+        Ref.updateAndGet(loads, (count) => count + 1).pipe(
+          Effect.map((count) =>
+            providerKind === "ses"
+              ? {
+                  connection: {
+                    createdAt: NOW,
+                    defaultForCampaigns: false,
+                    defaultForTransactional: true,
+                    emailsPerMinute: null,
+                    from: {
+                      email: "noreply@acme.example",
+                      name: "Acme",
+                    },
+                    id: CONN_ID,
+                    name: "SES",
+                    provider: "ses" as const,
+                    ses: {
+                      authMode: "access-key" as const,
+                      configurationSetName: null,
+                      productionAccessEnabled: true,
+                      region: "eu-west-1" as const,
+                      roleArn: null,
+                      snsConfirmedAt: null,
+                    },
+                  },
+                  credentials: {
+                    accessKeyId: Redacted.make(`AKIA-v${count}`),
+                    secretAccessKey: Redacted.make(`secret-v${count}`),
+                  },
+                  provider: "ses" as const,
+                }
+              : {
+                  connection: {
+                    bounceMailbox: null,
+                    createdAt: NOW,
+                    defaultForCampaigns: false,
+                    defaultForTransactional: true,
+                    emailsPerMinute: 60,
+                    from: {
+                      email: "noreply@acme.example",
+                      name: "Acme",
+                    },
+                    id: CONN_ID,
+                    name: "SMTP",
+                    provider: "smtp" as const,
+                    signsIn: true,
+                    smtp: {
+                      host: "smtp.acme.example",
+                      port: 587,
+                      security: "starttls" as const,
+                    },
+                    webhookConfigured: false,
+                  },
+                  credentials: Option.some({
+                    password: Redacted.make(`pass-v${count}`),
+                    username: Redacted.make("smtp-user"),
+                  }),
+                  provider: "smtp" as const,
+                }
+          )
+        ),
+    });
+
+    const smtpLayer = Layer.mock(SmtpProvider, {
+      send: (settings) =>
+        Ref.update(sentSecrets, (list) => [
+          ...list,
+          settings.credentials.pipe(
+            Option.map(({ password }) => Redacted.value(password)),
+            Option.getOrElse(() => "")
+          ),
+        ]).pipe(Effect.as({ messageId: "smtp-1" })),
+    });
+
+    const sesLayer = Layer.mock(SesProvider, {
+      maxSendRate: () => Effect.succeed(Option.some(14)),
+      send: (settings) =>
+        Ref.update(sentSecrets, (list) => [
+          ...list,
+          "accessKeyId" in settings.credentials
+            ? Redacted.value(settings.credentials.accessKeyId)
+            : "",
+        ]).pipe(Effect.as({ messageId: "ses-1" })),
+    });
+
+    const fiber = yield* deliverTransactionalMessage(
+      new SendTransactionalMessage({
+        messageId: MSG_ID,
+        organizationId: ORG_ID,
+      }),
+      1
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(SignedTokens, {
+            sign: () => Effect.succeed("signed-feedback-token"),
+          }),
+          messagesLayer,
+          connectionsLayer,
+          smtpLayer,
+          sesLayer,
+          RecordingMailgunProviderLive,
+          RecordingPostmarkProviderLive,
+          RecordingSendGridProviderLive
+        )
+      ),
+      Effect.forkChild
+    );
+
+    if (waitSeconds > 0) {
+      yield* TestClock.adjust(`${waitSeconds + 1} seconds`);
+    }
+
+    yield* Fiber.join(fiber);
+
+    return {
+      loads: yield* Ref.get(loads),
+      sentSecrets: yield* Ref.get(sentSecrets),
+    };
+  });
 
 describe("Transactional Messages review regressions", () => {
   it.effect(
@@ -192,6 +357,27 @@ describe("Transactional Messages review regressions", () => {
         );
 
         assert.strictEqual(error._tag, "SendingDomainNotReady");
+      })
+  );
+
+  it.effect(
+    "skips reloading credentials on short send-slot waits (< 5s) and reloads on long waits (>= 5s)",
+    () =>
+      Effect.gen(function* verifiesCredentialReloadThreshold() {
+        const shortSmtp = yield* runTransactionalWithWait(2, "smtp");
+
+        assert.strictEqual(shortSmtp.loads, 1);
+        assert.deepStrictEqual(shortSmtp.sentSecrets, ["pass-v1"]);
+
+        const zeroWaitSes = yield* runTransactionalWithWait(0, "ses");
+
+        assert.strictEqual(zeroWaitSes.loads, 1);
+        assert.deepStrictEqual(zeroWaitSes.sentSecrets, ["AKIA-v1"]);
+
+        const longSmtp = yield* runTransactionalWithWait(5, "smtp");
+
+        assert.strictEqual(longSmtp.loads, 2);
+        assert.deepStrictEqual(longSmtp.sentSecrets, ["pass-v2"]);
       })
   );
 });

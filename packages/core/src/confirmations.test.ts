@@ -346,11 +346,12 @@ describe(sendConfirmationEmail, () => {
   );
 
   it.effect(
-    "rechecks pendingFor after an external SES maxSendRate lookup even without waiting for a slot",
+    "skips redundant pendingFor and withCredentials reloads on short slot waits (< 5s) including SES without a custom rate",
     () =>
-      Effect.gen(function* rechecksAfterSesRateLookup() {
+      Effect.gen(function* skipsReloadOnShortWait() {
         let sentCount = 0;
         let pendingReads = 0;
+        let credentialLoads = 0;
 
         const confirmationsLayer = Layer.succeed(Confirmations, {
           confirm: unused,
@@ -359,11 +360,9 @@ describe(sendConfirmationEmail, () => {
             Effect.sync(() => {
               pendingReads += 1;
 
-              return pendingReads === 1
-                ? Option.some(pendingWith(CONN_A))
-                : Option.none();
+              return Option.some(pendingWith(CONN_A));
             }),
-          recordDelivery: unused,
+          recordDelivery: () => Effect.void,
           recordSyncBounce: unused,
         });
 
@@ -379,12 +378,17 @@ describe(sendConfirmationEmail, () => {
           removeSmtpWebhookSecret: unused,
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
-            Effect.succeed(Option.some(now)),
+            Effect.succeed(Option.some(DateTime.add(now, { seconds: 2 }))),
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
           updateSendGridWebhookConfig: unused,
-          withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
+          withCredentials: () =>
+            Effect.sync(() => {
+              credentialLoads += 1;
+
+              return sesConnection(CONN_A);
+            }),
           withSmtpWebhookSecret: unused,
         });
 
@@ -405,7 +409,7 @@ describe(sendConfirmationEmail, () => {
           verify: unused,
         });
 
-        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+        const fiber = yield* sendConfirmationEmail(MESSAGE, 1).pipe(
           Effect.provide(
             Layer.mergeAll(
               baseLayers,
@@ -417,11 +421,16 @@ describe(sendConfirmationEmail, () => {
               Layer.mock(PostmarkProvider, {}),
               Layer.mock(SendGridProvider, {})
             )
-          )
+          ),
+          Effect.forkChild
         );
 
-        assert.strictEqual(pendingReads, 2);
-        assert.strictEqual(sentCount, 0);
+        yield* TestClock.adjust("3 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(pendingReads, 1);
+        assert.strictEqual(credentialLoads, 1);
+        assert.strictEqual(sentCount, 1);
       })
   );
 

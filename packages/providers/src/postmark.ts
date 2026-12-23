@@ -2,7 +2,6 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import {
   InvalidPostmarkWebhook,
-  OutboundGuard,
   PostmarkProvider,
   SendDeferred,
 } from "@repo/core";
@@ -43,6 +42,8 @@ import {
   quoteString,
 } from "nodemailer/lib/mime-funcs";
 
+import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+
 const POSTMARK_HOST = "api.postmarkapp.com";
 
 const HTTPS_PORT = 443;
@@ -55,8 +56,6 @@ export const POSTMARK_SEND_TIMEOUT = Duration.seconds(15);
 
 /** Strict per-request timeout for Postmark server/stream inspection and webhook setup calls. */
 export const POSTMARK_INSPECT_TIMEOUT = Duration.seconds(10);
-
-const MAX_RESPONSE_BYTES = 64 * 1024;
 
 const HARD_BOUNCE_TYPE_CODE = 1;
 
@@ -180,35 +179,10 @@ const readHeaderSafeToken = (token: Redacted.Redacted<string>) => {
 const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
   response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
 
-const boundedBodyText = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(
-    Stream.runFoldEffect(
-      () => new Uint8Array(0),
-      (read, chunk) =>
-        read.length + chunk.length > MAX_RESPONSE_BYTES
-          ? Effect.fail(
-              new SendFailed({
-                detail: "Postmark response exceeded maximum allowed size.",
-                reason: "failed",
-              })
-            )
-          : Effect.succeed(Uint8Array.from([...read, ...chunk]))
-    ),
-    Effect.mapError((streamFailure) =>
-      streamFailure._tag === "SendFailed"
-        ? streamFailure
-        : new SendFailed({
-            detail: "Postmark response stream ended unexpectedly.",
-            reason: "failed",
-          })
-    ),
-    Effect.map((bytes) => new TextDecoder("utf-8").decode(bytes))
-  );
-
 const boundedErrorBodyText = (
   response: HttpClientResponse.HttpClientResponse
 ) =>
-  boundedBodyText(response).pipe(
+  boundedBodyText(response, "Postmark").pipe(
     Effect.catchTag("SendFailed", () => Effect.succeed(""))
   );
 
@@ -685,17 +659,9 @@ export const postmarkProviderLayer = Layer.effect(
   PostmarkProvider,
   Effect.gen(function* makePostmarkProvider() {
     const http = yield* HttpClient.HttpClient;
-    const guard = yield* OutboundGuard;
+    const checkCachedHost = yield* makeCachedHostCheck("Postmark");
 
-    const checkHost = guard.check(POSTMARK_HOST, HTTPS_PORT).pipe(
-      Effect.mapError(
-        () =>
-          new SendFailed({
-            detail: "Postmark host was refused by the outbound guard.",
-            reason: "blocked",
-          })
-      )
-    );
+    const checkHost = checkCachedHost(POSTMARK_HOST, HTTPS_PORT);
 
     // WARNING: never include raw `HttpClientError` messages, Server API tokens, or webhook secrets in returned errors.
     const executeInspectRequest = (
@@ -729,7 +695,7 @@ export const postmarkProviderLayer = Layer.effect(
         );
 
         if (response.status >= 200 && response.status < 300) {
-          const text = yield* boundedBodyText(response);
+          const text = yield* boundedBodyText(response, "Postmark");
 
           return { status: response.status, text };
         }
@@ -805,7 +771,7 @@ export const postmarkProviderLayer = Layer.effect(
             return yield* classifySendError(response.status);
           }
 
-          const text = yield* boundedBodyText(response);
+          const text = yield* boundedBodyText(response, "Postmark");
           const decoded = decodeSendResponse(text);
 
           if (Option.isNone(decoded)) {

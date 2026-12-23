@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
 import type {
   HostedAwsCredentials,
@@ -18,6 +20,7 @@ import {
 } from "@repo/domain";
 import { AwsV4Signer } from "aws4fetch";
 import {
+  Clock,
   Duration,
   Effect,
   Layer,
@@ -26,6 +29,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import type { Deferred, Exit } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   encodeWord,
@@ -34,6 +38,7 @@ import {
 } from "nodemailer/lib/mime-funcs";
 
 import { formatFailureDetail } from "./failure-detail.ts";
+import { singleFlight } from "./provider-http.ts";
 import { unanswered } from "./unanswered.ts";
 
 const REQUEST_TIMEOUT = Duration.seconds(30);
@@ -343,12 +348,85 @@ const INVALID_ROLE_ARN = new SendFailed({
 
 const ROLE_SESSION_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
+const MAX_SEND_RATE_TTL_MS = 10 * 60 * 1000;
+
+const MAX_SEND_RATE_ERROR_TTL_MS = 15 * 1000;
+
+const MAX_RATE_CACHE_ENTRIES = 256;
+
+const MAX_ROLE_CACHE_ENTRIES = 256;
+
 interface CachedRoleCredentials {
   readonly accessKeyId: string;
   readonly expiresAtMs: number;
   readonly secretAccessKey: string;
   readonly sessionToken: string;
 }
+
+interface CachedSendRate {
+  readonly expiresAtMs: number;
+  readonly rate: Option.Option<number>;
+}
+
+const hashCacheKey = (...parts: readonly string[]) => {
+  const hash = createHash("sha256");
+
+  for (const part of parts) {
+    hash.update(part);
+    hash.update("\0");
+  }
+
+  return hash.digest("hex");
+};
+
+const maxSendRateCacheKey = (settings: SesSettings) => {
+  if ("accessKeyId" in settings.credentials) {
+    return hashCacheKey(
+      "access-key",
+      settings.account.region,
+      Redacted.value(settings.credentials.accessKeyId),
+      Redacted.value(settings.credentials.secretAccessKey)
+    );
+  }
+
+  return hashCacheKey(
+    "iam-role",
+    settings.account.region,
+    (settings.account.roleArn ?? "").trim(),
+    Redacted.value(settings.credentials.externalId)
+  );
+};
+
+const roleCacheKey = (region: string, roleArn: string, externalId: string) =>
+  hashCacheKey("sts-role", region, roleArn, externalId);
+
+const setBounded = <V>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+  maxEntries: number,
+  isExpired: (entry: V) => boolean
+) => {
+  for (const [existingKey, entry] of cache) {
+    if (isExpired(entry)) {
+      cache.delete(existingKey);
+    }
+  }
+
+  cache.delete(key);
+
+  while (cache.size >= maxEntries) {
+    const oldest = cache.keys().next().value;
+
+    if (oldest === undefined) {
+      break;
+    }
+
+    cache.delete(oldest);
+  }
+
+  cache.set(key, value);
+};
 
 const xmlTag = (xml: string, tag: string) => {
   const match = new RegExp(`<${tag}>([^<]+)</${tag}>`, "u").exec(xml);
@@ -405,6 +483,20 @@ export const sesProviderLayer = Layer.effect(
     const setupConfig = yield* Effect.serviceOption(SesSetupConfig);
     const roleCache = new Map<string, CachedRoleCredentials>();
 
+    const roleInFlight = new Map<
+      string,
+      Deferred.Deferred<
+        Exit.Exit<CachedRoleCredentials, SendFailed | SendDeferred>
+      >
+    >();
+
+    const rateCache = new Map<string, CachedSendRate>();
+
+    const rateInFlight = new Map<
+      string,
+      Deferred.Deferred<Exit.Exit<Option.Option<number>>>
+    >();
+
     const hostedAccountId = setupConfig.pipe(
       Option.flatMap((config) => config.hostedAwsAccountId)
     );
@@ -420,9 +512,9 @@ export const sesProviderLayer = Layer.effect(
       baseCredentials: HostedAwsCredentials
     ) =>
       Effect.gen(function* assumeSesRole() {
-        const cacheKey = `${region}:${roleArn}:${externalId}`;
+        const cacheKey = roleCacheKey(region, roleArn, externalId);
+        const nowMs = yield* Clock.currentTimeMillis;
         const cached = roleCache.get(cacheKey);
-        const nowMs = Date.now();
 
         if (
           cached !== undefined &&
@@ -431,93 +523,119 @@ export const sesProviderLayer = Layer.effect(
           return cached;
         }
 
-        const stsUrl = `https://sts.${region}.amazonaws.com/`;
+        return yield* singleFlight(
+          roleInFlight,
+          cacheKey,
+          Effect.gen(function* fetchAssumedRole() {
+            const lockedNowMs = yield* Clock.currentTimeMillis;
+            const rechecked = roleCache.get(cacheKey);
 
-        const body = new URLSearchParams({
-          Action: "AssumeRole",
-          DurationSeconds: "3600",
-          ExternalId: externalId,
-          RoleArn: roleArn,
-          RoleSessionName: "mailquilt-ses",
-          Version: "2011-06-15",
-        }).toString();
+            if (
+              rechecked !== undefined &&
+              rechecked.expiresAtMs - ROLE_SESSION_REFRESH_BUFFER_MS >
+                lockedNowMs
+            ) {
+              return rechecked;
+            }
 
-        const signed = yield* Effect.tryPromise({
-          catch: () => SIGNING_FAILED,
-          try: () =>
-            new AwsV4Signer({
-              accessKeyId: Redacted.value(baseCredentials.accessKeyId),
-              body,
-              headers: {
-                "content-type":
-                  "application/x-www-form-urlencoded; charset=utf-8",
-              },
-              method: "POST",
-              region,
-              secretAccessKey: Redacted.value(baseCredentials.secretAccessKey),
-              service: "sts",
-              url: stsUrl,
-            }).sign(),
-        });
+            const stsUrl = `https://sts.${region}.amazonaws.com/`;
 
-        const headers = Object.fromEntries(signed.headers.entries());
+            const body = new URLSearchParams({
+              Action: "AssumeRole",
+              DurationSeconds: "3600",
+              ExternalId: externalId,
+              RoleArn: roleArn,
+              RoleSessionName: "mailquilt-ses",
+              Version: "2011-06-15",
+            }).toString();
 
-        const response = yield* http
-          .execute(
-            HttpClientRequest.post(stsUrl).pipe(
-              HttpClientRequest.setHeaders(headers),
-              HttpClientRequest.bodyText(
-                body,
-                "application/x-www-form-urlencoded; charset=utf-8"
-              )
-            )
-          )
-          .pipe(
-            Effect.catchTag("HttpClientError", (failure) =>
-              Effect.fail(unanswered("AWS STS", failure))
-            )
-          );
-
-        const xml = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
-
-        if (response.status < 200 || response.status > 299) {
-          const message =
-            xmlTag(xml, "Message") ??
-            `AWS STS answered ${response.status} when assuming the IAM role.`;
-
-          const detail = formatFailureDetail(
-            message,
-            "Could not assume IAM role."
-          );
-
-          if (response.status === 429 || response.status >= SERVER_ERROR) {
-            return yield* new SendDeferred({
-              everyEmail: true,
-              failed: new SendFailed({ detail, reason: "failed" }),
+            const signed = yield* Effect.tryPromise({
+              catch: () => SIGNING_FAILED,
+              try: () =>
+                new AwsV4Signer({
+                  accessKeyId: Redacted.value(baseCredentials.accessKeyId),
+                  body,
+                  headers: {
+                    "content-type":
+                      "application/x-www-form-urlencoded; charset=utf-8",
+                  },
+                  method: "POST",
+                  region,
+                  secretAccessKey: Redacted.value(
+                    baseCredentials.secretAccessKey
+                  ),
+                  service: "sts",
+                  url: stsUrl,
+                }).sign(),
             });
-          }
 
-          return yield* new SendFailed({ detail, reason: "auth" });
-        }
+            const headers = Object.fromEntries(signed.headers.entries());
 
-        const parsed = parseAssumeRoleXml(xml);
+            const response = yield* http
+              .execute(
+                HttpClientRequest.post(stsUrl).pipe(
+                  HttpClientRequest.setHeaders(headers),
+                  HttpClientRequest.bodyText(
+                    body,
+                    "application/x-www-form-urlencoded; charset=utf-8"
+                  )
+                )
+              )
+              .pipe(
+                Effect.catchTag("HttpClientError", (failure) =>
+                  Effect.fail(unanswered("AWS STS", failure))
+                )
+              );
 
-        if (Option.isNone(parsed)) {
-          return yield* new SendFailed({
-            detail: "AWS STS returned temporary credentials we couldn't read.",
-            reason: "auth",
-          });
-        }
+            const xml = yield* response.text.pipe(
+              Effect.orElseSucceed(() => "")
+            );
 
-        for (const [key, entry] of roleCache) {
-          if (entry.expiresAtMs - ROLE_SESSION_REFRESH_BUFFER_MS <= nowMs) {
-            roleCache.delete(key);
-          }
-        }
+            if (response.status < 200 || response.status > 299) {
+              const message =
+                xmlTag(xml, "Message") ??
+                `AWS STS answered ${response.status} when assuming the IAM role.`;
 
-        roleCache.set(cacheKey, parsed.value);
+              const detail = formatFailureDetail(
+                message,
+                "Could not assume IAM role."
+              );
 
-        return parsed.value;
+              if (response.status === 429 || response.status >= SERVER_ERROR) {
+                return yield* new SendDeferred({
+                  everyEmail: true,
+                  failed: new SendFailed({ detail, reason: "failed" }),
+                });
+              }
+
+              return yield* new SendFailed({ detail, reason: "auth" });
+            }
+
+            const parsed = parseAssumeRoleXml(xml);
+
+            if (Option.isNone(parsed)) {
+              return yield* new SendFailed({
+                detail:
+                  "AWS STS returned temporary credentials we couldn't read.",
+                reason: "auth",
+              });
+            }
+
+            const completedAtMs = yield* Clock.currentTimeMillis;
+
+            setBounded(
+              roleCache,
+              cacheKey,
+              parsed.value,
+              MAX_ROLE_CACHE_ENTRIES,
+              (entry) =>
+                entry.expiresAtMs - ROLE_SESSION_REFRESH_BUFFER_MS <=
+                completedAtMs
+            );
+
+            return parsed.value;
+          })
+        );
       });
 
     const resolveSigningCredentials = (settings: SesSettings) =>
@@ -837,29 +955,71 @@ export const sesProviderLayer = Layer.effect(
         ),
 
       maxSendRate: (settings) =>
-        request(settings, "GET", ACCOUNT_PATH).pipe(
-          Effect.flatMap((response) => {
-            if (response.status >= 200 && response.status < 300) {
-              return Effect.succeed(response);
-            }
+        Effect.gen(function* readMaxSendRate() {
+          const cacheKey = maxSendRateCacheKey(settings);
+          const nowMs = yield* Clock.currentTimeMillis;
+          const cached = rateCache.get(cacheKey);
 
-            return response.stream.pipe(
-              Stream.take(1),
-              Stream.runDrain,
-              Effect.ignore,
-              Effect.andThen(HttpClientResponse.filterStatusOk(response))
-            );
-          }),
-          Effect.flatMap((response) => response.json),
-          Effect.flatMap(decodeAccount),
-          Effect.map((account) =>
-            Option.some(account.SendQuota.MaxSendRate).pipe(
-              Option.filter((rate) => rate > 0)
-            )
-          ),
-          Effect.timeout(REQUEST_TIMEOUT),
-          Effect.orElseSucceed(() => Option.none<number>())
-        ),
+          if (cached !== undefined && nowMs < cached.expiresAtMs) {
+            return cached.rate;
+          }
+
+          return yield* singleFlight(
+            rateInFlight,
+            cacheKey,
+            Effect.gen(function* fetchMaxSendRate() {
+              const lockedNowMs = yield* Clock.currentTimeMillis;
+              const rechecked = rateCache.get(cacheKey);
+
+              if (
+                rechecked !== undefined &&
+                lockedNowMs < rechecked.expiresAtMs
+              ) {
+                return rechecked.rate;
+              }
+
+              const rate = yield* request(settings, "GET", ACCOUNT_PATH).pipe(
+                Effect.flatMap((response) => {
+                  if (response.status >= 200 && response.status < 300) {
+                    return Effect.succeed(response);
+                  }
+
+                  return response.stream.pipe(
+                    Stream.take(1),
+                    Stream.runDrain,
+                    Effect.ignore,
+                    Effect.andThen(HttpClientResponse.filterStatusOk(response))
+                  );
+                }),
+                Effect.flatMap((response) => response.json),
+                Effect.flatMap(decodeAccount),
+                Effect.map((account) =>
+                  Option.some(account.SendQuota.MaxSendRate).pipe(
+                    Option.filter((value) => value > 0)
+                  )
+                ),
+                Effect.timeout(REQUEST_TIMEOUT),
+                Effect.orElseSucceed(() => Option.none<number>())
+              );
+
+              const completedAtMs = yield* Clock.currentTimeMillis;
+
+              const ttlMs = Option.isSome(rate)
+                ? MAX_SEND_RATE_TTL_MS
+                : MAX_SEND_RATE_ERROR_TTL_MS;
+
+              setBounded(
+                rateCache,
+                cacheKey,
+                { expiresAtMs: completedAtMs + ttlMs, rate },
+                MAX_RATE_CACHE_ENTRIES,
+                (entry) => entry.expiresAtMs <= completedAtMs
+              );
+
+              return rate;
+            })
+          );
+        }),
 
       productionAccessEnabled: (settings) =>
         request(settings, "GET", ACCOUNT_PATH).pipe(

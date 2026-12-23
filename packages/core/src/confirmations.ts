@@ -31,7 +31,11 @@ import { InvalidToken } from "./invalid-token.ts";
 import { preferencesPath } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { OutgoingEmail } from "./provider-port.ts";
-import { sendingRateOf, sendThrough } from "./provider.ts";
+import {
+  CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendingRateOf,
+  sendThrough,
+} from "./provider.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "./queue.ts";
 import type { SyncBounceKind } from "./send-bounced.ts";
@@ -327,12 +331,8 @@ export const sendConfirmationEmail = (
       return;
     }
 
-    const queriedRemoteRate =
-      opened.value.provider === "ses" &&
-      opened.value.connection.emailsPerMinute === null;
-
     const rate = yield* sendingRateOf(opened.value);
-    let waited = false;
+    let shouldReload = false;
 
     if (Option.isSome(rate)) {
       const interval = Duration.millis(MINUTE_MILLIS / rate.value);
@@ -353,15 +353,20 @@ export const sendConfirmationEmail = (
       const reserved = yield* DateTime.now;
 
       if (DateTime.isGreaterThan(slot.value, reserved)) {
-        yield* Effect.sleep(DateTime.distance(reserved, slot.value));
-        waited = true;
+        const waitDuration = DateTime.distance(reserved, slot.value);
+
+        yield* Effect.sleep(waitDuration);
+        shouldReload = Duration.isGreaterThanOrEqualTo(
+          waitDuration,
+          CREDENTIAL_RELOAD_WAIT_THRESHOLD
+        );
       }
     }
 
     let current = pending;
     let active = opened.value;
 
-    if (waited || queriedRemoteRate) {
+    if (shouldReload) {
       const rechecked = yield* confirmations.pendingFor(
         message.listId,
         message.contactId
