@@ -1,4 +1,4 @@
-import { LinkProvider } from "@cloudflare/kumo";
+import { LinkProvider, Toasty } from "@cloudflare/kumo";
 import {
   BillingAccount,
   BillingAccountIdSchema,
@@ -194,7 +194,9 @@ const renderBannerAt = (
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <LinkProvider component={RouterLink}>
-        <RouterProvider router={router} />
+        <Toasty>
+          <RouterProvider router={router} />
+        </Toasty>
       </LinkProvider>
     </QueryClientProvider>
   );
@@ -693,5 +695,226 @@ describe(GlobalBillingBanner, () => {
     expect(
       agencyPerOrgCap?.kind === "usage_100" ? agencyPerOrgCap.alert.scope : null
     ).toBe("organization");
+  });
+
+  it("shows Extend 7 days beside Choose a plan on expired trial-ended read_only banner for eligible owners and confirms extension", async () => {
+    let extended = false;
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: extended
+            ? {
+                ...encodedAccount,
+                deleteAfter: null,
+                hasProviderCustomer: false,
+                hasProviderSubscription: false,
+                monthlySendLimit: 10_000,
+                readOnlySince: null,
+                status: "trialing",
+                trialEndsAt: "2026-12-30T00:00:00.000Z",
+                trialExtendedAt: "2026-12-23T12:00:00.000Z",
+              }
+            : {
+                ...encodedAccount,
+                deleteAfter: "2027-01-21T00:00:00.000Z",
+                hasProviderCustomer: false,
+                hasProviderSubscription: false,
+                monthlySendLimit: 10_000,
+                readOnlySince: "2026-12-22T00:00:00.000Z",
+                status: "read_only",
+                trialEndsAt: "2026-12-22T00:00:00.000Z",
+                trialExtendedAt: null,
+              },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/extend-trial`, () => {
+        extended = true;
+
+        return HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            deleteAfter: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: "2026-12-30T00:00:00.000Z",
+            trialExtendedAt: "2026-12-23T12:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        });
+      })
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText("Your 14-day free trial has ended")
+    ).resolves.toBeDefined();
+    expect({
+      choosePlanHref: screen
+        .getByRole("link", { name: "Choose a plan" })
+        .getAttribute("href"),
+      deletionDateShown: screen.queryByText("Jan 21, 2027") !== null,
+      exportContactsHref: screen
+        .getByRole("link", { name: "Export contacts" })
+        .getAttribute("href"),
+    }).toStrictEqual({
+      choosePlanHref: "/billing",
+      deletionDateShown: true,
+      exportContactsHref: "/contacts",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Extend 7 days" }));
+
+    await expect(
+      screen.findByText("Trial extended by 7 days")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Your 14-day free trial has ended")).toBeNull();
+  });
+
+  it("shows a problem toast when extending the trial returns TrialExtensionNotEligible", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            deleteAfter: "2027-01-21T00:00:00.000Z",
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            readOnlySince: "2026-12-22T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-22T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      http.post(`${BILLING_URL}/extend-trial`, () =>
+        HttpResponse.json(
+          {
+            _tag: "TrialExtensionNotEligible",
+            detail:
+              "Trial extensions are only available before your first email is sent.",
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Extend 7 days" })
+    );
+
+    await expect(
+      screen.findByText("Couldn’t extend trial")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "Trial extensions are only available before your first email is sent."
+      )
+    ).toBeDefined();
+  });
+
+  it("shows only Export contacts to members on expired trial-ended read_only banner", async () => {
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            deleteAfter: "2027-01-21T00:00:00.000Z",
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            readOnlySince: "2026-12-22T00:00:00.000Z",
+            status: "read_only",
+            trialEndsAt: "2026-12-22T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns", BOLT_MEMBER_ORG);
+
+    await expect(
+      screen.findByText("Your organization’s 14-day free trial has ended")
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("link", { name: "Export contacts" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Choose a plan" })).toBeNull();
+  });
+
+  it("shows Extend 7 days on Day-13 expiring-soon banner for eligible 0-send owners and hides it after sending or extending", async () => {
+    const soonEnd = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    server.use(
+      http.get("*/api/instance", () => HttpResponse.json(instanceStatus(true))),
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: soonEnd,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(/Your trial ends in 1 day/u)
+    ).resolves.toBeDefined();
+    expect(screen.getByRole("button", { name: "Extend 7 days" })).toBeDefined();
+
+    cleanup();
+    server.use(
+      http.get(BILLING_URL, () =>
+        HttpResponse.json({
+          billingAccount: {
+            ...encodedAccount,
+            firstSendAt: "2026-12-12T00:00:00.000Z",
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            monthlySendLimit: 10_000,
+            status: "trialing",
+            trialEndsAt: soonEnd,
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      )
+    );
+
+    renderBannerAt("/campaigns");
+
+    await expect(
+      screen.findByText(/Your trial ends in 1 day/u)
+    ).resolves.toBeDefined();
+    expect(screen.queryByRole("button", { name: "Extend 7 days" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Choose a plan" })).toBeDefined();
   });
 });

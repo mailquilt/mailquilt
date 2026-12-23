@@ -1,5 +1,6 @@
 import {
   Organization,
+  SendTransactionalMessageInput,
   TemplateIdSchema,
   TransactionalMessageIdSchema,
 } from "@repo/domain";
@@ -122,10 +123,54 @@ const emptyPage = () => ({
   total: 0,
 });
 
+const makeDomain = (
+  status: "blocked" | "ready" | "warning" | null = "ready",
+  domain = "fernhill.co"
+) => ({
+  check:
+    status === null
+      ? null
+      : {
+          checkedAt: "2026-12-01T10:00:00.000Z",
+          dkim: [
+            {
+              name: `pm._domainkey.${domain}`,
+              problem: status === "blocked" ? "missing" : null,
+              selector: "pm",
+              status: status === "blocked" ? "fail" : "pass",
+            },
+          ],
+          dmarc: {
+            name: `_dmarc.${domain}`,
+            policy: "quarantine",
+            problem: null,
+            record: "v=DMARC1; p=quarantine",
+            status: "pass",
+          },
+          dnsHost: "cloudflare",
+          dnsZoneApex: domain,
+          returnPath: null,
+          spf: {
+            name: domain,
+            problem: null,
+            record: "v=spf1 ~all",
+            status: "pass",
+          },
+          status,
+        },
+  createdAt: "2026-12-01T10:00:00.000Z",
+  dkimSelectors: ["pm"],
+  domain,
+  id: "sdm_01h455vb4pex5vsknk084sn02q",
+  returnPath: null,
+});
+
 const mockSupportEndpoints = ({
+  domains = [makeDomain("ready")],
   providers = [makeProvider(true)],
   templates = [makeTemplate()],
 }: {
+  readonly domains?: readonly unknown[];
   readonly providers?: readonly unknown[];
   readonly templates?: readonly unknown[];
 } = {}) => {
@@ -133,6 +178,9 @@ const mockSupportEndpoints = ({
     http.get("*/api/organizations", () => HttpResponse.json([ACME])),
     http.get(`*/api/organizations/${ORG.id}/provider-connections`, () =>
       HttpResponse.json(providers)
+    ),
+    http.get(`*/api/organizations/${ORG.id}/sending-domains`, () =>
+      HttpResponse.json(domains)
     ),
     http.get(`*/api/organizations/${ORG.id}/templates`, () =>
       HttpResponse.json({
@@ -178,8 +226,8 @@ describe("Transactional page", () => {
     vi.useRealTimers();
   });
 
-  it("renders Developer Quickstart and no-default-provider banner on true empty state", async () => {
-    mockSupportEndpoints({ providers: [], templates: [] });
+  it("renders Developer Quickstart with prerequisite-aware blocked test send and no duplicate provider banner", async () => {
+    mockSupportEndpoints({ domains: [], providers: [], templates: [] });
     server.use(
       http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
         HttpResponse.json(emptyPage())
@@ -190,18 +238,22 @@ describe("Transactional page", () => {
 
     await expect(
       screen.findByRole("heading", {
-        name: "Send your first transactional email",
+        name: "Send via HTTP API",
       })
     ).resolves.toBeDefined();
 
-    const banner = await screen.findByText(
-      "No default transactional provider set"
-    );
+    await expect(
+      screen.findByRole("link", { name: "Connect a provider" })
+    ).resolves.toBeDefined();
 
     const codeBlock = screen.getByText(/\/transactional\/send/u);
 
     expect({
-      bannerShown: Boolean(banner),
+      duplicateBannerShown:
+        screen.queryByText("No default transactional provider set") !== null,
+      hasDomainLink:
+        screen.queryByRole("link", { name: "Verify a sending domain" }) !==
+        null,
       hasEndpoint: codeBlock.textContent?.includes(
         `/api/organizations/${ORG.id}/transactional/send`
       ),
@@ -211,12 +263,196 @@ describe("Transactional page", () => {
         name: "API quickstart",
       }),
     }).toStrictEqual({
-      bannerShown: true,
+      duplicateBannerShown: false,
+      hasDomainLink: true,
       hasEndpoint: true,
       hasFallbackFrom: true,
       hasTemplateHint: true,
       headerQuickstartButton: null,
     });
+  });
+
+  it("blocks in-browser test send when provider exists but sending domain is unverified", async () => {
+    mockSupportEndpoints({
+      domains: [makeDomain("blocked")],
+      providers: [makeProvider(true)],
+      templates: [],
+    });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const domainLink = await screen.findByRole("link", {
+      name: "Verify a sending domain",
+    });
+
+    expect(domainLink.getAttribute("href")).toBe(
+      "/domains/sdm_01h455vb4pex5vsknk084sn02q"
+    );
+    expect(
+      screen.queryByRole("button", { name: "Send test email" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Connect a provider" })
+    ).toBeNull();
+  });
+
+  it("sends a browser test email, shows confirmation row, supports Send another, and jumps to log via View in log", async () => {
+    const sentPayloads: (typeof SendTransactionalMessageInput.Type)[] = [];
+    let listCalls = 0;
+
+    mockSupportEndpoints({
+      domains: [makeDomain("ready")],
+      providers: [makeProvider(true)],
+      templates: [],
+    });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () => {
+        listCalls += 1;
+
+        if (listCalls === 1) {
+          return HttpResponse.json(emptyPage());
+        }
+
+        return HttpResponse.json({
+          messages: [
+            makeMessage({
+              id: MSG_1,
+              subject: "Test transactional email from Mailquilt",
+              templateId: null,
+              to: "ada@example.com",
+            }),
+          ],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 1,
+        });
+      }),
+      http.post(
+        `*/api/organizations/${ORG.id}/transactional/send`,
+        async ({ request }) => {
+          sentPayloads.push(
+            Schema.decodeUnknownSync(SendTransactionalMessageInput)(
+              await request.json()
+            )
+          );
+
+          return HttpResponse.json(
+            { id: MSG_1, status: "queued" },
+            { status: 202 }
+          );
+        }
+      ),
+      http.get(`*/api/organizations/${ORG.id}/transactional/${MSG_1}`, () =>
+        HttpResponse.json(
+          makeMessage({
+            id: MSG_1,
+            subject: "Test transactional email from Mailquilt",
+            templateId: null,
+            to: "ada@example.com",
+          })
+        )
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const toInput = await screen.findByLabelText("To email");
+
+    if (!(toInput instanceof HTMLInputElement)) {
+      throw new Error("Expected To email to be an input");
+    }
+
+    expect(toInput.value).toBe("ada@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    await expect(screen.findByText(/Sent to/u)).resolves.toBeDefined();
+    expect({
+      messageIdShown: screen.queryByText(MSG_1) !== null,
+      payload: sentPayloads[0],
+    }).toStrictEqual({
+      messageIdShown: true,
+      payload: expect.objectContaining({
+        fromEmail: "receipts@fernhill.co",
+        providerConnectionId: PROVIDER_ID,
+        subject: "Test transactional email from Mailquilt",
+        to: "ada@example.com",
+      }),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send another" }));
+    await screen.findByRole("button", { name: "Send test email" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    const viewInLog = await screen.findByRole("button", {
+      name: "View in log",
+    });
+
+    fireEvent.click(viewInLog);
+
+    const inspector = await screen.findByRole("complementary", {
+      name: "Message details",
+    });
+
+    await expect(
+      within(inspector).findByText("Test transactional email from Mailquilt")
+    ).resolves.toBeDefined();
+  });
+
+  it("validates invalid recipient emails inline and surfaces API failure details for retry", async () => {
+    mockSupportEndpoints({
+      domains: [makeDomain("ready")],
+      providers: [makeProvider(true)],
+      templates: [],
+    });
+    server.use(
+      http.get(`*/api/organizations/${ORG.id}/transactional`, () =>
+        HttpResponse.json(emptyPage())
+      ),
+      http.post(`*/api/organizations/${ORG.id}/transactional/send`, () =>
+        HttpResponse.json(
+          {
+            _tag: "RecipientSuppressed",
+            reason: "hard-bounce",
+          },
+          { status: 422 }
+        )
+      )
+    );
+
+    renderWithOrganizations(<StatefulTransactionalPage />);
+
+    const toInput = await screen.findByLabelText("To email");
+
+    fireEvent.change(toInput, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    await expect(
+      screen.findByText("Enter a valid email address.")
+    ).resolves.toBeDefined();
+    expect(toInput.getAttribute("aria-invalid")).toBe("true");
+
+    fireEvent.change(toInput, {
+      target: { value: "recipient@invalid.test" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+
+    await expect(
+      screen.findByText("Couldn’t send test email")
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByText(
+        "recipient@invalid.test is suppressed because of a prior hard bounce. View Suppressions or try another address."
+      )
+    ).toBeDefined();
+    expect(toInput.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("prefills default transactional provider email and opens/closes API quickstart dialog when messages exist", async () => {

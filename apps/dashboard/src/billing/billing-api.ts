@@ -158,3 +158,27 @@ export const useRequestHighVolumeVerification = (
     },
   });
 };
+
+/** Grants a one-time 7-day extension to an eligible 0-send hosted trial. */
+export const useExtendTrial = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      callApi((client) =>
+        client.billing.extendTrial({
+          params: { organizationId },
+        })
+      ),
+    onSuccess: async (updated: OrganizationBilling) => {
+      await updateQueryData<OrganizationBilling>(
+        queryClient,
+        billingQueryKey(organizationId),
+        () => updated
+      );
+
+      // WARNING: Agency Billing Accounts share trial state across Organizations; invalidate sibling caches so banners and sidebars stay in sync.
+      void invalidateSiblingBillingQueries(queryClient, organizationId);
+    },
+  });
+};

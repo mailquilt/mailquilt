@@ -2601,6 +2601,14 @@ html[data-theme="mailquilt"]:has(.mq-selbar:not([data-leaving])) {
   padding-top: 0.25rem;
 }
 
+.mq-trial-sections > .mq-section {
+  padding-block: 1.125rem;
+}
+
+.mq-trial-sections > .mq-section:first-of-type {
+  padding-top: 0.125rem;
+}
+
 @media (max-width: 1023px) {
   .mq-section {
     grid-template-columns: minmax(0, 1fr);

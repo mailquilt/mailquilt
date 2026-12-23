@@ -279,14 +279,19 @@ export const MonthlySendsSection = ({
   const isTrial = account.status === "trialing";
   const metrics = primaryUsageMetrics(usage);
 
+  const effectivePeriodEnd =
+    isTrial && account.trialEndsAt !== null
+      ? account.trialEndsAt
+      : usage.periodEnd;
+
   const periodRange = formatUsagePeriodRange(
     usage.periodStart,
-    usage.periodEnd,
+    effectivePeriodEnd,
     isTrial
   );
 
-  const countdown = formatResetCountdown(usage.periodEnd, isTrial);
-  const resetDate = formatResetDateLabel(usage.periodEnd);
+  const countdown = formatResetCountdown(effectivePeriodEnd, isTrial);
+  const resetDate = formatResetDateLabel(effectivePeriodEnd);
 
   const isAgencyCombined =
     usage.combinedAllowance !== null &&

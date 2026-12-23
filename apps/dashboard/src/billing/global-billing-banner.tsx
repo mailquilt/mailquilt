@@ -4,17 +4,23 @@ import type {
   Organization,
   OrganizationBillingUsage,
 } from "@repo/domain";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { WarningCircleIcon, WarningIcon, XIcon } from "../icons/icons.tsx";
 import { useInstanceStatus } from "../instance/instance-api.ts";
-import { useOrganizationBilling } from "./billing-api.ts";
+import { BusyButton } from "../layout/busy-button.tsx";
+import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
+import { useExtendTrial, useOrganizationBilling } from "./billing-api.ts";
+import { billingActionErrorMessage } from "./billing-errors.ts";
 import {
+  canExtendTrial,
   daysRemainingUntil,
   formatPastDueBannerCopy,
   formatReadOnlyBannerCopy,
   formatShortBillingDate,
+  isTrialAccountEligibleForExtension,
+  isTrialEndedReadOnly,
 } from "./billing-plans.ts";
 import {
   dismissUsageWarning,
@@ -46,6 +52,8 @@ const BILLING_BANNER_QUERY_OPTIONS = {
   staleTime: 30_000,
 } as const;
 
+const TRIAL_ENDING_BANNER_DAYS = 2;
+
 type GlobalBillingNotice =
   | {
       readonly kind: "read_only";
@@ -61,21 +69,27 @@ type GlobalBillingNotice =
       readonly kind: "usage_100";
     }
   | {
+      readonly daysLeft: number;
+      readonly kind: "trial_ending";
+    }
+  | {
       readonly alert: UsageAlert;
       readonly kind: "usage_80";
     };
 
 /**
  * Resolves the highest-priority global billing banner for a hosted Billing
- * Account across the 4-level severity stack:
+ * Account across the severity stack:
  * 1. `read_only` (non-dismissible error)
  * 2. `past_due` (non-dismissible alert)
  * 3. `usage_100` (non-dismissible alert — 100% cap reached)
- * 4. `usage_80` (dismissible alert — 80% warning)
+ * 4. `trial_ending` (non-dismissible alert — final 2 days of trial)
+ * 5. `usage_80` (dismissible alert — 80% warning)
  */
 export const resolveGlobalBillingNotice = (
   account: BillingAccount,
-  usage: OrganizationBillingUsage | null = null
+  usage: OrganizationBillingUsage | null = null,
+  nowMs = Date.now()
 ) => {
   if (account.status === "read_only") {
     return {
@@ -92,7 +106,7 @@ export const resolveGlobalBillingNotice = (
       graceDaysLeft:
         account.graceEndsAt === null
           ? null
-          : daysRemainingUntil(account.graceEndsAt),
+          : daysRemainingUntil(account.graceEndsAt, nowMs),
       graceShortDate:
         account.graceEndsAt === null
           ? null
@@ -102,6 +116,24 @@ export const resolveGlobalBillingNotice = (
   }
 
   const usageAlert = resolveUsageAlert(account, usage);
+
+  if (usageAlert !== null && usageAlert.kind === "usage_100") {
+    return {
+      alert: usageAlert,
+      kind: "usage_100",
+    } satisfies GlobalBillingNotice;
+  }
+
+  if (account.status === "trialing" && account.trialEndsAt !== null) {
+    const daysLeft = daysRemainingUntil(account.trialEndsAt, nowMs);
+
+    if (daysLeft <= TRIAL_ENDING_BANNER_DAYS) {
+      return {
+        daysLeft,
+        kind: "trial_ending",
+      } satisfies GlobalBillingNotice;
+    }
+  }
 
   if (usageAlert !== null) {
     return {
@@ -148,6 +180,193 @@ const focusPageAfterDismiss = () => {
   target.focus({ preventScroll: true });
 };
 
+const TrialEndedReadOnlyBanner = ({
+  account,
+  deleteShortDate,
+  extending,
+  isOwner,
+  onExtendTrial,
+}: {
+  readonly account: BillingAccount;
+  readonly deleteShortDate: string | null;
+  readonly extending: boolean;
+  readonly isOwner: boolean;
+  readonly onExtendTrial: () => void;
+}) => {
+  const eligible = canExtendTrial(account, isOwner ? "owner" : "member");
+
+  const accountEligibleExceptRole = isTrialAccountEligibleForExtension(account);
+  const isSharedAccount = account.organizationCount > 1;
+
+  let title = isOwner
+    ? "Your 14-day free trial has ended"
+    : "Your organization’s 14-day free trial has ended";
+
+  if (isSharedAccount) {
+    title = `This billing account’s 14-day free trial has ended (${account.organizationCount} organizations)`;
+  }
+
+  const deletionPhrase =
+    deleteShortDate === null ? null : (
+      <>
+        {" "}
+        and data will be deleted on{" "}
+        <strong className="font-semibold">{deleteShortDate}</strong>
+      </>
+    );
+
+  if (eligible) {
+    return (
+      <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+        <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="text-sm leading-snug font-medium">{title}</p>
+              <p className="text-sm leading-snug text-pretty">
+                Sending is paused{deletionPhrase}. You haven’t sent any emails
+                yet, so you can extend once by 7 days or{" "}
+                <Link
+                  className="inline-flex min-h-6 items-center font-medium underline underline-offset-2 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-kumo-focus"
+                  to="/contacts"
+                >
+                  Export contacts
+                </Link>
+                .
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+              <BusyButton
+                busy={extending}
+                busyLabel="Extending…"
+                className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                onClick={onExtendTrial}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Extend 7 days
+              </BusyButton>
+              <LinkButton
+                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                href="/billing"
+                size="sm"
+                variant="primary"
+              >
+                Choose a plan
+              </LinkButton>
+            </div>
+          </div>
+        </Banner>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+      <Banner icon={<WarningCircleIcon />} role="alert" variant="error">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-sm leading-snug font-medium">{title}</p>
+            <p className="text-sm leading-snug text-pretty">
+              Sending is paused{deletionPhrase}.{" "}
+              {isOwner
+                ? "Choose a plan to keep your data and resume sending."
+                : `Ask the account owner to choose a plan${accountEligibleExceptRole ? " or extend the trial" : ""}.`}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+            <LinkButton
+              className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+              href="/contacts"
+              size="sm"
+              variant="secondary"
+            >
+              Export contacts
+            </LinkButton>
+            {isOwner ? (
+              <LinkButton
+                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                href="/billing"
+                size="sm"
+                variant="primary"
+              >
+                Choose a plan
+              </LinkButton>
+            ) : null}
+          </div>
+        </div>
+      </Banner>
+    </div>
+  );
+};
+
+const TrialEndingBanner = ({
+  account,
+  daysLeft,
+  extending,
+  isOwner,
+  onExtendTrial,
+  role,
+}: {
+  readonly account: BillingAccount;
+  readonly daysLeft: number;
+  readonly extending: boolean;
+  readonly isOwner: boolean;
+  readonly onExtendTrial: () => void;
+  readonly role: Organization["role"];
+}) => {
+  const eligible = canExtendTrial(account, role);
+  const title = formatTrialDaysRemaining(daysLeft);
+
+  let description =
+    "Ask an organization owner to choose a plan to keep sending.";
+
+  if (eligible) {
+    description =
+      "You haven’t sent any emails yet, so you can extend once by 7 days or choose a plan to keep sending.";
+  } else if (isOwner) {
+    description = "Choose a plan to keep sending after your trial.";
+  }
+
+  return (
+    <div className="mq-shell-banner mx-auto w-full max-w-[96rem] px-(--gutter) pt-5 max-sm:pt-4">
+      <Banner icon={<WarningIcon />} role="alert" variant="alert">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <p className="text-sm leading-snug font-medium">{title}</p>
+            <p className="text-sm leading-snug text-pretty">{description}</p>
+          </div>
+          {isOwner ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
+              {eligible ? (
+                <BusyButton
+                  busy={extending}
+                  busyLabel="Extending…"
+                  className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                  onClick={onExtendTrial}
+                  size="sm"
+                  type="button"
+                  variant="secondary"
+                >
+                  Extend 7 days
+                </BusyButton>
+              ) : null}
+              <LinkButton
+                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                href="/billing"
+                size="sm"
+                variant="primary"
+              >
+                Choose a plan
+              </LinkButton>
+            </div>
+          ) : null}
+        </div>
+      </Banner>
+    </div>
+  );
+};
+
 const HostedOrganizationBillingBanner = ({
   organization,
 }: {
@@ -157,6 +376,10 @@ const HostedOrganizationBillingBanner = ({
     organization.id,
     BILLING_BANNER_QUERY_OPTIONS
   );
+
+  const extendTrial = useExtendTrial(organization.id);
+  const toasts = useConfirmationToast();
+  const problemToast = useProblemToast("billing-extend-trial");
 
   const [dismissedPeriods, setDismissedPeriods] = useState<ReadonlySet<string>>(
     () => new Set()
@@ -180,7 +403,48 @@ const HostedOrganizationBillingBanner = ({
 
   const isOwner = organization.role === "owner";
 
+  const handleExtendTrial = () => {
+    if (extendTrial.isPending) {
+      return;
+    }
+
+    extendTrial.mutate(undefined, {
+      onError: (err) => {
+        problemToast.show({
+          description: billingActionErrorMessage(
+            err,
+            "Mailquilt couldn’t extend your trial. Check your connection, then try again."
+          ),
+          title: "Couldn’t extend trial",
+        });
+      },
+      onSuccess: (updated) => {
+        problemToast.clear();
+        const nextEnd = updated.billingAccount?.trialEndsAt ?? null;
+        toasts.add({
+          description:
+            nextEnd === null
+              ? undefined
+              : `Your trial now ends on ${formatShortBillingDate(nextEnd)}.`,
+          title: "Trial extended by 7 days",
+        });
+      },
+    });
+  };
+
   if (notice.kind === "read_only") {
+    if (isTrialEndedReadOnly(account)) {
+      return (
+        <TrialEndedReadOnlyBanner
+          account={account}
+          deleteShortDate={notice.deleteShortDate}
+          extending={extendTrial.isPending}
+          isOwner={isOwner}
+          onExtendTrial={handleExtendTrial}
+        />
+      );
+    }
+
     const copy = formatReadOnlyBannerCopy({
       deleteShortDate: notice.deleteShortDate,
       organizationCount: account.organizationCount,
@@ -199,7 +463,7 @@ const HostedOrganizationBillingBanner = ({
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full">
               <LinkButton
-                className="max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
+                className="text-kumo-strong max-sm:h-10 max-sm:flex-1 max-sm:justify-center"
                 href="/contacts"
                 size="sm"
                 variant="secondary"
@@ -220,6 +484,19 @@ const HostedOrganizationBillingBanner = ({
           </div>
         </Banner>
       </div>
+    );
+  }
+
+  if (notice.kind === "trial_ending") {
+    return (
+      <TrialEndingBanner
+        account={account}
+        daysLeft={notice.daysLeft}
+        extending={extendTrial.isPending}
+        isOwner={isOwner}
+        onExtendTrial={handleExtendTrial}
+        role={organization.role}
+      />
     );
   }
 

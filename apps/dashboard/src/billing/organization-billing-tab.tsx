@@ -33,6 +33,7 @@ import {
   invalidateSiblingBillingQueries,
   useCreateBillingCheckout,
   useCreateBillingPortal,
+  useExtendTrial,
   useOrganizationBilling,
   useRequestHighVolumeVerification,
 } from "./billing-api.ts";
@@ -44,6 +45,7 @@ import {
 import { billingActionErrorMessage } from "./billing-errors.ts";
 import {
   billingTotalBreakdown,
+  canExtendTrial,
   daysRemainingUntil,
   EXTRA_ORG_PRICE,
   EXTRA_VOLUME_BLOCK_PRICE,
@@ -56,6 +58,7 @@ import {
   formatShortBillingDate,
   formatUsd,
   intervalLabel,
+  isTrialEndedReadOnly,
   navigateToBillingUrl,
   openBillingPortalUrl,
   planDefinition,
@@ -266,6 +269,97 @@ const UsageAlertBanner = ({
   );
 };
 
+const ExtendTrialStrip = ({
+  account,
+  organization,
+}: {
+  readonly account: BillingAccount;
+  readonly organization: Organization;
+}) => {
+  const extendTrial = useExtendTrial(organization.id);
+  const toasts = useConfirmationToast();
+
+  if (!canExtendTrial(account, organization.role)) {
+    return null;
+  }
+
+  const extendError = extendTrial.isError
+    ? billingActionErrorMessage(
+        extendTrial.error,
+        "Mailquilt couldn’t extend your trial. Check your connection, then try again."
+      )
+    : null;
+
+  const handleExtend = () => {
+    if (extendTrial.isPending) {
+      return;
+    }
+
+    extendTrial.mutate(undefined, {
+      onSuccess: (updated) => {
+        const nextEnd = updated.billingAccount?.trialEndsAt ?? null;
+        toasts.add({
+          description:
+            nextEnd === null
+              ? undefined
+              : `Your trial now ends on ${formatShortBillingDate(nextEnd)}.`,
+          title: "Trial extended by 7 days",
+        });
+      },
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-kumo-hairline pt-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="min-w-0 text-sm leading-5 text-pretty text-kumo-subtle">
+          <span className="font-semibold text-kumo-strong">
+            Need more time?
+          </span>{" "}
+          Since you haven’t sent any emails yet, you can add 7 more days once.
+        </p>
+        <BusyButton
+          busy={extendTrial.isPending}
+          busyLabel="Extending…"
+          className="shrink-0 max-sm:h-11 max-sm:w-full max-sm:justify-center"
+          onClick={handleExtend}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Extend 7 days
+        </BusyButton>
+      </div>
+      {extendError === null ? null : (
+        <Banner
+          icon={<WarningCircleIcon />}
+          role="alert"
+          title={extendError}
+          variant="error"
+        />
+      )}
+    </div>
+  );
+};
+
+const formatTrialEndDetail = (daysLeft: number | null, extended: boolean) => {
+  const parts: string[] = [];
+
+  if (daysLeft !== null) {
+    parts.push(formatDaysLeft(daysLeft));
+  }
+
+  if (extended) {
+    parts.push("extended once");
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  return `(${parts.join(", ")})`;
+};
+
 const TrialingBillingView = ({
   account,
   billingConfigured,
@@ -297,7 +391,12 @@ const TrialingBillingView = ({
   const trialEndLabel =
     account.trialEndsAt === null
       ? null
-      : formatBillingDate(account.trialEndsAt);
+      : formatShortBillingDate(account.trialEndsAt);
+
+  const trialEndDetail = formatTrialEndDetail(
+    trialDaysLeft,
+    account.trialExtendedAt !== null
+  );
 
   const usageAlert = resolveUsageAlert(account, usage);
 
@@ -371,13 +470,13 @@ const TrialingBillingView = ({
         />
       ) : null}
 
-      <div>
+      <div className="mq-trial-sections">
         <SettingsSection
           about="Your cardless 14-day hosted trial. Every core feature is included while you evaluate Mailquilt."
           title="Plan"
         >
-          <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-3">
+            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 max-sm:grid-cols-1 max-sm:gap-y-0.5 sm:grid-cols-[8.5rem_minmax(0,1fr)]">
               <DetailRow label="Plan">
                 <span className="font-medium text-kumo-strong">
                   14-day free trial
@@ -386,11 +485,8 @@ const TrialingBillingView = ({
               {trialEndLabel === null ? null : (
                 <DetailRow label="Trial ends">
                   {trialEndLabel}
-                  {trialDaysLeft === null ? null : (
-                    <span className="text-kumo-subtle">
-                      {" "}
-                      ({formatDaysLeft(trialDaysLeft)})
-                    </span>
+                  {trialEndDetail === null ? null : (
+                    <span className="text-kumo-subtle"> {trialEndDetail}</span>
                   )}
                 </DetailRow>
               )}
@@ -399,6 +495,7 @@ const TrialingBillingView = ({
               </DetailRow>
               <DetailRow label="Payment">No card on file</DetailRow>
             </dl>
+            <ExtendTrialStrip account={account} organization={organization} />
             {isOwner ? null : <OwnerOnlyNote />}
           </div>
         </SettingsSection>
@@ -427,7 +524,7 @@ const TrialingBillingView = ({
             title="Choose a plan"
           >
             <div
-              className="flex flex-col gap-4 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+              className="flex flex-col gap-3 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
               ref={choosePlanRef}
               tabIndex={-1}
             >
@@ -971,7 +1068,9 @@ const ReadOnlyBillingView = ({
               <DetailRow label="Plan">
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span className="font-medium text-kumo-strong">
-                    {def.name} (cancelled)
+                    {isTrialEndedReadOnly(account)
+                      ? "14-day free trial (ended)"
+                      : `${def.name} (cancelled)`}
                   </span>
                   <SquareChip tone="danger">Read-only</SquareChip>
                 </span>
@@ -997,6 +1096,7 @@ const ReadOnlyBillingView = ({
                 Sent to organization owners on day 1, day 23, and day 29
               </DetailRow>
             </dl>
+            <ExtendTrialStrip account={account} organization={organization} />
             {isOwner ? null : <OwnerOnlyNote />}
           </div>
         </SettingsSection>
