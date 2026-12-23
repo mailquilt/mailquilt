@@ -29,7 +29,7 @@ import { Context, DateTime, Effect, Option } from "effect";
 
 import type { BillingWebhookEvent } from "./billing-provider.ts";
 import { BillingProvider } from "./billing-provider.ts";
-import type { CurrentOrganization } from "./current-organization.ts";
+import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
@@ -43,6 +43,7 @@ import {
   sendBillingUsageAlertEmail,
   SystemMailer,
 } from "./system-mailer.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 
 /** Lightweight Plan + status projection for dispatch-lane and guardrail lookups. */
 export interface BillingPlanStatus {
@@ -87,10 +88,31 @@ type BillingWebhookNotification =
       readonly ownerEmails: readonly string[];
     };
 
+/** Non-PII metadata emitted when a `trialing` Billing Account converts to `active`. */
+interface BillingTrialConversion {
+  readonly billingAccountId: BillingAccountId;
+  readonly billingInterval: BillingInterval;
+  readonly ownerUserId: UserId | null;
+  readonly plan: Plan;
+}
+
 /** Outcome of atomically applying a verified Merchant of Record webhook event. */
 export interface AppliedBillingWebhookResult {
   readonly notification: BillingWebhookNotification | null;
   readonly status: "duplicate" | "ignored" | "processed";
+  readonly trialConverted?: BillingTrialConversion | null | undefined;
+}
+
+/** An expired `trialing` Billing Account transitioned into `read_only`. */
+interface ExpiredTrialAccount {
+  readonly billingAccountId: BillingAccountId;
+  readonly ownerUserId: UserId | null;
+}
+
+/** Counts and expired trial metadata returned by `expireTrialsAndGracePeriods`. */
+interface ExpiredBillingAccountsResult {
+  readonly expiredGraceCount: number;
+  readonly expiredTrials: readonly ExpiredTrialAccount[];
 }
 
 /** A read-only owner reminder atomically claimed by daily billing maintenance. */
@@ -257,7 +279,7 @@ export class BillingAccounts extends Context.Service<
      */
     readonly expireTrialsAndGracePeriods: (
       now: DateTime.Utc
-    ) => Effect.Effect<number>;
+    ) => Effect.Effect<ExpiredBillingAccountsResult>;
     /**
      * Atomically claims Day 1, Day 23, and Day 29 owner reminder emails due for
      * `read_only` Billing Accounts whose `delete_after > now`.
@@ -556,14 +578,30 @@ export const createBillingCheckout = (input: {
     }
 
     const successUrl = `${publicUrl.origin}/billing?checkout=success`;
+    const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
 
-    return yield* provider.createCheckoutSession({
+    const session = yield* provider.createCheckoutSession({
       billingAccountId: account.id,
       billingInterval: input.billingInterval,
       customerEmail: record.value.ownerEmail ?? user.email,
       plan: input.plan,
       successUrl,
     });
+
+    yield* captureTelemetry({
+      billingAccountId: account.id,
+      event: "billing_checkout_started",
+      organizationId: Option.isSome(currentOrg)
+        ? currentOrg.value.id
+        : undefined,
+      properties: {
+        billing_interval: input.billingInterval,
+        plan: input.plan,
+      },
+      userId: user.id,
+    });
+
+    return session;
   });
 
 /** Creates a Merchant of Record customer portal URL for `CurrentOrganization`'s Billing Account. */
@@ -716,6 +754,24 @@ export const receiveBillingWebhook = (
 
     const applied = yield* billingAccounts.applyWebhookEvent(event, now);
 
+    if (
+      applied.trialConverted !== null &&
+      applied.trialConverted !== undefined
+    ) {
+      const converted = applied.trialConverted;
+
+      yield* captureTelemetry({
+        billingAccountId: converted.billingAccountId,
+        dedupKey: converted.billingAccountId,
+        event: "billing_trial_converted",
+        properties: {
+          billing_interval: converted.billingInterval,
+          plan: converted.plan,
+        },
+        userId: converted.ownerUserId ?? undefined,
+      });
+    }
+
     if (applied.notification !== null) {
       if (applied.notification._tag === "payment_failed") {
         for (const to of applied.notification.ownerEmails) {
@@ -820,8 +876,17 @@ export const maintainBillingLifecycle = Effect.gen(
     const storage = yield* Storage;
     const now = yield* DateTime.now;
 
-    const expiredTransitioned =
-      yield* billingAccounts.expireTrialsAndGracePeriods(now);
+    const expired = yield* billingAccounts.expireTrialsAndGracePeriods(now);
+
+    for (const trial of expired.expiredTrials) {
+      yield* captureTelemetry({
+        billingAccountId: trial.billingAccountId,
+        dedupKey: trial.billingAccountId,
+        event: "billing_trial_expired",
+        properties: {},
+        userId: trial.ownerUserId ?? undefined,
+      });
+    }
 
     const reminders = yield* billingAccounts.claimDueReadOnlyReminders(now);
 
@@ -857,7 +922,8 @@ export const maintainBillingLifecycle = Effect.gen(
     }
 
     return {
-      expiredTransitioned,
+      expiredTransitioned:
+        expired.expiredTrials.length + expired.expiredGraceCount,
       purgedOrganizations: purged.length,
       remindersSent: reminders.length,
     };

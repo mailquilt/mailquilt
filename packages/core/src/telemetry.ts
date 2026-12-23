@@ -341,6 +341,10 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
       const enqueueEvent = (event: PostHogBatchEvent) =>
         Effect.gen(function* appendToBuffer() {
           const size = yield* Ref.modify(buffer, (current) => {
+            if (current.some((existing) => existing.uuid === event.uuid)) {
+              return [current.length, current] as const;
+            }
+
             const next =
               current.length >= TELEMETRY_MAX_BUFFER_SIZE
                 ? [...current.slice(1), event]
@@ -386,11 +390,26 @@ export const makeTelemetryLayer = (options: TelemetryLayerOptions) =>
                   `${distinctId}:${input.event}:${input.dedupKey}`
                 );
 
+          const hostedFunnelProperties: Record<string, TelemetryPropertyValue> =
+            {};
+
+          if (options.hosted) {
+            if (input.userId !== undefined) {
+              hostedFunnelProperties.user_id = input.userId;
+            }
+
+            if (input.billingAccountId !== undefined) {
+              hostedFunnelProperties.billing_account_id =
+                input.billingAccountId;
+            }
+          }
+
           const wireEvent: PostHogBatchEvent = {
             distinct_id: distinctId,
             event: input.event,
             properties: {
               ...input.properties,
+              ...hostedFunnelProperties,
               $geoip_disable: true,
               $lib: "mailquilt-server",
               $lib_version: releaseVersion,

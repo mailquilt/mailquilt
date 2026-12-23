@@ -8,11 +8,13 @@ import {
   OutboundGuard,
   SendCampaignBatch,
 } from "@repo/core";
+import type { TelemetryCaptureInput } from "@repo/core";
 import {
   InMemoryStorage,
   QueueInbox,
   SmtpOutbox,
   SystemMailerOutbox,
+  TelemetryOutbox,
 } from "@repo/core/testing";
 import {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
@@ -342,6 +344,49 @@ layer(TestApp, { timeout: "2 minutes" })(
   }
 );
 
+const assertBillingCheckoutAndConversionTelemetry = (
+  events: readonly TelemetryCaptureInput[],
+  expected: {
+    readonly billingAccountId: string;
+    readonly organizationId: string;
+  }
+) => {
+  const checkoutEvents = events.filter(
+    (entry) => entry.event === "billing_checkout_started"
+  );
+
+  assert.strictEqual(checkoutEvents.length, 1);
+  assert.strictEqual(
+    checkoutEvents[0]?.billingAccountId,
+    expected.billingAccountId
+  );
+  assert.strictEqual(
+    checkoutEvents[0]?.organizationId,
+    expected.organizationId
+  );
+  assert.isDefined(checkoutEvents[0]?.userId);
+  assert.deepStrictEqual(checkoutEvents[0]?.properties, {
+    billing_interval: "monthly",
+    plan: "pro",
+  });
+
+  const convertedEvents = events.filter(
+    (entry) => entry.event === "billing_trial_converted"
+  );
+
+  assert.strictEqual(convertedEvents.length, 1);
+  assert.strictEqual(
+    convertedEvents[0]?.billingAccountId,
+    expected.billingAccountId
+  );
+  assert.strictEqual(convertedEvents[0]?.dedupKey, expected.billingAccountId);
+  assert.isDefined(convertedEvents[0]?.userId);
+  assert.deepStrictEqual(convertedEvents[0]?.properties, {
+    billing_interval: "monthly",
+    plan: "pro",
+  });
+};
+
 layer(
   makeTestApp({
     billingProvider: makeFakeCreemProvider(),
@@ -496,6 +541,9 @@ layer(
           "BillingPlanChangeNotAllowed"
         );
 
+        const telemetryOutbox = yield* TelemetryOutbox;
+        yield* telemetryOutbox.clear;
+
         const checkout = yield* owner.billing.createCheckout({
           params,
           payload: { billingInterval: "monthly", plan: "pro" },
@@ -554,6 +602,14 @@ layer(
         assert.deepStrictEqual(
           yield* Effect.promise(() => activatedRes.json()),
           { status: "processed" }
+        );
+
+        assertBillingCheckoutAndConversionTelemetry(
+          yield* telemetryOutbox.events,
+          {
+            billingAccountId,
+            organizationId: org.id,
+          }
         );
 
         const duplicateRes = yield* postCreemWebhook(activateEvent, {
@@ -709,12 +765,20 @@ layer(
         const smtpOutbox = yield* SmtpOutbox;
         assert.isAbove((yield* smtpOutbox.sent).length, 0);
 
+        yield* telemetryOutbox.clear;
+
         yield* TestClock.adjust(Duration.days(7));
 
         const day1Run = yield* maintainBillingLifecycle;
         assert.strictEqual(day1Run.expiredTransitioned, 1);
         assert.strictEqual(day1Run.remindersSent, 1);
         assert.strictEqual(day1Run.purgedOrganizations, 0);
+
+        const pastDueExpiredTelemetry = (yield* telemetryOutbox.events).filter(
+          (entry) => entry.event === "billing_trial_expired"
+        );
+
+        assert.strictEqual(pastDueExpiredTelemetry.length, 0);
 
         const inReadOnly = yield* owner.billing.get({ params });
         assert.strictEqual(inReadOnly.billingAccount?.status, "read_only");
@@ -929,11 +993,30 @@ layer(
         const stillTrial = yield* owner.billing.get({ params });
         assert.strictEqual(stillTrial.billingAccount?.status, "trialing");
 
+        const telemetryOutbox = yield* TelemetryOutbox;
+        yield* telemetryOutbox.clear;
+
         yield* TestClock.adjust(Duration.days(2));
         yield* maintainBillingLifecycle;
 
         const expired = yield* owner.billing.get({ params });
         assert.strictEqual(expired.billingAccount?.status, "read_only");
+
+        const trialExpiredEvents = (yield* telemetryOutbox.events).filter(
+          (entry) => entry.event === "billing_trial_expired"
+        );
+
+        assert.strictEqual(trialExpiredEvents.length, 1);
+        assert.strictEqual(
+          trialExpiredEvents[0]?.billingAccountId,
+          expired.billingAccount?.id
+        );
+        assert.strictEqual(
+          trialExpiredEvents[0]?.dedupKey,
+          expired.billingAccount?.id
+        );
+        assert.isDefined(trialExpiredEvents[0]?.userId);
+        assert.deepStrictEqual(trialExpiredEvents[0]?.properties, {});
 
         const blocked = yield* owner.lists
           .create({ params, payload: { name: "Blocked After Trial" } })

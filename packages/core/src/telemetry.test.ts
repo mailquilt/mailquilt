@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { OrganizationIdSchema } from "@repo/domain";
+import {
+  BillingAccountIdSchema,
+  OrganizationIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
 import {
   ConfigProvider,
   Duration,
@@ -48,6 +52,11 @@ import { decodeUtf8 } from "./utf8.ts";
 const TEST_TELEMETRY_ID = "11111111-2222-4333-8444-555555555555";
 const TEST_API_KEY = "phc_test_project_key";
 const TEST_ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+const TEST_USER_ID = UserIdSchema.make("usr_test_opaque_123");
+
+const TEST_BILLING_ACCOUNT_ID = BillingAccountIdSchema.make(
+  "bac_01h455vb4pex5vsknk084sn02q"
+);
 
 const UUID_V5_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -877,6 +886,111 @@ describe("telemetry", () => {
         );
 
         assert.strictEqual(snapshotReads, 0);
+      })
+  );
+
+  it.effect(
+    "attaches user_id and billing_account_id only when hosted=true while preserving personless events",
+    () =>
+      Effect.gen(function* checkHostedFunnelIds() {
+        const seen: {
+          readonly hosted: boolean;
+          readonly payload: DecodedBatchPayload;
+        }[] = [];
+
+        const instanceLayer = makeStubInstance(
+          Option.some({
+            telemetryEnabled: true,
+            telemetryId: TEST_TELEMETRY_ID,
+          })
+        );
+
+        const runCapture = (hosted: boolean) =>
+          Effect.gen(function* emitFunnelEvents() {
+            const telemetry = yield* Telemetry;
+
+            yield* telemetry.capture({
+              billingAccountId: TEST_BILLING_ACCOUNT_ID,
+              dedupKey: TEST_USER_ID,
+              event: "account_signed_up",
+              organizationId: TEST_ORG_ID,
+              properties: { auth_method: "password", via_invitation: false },
+              userId: TEST_USER_ID,
+            });
+
+            yield* telemetry.capture({
+              event: "onboarding_goal_set",
+              organizationId: TEST_ORG_ID,
+              properties: { goal: "transactional_api" },
+              userId: TEST_USER_ID,
+            });
+
+            yield* telemetry.flush;
+          }).pipe(
+            Effect.provide(
+              makeTelemetryLayer({
+                apiKey: TEST_API_KEY,
+                currentVersion: "0.1.0",
+                disabled: false,
+                host: DEFAULT_POSTHOG_HOST,
+                hosted,
+              }).pipe(
+                Layer.provide(
+                  fakeHttpClient((request) =>
+                    Effect.sync(() => {
+                      seen.push({
+                        hosted,
+                        payload: readRequestJson(request),
+                      });
+
+                      return fakeHttpResponse(request, 200, '{"status":1}');
+                    })
+                  )
+                ),
+                Layer.provide(instanceLayer)
+              )
+            )
+          );
+
+        yield* runCapture(false);
+        yield* runCapture(true);
+
+        const selfHostedBatch = seen.find((entry) => !entry.hosted)?.payload
+          .batch;
+
+        const hostedBatch = seen.find((entry) => entry.hosted)?.payload.batch;
+
+        assert.strictEqual(selfHostedBatch?.length, 2);
+        assert.strictEqual(hostedBatch?.length, 2);
+
+        for (const event of selfHostedBatch ?? []) {
+          assert.notStrictEqual(event.event, "$alias");
+          assert.strictEqual(event.distinct_id, TEST_TELEMETRY_ID);
+          assert.strictEqual(event.properties.$process_person_profile, false);
+          assert.strictEqual(event.properties.$geoip_disable, true);
+          assert.isUndefined(event.properties.user_id);
+          assert.isUndefined(event.properties.billing_account_id);
+        }
+
+        const hostedSignUp = hostedBatch?.[0];
+        const hostedGoal = hostedBatch?.[1];
+
+        assert.strictEqual(hostedSignUp?.distinct_id, TEST_ORG_ID);
+        assert.strictEqual(
+          hostedSignUp?.properties.$process_person_profile,
+          false
+        );
+        assert.strictEqual(hostedSignUp?.properties.$geoip_disable, true);
+        assert.strictEqual(hostedSignUp?.properties.user_id, TEST_USER_ID);
+        assert.strictEqual(
+          hostedSignUp?.properties.billing_account_id,
+          TEST_BILLING_ACCOUNT_ID
+        );
+
+        assert.strictEqual(hostedGoal?.event, "onboarding_goal_set");
+        assert.strictEqual(hostedGoal?.properties.goal, "transactional_api");
+        assert.strictEqual(hostedGoal?.properties.user_id, TEST_USER_ID);
+        assert.isUndefined(hostedGoal?.properties.billing_account_id);
       })
   );
 });

@@ -1796,9 +1796,14 @@ export const AutomationsLive = Layer.effect(
               }
 
               if (existing.status === "active") {
-                return yield* loadAutomationById(db, organization, id).pipe(
-                  Effect.orDie
-                );
+                return {
+                  automation: yield* loadAutomationById(
+                    db,
+                    organization,
+                    id
+                  ).pipe(Effect.orDie),
+                  transitioned: false,
+                };
               }
 
               if (existing.status !== "paused") {
@@ -1847,9 +1852,14 @@ export const AutomationsLive = Layer.effect(
                 yield* onResumedRuns(resumedRuns);
               }
 
-              return yield* loadAutomationById(db, organization, id).pipe(
-                Effect.orDie
-              );
+              return {
+                automation: yield* loadAutomationById(
+                  db,
+                  organization,
+                  id
+                ).pipe(Effect.orDie),
+                transitioned: true,
+              };
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),

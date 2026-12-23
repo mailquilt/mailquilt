@@ -1,4 +1,5 @@
 import { assert, layer } from "@effect/vitest";
+import type { TelemetryCaptureInput } from "@repo/core";
 import { TelemetryOutbox } from "@repo/core/testing";
 import {
   ContactEmail,
@@ -8,7 +9,18 @@ import {
 } from "@repo/domain";
 import { Effect, Redacted } from "effect";
 
-import { adminClient, signedInClient, uniqueEmail } from "./accounts.ts";
+import {
+  adminClient,
+  clientWithCookie,
+  sessionCookie,
+  signedInClient,
+  signIn,
+  signUp,
+  uniqueEmail,
+  uniqueIp,
+  verificationLinkFor,
+  PASSWORD,
+} from "./accounts.ts";
 import {
   ApiClient,
   APP_URL,
@@ -103,6 +115,16 @@ layer(makeTestApp(), { timeout: "2 minutes" })(
             },
           });
 
+          yield* client.templates.update({
+            params: { organizationId: org.id, templateId: template.id },
+            payload: {
+              format: "html",
+              html: "<p>Updated secret content</p>",
+              name: "Secret Template Updated",
+              subject: "Updated Secret Subject",
+            },
+          });
+
           const campaign = yield* client.templates.createCampaign({
             params: { organizationId: org.id, templateId: template.id },
             payload: {
@@ -130,11 +152,17 @@ layer(makeTestApp(), { timeout: "2 minutes" })(
             "provider_connection_created",
             "list_created",
             "template_created",
+            "template_updated",
             "campaign_created",
             "campaign_started",
             "campaign_completed",
           ] as const) {
             assert.include(names, expected);
+          }
+
+          for (const entry of captured) {
+            assert.isUndefined(entry.userId);
+            assert.isUndefined(entry.billingAccountId);
           }
 
           const campaignCreated = captured.find(
@@ -342,6 +370,99 @@ layer(makeTestApp({ telemetryDisabledByEnvironment: true }), {
   );
 });
 
+const assertNoForbiddenStrings = (
+  captured: readonly TelemetryCaptureInput[],
+  forbiddenValues: readonly string[]
+) => {
+  const serializedProps = JSON.stringify(
+    captured.map((entry) => entry.properties)
+  );
+
+  for (const forbidden of forbiddenValues) {
+    assert.notInclude(serializedProps, forbidden);
+  }
+};
+
+const assertHostedFunnelEvents = (
+  captured: readonly TelemetryCaptureInput[],
+  expected: {
+    readonly domain: string;
+    readonly email: string;
+    readonly organizationId: string;
+  }
+) => {
+  const signUpEvent = captured.find(
+    (entry) => entry.event === "account_signed_up"
+  );
+
+  const verifiedEvents = captured.filter(
+    (entry) => entry.event === "email_verified"
+  );
+
+  const orgCreated = captured.find(
+    (entry) => entry.event === "organization_created"
+  );
+
+  const { userId } = signUpEvent ?? {};
+
+  assert.isDefined(userId);
+  assert.isUndefined(signUpEvent?.billingAccountId);
+  assert.strictEqual(verifiedEvents.length, 1);
+  assert.strictEqual(verifiedEvents[0]?.userId, userId);
+  assert.strictEqual(verifiedEvents[0]?.dedupKey, userId);
+  assert.strictEqual(orgCreated?.organizationId, expected.organizationId);
+  assert.strictEqual(orgCreated?.userId, userId);
+  assert.isDefined(orgCreated?.billingAccountId);
+
+  const templateCreated = captured.find(
+    (entry) => entry.event === "template_created"
+  );
+
+  const templateUpdated = captured.find(
+    (entry) => entry.event === "template_updated"
+  );
+
+  const trxSent = captured.find(
+    (entry) => entry.event === "transactional_message_sent"
+  );
+
+  const automationActivated = captured.filter(
+    (entry) => entry.event === "automation_activated"
+  );
+
+  assert.strictEqual(templateCreated?.organizationId, expected.organizationId);
+  assert.strictEqual(templateCreated?.userId, userId);
+  assert.strictEqual(templateUpdated?.organizationId, expected.organizationId);
+  assert.strictEqual(templateUpdated?.userId, userId);
+  assert.deepStrictEqual(templateUpdated?.properties, { format: "html" });
+  assert.strictEqual(trxSent?.organizationId, expected.organizationId);
+  assert.strictEqual(
+    trxSent?.dedupKey,
+    `first-transactional:${expected.organizationId}`
+  );
+  assert.deepStrictEqual(trxSent?.properties, { provider: "smtp" });
+  assert.strictEqual(automationActivated.length, 2);
+  assert.deepStrictEqual(
+    automationActivated.map((entry) => entry.properties),
+    [{ via: "publish" }, { via: "resume" }]
+  );
+  assert.deepStrictEqual(
+    automationActivated.map((entry) => entry.userId),
+    [userId, userId]
+  );
+
+  assertNoForbiddenStrings(captured, [
+    expected.email,
+    expected.domain,
+    "buyer@example.com",
+    "Hosted Funnel Secret Org",
+    "Hosted Secret Template",
+    "Hosted Updated Subject",
+    "Receipt Secret Subject",
+    "Hosted Welcome",
+  ]);
+};
+
 layer(
   makeTestApp({
     hosted: true,
@@ -369,6 +490,180 @@ layer(
         assert.include(html, "PostHog US Cloud");
         assert.include(html, "Public recipient pages are never tracked.");
         assert.deepStrictEqual(yield* outbox.events, []);
+      })
+  );
+
+  test.effect(
+    "emits hosted activation funnel events with opaque userId and billingAccountId and zero PII",
+    () =>
+      Effect.gen(function* checkHostedActivationFunnel() {
+        const outbox = yield* TelemetryOutbox;
+        const worker = yield* QueueWorker;
+        const fetchApp = yield* AppFetch;
+
+        yield* outbox.clear;
+
+        const email = uniqueEmail();
+        const domain = DomainName.make("hosted-funnel.example");
+        const signedUp = yield* signUp(email);
+
+        assert.strictEqual(signedUp.status, 200);
+
+        const verificationUrl = yield* verificationLinkFor(email);
+
+        if (verificationUrl === undefined) {
+          return assert.fail("Expected verification email link");
+        }
+
+        const firstVerify = yield* Effect.promise(() =>
+          fetchApp(verificationUrl, { redirect: "manual" })
+        );
+
+        assert.isBelow(firstVerify.status, 400);
+
+        const repeatVerify = yield* Effect.promise(() =>
+          fetchApp(verificationUrl, { redirect: "manual" })
+        );
+
+        assert.isBelow(repeatVerify.status, 400);
+
+        const signedIn = yield* signIn(email, PASSWORD, uniqueIp());
+
+        assert.strictEqual(signedIn.status, 200);
+
+        const client = yield* clientWithCookie(sessionCookie(signedIn));
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Hosted Funnel Secret Org" },
+        });
+
+        const params = { organizationId: org.id };
+
+        yield* client.organizations.updatePostalAddress({
+          params,
+          payload: { postalAddress: "99 Hosted Lane\nDublin" },
+        });
+
+        yield* addReadySendingDomain({ client, params }, domain);
+
+        const connection = yield* client.providerConnections.create({
+          params,
+          payload: {
+            from: { email: `alerts@${domain}`, name: "Hosted Alerts" },
+            name: "Hosted SMTP",
+            provider: "smtp",
+            smtp: {
+              host: "smtp.example.com",
+              port: 587,
+              security: "starttls",
+            },
+          },
+        });
+
+        const template = yield* client.templates.create({
+          params,
+          payload: {
+            format: "html",
+            html: "<p>Hosted secret body</p>",
+            name: "Hosted Secret Template",
+            subject: "Hosted Secret Subject",
+          },
+        });
+
+        yield* client.templates.update({
+          params: { organizationId: org.id, templateId: template.id },
+          payload: {
+            format: "html",
+            html: "<p>Hosted updated body</p>",
+            name: "Hosted Secret Template 2",
+            subject: "Hosted Updated Subject",
+          },
+        });
+
+        const apiKey = yield* client.apiKeys.create({
+          params,
+          payload: {
+            name: "Transactional Key",
+            scopes: ["transactional:send"],
+          },
+        });
+
+        const trxResponse = yield* Effect.promise(() =>
+          fetchApp(
+            `${APP_URL}/api/organizations/${org.id}/transactional/send`,
+            {
+              body: JSON.stringify({
+                from: { email: `alerts@${domain}`, name: "Hosted Alerts" },
+                html: "<p>Receipt secret</p>",
+                providerConnectionId: connection.id,
+                subject: "Receipt Secret Subject",
+                to: "buyer@example.com",
+              }),
+              headers: {
+                authorization: `Bearer ${apiKey.token}`,
+                "content-type": "application/json",
+              },
+              method: "POST",
+            }
+          )
+        );
+
+        assert.strictEqual(trxResponse.status, 202);
+        yield* worker.deliverAll;
+
+        const list = yield* client.lists.create({
+          params,
+          payload: { name: "Hosted List" },
+        });
+
+        const automation = yield* client.automations.create({
+          params,
+          payload: {
+            definition: {
+              entryStepId: "step_exit",
+              steps: [
+                {
+                  id: "step_exit",
+                  kind: "exit",
+                },
+              ],
+              trigger: {
+                kind: "list_joined",
+                listId: list.id,
+                reEntry: "once",
+              },
+            },
+            name: "Hosted Welcome",
+          },
+        });
+
+        yield* client.automations.publish({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        yield* client.automations.publish({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        yield* client.automations.pause({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        yield* client.automations.resume({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        yield* client.automations.resume({
+          params: { automationId: automation.id, organizationId: org.id },
+        });
+
+        const captured = yield* outbox.events;
+
+        assertHostedFunnelEvents(captured, {
+          domain,
+          email,
+          organizationId: org.id,
+        });
       })
   );
 });

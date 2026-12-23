@@ -248,7 +248,10 @@ export class Automations extends Context.Service<
         runs: readonly ResumedAutomationRun[]
       ) => Effect.Effect<void>
     ) => Effect.Effect<
-      Automation,
+      {
+        readonly automation: Automation;
+        readonly transitioned: boolean;
+      },
       | AutomationNotFound
       | AutomationArchived
       | AutomationNotPaused

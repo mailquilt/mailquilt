@@ -1,5 +1,6 @@
 import type {
   AddressCheckSettings,
+  BillingAccountId,
   InstanceOrganization,
   Organization,
   OrganizationId,
@@ -18,6 +19,7 @@ import { Context, DateTime, Effect, Option } from "effect";
 import { HttpClientRequest } from "effect/http";
 
 import { BillingAccounts } from "./billing.ts";
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { CurrentMembership } from "./current-membership.ts";
 import {
   CurrentOrganization,
@@ -229,11 +231,30 @@ export const createOrganization = (name: string) =>
     yield* whenTelemetryEnabled(
       Effect.gen(function* recordOrganizationCreated() {
         const owned = yield* organizations.listFor(user.id);
+        let billingAccountId: BillingAccountId | undefined;
+
+        if (hosted) {
+          const billingAccounts = yield* BillingAccounts;
+          const now = yield* DateTime.now;
+
+          const record = yield* billingAccounts
+            .forCurrentOrganization(now, user.id)
+            .pipe(
+              Effect.provideService(CurrentOrganization, { id: created.id }),
+              catchNonInterruptCause(() => Effect.succeed(Option.none()))
+            );
+
+          if (Option.isSome(record)) {
+            billingAccountId = record.value.account.id;
+          }
+        }
 
         yield* captureTelemetry({
+          billingAccountId,
           event: "organization_created",
           organizationId: created.id,
           properties: { is_first_org: owned.length <= 1 },
+          userId: hosted ? user.id : undefined,
         });
       })
     );
