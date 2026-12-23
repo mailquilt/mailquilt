@@ -6,7 +6,7 @@ const TELEMETRY_DOCS_URL =
 /** External link to Mailquilt's public telemetry documentation. */
 export const TelemetryDocsLink = () => (
   <a
-    className="inline-flex items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+    className="inline-flex min-h-6 items-center gap-1 font-medium text-kumo-strong underline underline-offset-2 hover:text-kumo-default focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
     href={TELEMETRY_DOCS_URL}
     rel="noopener noreferrer"
     target="_blank"

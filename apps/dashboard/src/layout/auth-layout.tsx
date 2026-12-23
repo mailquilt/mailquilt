@@ -57,7 +57,7 @@ export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
         <footer className="border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
           Mailquilt is open source.{" "}
           <a
-            className="underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
+            className="inline-flex min-h-6 items-center underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
             href={REPOSITORY_URL}
             rel="noopener noreferrer"
             target="_blank"

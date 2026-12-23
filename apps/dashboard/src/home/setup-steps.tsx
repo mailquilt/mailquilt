@@ -86,7 +86,7 @@ const focusWhenShown = (element: HTMLElement | null) => {
 };
 
 const INLINE_LINK =
-  "font-medium whitespace-nowrap text-kumo-strong underline underline-offset-3";
+  "inline-flex min-h-6 items-center font-medium whitespace-nowrap text-kumo-strong underline underline-offset-3";
 
 const NameOrganization = () => {
   const { active } = useOrganizations();
@@ -363,12 +363,14 @@ const ProviderAction = ({ canManage }: { canManage: boolean }) =>
 
 const shouldShowYoullNeed = ({
   canManage,
+  hasOrganization,
   index,
   state,
   unreadyDomain,
   youllNeed,
 }: {
   canManage: boolean;
+  hasOrganization: boolean;
   index: number;
   state: StepState;
   unreadyDomain?: SendingDomain;
@@ -378,7 +380,7 @@ const shouldShowYoullNeed = ({
     return false;
   }
 
-  if (!canManage && (index === 1 || index === 2)) {
+  if (hasOrganization && !canManage && (index === 1 || index === 2)) {
     return false;
   }
 
@@ -478,6 +480,7 @@ const StepRow = ({
   canManage,
   connectedProvider,
   contactCount,
+  hasOrganization,
   index,
   last,
   missingPostalAddress,
@@ -489,6 +492,7 @@ const StepRow = ({
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
+  hasOrganization: boolean;
   missingPostalAddress: boolean;
   readyDomain?: string;
   unreadyDomain?: SendingDomain;
@@ -503,6 +507,7 @@ const StepRow = ({
 
   const showYoullNeed = shouldShowYoullNeed({
     canManage,
+    hasOrganization,
     index,
     state,
     unreadyDomain,
@@ -823,6 +828,7 @@ export const useSetupProgress = () => {
 /** The five steps from a new account to the first Campaign, in order. */
 export const SetupSteps = () => {
   const { active } = useOrganizations();
+  const hasOrganization = active !== null;
   const canManage = active !== null && hasOrgRole(active.role, "admin");
   const missingPostalAddress = active !== null && active.postalAddress === null;
 
@@ -862,6 +868,7 @@ export const SetupSteps = () => {
           canManage={canManage}
           connectedProvider={connectedProvider}
           contactCount={contactCount}
+          hasOrganization={hasOrganization}
           index={index}
           key={step.title}
           last={index === SETUP_STEPS.length - 1}

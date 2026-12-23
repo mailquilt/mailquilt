@@ -131,7 +131,7 @@ export const verificationLinkFor = (email: string) =>
     return texts[0]?.match(URL_IN_TEXT)?.[0];
   });
 
-/** Signs up a new person, verifies their email and signs in. Returns the session cookie. */
+/** Signs up a new person and verifies their email (auto-signing them in). Returns the session cookie. */
 export const signedInPerson = Effect.gen(function* signedInPerson() {
   const email = uniqueEmail();
   yield* signUp(email);
@@ -142,12 +142,15 @@ export const signedInPerson = Effect.gen(function* signedInPerson() {
     return yield* Effect.die(new Error("No verification email was sent"));
   }
 
-  yield* send("GET", link.slice(APP_URL.length));
+  const verified = yield* send("GET", link.slice(APP_URL.length));
+  const cookie = activeCookies(verified);
 
-  return sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
+  assert.notStrictEqual(cookie, "");
+
+  return cookie;
 });
 
-/** Signs up a new person, verifies their email, and signs in. Returns `{ cookie, email }`. */
+/** Signs up a new person and verifies their email (auto-signing them in). Returns `{ cookie, email }`. */
 export const signedInAccount = Effect.gen(function* createSignedInAccount() {
   const email = uniqueEmail();
   yield* signUp(email);
@@ -158,9 +161,10 @@ export const signedInAccount = Effect.gen(function* createSignedInAccount() {
     return yield* Effect.die(new Error("No verification email was sent"));
   }
 
-  yield* send("GET", link.slice(APP_URL.length));
+  const verified = yield* send("GET", link.slice(APP_URL.length));
+  const cookie = activeCookies(verified);
 
-  const cookie = activeCookies(yield* signIn(email, PASSWORD, uniqueIp()));
+  assert.notStrictEqual(cookie, "");
 
   return { cookie, email };
 });
@@ -243,9 +247,11 @@ export const signUpAndSignIn = (email: string) =>
       return yield* Effect.die(new Error("No verification email was sent"));
     }
 
-    yield* send("GET", link.slice(APP_URL.length));
+    const verified = yield* send("GET", link.slice(APP_URL.length));
+    const cookie = activeCookies(verified);
 
-    const cookie = sessionCookie(yield* signIn(email, PASSWORD, uniqueIp()));
+    assert.notStrictEqual(cookie, "");
+
     const client = yield* clientWithCookie(cookie);
 
     return { client, cookie, email };

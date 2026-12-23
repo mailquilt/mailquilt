@@ -238,7 +238,7 @@ export const CheckInbox = ({
     <p className="mt-8 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
       Not there after a minute? Check your spam and promotions folders, or{" "}
       <Link
-        className="font-medium"
+        className="inline-flex min-h-6 items-center font-medium"
         href="/sign-up"
         onClick={clearVerificationEmail}
       >

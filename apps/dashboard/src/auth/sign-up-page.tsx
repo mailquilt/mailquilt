@@ -14,7 +14,10 @@ const SignUpClosed = () => (
     </AuthHeading>
     <p className="text-base text-kumo-subtle">
       Already have an account?{" "}
-      <Link className="font-medium" href="/sign-in">
+      <Link
+        className="inline-flex min-h-6 items-center font-medium"
+        href="/sign-in"
+      >
         Sign in
       </Link>
     </p>
@@ -52,7 +55,10 @@ export const SignUpPage = () => {
       />
       <p className="mt-6 text-center text-base text-kumo-subtle">
         Already have an account?{" "}
-        <Link className="font-medium" href="/sign-in">
+        <Link
+          className="inline-flex min-h-6 items-center font-medium"
+          href="/sign-in"
+        >
           Sign in
         </Link>
       </p>
