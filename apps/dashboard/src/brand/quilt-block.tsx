@@ -40,11 +40,19 @@ const SLOT =
 export const StepBlock = ({
   number,
   state,
+  unlocked = false,
 }: {
   number: number;
   state: StepState;
+  unlocked?: boolean;
 }) => {
-  let mark: React.ReactNode = (
+  let mark: React.ReactNode = unlocked ? (
+    <span
+      className={`${BLOCK} border border-kumo-line bg-kumo-base text-kumo-strong`}
+    >
+      {number}
+    </span>
+  ) : (
     <span className={`${BLOCK} bg-kumo-tint text-kumo-subtle`}>{number}</span>
   );
 

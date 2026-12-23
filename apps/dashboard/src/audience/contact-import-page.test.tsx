@@ -1,6 +1,6 @@
 import { ContactImportIdSchema, Organization } from "@repo/domain";
 import type { ContactImportId } from "@repo/domain";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Schema } from "effect";
 import { delay, http, HttpResponse } from "msw";
 import { useState } from "react";
@@ -205,6 +205,15 @@ describe("Contact import page", () => {
       ),
       http.get("*/api/organizations/:organizationId/tags", () =>
         HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
       )
     );
   });
@@ -2624,5 +2633,88 @@ describe("Contact import page", () => {
         "This import has already been started and can’t be discarded."
       )
     ).resolves.toBeDefined();
+  });
+
+  it("shows the suppressions-first callout only on CSV-only sources with zero suppressions and persists X dismissal per organization", async () => {
+    localStorage.clear();
+    let suppressionTotal = 0;
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([NEWS])
+      ),
+      http.get("*/api/organizations/:organizationId/contact-fields", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: suppressionTotal,
+        })
+      )
+    );
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    await screen.findByRole("button", { name: /Mailchimp/u });
+    expect(
+      screen.queryByText(/Importing a CSV of active subscribers only\?/u)
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Standard CSV/u }));
+
+    await expect(
+      screen.findByText(/Importing a CSV of active subscribers only\?/u)
+    ).resolves.toBeDefined();
+
+    const importLink = screen.getByRole("link", {
+      name: "Import suppressions",
+    });
+
+    expect(importLink.getAttribute("href")).toBe("/suppressions");
+
+    const dismissButton = screen.getByRole("button", {
+      name: "Dismiss suppressions reminder",
+    });
+
+    const beforeDismiss = {
+      dismissText: dismissButton.textContent,
+      importHref: importLink.getAttribute("href"),
+    };
+
+    fireEvent.click(dismissButton);
+
+    expect({
+      ...beforeDismiss,
+      calloutGone:
+        screen.queryByText(/Importing a CSV of active subscribers only\?/u) ===
+        null,
+      persisted: localStorage.getItem(
+        `mailquilt.import-suppressions-dismissed.${ACME.id}`
+      ),
+    }).toStrictEqual({
+      calloutGone: true,
+      dismissText: "",
+      importHref: "/suppressions",
+      persisted: "1",
+    });
+
+    cleanup();
+    localStorage.clear();
+    suppressionTotal = 3;
+
+    renderWithOrganizations(<ContactImportPage organization={organization} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Kit/u }));
+
+    await vi.waitFor(() => {
+      expect(
+        screen.queryByText(/Importing a CSV of active subscribers only\?/u)
+      ).toBeNull();
+    });
   });
 });
