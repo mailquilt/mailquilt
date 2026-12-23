@@ -72,6 +72,7 @@ import {
   SMTP_FEEDBACK_HEADER,
 } from "./smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
+import { captureTelemetry } from "./telemetry-port.ts";
 import {
   injectOpenPixel,
   openTrackingUrl,
@@ -305,6 +306,18 @@ export const publishAutomation = (id: AutomationId) =>
       });
 
       if (published._tag === "published") {
+        if (existing.status !== "active") {
+          const organizationId = yield* currentOrganizationId;
+          const user = yield* Effect.serviceOption(CurrentUser);
+
+          yield* captureTelemetry({
+            event: "automation_activated",
+            organizationId,
+            properties: { via: "publish" },
+            userId: hosted && Option.isSome(user) ? user.value.id : undefined,
+          });
+        }
+
         return published.automation;
       }
     }
@@ -332,7 +345,7 @@ export const resumeAutomation = (id: AutomationId) =>
     const organizationId = yield* currentOrganizationId;
     const now = yield* DateTime.now;
 
-    return yield* automations.resume(id, now, (resumedRuns) =>
+    const resumed = yield* automations.resume(id, now, (resumedRuns) =>
       Effect.gen(function* scheduleResumedRuns() {
         const immediate: AdvanceAutomationRun[] = [];
 
@@ -356,6 +369,25 @@ export const resumeAutomation = (id: AutomationId) =>
         }
       })
     );
+
+    if (resumed.transitioned) {
+      const deployment = yield* Effect.serviceOption(DeploymentMode);
+      const user = yield* Effect.serviceOption(CurrentUser);
+
+      yield* captureTelemetry({
+        event: "automation_activated",
+        organizationId,
+        properties: { via: "resume" },
+        userId:
+          Option.isSome(deployment) &&
+          deployment.value.hosted &&
+          Option.isSome(user)
+            ? user.value.id
+            : undefined,
+      });
+    }
+
+    return resumed.automation;
   });
 
 /** Archives an Automation: stops Triggers permanently and exits waiting/paused Runs cleanly. */

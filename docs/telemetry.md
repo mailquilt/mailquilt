@@ -36,7 +36,7 @@ Telemetry is also automatically disabled when:
 
 - **Destination:** PostHog US Cloud (`https://us.i.posthog.com/batch/`)
 - **Self-hosted identifier:** A random UUIDv4 (`telemetry_id`) generated once on the `instance` row during first-run setup. It is not linked to your domain, email, or any account.
-- **Hosted (`MAILQUILT_HOSTED=true`):** Routed to a separate PostHog project configured via `POSTHOG_API_KEY`, keyed by opaque Organization ID (`org_…`) with no email addresses or PII.
+- **Hosted (`MAILQUILT_HOSTED=true`):** Routed to a separate PostHog project configured via `POSTHOG_API_KEY`, keyed by opaque Organization ID (`org_…`) for organization events (falling back to `telemetry_id` for instance-level events) with no email addresses or PII. Strictly when `MAILQUILT_HOSTED=true`, events may also include opaque non-PII `user_id` and/or `billing_account_id` (`bac_…`) properties so PostHog HogQL queries can join the hosted onboarding and billing funnel without `$alias` or person profiles (`$process_person_profile: false`). Neither property is ever sent on self-hosted installs.
 - **Air-gapped / firewalled installs:** Requests time out after 5 seconds, failed batches are dropped silently without retrying, and telemetry can never slow down or fail a request or background job.
 
 ## Exact payload format
@@ -81,10 +81,12 @@ Numeric totals are grouped into coarse buckets (`0`, `1`, `2-5`, `6-20`, `21-100
 
 ### Lifecycle milestones
 
-- **Instance & accounts:** `instance_set_up`, `system_mailer_configured`, `account_signed_up`, `two_factor_toggled`
+- **Instance & accounts:** `instance_set_up`, `system_mailer_configured`, `account_signed_up`, `email_verified`, `onboarding_goal_set`, `two_factor_toggled`
 - **Organizations & team:** `organization_created`, `organization_deleted`, `organization_postal_address_set`, `organization_tracking_domain_set`, `member_invited`, `member_joined`, `api_key_created`
 - **Providers & Sending Domains:** `provider_inspected`, `ses_setup_session_started`, `provider_connection_created`, `provider_connection_deleted`, `provider_test_email_sent`, `sending_domain_added`, `sending_domain_checked`, `sending_domain_dns_published`
 - **Audience:** `list_created`, `signup_form_toggled`, `contact_field_created`, `contact_import_completed`, `contacts_exported`, `suppressions_added_manually`
-- **Content & Campaigns:** `template_created`, `image_uploaded`, `campaign_created`, `campaign_test_sent`, `campaign_scheduled`, `campaign_schedule_missed`, `campaign_started`, `campaign_interrupted`, `campaign_completed`
+- **Content & Campaigns:** `template_created`, `template_updated`, `image_uploaded`, `campaign_created`, `campaign_test_sent`, `campaign_scheduled`, `campaign_schedule_missed`, `campaign_started`, `campaign_interrupted`, `campaign_completed`
+- **Transactional & Automations:** `transactional_message_sent` (activation milestone deduplicated per Organization via `first-transactional:${organizationId}`, never emitted per recipient send), `automation_activated` (`via`: `"publish"` or `"resume"`, emitted only on transition into `active`)
+- **Hosted billing (`MAILQUILT_HOSTED=true`):** `billing_checkout_started`, `billing_trial_converted` (deduplicated per Billing Account), `billing_trial_expired` (deduplicated per Billing Account)
 
 Read/list requests, health checks, routine sign-ins, public recipient pages, and per-recipient delivery events are never sent.

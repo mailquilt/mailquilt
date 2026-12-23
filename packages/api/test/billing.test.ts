@@ -8,11 +8,13 @@ import {
   OutboundGuard,
   SendCampaignBatch,
 } from "@repo/core";
+import type { TelemetryCaptureInput } from "@repo/core";
 import {
   InMemoryStorage,
   QueueInbox,
   SmtpOutbox,
   SystemMailerOutbox,
+  TelemetryOutbox,
 } from "@repo/core/testing";
 import {
   BILLING_PAYMENT_FAILED_EMAIL_SUBJECT,
@@ -342,6 +344,49 @@ layer(TestApp, { timeout: "2 minutes" })(
   }
 );
 
+const assertBillingCheckoutAndConversionTelemetry = (
+  events: readonly TelemetryCaptureInput[],
+  expected: {
+    readonly billingAccountId: string;
+    readonly organizationId: string;
+  }
+) => {
+  const checkoutEvents = events.filter(
+    (entry) => entry.event === "billing_checkout_started"
+  );
+
+  assert.strictEqual(checkoutEvents.length, 1);
+  assert.strictEqual(
+    checkoutEvents[0]?.billingAccountId,
+    expected.billingAccountId
+  );
+  assert.strictEqual(
+    checkoutEvents[0]?.organizationId,
+    expected.organizationId
+  );
+  assert.isDefined(checkoutEvents[0]?.userId);
+  assert.deepStrictEqual(checkoutEvents[0]?.properties, {
+    billing_interval: "monthly",
+    plan: "pro",
+  });
+
+  const convertedEvents = events.filter(
+    (entry) => entry.event === "billing_trial_converted"
+  );
+
+  assert.strictEqual(convertedEvents.length, 1);
+  assert.strictEqual(
+    convertedEvents[0]?.billingAccountId,
+    expected.billingAccountId
+  );
+  assert.strictEqual(convertedEvents[0]?.dedupKey, expected.billingAccountId);
+  assert.isDefined(convertedEvents[0]?.userId);
+  assert.deepStrictEqual(convertedEvents[0]?.properties, {
+    billing_interval: "monthly",
+    plan: "pro",
+  });
+};
+
 layer(
   makeTestApp({
     billingProvider: makeFakeCreemProvider(),
@@ -351,7 +396,7 @@ layer(
   { timeout: "2 minutes" }
 )("hosted Billing Accounts, Creem webhooks, and lifecycle", (test) => {
   test.effect(
-    "creates a 14-day trialing Billing Account on hosted signup, enforces webhook HMAC + atomic replay deduplication, and walks past_due (7d) -> read_only (30d, day 1/23/29 emails, write blocking + exports open) -> permanent DB & S3 deletion",
+    "creates a 14-day trialing Billing Account lazily on first Organization creation (allowing 2 trial Organizations), enforces webhook HMAC + atomic replay deduplication, and walks past_due (7d) -> read_only (30d, day 1/23/29 emails, write blocking + exports open) -> permanent DB & S3 deletion",
     () =>
       Effect.gen(function* testFullLifecycle() {
         const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
@@ -380,20 +425,7 @@ layer(
           (account) => account.ownerEmail?.toLowerCase() === ownerEmail
         );
 
-        if (createdAtSignup === undefined) {
-          return yield* Effect.die(
-            new Error("Expected hosted signup to create a Billing Account")
-          );
-        }
-
-        const billingAccountId = createdAtSignup.id;
-
-        assert.strictEqual(createdAtSignup.status, "trialing");
-        assert.strictEqual(createdAtSignup.plan, "pro");
-        assert.strictEqual(createdAtSignup.organizationCount, 0);
-        assert.strictEqual(createdAtSignup.organizationLimit, 1);
-        assert.strictEqual(createdAtSignup.monthlySendLimit, 10_000);
-        assert.isNotNull(createdAtSignup.trialEndsAt);
+        assert.isUndefined(createdAtSignup);
 
         const owner = yield* clientWithCookie(sessionCookie(signInResponse));
 
@@ -430,14 +462,52 @@ layer(
         const billingInitial = yield* owner.billing.get({ params });
         assert.isTrue(billingInitial.hosted);
         assert.isTrue(billingInitial.billingConfigured);
-        assert.strictEqual(billingInitial.billingAccount?.id, billingAccountId);
-        assert.strictEqual(billingInitial.billingAccount?.organizationCount, 1);
 
-        const secondOrgError = yield* owner.organizations
-          .create({ payload: { name: "Blocked Second Org" } })
+        const { billingAccount } = billingInitial;
+
+        if (billingAccount === null) {
+          return yield* Effect.die(
+            new Error("Expected first Organization to create a Billing Account")
+          );
+        }
+
+        const billingAccountId = billingAccount.id;
+
+        assert.strictEqual(billingAccount.status, "trialing");
+        assert.strictEqual(billingAccount.plan, "pro");
+        assert.strictEqual(billingAccount.organizationCount, 1);
+        assert.strictEqual(billingAccount.organizationLimit, 2);
+        assert.strictEqual(billingAccount.monthlySendLimit, 10_000);
+        assert.isNotNull(billingAccount.trialEndsAt);
+
+        const secondTrialOrg = yield* owner.organizations.create({
+          payload: { name: "Hosted Trial Second" },
+        });
+
+        const thirdOrgError = yield* owner.organizations
+          .create({ payload: { name: "Blocked Third Org" } })
           .pipe(Effect.flip);
 
-        assert.strictEqual(secondOrgError._tag, "OrganizationLimitReached");
+        assert.strictEqual(thirdOrgError._tag, "OrganizationLimitReached");
+
+        const proCheckoutWithTwoOrgsBlocked = yield* owner.billing
+          .createCheckout({
+            params,
+            payload: {
+              billingInterval: "monthly",
+              plan: "pro",
+            },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(
+          proCheckoutWithTwoOrgsBlocked._tag,
+          "BillingPlanChangeNotAllowed"
+        );
+
+        yield* owner.organizations.delete({
+          params: { organizationId: secondTrialOrg.id },
+        });
 
         const checkoutExtraVolumeBlocked = yield* owner.billing
           .createCheckout({
@@ -470,6 +540,9 @@ layer(
           checkoutExtraOrgsBlocked._tag,
           "BillingPlanChangeNotAllowed"
         );
+
+        const telemetryOutbox = yield* TelemetryOutbox;
+        yield* telemetryOutbox.clear;
 
         const checkout = yield* owner.billing.createCheckout({
           params,
@@ -529,6 +602,14 @@ layer(
         assert.deepStrictEqual(
           yield* Effect.promise(() => activatedRes.json()),
           { status: "processed" }
+        );
+
+        assertBillingCheckoutAndConversionTelemetry(
+          yield* telemetryOutbox.events,
+          {
+            billingAccountId,
+            organizationId: org.id,
+          }
         );
 
         const duplicateRes = yield* postCreemWebhook(activateEvent, {
@@ -684,12 +765,20 @@ layer(
         const smtpOutbox = yield* SmtpOutbox;
         assert.isAbove((yield* smtpOutbox.sent).length, 0);
 
+        yield* telemetryOutbox.clear;
+
         yield* TestClock.adjust(Duration.days(7));
 
         const day1Run = yield* maintainBillingLifecycle;
         assert.strictEqual(day1Run.expiredTransitioned, 1);
         assert.strictEqual(day1Run.remindersSent, 1);
         assert.strictEqual(day1Run.purgedOrganizations, 0);
+
+        const pastDueExpiredTelemetry = (yield* telemetryOutbox.events).filter(
+          (entry) => entry.event === "billing_trial_expired"
+        );
+
+        assert.strictEqual(pastDueExpiredTelemetry.length, 0);
 
         const inReadOnly = yield* owner.billing.get({ params });
         assert.strictEqual(inReadOnly.billingAccount?.status, "read_only");
@@ -904,11 +993,30 @@ layer(
         const stillTrial = yield* owner.billing.get({ params });
         assert.strictEqual(stillTrial.billingAccount?.status, "trialing");
 
+        const telemetryOutbox = yield* TelemetryOutbox;
+        yield* telemetryOutbox.clear;
+
         yield* TestClock.adjust(Duration.days(2));
         yield* maintainBillingLifecycle;
 
         const expired = yield* owner.billing.get({ params });
         assert.strictEqual(expired.billingAccount?.status, "read_only");
+
+        const trialExpiredEvents = (yield* telemetryOutbox.events).filter(
+          (entry) => entry.event === "billing_trial_expired"
+        );
+
+        assert.strictEqual(trialExpiredEvents.length, 1);
+        assert.strictEqual(
+          trialExpiredEvents[0]?.billingAccountId,
+          expired.billingAccount?.id
+        );
+        assert.strictEqual(
+          trialExpiredEvents[0]?.dedupKey,
+          expired.billingAccount?.id
+        );
+        assert.isDefined(trialExpiredEvents[0]?.userId);
+        assert.deepStrictEqual(trialExpiredEvents[0]?.properties, {});
 
         const blocked = yield* owner.lists
           .create({ params, payload: { name: "Blocked After Trial" } })
@@ -1451,8 +1559,174 @@ layer(
       })
   );
 
-  test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management and read-only previews", () => {
+  test.effect(
+    "allows owner Organization deletion while read_only to unblock Pro/Scale checkout and skips read_only reminders when zero Organizations remain",
+    () =>
+      Effect.gen(function* testReadOnlyDeleteAndZeroOrgReminders() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const ownerEmail = uniqueEmail();
+        yield* signUp(ownerEmail);
+        const link = yield* verificationLinkFor(ownerEmail);
+
+        if (link === undefined) {
+          return yield* Effect.die(new Error("Missing verification email"));
+        }
+
+        yield* send("GET", link.slice(APP_URL.length));
+        const signInResponse = yield* signIn(ownerEmail, PASSWORD, uniqueIp());
+        const owner = yield* clientWithCookie(sessionCookie(signInResponse));
+
+        const org1 = yield* owner.organizations.create({
+          payload: { name: "Trial Primary" },
+        });
+
+        const org2 = yield* owner.organizations.create({
+          payload: { name: "Trial Sandbox" },
+        });
+
+        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS));
+        yield* maintainBillingLifecycle;
+
+        const proBlocked = yield* owner.billing
+          .createCheckout({
+            params: { organizationId: org1.id },
+            payload: { billingInterval: "monthly", plan: "pro" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(proBlocked._tag, "BillingPlanChangeNotAllowed");
+
+        yield* owner.organizations.delete({
+          params: { organizationId: org2.id },
+        });
+
+        const proAllowed = yield* owner.billing.createCheckout({
+          params: { organizationId: org1.id },
+          payload: { billingInterval: "monthly", plan: "pro" },
+        });
+
+        assert.isNotEmpty(proAllowed.checkoutUrl);
+
+        yield* owner.organizations.delete({
+          params: { organizationId: org1.id },
+        });
+
+        const outbox = yield* SystemMailerOutbox;
+
+        const emailsBeforeDay23 = (yield* outbox.sent).filter(
+          (mail) => mail.to === ownerEmail
+        ).length;
+
+        yield* TestClock.adjust(Duration.days(23));
+        yield* maintainBillingLifecycle;
+
+        const emailsAfterDay23 = (yield* outbox.sent).filter(
+          (mail) => mail.to === ownerEmail
+        ).length;
+
+        assert.strictEqual(emailsAfterDay23, emailsBeforeDay23);
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
+
+  test.effect(
+    "guards an open 1-Org Pro checkout race by placing excess Organizations created during trial into read_only until deleted or upgraded",
+    () =>
+      Effect.gen(function* testOpenCheckoutSecondOrgRace() {
+        const owner = yield* signedInClient;
+
+        const org1 = yield* owner.organizations.create({
+          payload: { name: "Race Org One" },
+        });
+
+        const params1 = { organizationId: org1.id };
+        const initial = yield* owner.billing.get({ params: params1 });
+        const billingAccountId = initial.billingAccount?.id;
+
+        if (billingAccountId === undefined) {
+          return yield* Effect.die(new Error("Expected Billing Account ID"));
+        }
+
+        const checkout = yield* owner.billing.createCheckout({
+          params: params1,
+          payload: { billingInterval: "monthly", plan: "pro" },
+        });
+
+        assert.isNotEmpty(checkout.checkoutUrl);
+
+        const org2 = yield* owner.organizations.create({
+          payload: { name: "Race Org Two" },
+        });
+
+        const admin = yield* adminClient;
+
+        const betaOnTwoOrgs = yield* admin.instance.setBillingAccountBeta({
+          params: { billingAccountId },
+          payload: { betaMonthlyLimit: null, enabled: true },
+        });
+
+        assert.strictEqual(betaOnTwoOrgs.status, "beta");
+        assert.strictEqual(betaOnTwoOrgs.organizationLimit, 2);
+
+        const org2BetaList = yield* owner.lists.create({
+          params: { organizationId: org2.id },
+          payload: { name: "Beta Org Two List" },
+        });
+
+        assert.strictEqual(org2BetaList.name, "Beta Org Two List");
+
+        yield* admin.instance.setBillingAccountBeta({
+          params: { billingAccountId },
+          payload: { betaMonthlyLimit: null, enabled: false },
+        });
+
+        const activateRes = yield* postCreemWebhook({
+          eventType: "checkout.completed",
+          id: "evt_race_pro_1",
+          object: {
+            customer: { id: "cust_race_1" },
+            metadata: { billingAccountId },
+            product: { id: "prod_pro_mo" },
+            subscription: { id: "sub_race_1" },
+          },
+        });
+
+        assert.strictEqual(activateRes.status, 200);
+
+        const afterActivate = yield* owner.billing.get({ params: params1 });
+        assert.strictEqual(afterActivate.billingAccount?.status, "active");
+        assert.strictEqual(afterActivate.billingAccount?.organizationCount, 2);
+        assert.strictEqual(afterActivate.billingAccount?.organizationLimit, 1);
+
+        const org1List = yield* owner.lists.create({
+          params: params1,
+          payload: { name: "Primary List" },
+        });
+
+        assert.strictEqual(org1List.name, "Primary List");
+
+        const org2Blocked = yield* owner.lists
+          .create({
+            params: { organizationId: org2.id },
+            payload: { name: "Blocked Excess List" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(org2Blocked._tag, "BillingAccountReadOnly");
+
+        yield* owner.organizations.delete({
+          params: { organizationId: org2.id },
+        });
+
+        const afterDelete = yield* owner.billing.get({ params: params1 });
+        assert.strictEqual(afterDelete.billingAccount?.organizationCount, 1);
+      })
+  );
+
+  test("declares BillingAccountReadOnly (403) on every mutating Organization endpoint except billing management, owner Organization deletion, and read-only previews", () => {
     const EXEMPT_MUTATING_ENDPOINTS = new Set([
+      "DELETE /api/organizations/{organizationId}",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",

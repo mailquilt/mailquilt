@@ -757,7 +757,6 @@ export {
   BillingAccounts,
   createBillingCheckout,
   createBillingPortal,
-  ensureHostedTrialBillingAccountForUser,
   getOrganizationBilling,
   listAllBillingAccounts,
   maintainBillingLifecycle,

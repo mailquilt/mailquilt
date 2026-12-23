@@ -5,6 +5,7 @@ import {
   billingUsagePeriodFor,
   hasReachedUsageThreshold,
   monthlySendLimitFor,
+  organizationLimitFor,
   perOrganizationMonthlySendLimitFor,
   softBufferLimitFor,
 } from "./billing.ts";
@@ -91,6 +92,13 @@ describe("hosted billing volume allowances and usage periods", () => {
     assert.strictEqual(softBufferLimitFor(1_000_000), 1_100_000);
     assert.strictEqual(softBufferLimitFor(10_000_000), 11_000_000);
     assert.strictEqual(softBufferLimitFor(20_000_000), 22_000_000);
+
+    assert.strictEqual(organizationLimitFor("pro", 0, "trialing"), 2);
+    assert.strictEqual(organizationLimitFor("pro", 0, "beta"), 2);
+    assert.strictEqual(organizationLimitFor("pro", 0, "active"), 1);
+    assert.strictEqual(organizationLimitFor("pro", 0, "read_only"), 1);
+    assert.strictEqual(organizationLimitFor("scale", 0, "active"), 1);
+    assert.strictEqual(organizationLimitFor("agency", 2, "active"), 7);
   });
 
   it("evaluates 80% and 100% thresholds with exact integer math", () => {

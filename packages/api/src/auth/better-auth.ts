@@ -11,7 +11,6 @@ import type {
 import {
   Captcha,
   DeploymentMode,
-  ensureHostedTrialBillingAccountForUser,
   hasPendingInvitationForEmail,
   notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
@@ -1246,21 +1245,13 @@ export const makeAuth: Effect.Effect<
         user: {
           create: {
             after: async (user, ctx) => {
-              const viaInvitation = await runPromise(
-                hasPendingInvitationForEmail(user.email)
-              ).catch(() => false);
-
-              if (hosted && !viaInvitation) {
-                await runPromise(
-                  ensureHostedTrialBillingAccountForUser(
-                    UserIdSchema.make(user.id)
-                  )
-                );
-              }
-
               if (Option.isNone(telemetry) || !telemetry.value.enabled) {
                 return;
               }
+
+              const viaInvitation = await runPromise(
+                hasPendingInvitationForEmail(user.email)
+              ).catch(() => false);
 
               const path = ctx?.path ?? "";
 
@@ -1281,6 +1272,7 @@ export const makeAuth: Effect.Effect<
                   auth_method: authMethod,
                   via_invitation: viaInvitation,
                 },
+                userId: hosted ? UserIdSchema.make(user.id) : undefined,
               });
             },
             before: async (user, ctx) => {
@@ -1525,6 +1517,16 @@ export const makeAuth: Effect.Effect<
         }),
       },
       emailVerification: {
+        afterEmailVerification: (user) => {
+          captureAuthTelemetry({
+            dedupKey: user.id,
+            event: "email_verified",
+            properties: {},
+            userId: hosted ? UserIdSchema.make(user.id) : undefined,
+          });
+
+          return Promise.resolve();
+        },
         autoSignInAfterVerification: true,
         sendOnSignUp: true,
         sendVerificationEmail: ({ user, url }) =>

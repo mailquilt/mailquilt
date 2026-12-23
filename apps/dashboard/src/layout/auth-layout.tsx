@@ -32,7 +32,13 @@ const CostLabelAtSesListPrice = () => (
  * form centred in it. The cost label is sewn onto the quilt beside it.
  * Phones and tablets get a band of the quilt above the block.
  */
-export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
+export const AuthLayout = ({
+  children,
+  footerNote,
+}: {
+  children: React.ReactNode;
+  footerNote?: React.ReactNode;
+}) => (
   <div className="mq-auth grid min-h-svh grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,37.5rem)_minmax(0,1fr)] lg:grid-rows-1">
     <FlyingGeeseQuilt className="h-24 w-full sm:h-40 lg:hidden" />
     <div className="relative z-1 -mt-3 flex flex-col rounded-t-xl bg-kumo-base px-5 pt-9 pb-7 sm:mx-2 sm:px-10 lg:m-2 lg:mr-0 lg:rounded-xl lg:px-18 lg:pt-12">
@@ -54,17 +60,20 @@ export const AuthLayout = ({ children }: { children: React.ReactNode }) => (
             <CrashPlaceContext value="auth">{children}</CrashPlaceContext>
           </div>
         </main>
-        <footer className="border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
-          Mailquilt is open source.{" "}
-          <a
-            className="inline-flex min-h-6 items-center underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
-            href={REPOSITORY_URL}
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            Read the code on GitHub
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
+        <footer className="flex flex-col gap-2 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
+          {footerNote}
+          <p>
+            Mailquilt is open source.{" "}
+            <a
+              className="inline-flex min-h-6 items-center underline decoration-kumo-hairline underline-offset-4 hover:text-kumo-strong"
+              href={REPOSITORY_URL}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Read the code on GitHub
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </p>
         </footer>
       </div>
     </div>

@@ -340,16 +340,13 @@
             }
           },
           "403": {
-            "description": "InsufficientRole | BillingAccountReadOnly | RecentSignInRequired",
+            "description": "InsufficientRole | RecentSignInRequired",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
                     {
                       "$ref": "#/components/schemas/InsufficientRoleEncoded"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BillingAccountReadOnlyEncoded"
                     },
                     {
                       "$ref": "#/components/schemas/RecentSignInRequiredEncoded"
@@ -23864,6 +23861,16 @@
               }
             ]
           },
+          "publicPagesOrigin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "telemetryEnvDisabled": {
             "type": "boolean"
           }
@@ -23877,6 +23884,7 @@
           "magicLinkEnabled",
           "imageUploadsEnabled",
           "trackingCnameTarget",
+          "publicPagesOrigin",
           "telemetryEnvDisabled"
         ],
         "additionalProperties": false
