@@ -7,6 +7,7 @@ const MAX_DB_WORKERS = Math.min(3, Math.max(1, availableParallelism() - 1));
 
 export default defineConfig({
   test: {
+    globalSetup: ["./test/global-setup.ts"],
     maxWorkers: MAX_DB_WORKERS,
   },
 });

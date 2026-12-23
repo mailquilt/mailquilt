@@ -10,6 +10,7 @@ const MAX_RUNTIME_WORKERS = Math.min(
 
 export default defineConfig({
   test: {
+    globalSetup: ["../db/test/global-setup.ts"],
     maxWorkers: MAX_RUNTIME_WORKERS,
   },
 });

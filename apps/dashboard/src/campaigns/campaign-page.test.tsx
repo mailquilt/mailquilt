@@ -167,6 +167,7 @@ describe("one campaign's page", () => {
     await confirmSend();
 
     await expect.poll(statusLine).toContain("Sending to 3 contacts since");
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(sends).toBe(1);
     expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
 
@@ -566,6 +567,7 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("No one to send to yet")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     act(() => {
       focusManager.setFocused(false);
@@ -651,6 +653,7 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Add a postal address before sending")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Address added elsewhere" })
@@ -771,6 +774,7 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Sending for this organization is suspended")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
       "disabled",
       true
@@ -853,6 +857,7 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(
       screen
         .getByRole("link", { name: "Set up tracking domain" })
@@ -913,6 +918,7 @@ describe("one campaign's page", () => {
     await expect(
       screen.findByText("Add a tracking domain before sending")
     ).resolves.toBeDefined();
+    await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Send now" })).toHaveProperty(
       "disabled",
       true

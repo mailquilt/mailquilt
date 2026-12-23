@@ -8,9 +8,20 @@
 
 FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS build
 WORKDIR /app
-COPY . .
+COPY package.json bun.lock ./
+COPY apps/dashboard/package.json apps/dashboard/
+COPY apps/server/package.json apps/server/
+COPY packages/api/package.json packages/api/
+COPY packages/contract/package.json packages/contract/
+COPY packages/core/package.json packages/core/
+COPY packages/db/package.json packages/db/
+COPY packages/domain/package.json packages/domain/
+COPY packages/providers/package.json packages/providers/
+COPY packages/runtime-node/package.json packages/runtime-node/
+COPY packages/typescript-config/package.json packages/typescript-config/
 RUN --mount=type=cache,id=bun,target=/root/.bun/install/cache,sharing=locked \
   bun install --frozen-lockfile
+COPY . .
 RUN bun run --filter dashboard build
 RUN bun run --filter server build
 # Strip sourcemaps before packaging into runtime images; local builds keep them.

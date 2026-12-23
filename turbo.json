@@ -70,15 +70,28 @@
     },
     "test": {
       "dependsOn": ["transit"],
+      "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*"]
+    },
+    "@repo/runtime-node#test": {
+      "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/compose.yaml",
         "$TURBO_ROOT$/compose.coolify.yaml",
         "$TURBO_ROOT$/compose.hosted.yaml",
         "$TURBO_ROOT$/apps/server/src/**",
-        "$TURBO_ROOT$/packages/api/src/**"
+        "$TURBO_ROOT$/packages/api/src/**",
+        "$TURBO_ROOT$/packages/contract/src/**"
       ],
       "passThroughEnv": ["DOCKER_*", "TESTCONTAINERS_*"]
+    },
+    "dashboard#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/api/src/security-headers.ts",
+        "$TURBO_ROOT$/packages/api/src/public-pages/shell.ts"
+      ]
     },
     "transit": {
       "dependsOn": ["^transit"]
