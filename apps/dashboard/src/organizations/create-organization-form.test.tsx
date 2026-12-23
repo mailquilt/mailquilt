@@ -1,5 +1,7 @@
+import type { OnboardingGoal } from "@repo/domain";
 import { fireEvent, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { server } from "../test-setup.ts";
@@ -9,8 +11,16 @@ import { ACME, renderWithOrganizations } from "./test-organizations.tsx";
 
 const FormOnHome = () => {
   const create = useCreateOrganization();
+  const [goal, setGoal] = useState<OnboardingGoal | null>(null);
 
-  return <CreateOrganizationForm create={create} layout="step" />;
+  return (
+    <CreateOrganizationForm
+      create={create}
+      layout="step"
+      onGoalChange={setGoal}
+      selectedGoal={goal}
+    />
+  );
 };
 
 const FormInDialog = ({
@@ -117,6 +127,58 @@ describe("create organization form", () => {
     expect(
       screen.queryByText("Enter a name for your organization.")
     ).toBeNull();
+  });
+
+  it("moves focus to the first goal radio when Clear is clicked", async () => {
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+
+    renderWithOrganizations(<FormOnHome />);
+
+    const firstRadio = await screen.findByRole("radio", {
+      name: /Migrate a list/u,
+    });
+
+    const lastRadio = screen.getByRole("radio", {
+      name: /Transactional API/u,
+    });
+
+    fireEvent.click(lastRadio);
+
+    const clearButton = screen.getByRole("button", { name: "Clear" });
+
+    clearButton.focus();
+    fireEvent.click(clearButton);
+
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(document.activeElement).toBe(firstRadio);
+  });
+
+  it("clears a stale server error banner when the organization name changes", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      http.post("*/api/organizations", () => HttpResponse.error())
+    );
+
+    renderWithOrganizations(<FormOnHome />);
+    await submitName("Acme Newsletter");
+
+    await expect(
+      screen.findByText(
+        "Mailquilt couldn’t create the organization. Check your connection, then try again."
+      )
+    ).resolves.toBeDefined();
+
+    fireEvent.change(screen.getByLabelText("Organization name"), {
+      target: { value: "" },
+    });
+
+    await expect
+      .poll(() =>
+        screen.queryByText(
+          "Mailquilt couldn’t create the organization. Check your connection, then try again."
+        )
+      )
+      .toBeNull();
   });
 
   it("says so when the organization couldn't be created", async () => {

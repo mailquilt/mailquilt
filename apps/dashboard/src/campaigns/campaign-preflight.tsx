@@ -1,4 +1,4 @@
-import { LayerCard, LinkButton } from "@cloudflare/kumo";
+import { Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import {
   isFeedbackCapableConnection,
   SAMPLE_FIRST_MIN_RECIPIENTS,
@@ -13,7 +13,7 @@ import type {
 } from "@repo/domain";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { DateTime } from "effect";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { formatCount } from "../audience/format.ts";
 import {
@@ -25,6 +25,8 @@ import {
   warningsIn,
 } from "../domains/dns-records.ts";
 import { CaretDownIcon, CheckIcon, LockSimpleIcon } from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
+import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { audienceNamesOf, listsInWords } from "./campaign-lists.tsx";
 import { failedToCount } from "./list-choice.tsx";
@@ -42,10 +44,15 @@ export type Problem =
 
 type CheckMark = "pass" | "warn" | "fail";
 
-interface CheckAction {
-  readonly href: string;
-  readonly label: string;
-}
+type CheckAction =
+  | {
+      readonly href: string;
+      readonly label: string;
+    }
+  | {
+      readonly dialog: "postal-address";
+      readonly label: string;
+    };
 
 interface PreflightCheck {
   readonly action?: CheckAction;
@@ -283,24 +290,22 @@ const buildAddressCheck = ({
   canManage,
   organization,
   refusal,
-  returnQuery,
 }: {
   readonly canManage: boolean;
   readonly organization: Organization;
   readonly refusal: SendRefusal | undefined;
-  readonly returnQuery: string;
 }) => {
   if (organization.postalAddress === null || refusal === "address") {
     return {
       action: canManage
         ? {
-            href: `/settings?${returnQuery}`,
+            dialog: "postal-address",
             label: "Add postal address",
           }
         : undefined,
       adminOnly: !canManage,
       description: canManage
-        ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once in Organization settings.`
+        ? `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Add it once here.`
         : `Every campaign ends with ${organization.name}’s postal address, as anti-spam laws require. Ask an organization admin or owner to add it in Organization settings.`,
       id: "address",
       mark: "fail",
@@ -522,7 +527,7 @@ const buildPreflightChecks = ({
       editHref,
       refusal,
     }),
-    buildAddressCheck({ canManage, organization, refusal, returnQuery }),
+    buildAddressCheck({ canManage, organization, refusal }),
     buildDomainCheck({ campaign, canManage, domain, refusal, returnQuery }),
     buildAudienceCheck({
       campaign,
@@ -607,19 +612,38 @@ const MARK_SR_LABEL: Record<CheckMark, string> = {
   warn: "Warning: ",
 };
 
-const PreflightRow = ({ check }: { readonly check: PreflightCheck }) => {
+const PreflightRow = ({
+  check,
+  onAddPostalAddress,
+  postalTriggerRef,
+}: {
+  readonly check: PreflightCheck;
+  readonly onAddPostalAddress: () => void;
+  readonly postalTriggerRef: React.RefObject<HTMLButtonElement | null>;
+}) => {
   let trailing: React.ReactNode = null;
 
   if (check.action !== undefined) {
-    trailing = (
-      <LinkButton
-        href={check.action.href}
-        size="sm"
-        variant={check.mark === "fail" ? "primary" : "secondary"}
-      >
-        {check.action.label}
-      </LinkButton>
-    );
+    trailing =
+      "href" in check.action ? (
+        <LinkButton
+          href={check.action.href}
+          size="sm"
+          variant={check.mark === "fail" ? "primary" : "secondary"}
+        >
+          {check.action.label}
+        </LinkButton>
+      ) : (
+        <Button
+          onClick={onAddPostalAddress}
+          ref={postalTriggerRef}
+          size="sm"
+          type="button"
+          variant={check.mark === "fail" ? "primary" : "secondary"}
+        >
+          {check.action.label}
+        </Button>
+      );
   } else if (check.adminOnly === true) {
     trailing = (
       <span className="inline-flex items-center gap-1.5 text-sm text-kumo-subtle">
@@ -690,12 +714,16 @@ export const CampaignPreflight = ({
   ...rest
 }: CampaignPreflightProps) => {
   const [expanded, setExpanded] = useState<boolean | undefined>(undefined);
+  const postalDialog = useDialog();
+  const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   if (problem === "already") {
     return null;
   }
 
   const checks = buildPreflightChecks(rest);
+  const handleAddPostalAddress = () => postalDialog.setOpen(true);
+
   let blockers = 0;
   let warnings = 0;
   let passed = 0;
@@ -709,6 +737,17 @@ export const CampaignPreflight = ({
       passed += 1;
     }
   }
+
+  const dialog = (
+    <PostalAddressDialog
+      finalFocus={postalTriggerRef}
+      key={postalDialog.key}
+      onExited={postalDialog.handleExited}
+      onOpenChange={postalDialog.handleOpenChange}
+      open={postalDialog.open}
+      organization={rest.organization}
+    />
+  );
 
   if (blockers > 0) {
     return (
@@ -725,11 +764,17 @@ export const CampaignPreflight = ({
           <LayerCard.Primary className="p-0">
             <ul className="divide-y divide-kumo-hairline">
               {checks.map((check) => (
-                <PreflightRow check={check} key={check.id} />
+                <PreflightRow
+                  check={check}
+                  key={check.id}
+                  onAddPostalAddress={handleAddPostalAddress}
+                  postalTriggerRef={postalTriggerRef}
+                />
               ))}
             </ul>
           </LayerCard.Primary>
         </LayerCard>
+        {dialog}
       </section>
     );
   }
@@ -765,12 +810,18 @@ export const CampaignPreflight = ({
           <LayerCard.Primary className="p-0">
             <ul className="divide-y divide-kumo-hairline">
               {checks.map((check) => (
-                <PreflightRow check={check} key={check.id} />
+                <PreflightRow
+                  check={check}
+                  key={check.id}
+                  onAddPostalAddress={handleAddPostalAddress}
+                  postalTriggerRef={postalTriggerRef}
+                />
               ))}
             </ul>
           </LayerCard.Primary>
         ) : null}
       </LayerCard>
+      {dialog}
     </section>
   );
 };

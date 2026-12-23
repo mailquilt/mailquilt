@@ -216,6 +216,7 @@ const SESSION_ONLY_OPERATIONS = new Set([
   "organizations.publishTrackingDomainCloudflareDns",
   "organizations.updateAddressCheckSettings",
   "organizations.updateName",
+  "organizations.updateOnboardingGoal",
   "organizations.updatePostalAddress",
   "organizations.updateTrackingDomain",
   "organizations.verifyTrackingDomain",
@@ -445,6 +446,14 @@ const OPERATION_METADATA = new Map<string, OperationMetadata>([
     {
       description: "Renames an Organization. Requires admin or owner role.",
       summary: "Rename an Organization",
+    },
+  ],
+  [
+    "organizations.updateOnboardingGoal",
+    {
+      description:
+        "Sets or clears the Organization's optional onboarding goal. Requires admin or owner role.",
+      summary: "Update onboarding goal",
     },
   ],
   [

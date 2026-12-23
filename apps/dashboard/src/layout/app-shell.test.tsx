@@ -766,4 +766,152 @@ describe("app shell", () => {
     sessionStorage.clear();
     localStorage.clear();
   });
+
+  it("hides org-scoped navigation groups and displays helper text when no organization exists yet", async () => {
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/organizations", () => HttpResponse.json([])),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    await expect(
+      screen.findByText(
+        "Name your organization to open Audience, Send, and Deliverability."
+      )
+    ).resolves.toBeDefined();
+    expect({
+      campaigns: screen.queryByRole("link", { name: "Campaigns" }),
+      contacts: screen.queryByRole("link", { name: "Contacts" }),
+      domains: screen.queryByRole("link", { name: "Domains" }),
+      home: screen.queryByRole("link", { name: "Home" }) !== null,
+      settings: screen.queryByRole("link", { name: "Settings" }),
+    }).toStrictEqual({
+      campaigns: null,
+      contacts: null,
+      domains: null,
+      home: true,
+      settings: null,
+    });
+  });
+
+  it("displays remaining trial days in the sidebar Billing item with amber indicator when 3 days or fewer remain", async () => {
+    const twoDaysFromNow = new Date(Date.now() + 2 * 86_400_000).toISOString();
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          ...SELF_HOSTED_INSTANCE,
+          hosted: true,
+          magicLinkEnabled: true,
+          signUp: "open",
+        })
+      ),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T00:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 1_000_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: SESSION.user.id,
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: twoDaysFromNow,
+            updatedAt: "2026-12-10T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    const billingLink = await screen.findByRole("link", {
+      name: /Billing \(billing account\), Trial, 2d left/u,
+    });
+
+    expect(billingLink.textContent).toContain("Trial, 2d left");
+  });
+
+  it("displays 'Trial ends today' in the sidebar Billing item when 0 days or fewer remain", async () => {
+    const expiredMomentsAgo = new Date(Date.now() - 60_000).toISOString();
+
+    server.use(
+      http.get("*/api/auth/get-session", () => HttpResponse.json(SESSION)),
+      http.get("*/api/instance", () =>
+        HttpResponse.json({
+          ...SELF_HOSTED_INSTANCE,
+          hosted: true,
+          magicLinkEnabled: true,
+          signUp: "open",
+        })
+      ),
+      http.get("*/api/invitations/pending", () => HttpResponse.json([])),
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(`${ORGANIZATION}/billing`, () =>
+        HttpResponse.json({
+          billingAccount: {
+            betaMonthlyLimit: null,
+            billingInterval: "monthly",
+            createdAt: "2026-12-10T00:00:00.000Z",
+            deleteAfter: null,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            graceEndsAt: null,
+            hasProviderCustomer: false,
+            hasProviderSubscription: false,
+            highVolumeVerificationRequestedAt: null,
+            highVolumeVerifiedAt: null,
+            id: "bac_01h455vb4pex5vsknk084sn02q",
+            monthlySendLimit: 1_000_000,
+            organizationCount: 1,
+            organizationLimit: 2,
+            ownerUserId: SESSION.user.id,
+            perOrganizationMonthlySendLimit: null,
+            plan: "pro",
+            provider: "creem",
+            readOnlySince: null,
+            status: "trialing",
+            trialEndsAt: expiredMomentsAgo,
+            updatedAt: "2026-12-10T00:00:00.000Z",
+          },
+          billingConfigured: true,
+          hosted: true,
+          usage: null,
+        })
+      ),
+      ...quietOrganization
+    );
+
+    renderShell({ initialEntries: ["/"] });
+
+    const billingLink = await screen.findByRole("link", {
+      name: /Billing \(billing account\), Trial ends today/u,
+    });
+
+    expect(billingLink.textContent).toContain("Trial ends today");
+    expect(billingLink.textContent).not.toContain("Trial, 0d left");
+  });
 });

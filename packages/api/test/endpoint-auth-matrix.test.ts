@@ -1314,6 +1314,14 @@ const ENDPOINT_AUTH_MATRIX = {
         payload: { name: "Renamed Matrix Org" },
       }),
   },
+  "PUT /api/organizations/:organizationId/onboarding-goal": {
+    access: "session-only",
+    call: (client, { organizationId }) =>
+      client.organizations.updateOnboardingGoal({
+        params: { organizationId },
+        payload: { onboardingGoal: "transactional_api" },
+      }),
+  },
   "PUT /api/organizations/:organizationId/postal-address": {
     access: "session-only",
     call: (client, { organizationId }) =>

@@ -8,6 +8,7 @@ import {
   listOrganizations,
   publishTrackingDomainToCloudflare,
   updateAddressCheckSettings,
+  updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
   updateTrackingDomain,
@@ -30,7 +31,7 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
     handlers
       .handle("list", () => signedIn(listOrganizations))
       .handle("create", ({ payload }) =>
-        signedIn(createOrganization(payload.name))
+        signedIn(createOrganization(payload.name, payload.onboardingGoal))
       )
       .handle("get", ({ params }) =>
         getOrganization.pipe(
@@ -40,6 +41,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("updateName", ({ params, payload }) =>
         updateOrganizationName(payload.name).pipe(
+          asWritableMemberOf(params.organizationId, "admin"),
+          signedIn
+        )
+      )
+      .handle("updateOnboardingGoal", ({ params, payload }) =>
+        updateOnboardingGoal(payload.onboardingGoal).pipe(
           asWritableMemberOf(params.organizationId, "admin"),
           signedIn
         )

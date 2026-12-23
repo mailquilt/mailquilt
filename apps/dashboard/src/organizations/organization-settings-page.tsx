@@ -2,7 +2,6 @@ import { Banner, Button, LinkButton, Tabs } from "@cloudflare/kumo";
 import {
   OrganizationName,
   PostalAddress,
-  postalAddressLine,
   RECENT_SIGN_IN_WINDOW_MINUTES,
 } from "@repo/domain";
 import type { CampaignId, Organization, SecurityEventId } from "@repo/domain";
@@ -43,6 +42,10 @@ import {
   useUpdateOrganizationName,
   useUpdatePostalAddress,
 } from "./organizations.tsx";
+import {
+  PostalAddressFooterPreview,
+  postalAddressErrorMessage,
+} from "./postal-address-dialog.tsx";
 import { hasOrgRole } from "./roles.ts";
 import type { SecurityEventsFilter } from "./security-events-api.ts";
 import { TrackedLinkPreview } from "./tracked-link-preview.tsx";
@@ -183,43 +186,6 @@ const OrganizationNameSection = ({
 
 const AddressForm = Schema.Struct({ postalAddress: PostalAddress });
 
-const FooterAsTyped = ({
-  name,
-  postalAddress,
-}: {
-  name: string;
-  postalAddress: string;
-}) => (
-  <figure className="m-0 flex flex-col gap-2">
-    <figcaption className="text-xs font-medium text-kumo-subtle">
-      How it ends every campaign
-    </figcaption>
-    <div className="flex flex-col items-center gap-1.5 rounded-xl bg-kumo-recessed px-4 py-5 text-center text-sm text-pretty break-words text-kumo-subtle">
-      <p>
-        Don’t want these emails? <span className="underline">Unsubscribe</span>{" "}
-        or <span className="underline">manage your preferences</span>
-      </p>
-      {postalAddress.trim() === "" ? (
-        <p className="rounded-md border border-dashed border-(--mq-logo-slot) px-2.5 py-0.5">
-          Your postal address goes here
-        </p>
-      ) : (
-        <p className="max-w-full">{postalAddressLine(name, postalAddress)}</p>
-      )}
-    </div>
-  </figure>
-);
-
-const postalAddressErrorMessage = (error: Error) =>
-  matchApiError(error, {
-    fallback:
-      "Mailquilt couldn’t save the postal address. Check your connection, then try again.",
-    overrides: {
-      InsufficientRole:
-        "Only an organization owner or admin can change the postal address.",
-    },
-  });
-
 const PostalAddressSection = ({
   organization,
 }: {
@@ -264,7 +230,7 @@ const PostalAddressSection = ({
               {organization.postalAddress}
             </p>
           )}
-          <FooterAsTyped
+          <PostalAddressFooterPreview
             name={organization.name}
             postalAddress={organization.postalAddress ?? ""}
           />
@@ -317,7 +283,10 @@ const PostalAddressSection = ({
             />
           )}
         </form.Field>
-        <FooterAsTyped name={organization.name} postalAddress={typed} />
+        <PostalAddressFooterPreview
+          name={organization.name}
+          postalAddress={typed}
+        />
         {update.isError ? (
           <Banner
             role="alert"

@@ -330,6 +330,7 @@ export {
   listOrganizations,
   Organizations,
   updateAddressCheckSettings,
+  updateOnboardingGoal,
   updateOrganizationName,
   updatePostalAddress,
   updateTrackingDomain,

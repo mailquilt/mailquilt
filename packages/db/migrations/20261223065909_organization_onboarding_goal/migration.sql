@@ -1,0 +1,2 @@
+ALTER TABLE "organizations" ADD COLUMN "onboarding_goal" text;--> statement-breakpoint
+ALTER TABLE "organizations" ADD CONSTRAINT "organizations_onboarding_goal_check" CHECK ("onboarding_goal" is null or "onboarding_goal" in ('migrate_list', 'start_newsletter', 'client_brands', 'transactional_api'));

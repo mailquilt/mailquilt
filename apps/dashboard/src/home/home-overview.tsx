@@ -1,4 +1,4 @@
-import { Banner, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, LinkButton } from "@cloudflare/kumo";
 import type {
   CampaignOverview,
   CampaignSummary,
@@ -9,6 +9,7 @@ import type {
 } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import { Array as Arr, Order } from "effect";
+import { useRef } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import {
@@ -19,6 +20,7 @@ import {
 import type { ContactSearch } from "../audience/contact-search.ts";
 import { formatCount, formatDay } from "../audience/format.ts";
 import type { SuppressionSearch } from "../audience/suppression-search.ts";
+import { TrialEndingNotice } from "../billing/global-billing-banner.tsx";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import { formatSince, formatTime } from "../campaigns/campaign-dates.ts";
 import type { CampaignSearch } from "../campaigns/campaign-search.ts";
@@ -36,11 +38,13 @@ import {
 import { DomainStatusLabel } from "../domains/domain-status.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import { PlusIcon, WarningIcon } from "../icons/icons.tsx";
+import { useDialog } from "../layout/action-dialog.tsx";
 import { Breakable } from "../layout/breakable.tsx";
 import { LoadFailed } from "../layout/empty-state.tsx";
 import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
+import { PostalAddressDialog } from "../organizations/postal-address-dialog.tsx";
 import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 
@@ -225,8 +229,12 @@ const MissingProviderBanner = ({
 
 const MissingPostalAddressBanner = ({
   canManage,
+  onAdd,
+  triggerRef,
 }: {
   readonly canManage: boolean;
+  readonly onAdd: () => void;
+  readonly triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) => (
   <Banner icon={<WarningIcon />} variant="alert">
     <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -236,14 +244,20 @@ const MissingPostalAddressBanner = ({
         </p>
         <p className="text-sm leading-snug">
           {canManage
-            ? "Add your organization’s postal address in Settings. Campaigns can’t be sent without it."
-            : "Ask an organization admin or owner to add a postal address in Settings before sending campaigns."}
+            ? "Add your organization’s postal address. Campaigns can’t be sent without it."
+            : "Ask an organization admin or owner to add a postal address before sending campaigns."}
         </p>
       </div>
       {canManage ? (
-        <LinkButton href="/settings" size="sm" variant="secondary">
+        <Button
+          onClick={onAdd}
+          ref={triggerRef}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
           Add postal address
-        </LinkButton>
+        </Button>
       ) : null}
     </div>
   </Banner>
@@ -728,6 +742,8 @@ export const HomeOverview = ({
   const campaigns = useCampaignPage(organization.id, EMPTY_CAMPAIGN_SEARCH);
   const campaignOverview = useCampaignOverview(organization.id);
   const listsQuery = useLists(organization.id);
+  const postalDialog = useDialog();
+  const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const suppressions = useSuppressionPage(
     organization.id,
@@ -799,6 +815,10 @@ export const HomeOverview = ({
 
   const canManage = hasOrgRole(organization.role, "admin");
 
+  const showPostalBanner =
+    organization.postalAddress === null &&
+    (organization.onboardingGoal !== "transactional_api" || campaignTotal > 0);
+
   return (
     <PageFrame>
       <PageHeader
@@ -818,11 +838,16 @@ export const HomeOverview = ({
       />
 
       <div className="flex flex-col gap-6">
+        <TrialEndingNotice organization={organization} />
         {connections.length === 0 ? (
           <MissingProviderBanner canManage={canManage} />
         ) : null}
-        {organization.postalAddress === null ? (
-          <MissingPostalAddressBanner canManage={canManage} />
+        {showPostalBanner ? (
+          <MissingPostalAddressBanner
+            canManage={canManage}
+            onAdd={() => postalDialog.setOpen(true)}
+            triggerRef={postalTriggerRef}
+          />
         ) : null}
         <DomainAlertBanner
           blocked={blockedDomains}
@@ -895,6 +920,14 @@ export const HomeOverview = ({
           </div>
         </div>
       </div>
+      <PostalAddressDialog
+        finalFocus={postalTriggerRef}
+        key={postalDialog.key}
+        onExited={postalDialog.handleExited}
+        onOpenChange={postalDialog.handleOpenChange}
+        open={postalDialog.open}
+        organization={organization}
+      />
     </PageFrame>
   );
 };

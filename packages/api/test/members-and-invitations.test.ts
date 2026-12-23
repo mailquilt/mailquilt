@@ -239,6 +239,14 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "admin",
   },
+  "PUT /api/organizations/:organizationId/onboarding-goal": {
+    call: (client, { organizationId }) =>
+      client.organizations.updateOnboardingGoal({
+        params: { organizationId },
+        payload: { onboardingGoal: "start_newsletter" },
+      }),
+    role: "admin",
+  },
   "PUT /api/organizations/:organizationId/postal-address": {
     call: (client, { organizationId }) =>
       client.organizations.updatePostalAddress({

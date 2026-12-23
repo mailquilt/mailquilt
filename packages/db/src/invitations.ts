@@ -254,6 +254,7 @@ export const InvitationsLive = Layer.effect(
                   billingAccountOwnerUserId: billingAccounts.ownerUserId,
                   id: organizations.id,
                   name: organizations.name,
+                  onboardingGoal: organizations.onboardingGoal,
                   postalAddress: organizations.postalAddress,
                   suspendedAt: organizations.suspendedAt,
                   suspendedReason: organizations.suspendedReason,
@@ -461,6 +462,7 @@ export const InvitationsLive = Layer.effect(
                   .select({
                     id: organizations.id,
                     name: organizations.name,
+                    onboardingGoal: organizations.onboardingGoal,
                     postalAddress: organizations.postalAddress,
                     suspendedAt: organizations.suspendedAt,
                     suspendedReason: organizations.suspendedReason,

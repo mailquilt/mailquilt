@@ -534,7 +534,10 @@ layer(
         const client = yield* clientWithCookie(sessionCookie(signedIn));
 
         const org = yield* client.organizations.create({
-          payload: { name: "Hosted Funnel Secret Org" },
+          payload: {
+            name: "Hosted Funnel Secret Org",
+            onboardingGoal: "transactional_api",
+          },
         });
 
         const params = { organizationId: org.id };
@@ -664,6 +667,54 @@ layer(
           email,
           organizationId: org.id,
         });
+
+        const goalEvents = captured.filter(
+          (entry) => entry.event === "onboarding_goal_set"
+        );
+
+        assert.strictEqual(goalEvents.length, 1);
+        assert.deepStrictEqual(goalEvents[0]?.properties, {
+          goal: "transactional_api",
+        });
+        assert.strictEqual(goalEvents[0]?.organizationId, org.id);
+        assert.isDefined(goalEvents[0]?.userId);
+        assert.isDefined(goalEvents[0]?.billingAccountId);
+
+        yield* outbox.clear;
+
+        yield* client.organizations.updateOnboardingGoal({
+          params,
+          payload: { onboardingGoal: "transactional_api" },
+        });
+
+        assert.deepStrictEqual(yield* outbox.events, []);
+
+        yield* client.organizations.updateOnboardingGoal({
+          params,
+          payload: { onboardingGoal: "start_newsletter" },
+        });
+
+        yield* client.organizations.updateOnboardingGoal({
+          params,
+          payload: { onboardingGoal: "start_newsletter" },
+        });
+
+        yield* client.organizations.updateOnboardingGoal({
+          params,
+          payload: { onboardingGoal: null },
+        });
+
+        const updatedGoalEvents = (yield* outbox.events).filter(
+          (entry) => entry.event === "onboarding_goal_set"
+        );
+
+        assert.strictEqual(updatedGoalEvents.length, 1);
+        assert.deepStrictEqual(updatedGoalEvents[0]?.properties, {
+          goal: "start_newsletter",
+        });
+        assert.strictEqual(updatedGoalEvents[0]?.organizationId, org.id);
+        assert.isDefined(updatedGoalEvents[0]?.userId);
+        assert.isDefined(updatedGoalEvents[0]?.billingAccountId);
       })
   );
 });

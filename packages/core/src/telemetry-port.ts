@@ -5,6 +5,7 @@ import type {
   ContactFieldType,
   ContactImportSourcePlatform,
   DnsHost,
+  OnboardingGoal,
   OrganizationId,
   Plan,
   Role,
@@ -48,12 +49,6 @@ type DurationBucket = "<5s" | "5-30s" | "30s-2m" | "2-10m" | "10m+";
 type LeadTimeBucket = "<1h" | "1-24h" | "1-7d" | "7d+";
 
 type ImageSizeBucket = "<100KB" | "100KB-1MB" | "1MB-5MB";
-
-type OnboardingGoal =
-  | "migrate_list"
-  | "start_newsletter"
-  | "client_brands"
-  | "transactional_api";
 
 /** Provider kind union for telemetry properties. */
 export type TelemetryProvider =

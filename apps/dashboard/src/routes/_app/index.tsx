@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
+import { TrialEndingNotice } from "../../billing/global-billing-banner.tsx";
 import { HomeOverview } from "../../home/home-overview.tsx";
 import { SetupSteps, useSetupProgress } from "../../home/setup-steps.tsx";
 import { LoadFailed } from "../../layout/empty-state.tsx";
@@ -65,12 +66,24 @@ const Home = () => {
 
   return (
     <PageFrame>
-      <div className="mx-auto max-w-[40rem] pt-6 max-sm:pt-1">
+      <div className="mx-auto max-w-[44rem] pt-6 max-sm:pt-1">
+        {active === null ? null : (
+          <TrialEndingNotice className="mb-6" organization={active} />
+        )}
         <p className="mb-3 text-base text-kumo-subtle">
           Welcome, {firstName(account.name)}.
         </p>
         <h1 className="font-display text-display-lg font-semibold text-balance text-kumo-strong max-sm:text-3xl max-sm:leading-8.5">
-          Your first campaign <span className="mq-tone">in five steps</span>
+          {active?.onboardingGoal === "transactional_api" ? (
+            <>
+              Your first transactional email{" "}
+              <span className="mq-tone">in five steps</span>
+            </>
+          ) : (
+            <>
+              Your first campaign <span className="mq-tone">in five steps</span>
+            </>
+          )}
         </h1>
         <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body)">
           Work down the list in order. What you’ll need for each step is noted,

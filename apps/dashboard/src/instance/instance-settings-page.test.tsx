@@ -20,6 +20,7 @@ import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { renderWithOrganizations } from "../organizations/test-organizations.tsx";
 import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { InstanceSettingsPage } from "./instance-settings-page.tsx";
@@ -1056,5 +1057,26 @@ describe("Instance settings", () => {
     ).toBeDefined();
     fireEvent.click(section.getByRole("button", { name: "Clear filters" }));
     expect(section.getByText("Org 1")).toBeDefined();
+  });
+
+  it("shows the self-hosted post-setup exit card with Continue to Home when no organizations exist yet", async () => {
+    answerSettings({ signUp: "invite-only", systemMailer: null });
+    server.use(http.get("*/api/organizations", () => HttpResponse.json([])));
+
+    renderWithOrganizations(<InstanceSettingsPage />, {
+      initialEntries: ["/instance"],
+    });
+
+    const cardHeading = await screen.findByRole("heading", {
+      name: "Your admin account is ready",
+    });
+
+    expect(cardHeading).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Continue to Home" })
+        .getAttribute("href")
+    ).toBe("/");
+    expect(screen.getByText("Account emails")).toBeDefined();
   });
 });

@@ -605,6 +605,9 @@ const API_ENDPOINT_AUTH = {
   "PUT /api/organizations/:organizationId/name": {
     access: "session-only",
   },
+  "PUT /api/organizations/:organizationId/onboarding-goal": {
+    access: "session-only",
+  },
   "PUT /api/organizations/:organizationId/postal-address": {
     access: "session-only",
   },
