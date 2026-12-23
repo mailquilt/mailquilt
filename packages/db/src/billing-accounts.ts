@@ -36,7 +36,7 @@ import {
   softBufferLimitFor,
   TRIAL_DURATION_DAYS,
 } from "@repo/domain";
-import type { Plan, ReadOnlyReminderDay } from "@repo/domain";
+import type { OrganizationId, Plan, ReadOnlyReminderDay } from "@repo/domain";
 import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import {
   DateTime,
@@ -155,7 +155,11 @@ const buildBillingAccountPayload = (
       id: row.id,
       monthlySendLimit: monthlySendLimitFor(limitsInput),
       organizationCount,
-      organizationLimit: organizationLimitFor(plan, row.extraOrganizations),
+      organizationLimit: organizationLimitFor(
+        plan,
+        row.extraOrganizations,
+        status
+      ),
       ownerUserId: row.ownerUserId,
       perOrganizationMonthlySendLimit:
         perOrganizationMonthlySendLimitFor(limitsInput),
@@ -890,26 +894,14 @@ export const BillingAccountsLive = Layer.effect(
         return emails;
       });
 
-    const pauseActiveSendsForBillingAccounts = (
-      billingAccountIds: readonly string[],
+    const pauseActiveSendsForOrganizations = (
+      orgIds: readonly string[],
       nowDate: Date
     ) =>
-      Effect.gen(function* pauseSends() {
-        if (billingAccountIds.length === 0) {
+      Effect.gen(function* pauseOrgSends() {
+        if (orgIds.length === 0) {
           return;
         }
-
-        const orgRows = yield* db
-          .select({ id: organizations.id })
-          .from(organizations)
-          .where(inArray(organizations.billingAccountId, billingAccountIds))
-          .pipe(Effect.orDie);
-
-        if (orgRows.length === 0) {
-          return;
-        }
-
-        const orgIds = orgRows.map((row) => row.id);
 
         yield* db
           .update(campaigns)
@@ -946,6 +938,77 @@ export const BillingAccountsLive = Layer.effect(
               and status in ('waiting', 'running')
           `)
           .pipe(Effect.orDie);
+      });
+
+    const pauseActiveSendsForBillingAccounts = (
+      billingAccountIds: readonly string[],
+      nowDate: Date
+    ) =>
+      Effect.gen(function* pauseSends() {
+        if (billingAccountIds.length === 0) {
+          return;
+        }
+
+        const orgRows = yield* db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(inArray(organizations.billingAccountId, billingAccountIds))
+          .pipe(Effect.orDie);
+
+        yield* pauseActiveSendsForOrganizations(
+          orgRows.map((row) => row.id),
+          nowDate
+        );
+      });
+
+    const isOrganizationAccessReadOnly = (organizationId: OrganizationId) =>
+      Effect.gen(function* checkOrgReadOnly() {
+        const [row] = yield* db
+          .select({
+            billingAccountId: billingAccounts.id,
+            extraOrganizations: billingAccounts.extraOrganizations,
+            plan: billingAccounts.plan,
+            status: billingAccounts.status,
+          })
+          .from(organizations)
+          .innerJoin(
+            billingAccounts,
+            eq(billingAccounts.id, organizations.billingAccountId)
+          )
+          .where(eq(organizations.id, organizationId))
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return false;
+        }
+
+        if (row.status === "read_only") {
+          return true;
+        }
+
+        const status = yield* decodeStatus(row.status).pipe(Effect.orDie);
+
+        if (status === "trialing" || status === "beta") {
+          return false;
+        }
+
+        const plan = yield* decodePlan(row.plan).pipe(Effect.orDie);
+
+        const limit = organizationLimitFor(
+          plan,
+          row.extraOrganizations,
+          status
+        );
+
+        const allowedOrgs = yield* db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.billingAccountId, row.billingAccountId))
+          .orderBy(asc(organizations.createdAt), asc(organizations.id))
+          .limit(limit)
+          .pipe(Effect.orDie);
+
+        return !allowedOrgs.some((org) => org.id === organizationId);
       });
 
     const ensureTrialInsideTransaction = (
@@ -1123,6 +1186,28 @@ export const BillingAccountsLive = Layer.effect(
 
         if (updated !== undefined) {
           yield* clearAlertsBelowNewThresholds(updated, now);
+
+          if (updated.status === "active" || updated.status === "past_due") {
+            const limit = organizationLimitFor(
+              nextPlan,
+              nextAddOns.extraOrganizations,
+              updated.status
+            );
+
+            const orgRows = yield* db
+              .select({ id: organizations.id })
+              .from(organizations)
+              .where(eq(organizations.billingAccountId, updated.id))
+              .orderBy(asc(organizations.createdAt), asc(organizations.id))
+              .pipe(Effect.orDie);
+
+            if (orgRows.length > limit) {
+              yield* pauseActiveSendsForOrganizations(
+                orgRows.slice(limit).map((row) => row.id),
+                nowDate
+              );
+            }
+          }
         }
 
         return {
@@ -1241,6 +1326,15 @@ export const BillingAccountsLive = Layer.effect(
 
         yield* pauseActiveSendsForBillingAccounts([target.id], nowDate);
 
+        const orgCount = yield* countOrganizations(target.id);
+
+        if (orgCount === 0) {
+          return {
+            notification: null,
+            status: "processed",
+          } satisfies AppliedBillingWebhookResult;
+        }
+
         const ownerEmails = yield* ownerEmailsForBillingAccount(
           target.id,
           target.ownerUserId
@@ -1257,19 +1351,6 @@ export const BillingAccountsLive = Layer.effect(
       });
 
     return {
-      ensureTrialForUser: (ownerUserId, now) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* ensureUserTrial() {
-              const row = yield* ensureTrialInsideTransaction(ownerUserId, now);
-              const count = yield* countOrganizations(row.id);
-              const payload = yield* buildBillingAccountPayload(row, count);
-
-              return yield* decodeBillingAccount(payload);
-            })
-          )
-          .pipe(Effect.orDie),
-
       createHostedOrganization: (ownerUserId, name, now) =>
         db
           .transaction(() =>
@@ -1285,9 +1366,14 @@ export const BillingAccountsLive = Layer.effect(
 
               const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
 
+              const status = yield* decodeStatus(account.status).pipe(
+                Effect.orDie
+              );
+
               const limit = organizationLimitFor(
                 plan,
-                account.extraOrganizations
+                account.extraOrganizations,
+                status
               );
 
               const currentCount = yield* countOrganizations(account.id);
@@ -1455,34 +1541,11 @@ export const BillingAccountsLive = Layer.effect(
       isCurrentOrganizationReadOnly: Effect.gen(function* currentOrgReadOnly() {
         const organizationId = yield* currentOrganizationId;
 
-        const [row] = yield* db
-          .select({ status: billingAccounts.status })
-          .from(organizations)
-          .innerJoin(
-            billingAccounts,
-            eq(billingAccounts.id, organizations.billingAccountId)
-          )
-          .where(eq(organizations.id, organizationId))
-          .pipe(Effect.orDie);
-
-        return row !== undefined && row.status === "read_only";
+        return yield* isOrganizationAccessReadOnly(organizationId);
       }),
 
       isOrganizationReadOnly: (organizationId) =>
-        db
-          .select({ status: billingAccounts.status })
-          .from(organizations)
-          .innerJoin(
-            billingAccounts,
-            eq(billingAccounts.id, organizations.billingAccountId)
-          )
-          .where(eq(organizations.id, organizationId))
-          .pipe(
-            Effect.map(
-              ([row]) => row !== undefined && row.status === "read_only"
-            ),
-            Effect.orDie
-          ),
+        isOrganizationAccessReadOnly(organizationId),
 
       planStatusForOrganization: (organizationId) =>
         Effect.gen(function* lookupPlanStatus() {
@@ -2339,6 +2402,12 @@ export const BillingAccountsLive = Layer.effect(
 
               for (const row of candidates) {
                 if (row.readOnlySince === null || row.deleteAfter === null) {
+                  continue;
+                }
+
+                const orgCount = yield* countOrganizations(row.id);
+
+                if (orgCount === 0) {
                   continue;
                 }
 

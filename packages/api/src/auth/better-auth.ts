@@ -11,7 +11,6 @@ import type {
 import {
   Captcha,
   DeploymentMode,
-  ensureHostedTrialBillingAccountForUser,
   hasPendingInvitationForEmail,
   notifyOwnersOfUserOrganizations,
   PasswordBreachChecker,
@@ -1246,21 +1245,13 @@ export const makeAuth: Effect.Effect<
         user: {
           create: {
             after: async (user, ctx) => {
-              const viaInvitation = await runPromise(
-                hasPendingInvitationForEmail(user.email)
-              ).catch(() => false);
-
-              if (hosted && !viaInvitation) {
-                await runPromise(
-                  ensureHostedTrialBillingAccountForUser(
-                    UserIdSchema.make(user.id)
-                  )
-                );
-              }
-
               if (Option.isNone(telemetry) || !telemetry.value.enabled) {
                 return;
               }
+
+              const viaInvitation = await runPromise(
+                hasPendingInvitationForEmail(user.email)
+              ).catch(() => false);
 
               const path = ctx?.path ?? "";
 

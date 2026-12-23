@@ -82,7 +82,7 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("delete", ({ params }) =>
         deleteOrganization.pipe(
-          asWritableMemberOf(params.organizationId, "owner"),
+          asMemberOf(params.organizationId, "owner"),
           signedIn
         )
       )

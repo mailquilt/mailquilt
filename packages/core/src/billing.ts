@@ -126,14 +126,6 @@ export class BillingAccounts extends Context.Service<
   BillingAccounts,
   {
     /**
-     * Atomically ensures a 14-day `trialing` Billing Account exists for `ownerUserId`
-     * on hosted signup if they do not already own one.
-     */
-    readonly ensureTrialForUser: (
-      ownerUserId: UserId,
-      now: DateTime.Utc
-    ) => Effect.Effect<BillingAccount>;
-    /**
      * Creates a hosted Organization attached to `ownerUserId`'s Billing Account
      * (creating a 14-day `trialing` account if none exists yet), enforcing both
      * `read_only` blocking and the Plan + extra-Organization limit under lock.
@@ -321,21 +313,6 @@ const validatePlanAndAddOns = (input: {
         detail: `This billing account currently has ${input.organizationCount} organizations, which exceeds the ${newLimit}-organization limit for the chosen plan.`,
       });
     }
-  });
-
-/** Ensures a 14-day `trialing` Billing Account exists on hosted signup; inert when self-hosted. */
-export const ensureHostedTrialBillingAccountForUser = (ownerUserId: UserId) =>
-  Effect.gen(function* ensureTrialAccount() {
-    const { hosted } = yield* DeploymentMode;
-
-    if (!hosted) {
-      return;
-    }
-
-    const billingAccounts = yield* BillingAccounts;
-    const now = yield* DateTime.now;
-
-    yield* billingAccounts.ensureTrialForUser(ownerUserId, now);
   });
 
 /**
