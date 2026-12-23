@@ -121,6 +121,7 @@ const DEFAULT_INSTANCE_STATUS = http.get("*/api/instance", () =>
     hosted: false,
     imageUploadsEnabled: false,
     magicLinkEnabled: true,
+    publicPagesOrigin: null,
     setUp: true,
     signUp: "closed",
     socialProviders: { github: false, google: false },
