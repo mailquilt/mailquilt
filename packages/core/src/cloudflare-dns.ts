@@ -81,13 +81,22 @@ const CLOUDFLARE_DNS_RULE = {
   window: Duration.minutes(CLOUDFLARE_DNS_PUSH_LIMIT.minutes),
 };
 
-const TRAILING_DOTS = /\.+$/u;
 const OUTER_QUOTES = /^"(?<inner>.*)"$/su;
 const DMARC_PREFIX = /^v=DMARC1(?:\s*;|\s*$)/u;
 const SPF_PREFIX = /^v=spf1(?:\s|$)/iu;
 
+const stripTrailingDots = (value: string) => {
+  let end = value.length;
+
+  while (end > 0 && value.codePointAt(end - 1) === 46) {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+};
+
 const normalizeName = (name: string) =>
-  name.trim().toLowerCase().replace(TRAILING_DOTS, "");
+  stripTrailingDots(name.trim().toLowerCase());
 
 const normalizeContent = (type: string, content: string) => {
   const trimmed = content.trim();
@@ -98,7 +107,7 @@ const normalizeContent = (type: string, content: string) => {
     return match?.groups?.inner ?? trimmed;
   }
 
-  return trimmed.toLowerCase().replace(TRAILING_DOTS, "");
+  return stripTrailingDots(trimmed.toLowerCase());
 };
 
 const belongsToSendingDomain = (name: string, sendingDomain: string) => {

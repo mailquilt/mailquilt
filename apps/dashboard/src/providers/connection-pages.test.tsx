@@ -1424,16 +1424,16 @@ describe("connecting and editing an SMTP server", () => {
     await waitFor(() => {
       const saved = sessionStorage.getItem(draftKey);
 
+      expect(saved).not.toBeNull();
+      expect(JSON.parse(saved ?? "{}")).toMatchObject({
+        host: "smtp.resend.com",
+      });
       expect({
-        hasDraft: saved !== null,
-        hasHost: saved?.includes("smtp.resend.com") ?? false,
         hasPasswordKey: saved?.includes("password") ?? false,
         hasPasswordValue: saved?.includes("re_super_secret_value") ?? false,
         hasUsernameKey: saved?.includes("username") ?? false,
         hasUsernameValue: saved?.includes("pm_server_token_value") ?? false,
       }).toStrictEqual({
-        hasDraft: true,
-        hasHost: true,
         hasPasswordKey: false,
         hasPasswordValue: false,
         hasUsernameKey: false,
