@@ -27,22 +27,31 @@ import {
 import { matchApiError } from "../api-errors.ts";
 import { EmailPreview } from "../campaigns/email-preview.tsx";
 import { XIcon } from "../icons/icons.tsx";
+import { BusyButton } from "../layout/busy-button.tsx";
 import { PatchLoader } from "../layout/empty-state.tsx";
 import type { StartersSearchParam } from "./template-search.ts";
 import { useCreateTemplate } from "./templates-api.ts";
 
 const DESKTOP = "(min-width: 640px)";
+const WIDE_DESKTOP = "(min-width: 1024px)";
 
-const subscribeToDesktop = (onChange: () => void) => {
-  const query = window.matchMedia(DESKTOP);
+const subscribeToMedia = (queryString: string, onChange: () => void) => {
+  const query = window.matchMedia(queryString);
   query.addEventListener("change", onChange);
 
   return () => query.removeEventListener("change", onChange);
 };
 
-const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
+const subscribeToDesktop = (onChange: () => void) =>
+  subscribeToMedia(DESKTOP, onChange);
 
-const isDesktopWhilePrerendering = () => false;
+const subscribeToWideDesktop = (onChange: () => void) =>
+  subscribeToMedia(WIDE_DESKTOP, onChange);
+
+const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
+const isWideDesktopNow = () => window.matchMedia(WIDE_DESKTOP).matches;
+
+const isFalseWhilePrerendering = () => false;
 
 const DISMISSALS_HELD_WHILE_BUSY = new Set([
   "close-press",
@@ -56,10 +65,10 @@ const DISMISSALS_HELD_WHILE_BUSY = new Set([
 const SHEET_MOTION = "mq-sheet-motion";
 
 const SEGMENT_GROUP =
-  "inline-flex shrink-0 items-center rounded-lg border border-kumo-line bg-kumo-recessed p-0.5";
+  "hidden shrink-0 items-center rounded-lg border border-kumo-line bg-kumo-recessed p-0.5 sm:inline-flex";
 
 const segmentClass = (active: boolean) =>
-  `mq-press inline-flex h-7 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus max-sm:h-8 ${
+  `mq-press inline-flex h-7 cursor-pointer items-center justify-center rounded-md px-2.5 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus ${
     active
       ? "bg-kumo-base text-kumo-strong shadow-xs"
       : "text-kumo-subtle hover:text-kumo-strong"
@@ -440,7 +449,7 @@ const StarterRail = ({
   };
 
   return (
-    <div className="relative hidden min-h-0 w-[236px] shrink-0 flex-col border-r border-kumo-hairline bg-kumo-base lg:flex">
+    <div className="relative flex min-h-0 w-[236px] shrink-0 flex-col border-r border-kumo-hairline bg-kumo-base">
       <nav
         aria-label="Starter templates"
         className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 py-4"
@@ -511,7 +520,7 @@ const StarterPickerSelect = ({
   const selectId = useId();
 
   return (
-    <div className="border-b border-kumo-hairline bg-kumo-base px-4 py-3 lg:hidden">
+    <div className="border-b border-kumo-hairline bg-kumo-base px-4 py-3">
       <label className="sr-only" htmlFor={selectId}>
         Choose a starter template
       </label>
@@ -627,6 +636,16 @@ export const StarterBrowserDialog = ({
     () => initialStarterForParam(initialParam).id
   );
 
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+
+    if (open) {
+      setSelectedId(initialStarterForParam(initialParam).id);
+    }
+  }
+
   const [previewWidth, setPreviewWidth] = useState<PreviewWidth>("desktop");
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState<string | null>(null);
@@ -636,7 +655,13 @@ export const StarterBrowserDialog = ({
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
     isDesktopNow,
-    isDesktopWhilePrerendering
+    isFalseWhilePrerendering
+  );
+
+  const isWideDesktop = useSyncExternalStore(
+    subscribeToWideDesktop,
+    isWideDesktopNow,
+    isFalseWhilePrerendering
   );
 
   const [openedOnDesktop, setOpenedOnDesktop] = useState<boolean | null>(null);
@@ -688,26 +713,31 @@ export const StarterBrowserDialog = ({
     setPrepareError(null);
     setPreparing(true);
 
+    let draft: typeof TemplateDraft.Type;
+
     try {
-      const draft = await buildStarterTemplateDraft({
+      draft = await buildStarterTemplateDraft({
         applyBrandFn: preview.state.runtime.applyBrand,
         organization,
         renderEmailFn: preview.state.runtime.renderEmail,
         renderTextFn: preview.state.runtime.renderText,
         starter: preview.state.starter,
       });
+    } catch (error) {
+      setPreparing(false);
+      setPrepareError(
+        createErrorMessage(error instanceof Error ? error : null)
+      );
 
+      return;
+    }
+
+    try {
       const created = await createTemplate.mutateAsync(draft);
       setPreparing(false);
       onCreated(created);
-    } catch (error) {
+    } catch {
       setPreparing(false);
-
-      if (!createTemplate.isError) {
-        setPrepareError(
-          createErrorMessage(error instanceof Error ? error : null)
-        );
-      }
     }
   };
 
@@ -766,10 +796,10 @@ export const StarterBrowserDialog = ({
         onOpenChange={handleOpenChange}
         onOpenChangeComplete={(isOpen) => {
           if (isOpen) {
-            if (railFocusRef.current === null) {
-              selectFocusRef.current?.focus();
+            if (isWideDesktop) {
+              railFocusRef.current?.focus();
             } else {
-              railFocusRef.current.focus();
+              selectFocusRef.current?.focus();
             }
 
             return;
@@ -804,17 +834,21 @@ export const StarterBrowserDialog = ({
                 </Dialog.Close>
               </div>
               <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                <StarterRail
-                  initialFocusRef={railFocusRef}
-                  onSelect={handleSelect}
-                  selectedId={selected.id}
-                />
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <StarterPickerSelect
+                {isWideDesktop ? (
+                  <StarterRail
+                    initialFocusRef={railFocusRef}
                     onSelect={handleSelect}
-                    selectRef={selectFocusRef}
                     selectedId={selected.id}
                   />
+                ) : null}
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  {isWideDesktop ? null : (
+                    <StarterPickerSelect
+                      onSelect={handleSelect}
+                      selectRef={selectFocusRef}
+                      selectedId={selected.id}
+                    />
+                  )}
                   {previewHeader}
                   <StarterPreviewBody
                     createError={actionError}
@@ -832,16 +866,18 @@ export const StarterBrowserDialog = ({
                 >
                   Cancel
                 </Dialog.Close>
-                <Button
-                  aria-disabled={!canUse}
-                  loading={busy}
+                <BusyButton
+                  aria-disabled={!canUse || undefined}
+                  busy={busy}
+                  busyLabel="Creating template…"
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   onClick={() => {
                     void handleUseTemplate();
                   }}
                   variant="primary"
                 >
                   Use this template
-                </Button>
+                </BusyButton>
               </div>
             </Dialog.Popup>
           </div>
@@ -901,17 +937,18 @@ export const StarterBrowserDialog = ({
               selected={selected}
             />
             <div className="flex flex-col gap-2 border-t border-kumo-hairline bg-kumo-base px-4 pt-3 pb-sheet-bottom">
-              <Button
-                aria-disabled={!canUse}
-                className="max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
-                loading={busy}
+              <BusyButton
+                aria-disabled={!canUse || undefined}
+                busy={busy}
+                busyLabel="Creating template…"
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:h-11 max-sm:w-full max-sm:justify-center max-sm:text-base"
                 onClick={() => {
                   void handleUseTemplate();
                 }}
                 variant="primary"
               >
                 Use this template
-              </Button>
+              </BusyButton>
               <Drawer.Close
                 disabled={busy}
                 render={

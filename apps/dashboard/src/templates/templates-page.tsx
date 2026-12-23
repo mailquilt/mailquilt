@@ -284,22 +284,27 @@ export const TemplatesPage = ({
   readonly organization: Organization;
   readonly search: TemplateSearch;
 }) => {
-  const page = useTemplatePage(organization.id, search);
+  const page = useTemplatePage(organization.id, oneCursor(search));
   const navigate = useNavigate();
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
-  const starterDialog = useDialog(search.starters !== undefined);
+  const starterDialog = useDialog();
   const { setOpen: setStarterOpen } = starterDialog;
+  const isFirstLoad = loadingFirstTime(page);
   const newTemplateRef = useRef<HTMLAnchorElement>(null);
   const browseStartersRef = useRef<HTMLButtonElement>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
 
   useEffect(() => {
-    if (search.starters !== undefined) {
-      setStarterOpen(true);
+    if (isFirstLoad || search.starters === undefined) {
+      return;
     }
-  }, [search.starters, setStarterOpen]);
+
+    const frame = requestAnimationFrame(() => setStarterOpen(true));
+
+    return () => cancelAnimationFrame(frame);
+  }, [isFirstLoad, search.starters, setStarterOpen]);
 
   const handleStarterOpenChange = (open: boolean) => {
     starterDialog.handleOpenChange(open);
@@ -331,7 +336,7 @@ export const TemplatesPage = ({
     void copy();
   };
 
-  if (loadingFirstTime(page)) {
+  if (isFirstLoad) {
     return <PageAreaLoading label="Loading templates" />;
   }
 

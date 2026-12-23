@@ -6,7 +6,10 @@ import { Schema } from "effect";
 import { useId, useRef } from "react";
 
 import { matchApiError } from "../api-errors.ts";
-import { useAddTestContact } from "../audience/audience-api.ts";
+import {
+  TEST_CONTACT_ERROR_TAG,
+  useAddTestContact,
+} from "../audience/audience-api.ts";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { ActionDialog } from "../layout/action-dialog.tsx";
@@ -25,6 +28,7 @@ const testContactErrorMessage = (error: Error) =>
       BillingAccountReadOnly:
         "This organization is read-only. Ask an owner or admin to check billing.",
       RateLimited: "Too many requests right now. Wait a moment and try again.",
+      [TEST_CONTACT_ERROR_TAG]: (taggedError) => taggedError.message,
     },
   });
 

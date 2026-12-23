@@ -304,7 +304,7 @@ const ExploreStartersLink = ({
   readonly goal: OnboardingGoal | null;
 }) => (
   <Link
-    className={`${INLINE_LINK} mt-2.5 text-sm`}
+    className="mt-2.5 inline-flex min-h-6 items-center text-sm font-medium text-kumo-strong underline underline-offset-3"
     search={{ starters: goal === "transactional_api" ? "transactional" : 1 }}
     to="/templates"
   >
