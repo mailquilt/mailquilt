@@ -10,7 +10,7 @@
 
 ## Current Status
 
-Mailquilt **v0.6.0** is live. Hosted Cloud plans include a cardless **14-day trial** (up to 10,000 sends across 2 Organizations), and invite-only beta accounts stay at **$0/month** while enabled. Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
+Mailquilt **v0.6.0** is live. Hosted Cloud plans start with a **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations), and existing invite-only beta accounts stay at **$0/month** while enabled. Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
 
 ## Hosted Cloud Plans
 
@@ -40,11 +40,11 @@ Mailquilt **v0.6.0** is live. Hosted Cloud plans include a cardless **14-day tri
 
 | Organization Contacts | Monthly Emails | Mailquilt Cloud Plan + Amazon SES | Typical Per-Contact Platform | Estimated Annual Savings |
 | --- | --- | --- | --- | --- |
-| 10,000 | 40,000 | $43/mo (Pro $39 + $4 SES; $4/mo in $0 beta) | ~$110/mo | ~$804/yr |
-| 50,000 | 200,000 | $59/mo (Pro $39 + $20 SES; $20/mo in $0 beta) | ~$320/mo | ~$3,132/yr |
-| 100,000 | 400,000 | $79/mo (Pro $39 + $40 SES; $40/mo in $0 beta) | ~$550/mo | ~$5,652/yr |
-| 250,000 | 1,000,000 | $139/mo (Pro $39 + $100 SES; $100/mo in $0 beta) | ~$1,150/mo | ~$12,132/yr |
-| 500,000 | 2,000,000 | $349/mo (Scale $149 + $200 SES; $200/mo in $0 beta) | ~$2,100/mo | ~$21,012/yr |
+| 10,000 | 40,000 | $43/mo (Pro $39 + $4 SES) | ~$110/mo | ~$804/yr |
+| 50,000 | 200,000 | $59/mo (Pro $39 + $20 SES) | ~$320/mo | ~$3,132/yr |
+| 100,000 | 400,000 | $79/mo (Pro $39 + $40 SES) | ~$550/mo | ~$5,652/yr |
+| 250,000 | 1,000,000 | $139/mo (Pro $39 + $100 SES) | ~$1,150/mo | ~$12,132/yr |
+| 500,000 | 2,000,000 | $349/mo (Scale $149 + $200 SES) | ~$2,100/mo | ~$21,012/yr |
 
 ## Data Retention & Portability Policy
 

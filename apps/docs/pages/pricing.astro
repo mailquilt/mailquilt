@@ -23,7 +23,7 @@ const initialBill = calculateSingleOrgBill({
 <MarketingLayout
   activePage="pricing"
   betaAnchor="pr-beta"
-  description="Flat-price email marketing on your own Provider: Pro $39/mo (1M emails), Scale $149/mo (10M emails + $150 per extra 10M), Agency $99/mo (5 Orgs + $15/extra). $0 during hosted beta."
+  description="Flat-price email marketing on your own Provider: Pro $39/mo (1M emails), Scale $149/mo (10M emails + $150 per extra 10M), Agency $99/mo (5 Orgs + $15/extra). 14-day free trial, no credit card required."
   idPrefix="pr"
   includeSoftwareSchema
   markdownAlternate="/pricing.md"
@@ -41,9 +41,9 @@ const initialBill = calculateSingleOrgBill({
           </h1>
           <p class="mq-sub-deck">
             Unlimited Contacts, zero feature gates, and zero markup on email
-            volume. Mailquilt Cloud is $0 during invite-only beta (with a{" "}
-            {PRICING.trialDaysAtLaunch}-day free trial at public launch), or
-            self-host the AGPL-3.0 core free on Docker.
+            volume. Mailquilt Cloud starts with a {PRICING.trialDaysAtLaunch}
+            -day free trial (no credit card required, up to 10,000 emails and 2
+            Organizations), or self-host the AGPL-3.0 core free on Docker.
           </p>
         </div>
         <div
@@ -92,7 +92,8 @@ const initialBill = calculateSingleOrgBill({
               </div>
             </div>
             <div class="mq-tier-beta" data-plan-sub="pro">
-              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
+              required
             </div>
             <p class="pr-tier-desc">
               Everything a business needs to run one Organization at any list
@@ -114,7 +115,7 @@ const initialBill = calculateSingleOrgBill({
           <div class="mq-tier-foot">
             <span>1 Organization · Up to {PRICING.proMaxMonthlyLabel}</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Join Pro beta
+              Start Pro trial
             </a>
           </div>
         </article>
@@ -133,7 +134,8 @@ const initialBill = calculateSingleOrgBill({
               </div>
             </div>
             <div class="mq-tier-beta" data-plan-sub="scale">
-              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
+              required
             </div>
             <p class="pr-tier-desc">
               High-volume Cloud sending for growing newsletters, SaaS, and
@@ -157,7 +159,7 @@ const initialBill = calculateSingleOrgBill({
               1 Org · +${PRICING.scaleExtraBlockMonthly}/mo per extra 10M
             </span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#pr-beta">
-              Join Scale beta
+              Start Scale trial
             </a>
           </div>
         </article>
@@ -176,7 +178,8 @@ const initialBill = calculateSingleOrgBill({
               </div>
             </div>
             <div class="mq-tier-beta" data-plan-sub="agency">
-              $0 during beta · Includes {PRICING.agencyIncludedOrgs} Orgs (+$
+              {PRICING.trialDaysAtLaunch}-day free trial · Includes{" "}
+              {PRICING.agencyIncludedOrgs} Orgs (+$
               {PRICING.agencyExtraOrgMonthly}/mo per extra Org)
             </div>
             <p class="pr-tier-desc">
@@ -207,7 +210,7 @@ const initialBill = calculateSingleOrgBill({
               {PRICING.agencyExtraOrgMonthly}/mo each extra
             </span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#pr-beta">
-              Join Agency beta
+              Start Agency trial
             </a>
           </div>
         </article>
@@ -348,7 +351,7 @@ const initialBill = calculateSingleOrgBill({
           <div class="pr-receipt-row">
             <div>
               <strong data-r-plan-name>{initialBill.planName}</strong>
-              <span data-r-plan-sub>Flat software fee ($0 during beta)</span>
+              <span data-r-plan-sub>Flat software fee</span>
             </div>
             <span class="mq-num pr-row-amt" data-r-plan-amt>
               ${initialBill.planMonthly}
@@ -369,7 +372,7 @@ const initialBill = calculateSingleOrgBill({
           <div>
             <div class="pr-tot-label">Combined total</div>
             <div class="pr-tot-sub" data-r-beta-note>
-              ${initialBill.providerCost}/mo in $0 beta
+              {PRICING.trialDaysAtLaunch}-day free trial, no card required
             </div>
           </div>
           <div class="pr-tot-num mq-num">
@@ -484,7 +487,7 @@ const initialBill = calculateSingleOrgBill({
   </section>
 
   <BetaFinale
-    deck="Request $0 invite-only hosted beta access (14-day free trial at public launch), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
+    deck="Start a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
     headline="Start free or self-host on Docker."
     id="pr-beta"
   />

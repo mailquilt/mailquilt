@@ -316,8 +316,11 @@ export const TurnstileWidget = ({
         </div>
       ) : (
         <fieldset
+          aria-invalid={error ? true : undefined}
           aria-label="Human verification"
-          className="min-h-16 border-0 p-0 outline-none"
+          className={`min-h-16 outline-none ${
+            error ? "rounded-lg border border-kumo-danger p-0" : "border-0 p-0"
+          }`}
           ref={fieldsetRef}
           tabIndex={-1}
         >

@@ -1,4 +1,6 @@
+import type { OnboardingGoal } from "@repo/domain";
 import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../../api.ts";
 import { TrialEndingNotice } from "../../billing/global-billing-banner.tsx";
@@ -19,6 +21,7 @@ const Home = () => {
   const { active } = useOrganizations();
   const progress = useSetupProgress();
   const pendingInvitations = usePendingInvitations();
+  const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal | null>(null);
 
   if (
     progress === undefined ||
@@ -70,13 +73,14 @@ const Home = () => {
         {active === null ? null : (
           <TrialEndingNotice className="mb-6" organization={active} />
         )}
-        <p className="mb-3 text-base text-kumo-subtle">
+        <p className="mb-3 text-base text-kumo-subtle max-sm:mb-1.5">
           Welcome, {firstName(account.name)}.
         </p>
         <h1 className="font-display text-display-lg font-semibold text-balance text-kumo-strong max-sm:text-3xl max-sm:leading-8.5">
-          {active?.onboardingGoal === "transactional_api" ? (
+          {(active ? active.onboardingGoal : selectedGoal) ===
+          "transactional_api" ? (
             <>
-              Your first transactional email{" "}
+              Your first API email{" "}
               <span className="mq-tone">in five steps</span>
             </>
           ) : (
@@ -85,11 +89,14 @@ const Home = () => {
             </>
           )}
         </h1>
-        <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body)">
+        <p className="mt-3.5 max-w-[36rem] text-base text-pretty text-(--mq-body) max-sm:mt-2">
           Work down the list in order. What you’ll need for each step is noted,
           so you can gather it now.
         </p>
-        <SetupSteps />
+        <SetupSteps
+          onSelectedGoalChange={setSelectedGoal}
+          selectedGoal={selectedGoal}
+        />
       </div>
     </PageFrame>
   );

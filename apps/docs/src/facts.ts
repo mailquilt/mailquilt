@@ -427,8 +427,8 @@ export type DashboardAssetKey = keyof typeof DASHBOARD_ASSETS;
 export const PRICING_FAQS = [
   {
     answer:
-      "Mailquilt Cloud is currently in invite-only hosted beta ($0 while enabled), and public launch plans will start with a 14-day free trial (up to 10,000 sends across 2 Organizations). Phase 2 Core — switcher importers, Tags, Segments, Events API, Incoming Webhooks, Transactional Messages, Core Automations, and Cloud billing — has already shipped in v0.6.0.",
-    question: "How do trials and beta accounts work on Mailquilt Cloud?",
+      "Every new Mailquilt Cloud account starts with a 14-day free trial when you create your first Organization — no credit card required, up to 10,000 emails and 2 Organizations. Existing invite-only beta accounts stay at $0/month while enabled.",
+    question: "How does the 14-day free trial work on Mailquilt Cloud?",
   },
   {
     answer:

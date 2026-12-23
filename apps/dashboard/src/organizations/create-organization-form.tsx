@@ -463,70 +463,49 @@ export const CreateOrganizationForm = ({
 
   return (
     <form
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-4 max-sm:gap-3"
       id={id}
       noValidate
       onSubmit={(event) => submitForm(event, form)}
     >
       {renderFeedback()}
-      <div
-        className={`grid gap-x-2 gap-y-1.5 ${layout === "step" ? "sm:grid-cols-[minmax(0,1fr)_auto]" : ""}`}
+      <form.Field
+        listeners={{
+          onChange: () => {
+            if (create.isError) {
+              create.reset();
+            }
+          },
+        }}
+        name="name"
       >
-        <form.Field
-          listeners={{
-            onChange: () => {
-              if (create.isError) {
-                create.reset();
-              }
-            },
-          }}
-          name="name"
-        >
-          {(field) => (
-            <FormField
-              autoComplete="organization"
-              className="w-full max-sm:h-11 pointer-coarse:h-11"
-              description={layout === "step" ? NAME_HINT : undefined}
-              field={field}
-              label="Organization name"
-              placeholder="Acme Weekly"
-              ref={fieldRef}
-            />
-          )}
-        </form.Field>
-        {layout === "step" ? (
-          <div className="mt-2 text-base sm:mt-[calc(1lh+var(--spacing)*2)] sm:self-start">
-            <BusyButton
-              busy={create.isPending}
-              busyLabel="Creating…"
-              className="w-full justify-center max-sm:h-11 sm:w-auto"
-              type="submit"
-              variant={submitVariant}
-            >
-              Create organization
-            </BusyButton>
-          </div>
-        ) : null}
-      </div>
+        {(field) => (
+          <FormField
+            autoComplete="organization"
+            className="w-full max-sm:h-11 pointer-coarse:h-11"
+            description={layout === "step" ? NAME_HINT : undefined}
+            disabled={create.isPending}
+            field={field}
+            label="Organization name"
+            placeholder="Acme Weekly"
+            ref={fieldRef}
+          />
+        )}
+      </form.Field>
       {layout === "step" && onGoalChange !== undefined ? (
-        <Radio.Group
-          appearance="card"
-          className="mt-1"
-          onValueChange={(value) => {
-            const decoded = decodeOnboardingGoal(value);
-
-            onGoalChange(Option.isSome(decoded) ? decoded.value : null);
-          }}
-          value={selectedGoal ?? ""}
-        >
+        <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Radio.Legend className="text-sm font-medium text-kumo-strong">
+            <span
+              aria-hidden="true"
+              className="text-sm font-medium text-kumo-strong"
+            >
               What are you starting with?{" "}
               <span className="font-normal text-kumo-subtle">(optional)</span>
-            </Radio.Legend>
+            </span>
             {selectedGoal === null ? null : (
               <button
-                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-xs font-medium text-kumo-subtle underline underline-offset-3 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus"
+                className="inline-flex min-h-6 cursor-pointer items-center rounded-sm text-xs font-medium text-kumo-subtle underline underline-offset-3 hover:text-kumo-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={create.isPending}
                 onClick={() => {
                   onGoalChange(null);
                   goalGroupRef.current
@@ -539,20 +518,50 @@ export const CreateOrganizationForm = ({
               </button>
             )}
           </div>
-          <div
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-            ref={goalGroupRef}
+          <Radio.Group
+            appearance="default"
+            className="gap-0"
+            disabled={create.isPending}
+            onValueChange={(value) => {
+              const decoded = decodeOnboardingGoal(value);
+
+              onGoalChange(Option.isSome(decoded) ? decoded.value : null);
+            }}
+            value={selectedGoal ?? ""}
           >
-            {ONBOARDING_GOAL_CHOICES.map((choice) => (
-              <Radio.Item
-                description={choice.description}
-                key={choice.value}
-                label={choice.label}
-                value={choice.value}
-              />
-            ))}
-          </div>
-        </Radio.Group>
+            <Radio.Legend className="sr-only">
+              What are you starting with? (optional)
+            </Radio.Legend>
+            <div
+              className="grid grid-cols-1 gap-2 max-sm:gap-1.5 sm:grid-cols-2 sm:gap-2.5"
+              ref={goalGroupRef}
+            >
+              {ONBOARDING_GOAL_CHOICES.map((choice) => (
+                <Radio.Item
+                  appearance="card"
+                  className="rounded-lg border border-kumo-line bg-kumo-base p-3 has-data-checked:border-kumo-brand has-data-checked:bg-kumo-tint max-sm:px-3 max-sm:py-2"
+                  description={choice.description}
+                  key={choice.value}
+                  label={choice.label}
+                  value={choice.value}
+                />
+              ))}
+            </div>
+          </Radio.Group>
+        </div>
+      ) : null}
+      {layout === "step" ? (
+        <div className="pt-1">
+          <BusyButton
+            busy={create.isPending}
+            busyLabel="Creating…"
+            className="w-fit min-w-[10.5rem] justify-center max-sm:h-11 max-sm:w-full"
+            type="submit"
+            variant={submitVariant}
+          >
+            Create organization
+          </BusyButton>
+        </div>
       ) : null}
     </form>
   );

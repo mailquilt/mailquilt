@@ -109,7 +109,10 @@ describe("dashboard vite build and CSP parity", () => {
     }
 
     expect(css).toMatch(
-      /\[data-slot="input-group"\]:has\(input:focus-visible\)\s*\{[^}]*outline:\s*2px solid transparent;[^}]*box-shadow:/u
+      /\[data-slot="input-group"\]:not\(:has\(\[aria-invalid="true"\]\)\):has\(\s*input:focus-visible\s*\)\s*\{[^}]*outline:\s*2px solid transparent;[^}]*box-shadow:/u
+    );
+    expect(css).toMatch(
+      /:not\(\[aria-invalid="true"\],\s*\[class~="!ring-kumo-danger"\]\):focus-visible/u
     );
     expect(css).toMatch(/\.mq-page:focus\s*\{\s*outline:\s*none;\s*\}/u);
     expect(css).toMatch(/\.mq-state :is\(h1,\s*h2\)\s*\{/u);

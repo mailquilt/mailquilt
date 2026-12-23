@@ -1528,9 +1528,20 @@ const SetupTestContactDialogHost = ({
 };
 
 /** The five steps from a new account to the first send, adapted to the optional onboarding goal. */
-export const SetupSteps = () => {
+export const SetupSteps = ({
+  onSelectedGoalChange,
+  selectedGoal: controlledSelectedGoal,
+}: {
+  readonly onSelectedGoalChange?: (goal: OnboardingGoal | null) => void;
+  readonly selectedGoal?: OnboardingGoal | null;
+} = {}) => {
   const { active } = useOrganizations();
-  const [selectedGoal, setSelectedGoal] = useState<OnboardingGoal | null>(null);
+
+  const [internalSelectedGoal, setInternalSelectedGoal] =
+    useState<OnboardingGoal | null>(null);
+
+  const selectedGoal = controlledSelectedGoal ?? internalSelectedGoal;
+  const setSelectedGoal = onSelectedGoalChange ?? setInternalSelectedGoal;
   const postalDialog = useDialog();
   const testContactDialog = useDialog();
   const postalTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1576,7 +1587,7 @@ export const SetupSteps = () => {
 
   return (
     <>
-      <ol aria-label={listLabel} className="mt-10">
+      <ol aria-label={listLabel} className="mt-10 max-sm:mt-6">
         {steps.map((step, index) => (
           <StepRow
             apiKeyCount={apiKeyCount}

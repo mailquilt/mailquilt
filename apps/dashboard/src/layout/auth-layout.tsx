@@ -34,14 +34,20 @@ const CostLabelAtSesListPrice = () => (
  */
 export const AuthLayout = ({
   children,
+  compact = false,
   footerNote,
 }: {
   children: React.ReactNode;
+  compact?: boolean;
   footerNote?: React.ReactNode;
 }) => (
   <div className="mq-auth grid min-h-svh grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[minmax(0,37.5rem)_minmax(0,1fr)] lg:grid-rows-1">
     <FlyingGeeseQuilt className="h-24 w-full sm:h-40 lg:hidden" />
-    <div className="relative z-1 -mt-3 flex flex-col rounded-t-xl bg-kumo-base px-5 pt-9 pb-7 sm:mx-2 sm:px-10 lg:m-2 lg:mr-0 lg:rounded-xl lg:px-18 lg:pt-12">
+    <div
+      className={`relative z-1 -mt-3 flex flex-col rounded-t-xl bg-kumo-base px-5 sm:mx-2 sm:px-10 lg:m-2 lg:mr-0 lg:rounded-xl lg:px-18 ${
+        compact ? "pt-6 pb-5 lg:pt-8 lg:pb-6" : "pt-9 pb-7 lg:pt-12"
+      }`}
+    >
       <div className="mx-auto flex w-full max-w-auth-form flex-1 flex-col">
         <header>
           <Link
@@ -53,14 +59,20 @@ export const AuthLayout = ({
           </Link>
         </header>
         <main
-          className="flex flex-1 items-start pt-12 pb-12 focus:outline-none lg:items-center"
+          className={`flex flex-1 items-start focus:outline-none lg:items-center ${
+            compact ? "pt-6 pb-5 lg:pt-5 lg:pb-5" : "pt-12 pb-12"
+          }`}
           tabIndex={-1}
         >
           <div className="w-full">
             <CrashPlaceContext value="auth">{children}</CrashPlaceContext>
           </div>
         </main>
-        <footer className="flex flex-col gap-2 border-t border-kumo-hairline pt-5 text-base text-kumo-subtle">
+        <footer
+          className={`flex flex-col border-t border-kumo-hairline text-kumo-subtle ${
+            compact ? "gap-1.5 pt-4 text-sm" : "gap-2 pt-5 text-base"
+          }`}
+        >
           {footerNote}
           <p>
             Mailquilt is open source.{" "}
@@ -77,9 +89,9 @@ export const AuthLayout = ({
         </footer>
       </div>
     </div>
-    <aside className="relative hidden overflow-hidden lg:block">
+    <aside className="relative hidden overflow-hidden lg:sticky lg:top-0 lg:block lg:h-svh">
       <FlyingGeeseQuilt className="absolute inset-0 size-full" />
-      <div className="absolute right-10 bottom-14 left-10 flex justify-end">
+      <div className="absolute right-10 bottom-10 left-10 flex justify-end xl:bottom-14">
         <CostLabelAtSesListPrice />
       </div>
     </aside>
@@ -89,12 +101,14 @@ export const AuthLayout = ({
 /** The heading on every auth screen, in the display face. */
 export const AuthHeading = ({
   children,
+  compact = false,
   description,
 }: {
   children: React.ReactNode;
+  compact?: boolean;
   description?: React.ReactNode;
 }) => (
-  <div className="mb-8 flex flex-col gap-3">
+  <div className={`flex flex-col ${compact ? "mb-5 gap-2" : "mb-8 gap-3"}`}>
     <h1 className="font-display text-display-lg font-semibold text-balance break-words text-kumo-strong max-sm:text-display-md">
       {children}
     </h1>

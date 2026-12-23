@@ -30,6 +30,7 @@ export const NewAccountForm = ({
   afterFields,
   busy,
   busyLabel,
+  compact = false,
   onSubmit,
   problem,
   submitLabel,
@@ -38,6 +39,7 @@ export const NewAccountForm = ({
   busy: boolean;
   /** The submit button's label while waiting, such as "Creating account…". */
   busyLabel: string;
+  compact?: boolean;
   onSubmit: (account: typeof NewAccount.Type) => void;
   problem: string | null;
   submitLabel: string;
@@ -54,7 +56,7 @@ export const NewAccountForm = ({
 
   return (
     <form
-      className="flex flex-col gap-5"
+      className={`flex flex-col ${compact ? "gap-3.5" : "gap-5"}`}
       noValidate
       onSubmit={(event) => submitForm(event, form)}
     >

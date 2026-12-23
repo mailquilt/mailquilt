@@ -10,7 +10,13 @@ interface Props {
 }
 
 const { deck, headline, headlineSecondLine, id } = Astro.props;
+
+const appUrl = parseHttpsUrl(import.meta.env.PUBLIC_APP_URL, {
+  stripTrailingSlash: true,
+});
+
 const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
+const primaryHref = appUrl ? `${appUrl}/sign-up` : waitlistUrl;
 ---
 
 <section class="mq-finale" id={id} tabindex="-1">
@@ -29,14 +35,14 @@ const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
       <p>{deck}</p>
 
       <div class="mq-finale-actions">
-        {waitlistUrl ? (
+        {primaryHref ? (
           <a
             class="mq-btn mq-btn-primary"
-            href={waitlistUrl}
+            href={primaryHref}
             rel="noopener noreferrer"
             target="_blank"
           >
-            Join hosted beta
+            Start 14-day free trial
           </a>
         ) : (
           <a
@@ -45,7 +51,7 @@ const waitlistUrl = parseHttpsUrl(import.meta.env.PUBLIC_WAITLIST_URL);
             rel="noopener noreferrer"
             target="_blank"
           >
-            Follow hosted beta on GitHub
+            View Mailquilt on GitHub
           </a>
         )}
         <a class="mq-btn mq-btn-secondary" href="/docs">

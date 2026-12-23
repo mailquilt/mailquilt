@@ -54,18 +54,17 @@ const initialCombinedFrac = Math.max(
         </p>
         <div class="mq-hero-actions">
           <a class="mq-btn mq-btn-primary" href="#beta">
-            Join hosted beta
+            Start 14-day free trial
           </a>
           <a class="mq-btn mq-btn-secondary" href="/docs/self-hosting/docker">
             Self-host with Docker
           </a>
         </div>
         <p class="mq-hero-note">
-          <strong>$0 during invite-only hosted beta.</strong>{" "}
-          {PRICING.trialDaysAtLaunch}-day free trial at public launch; Pro
-          starts at ${PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}
-          ) with unlimited Contacts. Or{" "}
-          <a href="#economics">compare monthly cost</a>.
+          <strong>{PRICING.trialDaysAtLaunch}-day free trial, no credit card required</strong>{" "}
+          (up to 10,000 emails and 2 Organizations). Pro starts at $
+          {PRICING.proMonthly}/mo (up to {PRICING.proMaxMonthlyLabel}) with
+          unlimited Contacts. Or <a href="#economics">compare monthly cost</a>.
         </p>
       </div>
 
@@ -423,7 +422,9 @@ const initialCombinedFrac = Math.max(
             + <strong data-e-ses>${initialBill.providerCost}</strong> paid
             directly to Amazon SES for{" "}
             <span data-e-emails>{initialBill.emailsCompactLabel} emails</span>{" "}
-            ($0.10 / 1,000). During beta, Mailquilt is <strong>$0</strong>.
+            ($0.10 / 1,000). Start with a{" "}
+            <strong>{PRICING.trialDaysAtLaunch}-day free trial</strong> (no
+            credit card required).
           </p>
         </div>
 
@@ -513,7 +514,9 @@ const initialCombinedFrac = Math.max(
     <div class="mq-wrap">
       <h2 class="mq-h2">
         Three flat Cloud plans.{" "}
-        <span class="mq-tone">Free while we’re in beta.</span>
+        <span class="mq-tone">
+          {PRICING.trialDaysAtLaunch}-day free trial, no card required.
+        </span>
       </h2>
 
       <div class="mq-price-grid">
@@ -526,7 +529,8 @@ const initialCombinedFrac = Math.max(
               </div>
             </div>
             <div class="mq-tier-beta">
-              $0 during beta · {PRICING.trialDaysAtLaunch}-day trial at launch
+              {PRICING.trialDaysAtLaunch}-day free trial · No credit card
+              required
             </div>
             <ul class="mq-tier-list">
               <li>Unlimited Contacts &amp; Lists</li>
@@ -538,7 +542,7 @@ const initialCombinedFrac = Math.max(
           <div class="mq-tier-foot">
             <span>1 Organization · Mailquilt Cloud</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Join Pro beta
+              Start Pro trial
             </a>
           </div>
         </article>
@@ -552,8 +556,8 @@ const initialCombinedFrac = Math.max(
               </div>
             </div>
             <div class="mq-tier-beta">
-              $0 during beta · +${PRICING.scaleExtraBlockMonthly}/mo per extra
-              10M
+              {PRICING.trialDaysAtLaunch}-day free trial · +$
+              {PRICING.scaleExtraBlockMonthly}/mo per extra 10M
             </div>
             <ul class="mq-tier-list">
               <li>Unlimited Contacts &amp; Members</li>
@@ -565,7 +569,7 @@ const initialCombinedFrac = Math.max(
           <div class="mq-tier-foot">
             <span>1 Organization · High volume</span>
             <a class="mq-btn mq-btn-pro mq-btn-sm" href="#beta">
-              Join Scale beta
+              Start Scale trial
             </a>
           </div>
         </article>
@@ -579,7 +583,8 @@ const initialCombinedFrac = Math.max(
               </div>
             </div>
             <div class="mq-tier-beta">
-              $0 during beta · {PRICING.agencyIncludedOrgs} Orgs included (+$
+              {PRICING.trialDaysAtLaunch}-day free trial ·{" "}
+              {PRICING.agencyIncludedOrgs} Orgs included (+$
               {PRICING.agencyExtraOrgMonthly}/mo extra)
             </div>
             <ul class="mq-tier-list">
@@ -594,7 +599,7 @@ const initialCombinedFrac = Math.max(
           <div class="mq-tier-foot">
             <span>Best for agencies &amp; multi-brand teams</span>
             <a class="mq-btn mq-btn-paper mq-btn-sm" href="#beta">
-              Join Agency beta
+              Start Agency trial
             </a>
           </div>
         </article>
@@ -613,7 +618,7 @@ const initialCombinedFrac = Math.max(
   </section>
 
   <BetaFinale
-    deck="Request $0 invite-only hosted beta access (14-day free trial at public launch), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
+    deck="Start a 14-day free trial (no credit card required, up to 10,000 emails and 2 Organizations), connect Amazon SES, Mailgun, Postmark, SendGrid, or SMTP, and send your first verified Campaign."
     headline="Keep your audience."
     headlineSecondLine="Keep your margin."
     id="beta"

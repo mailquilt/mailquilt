@@ -52,15 +52,16 @@ const SignedOutAuthLayout = ({ children }: { children: React.ReactNode }) => {
   const { pathname } = useLocation();
   const status = useInstanceStatusOfGate();
 
+  const isSignUp = pathname.replace(TRAILING_SLASHES, "") === "/sign-up";
+
   const legalOrigin =
-    pathname.replace(TRAILING_SLASHES, "") === "/sign-up" &&
-    status.hosted &&
-    status.signUp === "open"
+    isSignUp && status.hosted && status.signUp === "open"
       ? status.publicPagesOrigin
       : null;
 
   return (
     <AuthLayout
+      compact={isSignUp}
       footerNote={
         legalOrigin === null ? undefined : (
           <SignUpLegalFooter publicPagesOrigin={legalOrigin} />
