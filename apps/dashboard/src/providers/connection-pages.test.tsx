@@ -1,18 +1,24 @@
+import { Sidebar } from "@cloudflare/kumo";
 import { Organization, ProviderConnectionIdSchema } from "@repo/domain";
+import type { SystemMailerSettings } from "@repo/domain";
 import {
   act,
   cleanup,
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { Deferred, Effect, Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { AccountContext } from "../layout/session-gates.tsx";
 import {
   ACME,
+  renderInAppRouter,
   renderWithOrganizations,
+  TestOrganizationsProvider,
 } from "../organizations/test-organizations.tsx";
 import { server } from "../test-setup.ts";
 import { ConnectPage, EditPage } from "./connection-pages.tsx";
@@ -1500,5 +1506,297 @@ describe("connecting and editing an SMTP server", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Cancel" }));
     expect(sessionStorage.getItem(draftKey)).toBeNull();
+  });
+});
+
+const INSTANCE_ADMIN = {
+  email: "maya@fernhillcoffee.com",
+  id: "u-admin",
+  instanceAdmin: true,
+  name: "Maya Lin",
+} as const;
+
+const renderAsInstanceAdmin = (ui: React.ReactNode) =>
+  renderInAppRouter(
+    <AccountContext value={INSTANCE_ADMIN}>
+      <TestOrganizationsProvider>
+        <Sidebar.Provider>{ui}</Sidebar.Provider>
+      </TestOrganizationsProvider>
+    </AccountContext>
+  );
+
+const mockSelfHostedInstance = (
+  overrides?: Partial<{
+    hosted: boolean;
+    systemMailer: SystemMailerSettings | null;
+  }>
+) => {
+  const hosted = overrides?.hosted ?? false;
+
+  const systemMailer =
+    overrides?.systemMailer === undefined ? null : overrides.systemMailer;
+
+  server.use(
+    http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+    http.get("*/api/instance", () =>
+      HttpResponse.json({
+        hosted,
+        imageUploadsEnabled: false,
+        magicLinkEnabled: systemMailer !== null,
+        publicPagesOrigin: hosted ? "https://mail.mailquilt.app" : null,
+        setUp: true,
+        signUp: hosted ? "open" : "invite-only",
+        socialProviders: { github: hosted, google: hosted },
+        telemetryEnvDisabled: false,
+        trackingCnameTarget: hosted ? "track.mailquilt.app" : null,
+        turnstileSiteKey: null,
+      })
+    ),
+    http.get("*/api/instance/settings", () =>
+      HttpResponse.json({
+        signUp: hosted ? "open" : "invite-only",
+        systemMailer,
+        telemetry: { enabled: true, source: "settings" },
+      })
+    )
+  );
+};
+
+describe("Also use these credentials for Account emails", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it("saves an SMTP connection for Account emails too when checked by a self-hosted instance admin", async () => {
+    let systemMailerSaved: unknown;
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    server.use(
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(POSTMARK, { status: 201 })
+      ),
+      http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
+        systemMailerSaved = await request.json();
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: {
+            from: { email: "news@acme.example", name: null },
+            provider: "smtp",
+            signsIn: true,
+            smtp: {
+              host: "smtp.postmarkapp.com",
+              port: 587,
+              security: "starttls",
+            },
+            source: "settings",
+          },
+          telemetry: { enabled: true, source: "settings" },
+        });
+      })
+    );
+
+    const router = renderAsInstanceAdmin(
+      <ConnectPage organization={organization} />
+    );
+
+    await chooseProvider(/^SMTP server$/u);
+
+    const checkbox = await screen.findByRole("checkbox", {
+      name: "Also use these credentials for Account emails",
+    });
+
+    const initialChecked = checkbox.getAttribute("aria-checked");
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    const afterClickChecked = checkbox.getAttribute("aria-checked");
+
+    const emptyEmailHint =
+      screen.queryByText(
+        "Uses the From email entered above for Account emails."
+      ) !== null;
+
+    type("Name", "Postmark");
+    type("Host", "smtp.postmarkapp.com");
+    type("Username", "token");
+    type("Password", "secret token");
+    type("From email", "news@acme.example");
+
+    const filledEmailHint =
+      screen.getByText(/Account emails will send from/u).textContent ?? "";
+
+    submit();
+
+    await expect(
+      screen.findByText("Saved Account emails too")
+    ).resolves.toBeDefined();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+    expect({
+      afterClickChecked,
+      emptyEmailHint,
+      filledEmailHint,
+      initialChecked,
+      systemMailerSaved,
+    }).toStrictEqual({
+      afterClickChecked: "true",
+      emptyEmailHint: true,
+      filledEmailHint: "Account emails will send from news@acme.example.",
+      initialChecked: "false",
+      systemMailerSaved: {
+        credentials: { password: "secret token", username: "token" },
+        from: { email: "news@acme.example", name: null },
+        provider: "smtp",
+        smtp: { host: "smtp.postmarkapp.com", port: 587, security: "starttls" },
+      },
+    });
+  });
+
+  it("saves an access-key SES connection without authMode or configurationSetName when checked", async () => {
+    let systemMailerSaved: unknown;
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    server.use(
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () => HttpResponse.json(SES, { status: 201 })),
+      http.put("*/api/instance/settings/system-mailer", async ({ request }) => {
+        systemMailerSaved = await request.json();
+
+        return HttpResponse.json({
+          signUp: "invite-only",
+          systemMailer: {
+            from: { email: "news@acme.example", name: null },
+            provider: "ses",
+            ses: { region: "eu-west-1" },
+            source: "settings",
+          },
+          telemetry: { enabled: true, source: "settings" },
+        });
+      })
+    );
+
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+
+    await chooseProvider(/^Amazon SES/u);
+
+    const checkbox = await screen.findByRole("checkbox", {
+      name: "Also use these credentials for Account emails",
+    });
+
+    fireEvent.click(
+      screen.getByText("Also use these credentials for Account emails")
+    );
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    type("Name", "SES");
+    await chooseRegion(/^Europe \(Ireland\)/u);
+    type("Configuration set (optional)", "my-config-set");
+    type("Access key ID", "AKIAIOSFODNN7EXAMPLE");
+    type("Secret access key", "the secret");
+    type("From email", "news@acme.example");
+    submit();
+
+    await expect(
+      screen.findByText("Saved Account emails too")
+    ).resolves.toBeDefined();
+    expect(systemMailerSaved).toStrictEqual({
+      credentials: {
+        accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+        secretAccessKey: "the secret",
+      },
+      from: { email: "news@acme.example", name: null },
+      provider: "ses",
+      ses: { region: "eu-west-1" },
+    });
+  });
+
+  it("shows a warning toast and keeps the created provider when saving Account emails fails", async () => {
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    server.use(
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      http.post(CONNECTIONS, () =>
+        HttpResponse.json(POSTMARK, { status: 201 })
+      ),
+      http.put("*/api/instance/settings/system-mailer", () =>
+        HttpResponse.json(
+          { _tag: "SystemMailerFromEnvironment" },
+          { status: 409 }
+        )
+      )
+    );
+
+    const router = renderAsInstanceAdmin(
+      <ConnectPage organization={organization} />
+    );
+
+    await chooseProvider(/^SMTP server$/u);
+    fireEvent.click(
+      await screen.findByText("Also use these credentials for Account emails")
+    );
+    type("Name", "Postmark");
+    type("Host", "smtp.postmarkapp.com");
+    fireEvent.click(screen.getByText("This server doesn’t need a sign-in"));
+    type("From email", "news@acme.example");
+    submit();
+
+    await expect(
+      screen.findByText(
+        "Provider connected, but Account emails couldn’t be saved. Configure it in Instance settings."
+      )
+    ).resolves.toBeDefined();
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/providers")
+    );
+  });
+
+  it("hides the checkbox on unsupported providers, hosted installs, already-configured installs, and edit mode", async () => {
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    server.use(http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])));
+
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^SMTP server$/u);
+    await screen.findByRole("region", { name: "Account emails" });
+
+    await chooseProvider(/^Mailgun$/u);
+    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+
+    cleanup();
+
+    mockSelfHostedInstance({ hosted: true, systemMailer: null });
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^SMTP server$/u);
+    await screen.findByLabelText("Name");
+    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+
+    cleanup();
+
+    mockSelfHostedInstance({
+      hosted: false,
+      systemMailer: {
+        from: { email: "accounts@acme.example", name: null },
+        provider: "smtp",
+        signsIn: false,
+        smtp: { host: "smtp.example.com", port: 25, security: "none" },
+        source: "settings",
+      },
+    });
+    renderAsInstanceAdmin(<ConnectPage organization={organization} />);
+    await chooseProvider(/^SMTP server$/u);
+    await screen.findByLabelText("Name");
+    expect(screen.queryByRole("region", { name: "Account emails" })).toBeNull();
+
+    cleanup();
+
+    mockSelfHostedInstance({ hosted: false, systemMailer: null });
+    renderAsInstanceAdmin(
+      <EditPage
+        organization={organization}
+        providerConnectionId={ProviderConnectionIdSchema.make(POSTMARK.id)}
+      />
+    );
+    await screen.findByDisplayValue("Postmark");
+    expect(
+      within(document.body).queryByRole("region", { name: "Account emails" })
+    ).toBeNull();
   });
 });

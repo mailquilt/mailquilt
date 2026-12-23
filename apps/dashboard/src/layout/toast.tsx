@@ -1,9 +1,15 @@
 import { Button, Toast, useKumoToastManager } from "@cloudflare/kumo";
 import { useEffect, useMemo, useRef } from "react";
 
-import { WarningCircleIcon } from "../icons/icons.tsx";
+import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
 
 const DoneBlock = () => <span aria-hidden="true" className="mq-done-block" />;
+
+const WarningMark = () => (
+  <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
+    <WarningIcon aria-hidden="true" className="text-(--mq-warn)" size={18} />
+  </span>
+);
 
 const ProblemMark = () => (
   <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
@@ -41,6 +47,8 @@ const ToastBody = ({
 
 const ConfirmationBody = () => <ToastBody mark={<DoneBlock />} showAction />;
 
+const WarningBody = () => <ToastBody mark={<WarningMark />} showAction />;
+
 const ProblemBody = () => (
   <ToastBody className="mq-lasting-toast" mark={<ProblemMark />} />
 );
@@ -63,6 +71,7 @@ interface ToastMessage {
   readonly description?: string;
   readonly timeout?: number;
   readonly title: string;
+  readonly tone?: "confirmation" | "warning";
 }
 
 /**
@@ -82,11 +91,17 @@ export const useConfirmationToast = () => {
 
   return useMemo(
     () => ({
-      add: ({ action, description, timeout, title }: ToastMessage) => {
+      add: ({
+        action,
+        description,
+        timeout,
+        title,
+        tone = "confirmation",
+      }: ToastMessage) => {
         const toastId = nextConfirmationToastId();
 
         const options: Parameters<typeof toastsRef.current.add>[0] = {
-          content: <ConfirmationBody />,
+          content: tone === "warning" ? <WarningBody /> : <ConfirmationBody />,
           description,
           id: toastId,
           title,

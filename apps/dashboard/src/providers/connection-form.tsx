@@ -66,6 +66,7 @@ import { SquareChip } from "../brand/quilt-block.tsx";
 import { useFieldError } from "../forms/field-error.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
+import { Breakable } from "../layout/breakable.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import type {
   DiscoveredSendingDomain,
@@ -1790,6 +1791,79 @@ const useDraftInitialValues = ({
   return { draftOrgId, handleCancel, initialValues };
 };
 
+const AccountEmailsShortcutSection = ({
+  checked,
+  children,
+  fromEmailField,
+  onCheckedChange,
+  provider,
+}: {
+  readonly checked: boolean;
+  readonly children: React.ReactNode;
+  readonly fromEmailField: React.ReactNode;
+  readonly onCheckedChange: (checked: boolean) => void;
+  readonly provider: Provider;
+}) => {
+  const hintId = useId();
+
+  return (
+    <SettingsSection
+      about="Applies to this entire Mailquilt instance. Account emails aren’t configured yet."
+      title="Account emails"
+    >
+      <div className="flex flex-col gap-1.5">
+        <Checkbox
+          aria-describedby={hintId}
+          checked={checked}
+          label="Also use these credentials for Account emails"
+          onCheckedChange={(next) => onCheckedChange(Boolean(next))}
+        />
+        <p
+          className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle"
+          id={hintId}
+        >
+          Also saves this {provider === "ses" ? "Amazon SES" : "SMTP"}{" "}
+          connection for Account emails (password resets, campaign pause alerts,
+          and team invitations). Change anytime in Instance settings.
+        </p>
+        {checked ? fromEmailField : null}
+      </div>
+      {children}
+    </SettingsSection>
+  );
+};
+
+const isAccountEmailEligible = (
+  result: ConnectionFormResult,
+  offerAccountEmails: boolean | undefined,
+  chooseProvider: boolean,
+  nested: boolean,
+  hasConnection: boolean
+) =>
+  offerAccountEmails === true &&
+  chooseProvider &&
+  !nested &&
+  !hasConnection &&
+  (result.provider === "smtp" ||
+    (result.provider === "ses" && result.ses.authMode === "access-key"));
+
+const nextAccountEmailsState = (current: boolean, authMode: SesAuthMode) =>
+  authMode === "iam-role" ? false : current;
+
+const canShowAccountEmailsShortcut = (
+  offerAccountEmails: boolean | undefined,
+  chooseProvider: boolean,
+  nested: boolean,
+  hasConnection: boolean,
+  provider: Provider,
+  isSesRole: boolean
+) =>
+  offerAccountEmails === true &&
+  chooseProvider &&
+  !nested &&
+  !hasConnection &&
+  (provider === "smtp" || (provider === "ses" && !isSesRole));
+
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System
  * Mailer's settings. With `chooseProvider`, it first asks which Provider
@@ -1813,6 +1887,7 @@ export const ConnectionForm = ({
   failureMessage,
   named = true,
   nested = false,
+  offerAccountEmails,
   onAutoAddDomainChange,
   onDiscoveredDomain,
   onProviderChange,
@@ -1847,6 +1922,8 @@ export const ConnectionForm = ({
   named?: boolean;
   /** Whether the form sits inside a page section, so its own sections are subsections. */
   nested?: boolean;
+  /** Whether to offer reusing SMTP or access-key SES credentials for Account emails. */
+  offerAccountEmails?: boolean;
   /** Toggles whether the discovered Sending Domain is added automatically. */
   onAutoAddDomainChange?: (checked: boolean) => void;
   /** Called when SES discovery finds DKIM selectors and return path for a chosen domain. */
@@ -1861,6 +1938,7 @@ export const ConnectionForm = ({
       readonly clearSetupSession: (
         expectedSessionId?: ProviderSetupSessionId
       ) => void;
+      readonly saveAsAccountEmails: boolean;
     }
   ) => void;
   /** Organization ID for live credential inspection and guided AWS setup sessions. */
@@ -1892,6 +1970,7 @@ export const ConnectionForm = ({
 
   const [focusStartRequest, setFocusStartRequest] = useState(0);
   const [focusProviderRequest, setFocusProviderRequest] = useState(0);
+  const [alsoUseForAccountEmails, setAlsoUseForAccountEmails] = useState(false);
 
   const setupSessionIdRef = useRef<ProviderSetupSessionId | undefined>(
     undefined
@@ -1927,33 +2006,43 @@ export const ConnectionForm = ({
     onSubmit: ({ formApi, value }) => {
       if (!busy) {
         setSessionFailure(undefined);
-        onSubmit(
-          resultFrom(
-            Schema.decodeSync(ConnectionFormValues)(value),
-            setupSession,
-            existingSesRole
-          ),
-          {
-            clearSetupSession: (expectedSessionId) => {
-              if (
-                expectedSessionId !== undefined &&
-                setupSessionIdRef.current !== expectedSessionId
-              ) {
-                return;
-              }
 
-              requestFocusStartIfNeeded();
-              setupSessionIdRef.current = undefined;
-              setSetupSession(undefined);
-              clearUntouchedSessionConfigSet(
-                sessionAppliedConfigSet,
-                () => formApi.getFieldValue("configurationSetName"),
-                (next) => formApi.setFieldValue("configurationSetName", next)
-              );
-              clearDiscoveredDomain();
-            },
-          }
+        const result = resultFrom(
+          Schema.decodeSync(ConnectionFormValues)(value),
+          setupSession,
+          existingSesRole
         );
+
+        const eligibleForAccountEmails = isAccountEmailEligible(
+          result,
+          offerAccountEmails,
+          chooseProvider,
+          nested,
+          connection !== undefined
+        );
+
+        onSubmit(result, {
+          clearSetupSession: (expectedSessionId) => {
+            if (
+              expectedSessionId !== undefined &&
+              setupSessionIdRef.current !== expectedSessionId
+            ) {
+              return;
+            }
+
+            requestFocusStartIfNeeded();
+            setupSessionIdRef.current = undefined;
+            setSetupSession(undefined);
+            clearUntouchedSessionConfigSet(
+              sessionAppliedConfigSet,
+              () => formApi.getFieldValue("configurationSetName"),
+              (next) => formApi.setFieldValue("configurationSetName", next)
+            );
+            clearDiscoveredDomain();
+          },
+          saveAsAccountEmails:
+            eligibleForAccountEmails && alsoUseForAccountEmails,
+        });
       }
     },
   });
@@ -2115,6 +2204,7 @@ export const ConnectionForm = ({
     );
     presetApplied.current = {};
     setActivePresetId(undefined);
+    setAlsoUseForAccountEmails(false);
     setupSessionIdRef.current = undefined;
     setSetupSession(undefined);
     setMailgunInspection(undefined);
@@ -2494,6 +2584,10 @@ export const ConnectionForm = ({
                     setupSessionIdRef.current = session.id;
                     setSetupSession(session);
                     setSessionFailure(undefined);
+                    setAlsoUseForAccountEmails((current) =>
+                      nextAccountEmailsState(current, session.authMode)
+                    );
+
                     clearDiscoveredDomain();
                     onSesSessionChange?.();
                     sessionAppliedConfigSet.current = hadManualConfigSet
@@ -3192,77 +3286,132 @@ export const ConnectionForm = ({
         </Part>
       ) : null}
       <form.Subscribe selector={(state) => state.values.provider}>
-        {(provider) => (
-          <Part
-            about={senderDescription(provider)}
-            nested={nested}
-            title="Sender"
-          >
-            <form.Field name="fromName" validators={CHECKS.fromName}>
-              {(field) => (
-                <FormField
-                  autoComplete="off"
-                  className={FIELD}
-                  field={field}
-                  label="From name (optional)"
-                  placeholder={senderExample.name}
-                  size="base"
-                />
-              )}
-            </form.Field>
-            <form.Field name="fromEmail" validators={CHECKS.fromEmail}>
-              {(field) => (
-                <FormField
-                  autoComplete="off"
-                  className={FIELD}
-                  description={nested ? senderDescription(provider) : undefined}
-                  field={field}
-                  inputMode="email"
-                  label="From email"
-                  placeholder={senderExample.email}
-                  size="base"
-                  type="email"
-                />
-              )}
-            </form.Field>
-            <form.Subscribe selector={(state) => state.values.fromEmail}>
-              {(fromEmail) => (
-                <AutoAddDomainOption
-                  checked={autoAddDomain}
-                  discoveredDomain={discoveredDomain}
-                  fromEmail={fromEmail}
-                  onCheckedChange={onAutoAddDomainChange}
-                />
-              )}
-            </form.Subscribe>
-            {named ? (
-              <RecentSignInDisclosure action="Saving a provider connection" />
-            ) : null}
-            {failure(provider)}
-            <div className="mq-form-end">
-              <form.Subscribe
-                selector={(state) =>
-                  Object.values(state.fieldMeta).filter(
-                    (meta) => (meta?.errors.length ?? 0) > 0
-                  ).length
-                }
+        {(provider) => {
+          const canOfferAccountEmails = canShowAccountEmailsShortcut(
+            offerAccountEmails,
+            chooseProvider,
+            nested,
+            connection !== undefined,
+            provider,
+            isSesRole
+          );
+
+          const formActions = (
+            <>
+              {named ? (
+                <RecentSignInDisclosure action="Saving a provider connection" />
+              ) : null}
+              {failure(provider)}
+              <div className="mq-form-end">
+                <form.Subscribe
+                  selector={(state) =>
+                    Object.values(state.fieldMeta).filter(
+                      (meta) => (meta?.errors.length ?? 0) > 0
+                    ).length
+                  }
+                >
+                  {(errors) =>
+                    errors === 0 ? null : (
+                      <p className="mr-auto text-sm text-kumo-danger">
+                        Fix {errors} {errors === 1 ? "field" : "fields"} to{" "}
+                        {submitLabel.toLowerCase()}.
+                      </p>
+                    )
+                  }
+                </form.Subscribe>
+                {nested ? null : (
+                  <CancelAction href={cancelHref} onClick={handleCancel} />
+                )}
+                {submit}
+              </div>
+            </>
+          );
+
+          return (
+            <>
+              <Part
+                about={senderDescription(provider)}
+                nested={nested}
+                title="Sender"
               >
-                {(errors) =>
-                  errors === 0 ? null : (
-                    <p className="mr-auto text-sm text-kumo-danger">
-                      Fix {errors} {errors === 1 ? "field" : "fields"} to{" "}
-                      {submitLabel.toLowerCase()}.
-                    </p>
-                  )
-                }
-              </form.Subscribe>
-              {nested ? null : (
-                <CancelAction href={cancelHref} onClick={handleCancel} />
-              )}
-              {submit}
-            </div>
-          </Part>
-        )}
+                <form.Field name="fromName" validators={CHECKS.fromName}>
+                  {(field) => (
+                    <FormField
+                      autoComplete="off"
+                      className={FIELD}
+                      field={field}
+                      label="From name (optional)"
+                      placeholder={senderExample.name}
+                      size="base"
+                    />
+                  )}
+                </form.Field>
+                <form.Field name="fromEmail" validators={CHECKS.fromEmail}>
+                  {(field) => (
+                    <FormField
+                      autoComplete="off"
+                      className={FIELD}
+                      description={
+                        nested ? senderDescription(provider) : undefined
+                      }
+                      field={field}
+                      inputMode="email"
+                      label="From email"
+                      placeholder={senderExample.email}
+                      size="base"
+                      type="email"
+                    />
+                  )}
+                </form.Field>
+                <form.Subscribe selector={(state) => state.values.fromEmail}>
+                  {(fromEmail) => (
+                    <AutoAddDomainOption
+                      checked={autoAddDomain}
+                      discoveredDomain={discoveredDomain}
+                      fromEmail={fromEmail}
+                      onCheckedChange={onAutoAddDomainChange}
+                    />
+                  )}
+                </form.Subscribe>
+                {canOfferAccountEmails ? null : formActions}
+              </Part>
+              {canOfferAccountEmails ? (
+                <AccountEmailsShortcutSection
+                  checked={alsoUseForAccountEmails}
+                  fromEmailField={
+                    <form.Subscribe
+                      selector={(state) => state.values.fromEmail}
+                    >
+                      {(fromEmail) => {
+                        const trimmedFromEmail = fromEmail.trim();
+
+                        return (
+                          <p className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle">
+                            {trimmedFromEmail === "" ? (
+                              "Uses the From email entered above for Account emails."
+                            ) : (
+                              <>
+                                Account emails will send from{" "}
+                                <strong className="font-medium text-kumo-strong">
+                                  <Breakable value={trimmedFromEmail} />
+                                </strong>
+                                .
+                              </>
+                            )}
+                          </p>
+                        );
+                      }}
+                    </form.Subscribe>
+                  }
+                  onCheckedChange={setAlsoUseForAccountEmails}
+                  provider={provider}
+                >
+                  {formActions}
+                </AccountEmailsShortcutSection>
+              ) : null}
+            </>
+          );
+        }}
       </form.Subscribe>
     </form>
   );
