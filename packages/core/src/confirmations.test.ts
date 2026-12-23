@@ -346,9 +346,89 @@ describe(sendConfirmationEmail, () => {
   );
 
   it.effect(
-    "skips redundant pendingFor and withCredentials reloads on short slot waits (< 5s) including SES without a custom rate",
+    "rechecks pendingFor after an external SES maxSendRate lookup even without waiting for a slot",
     () =>
-      Effect.gen(function* skipsReloadOnShortWait() {
+      Effect.gen(function* rechecksAfterSesRateLookup() {
+        let sentCount = 0;
+        let pendingReads = 0;
+
+        const confirmationsLayer = Layer.succeed(Confirmations, {
+          confirm: unused,
+          confirmationOf: unused,
+          pendingFor: () =>
+            Effect.sync(() => {
+              pendingReads += 1;
+
+              return pendingReads === 1
+                ? Option.some(pendingWith(CONN_A))
+                : Option.none();
+            }),
+          recordDelivery: unused,
+          recordSyncBounce: unused,
+        });
+
+        const connectionsLayer = Layer.succeed(ProviderConnections, {
+          all: unusedEffect,
+          create: unused,
+          defaultForTransactional: unusedEffect,
+          get: unused,
+          makeCampaignDefault: unused,
+          makeTransactionalDefault: unused,
+          markSesSnsConfirmed: unused,
+          remove: unused,
+          removeSmtpWebhookSecret: unused,
+          saveSmtpWebhookSecret: unused,
+          takeSendSlot: (_id, _interval, now) =>
+            Effect.succeed(Option.some(now)),
+          update: unused,
+          updateMailgunWebhookConfig: unused,
+          updatePostmarkWebhookConfig: unused,
+          updateSendGridWebhookConfig: unused,
+          withCredentials: () => Effect.succeed(sesConnection(CONN_A)),
+          withSmtpWebhookSecret: unused,
+        });
+
+        const sesLayer = Layer.succeed(SesProvider, {
+          createDomainIdentity: unused,
+          inspect: unused,
+          maxSendRate: () => Effect.succeed(Option.some(14)),
+          send: () =>
+            Effect.sync(() => {
+              sentCount += 1;
+
+              return { messageId: "ses-1" };
+            }),
+        });
+
+        const smtpLayer = Layer.succeed(SmtpProvider, {
+          send: unused,
+          verify: unused,
+        });
+
+        yield* sendConfirmationEmail(MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              baseLayers,
+              confirmationsLayer,
+              connectionsLayer,
+              smtpLayer,
+              sesLayer,
+              Layer.mock(MailgunProvider, {}),
+              Layer.mock(PostmarkProvider, {}),
+              Layer.mock(SendGridProvider, {})
+            )
+          )
+        );
+
+        assert.strictEqual(pendingReads, 2);
+        assert.strictEqual(sentCount, 0);
+      })
+  );
+
+  it.effect(
+    "rechecks pendingFor but skips redundant withCredentials reload on short slot waits (< 5s) when connection is unchanged",
+    () =>
+      Effect.gen(function* skipsCredentialReloadOnShortWait() {
         let sentCount = 0;
         let pendingReads = 0;
         let credentialLoads = 0;
@@ -428,7 +508,7 @@ describe(sendConfirmationEmail, () => {
         yield* TestClock.adjust("3 seconds");
         yield* Fiber.join(fiber);
 
-        assert.strictEqual(pendingReads, 1);
+        assert.strictEqual(pendingReads, 2);
         assert.strictEqual(credentialLoads, 1);
         assert.strictEqual(sentCount, 1);
       })
