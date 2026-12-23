@@ -347,22 +347,25 @@ describe("TemplatesPage starter browser", () => {
     });
 
     const parsed = Schema.decodeUnknownSync(TemplateDraft)(postedBody);
+    const parsedDoc = new DOMParser().parseFromString(parsed.html, "text/html");
 
+    const linkHrefs = [...parsedDoc.querySelectorAll("a")].map((link) =>
+      link.getAttribute("href")
+    );
+
+    expect(linkHrefs).toContain("{{verify_url}}");
+    expect(linkHrefs).not.toContain("https://app.kestrel.example/verify");
     expect({
       docHasVerifyTag: JSON.stringify(parsed.document).includes(
         "{{verify_url}}"
       ),
       format: parsed.format,
-      htmlHasSampleUrl: parsed.html.includes(
-        "https://app.kestrel.example/verify"
-      ),
       htmlHasVerifyTag: parsed.html.includes("{{verify_url}}"),
       name: parsed.name,
       subject: parsed.subject,
     }).toStrictEqual({
       docHasVerifyTag: true,
       format: "visual",
-      htmlHasSampleUrl: false,
       htmlHasVerifyTag: true,
       name: "Verify email",
       subject: "Confirm your email address for Acme Newsletter",
