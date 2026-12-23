@@ -1093,4 +1093,265 @@ describe(HomeOverview, () => {
       screen.findByRole("dialog", { name: "Add postal address" })
     ).resolves.toBeDefined();
   });
+
+  it("excludes in-flight transactional messages from delivery rate, scopes paginated labels, and waits for API keys without flashing an error", async () => {
+    localStorage.clear();
+
+    const recentIso = new Date(Date.now() - 10 * 60_000).toISOString();
+    const apiKeysGate = Effect.runSync(Deferred.make<undefined>());
+
+    const transactionalOrg = Schema.decodeSync(Organization)({
+      ...ACME,
+      onboardingGoal: "transactional_api",
+    });
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, onboardingGoal: "transactional_api" }])
+      ),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 0, sent: 0, total: 0 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([POSTMARK])
+      ),
+      http.get("*/api/organizations/:organizationId/sending-domains", () =>
+        HttpResponse.json([ACME_DOMAIN])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [
+            {
+              complainedAt: null,
+              createdAt: recentIso,
+              failedAt: null,
+              failureDetail: null,
+              failureReason: null,
+              from: { email: "news@acme.example", name: "Acme" },
+              hardBouncedAt: null,
+              id: "trx_01h455vb4pex5vsknk084sn02q",
+              providerConnectionId: POSTMARK.id,
+              providerMessageId: "msg_1",
+              replyTo: null,
+              sentAt: recentIso,
+              softBouncedAt: null,
+              status: "sent",
+              subject: "Welcome",
+              templateId: null,
+              to: "maya@acme.example",
+              updatedAt: recentIso,
+            },
+            {
+              complainedAt: null,
+              createdAt: recentIso,
+              failedAt: null,
+              failureDetail: null,
+              failureReason: null,
+              from: { email: "news@acme.example", name: "Acme" },
+              hardBouncedAt: null,
+              id: "trx_01h455vb4pex5vsknk084sn02r",
+              providerConnectionId: POSTMARK.id,
+              providerMessageId: null,
+              replyTo: null,
+              sentAt: null,
+              softBouncedAt: null,
+              status: "queued",
+              subject: "Receipt queued",
+              templateId: null,
+              to: "alex@acme.example",
+              updatedAt: recentIso,
+            },
+          ],
+          next: "trx_01h455vb4pex5vsknk084sn02r",
+          previous: null,
+          start: 0,
+          total: 51,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/api-keys", async () => {
+        await Effect.runPromise(Deferred.await(apiKeysGate));
+
+        return HttpResponse.json([
+          {
+            createdAt: recentIso,
+            createdBy: "usr_01h455vb4pex5vsknk084sn02q",
+            expiresAt: null,
+            id: "key_01h455vb4pex5vsknk084sn02q",
+            lastUsedAt: recentIso,
+            name: "Production backend",
+            prefix: "mq_live_4a9f",
+            revokedAt: null,
+            scopes: ["transactional:send"],
+          },
+        ]);
+      })
+    );
+
+    renderWithOrganizations(<HomeOverview organization={transactionalOrg} />);
+
+    await expect(
+      screen.findByText("Loading your overview")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Couldn’t load API keys right now.")).toBeNull();
+
+    Effect.runSync(Deferred.succeed(apiKeysGate, undefined));
+
+    await expect(screen.findByText("Sent (recent)")).resolves.toBeDefined();
+
+    expect({
+      apiKeyShown: screen.queryByText("Production backend") !== null,
+      deliveryRate: screen.getByText("100.0%").textContent,
+      errorFlash: screen.queryByText("Couldn’t load API keys right now."),
+      sliceDetails: screen.getAllByText("Latest 50 in 30d").length,
+    }).toStrictEqual({
+      apiKeyShown: true,
+      deliveryRate: "100.0%",
+      errorFlash: null,
+      sliceDetails: 3,
+    });
+  });
+
+  it("waits for transactional messages on a zero-campaign non-API org before rendering so it does not flash CampaignHomeOverview", async () => {
+    localStorage.clear();
+
+    const recentIso = new Date(Date.now() - 10 * 60_000).toISOString();
+    const txGate = Effect.runSync(Deferred.make<undefined>());
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get("*/api/organizations/:organizationId/contacts", () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns", () =>
+        HttpResponse.json({
+          campaigns: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/campaigns/overview", () =>
+        HttpResponse.json({
+          delivered: { campaigns: 0, sent: 0, total: 0 },
+          drafts: 0,
+          hasActiveCampaign: false,
+          nextScheduled: null,
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/suppressions", () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 0,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([POSTMARK])
+      ),
+      http.get("*/api/organizations/:organizationId/sending-domains", () =>
+        HttpResponse.json([ACME_DOMAIN])
+      ),
+      http.get(
+        "*/api/organizations/:organizationId/transactional",
+        async () => {
+          await Effect.runPromise(Deferred.await(txGate));
+
+          return HttpResponse.json({
+            messages: [
+              {
+                complainedAt: null,
+                createdAt: recentIso,
+                failedAt: null,
+                failureDetail: null,
+                failureReason: null,
+                from: { email: "news@acme.example", name: "Acme" },
+                hardBouncedAt: null,
+                id: "trx_01h455vb4pex5vsknk084sn02s",
+                providerConnectionId: POSTMARK.id,
+                providerMessageId: "msg_2",
+                replyTo: null,
+                sentAt: recentIso,
+                softBouncedAt: null,
+                status: "sent",
+                subject: "Login code",
+                templateId: null,
+                to: "maya@acme.example",
+                updatedAt: recentIso,
+              },
+            ],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+      ),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<HomeOverview organization={organization} />);
+
+    await expect(
+      screen.findByText("Loading your overview")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Recent campaigns")).toBeNull();
+
+    Effect.runSync(Deferred.succeed(txGate, undefined));
+
+    await expect(
+      screen.findByText("Recent transactional")
+    ).resolves.toBeDefined();
+    expect(screen.queryByText("Recent campaigns")).toBeNull();
+  });
 });

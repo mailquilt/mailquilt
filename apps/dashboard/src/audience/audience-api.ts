@@ -1138,7 +1138,7 @@ const addOrReuseTestContact = async (
             if (result.leftUnsubscribed > 0) {
               return yield* Effect.fail(
                 testContactError(
-                  "This contact previously unsubscribed from Test recipients. Resubscribe them manually or use another email address."
+                  `This contact previously unsubscribed from ${targetList.name}. Resubscribe them manually or use another email address.`
                 )
               );
             }
@@ -1146,7 +1146,7 @@ const addOrReuseTestContact = async (
             if (result.leftPending > 0) {
               return yield* Effect.fail(
                 testContactError(
-                  "This contact is still pending confirmation on Test recipients. Confirm their subscription or use another email address."
+                  `This contact is still pending confirmation on ${targetList.name}. Confirm their subscription or use another email address.`
                 )
               );
             }

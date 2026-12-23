@@ -873,13 +873,19 @@ const RecentTransactionalRow = ({
 
 const ApiAccessSection = ({
   apiKeys,
+  failed,
 }: {
   readonly apiKeys: readonly ApiKey[] | undefined;
+  readonly failed: boolean;
 }) => {
   const activeKeys = (apiKeys ?? []).filter((key) => key.revokedAt === null);
   const shown = activeKeys.slice(0, MAX_API_KEYS);
 
-  if (apiKeys === undefined) {
+  if (failed || apiKeys === undefined) {
+    if (!failed) {
+      return null;
+    }
+
     return (
       <section aria-labelledby="home-api-access-heading" className="min-w-0">
         <div className="flex items-baseline justify-between gap-4 pb-3">
@@ -972,14 +978,11 @@ const transactionalStatsOf = (
   const cutoff = Date.now() - THIRTY_DAYS_MS;
   let sent30d = 0;
   let failed30d = 0;
-  let total30d = 0;
 
   for (const message of messages) {
     if (DateTime.toEpochMillis(message.createdAt) < cutoff) {
       continue;
     }
-
-    total30d += 1;
 
     if (message.hardBouncedAt !== null || message.status === "failed") {
       failed30d += 1;
@@ -988,7 +991,12 @@ const transactionalStatsOf = (
     }
   }
 
-  return { failed30d, hasMorePages, sent30d, total30d };
+  return {
+    failed30d,
+    hasMorePages,
+    sent30d,
+    settled30d: sent30d + failed30d,
+  };
 };
 
 const EMPTY_DELIVERED = {
@@ -1129,7 +1137,11 @@ const whatsNextItemsFor = ({
     });
   }
 
-  if (canManage && members !== undefined && members.length <= 1) {
+  if (
+    organization.role === "owner" &&
+    members !== undefined &&
+    members.length <= 1
+  ) {
     items.push({
       description: "Share drafts, reports, and domain setup.",
       id: "members",
@@ -1144,6 +1156,7 @@ const whatsNextItemsFor = ({
 
 const TransactionalHomeOverview = ({
   apiKeys,
+  apiKeysFailed,
   blockedDomains,
   canManage,
   connections,
@@ -1154,6 +1167,7 @@ const TransactionalHomeOverview = ({
   transactionalPage,
 }: {
   readonly apiKeys: readonly ApiKey[] | undefined;
+  readonly apiKeysFailed: boolean;
   readonly blockedDomains: readonly SendingDomain[];
   readonly canManage: boolean;
   readonly connections: readonly ProviderConnection[];
@@ -1178,9 +1192,11 @@ const TransactionalHomeOverview = ({
   const recentTransactional = txMessages.slice(0, MAX_RECENT_TRANSACTIONAL);
 
   const deliveryRateValue =
-    txStats.total30d === 0
+    txStats.settled30d === 0
       ? "—"
-      : deliveryRate(txStats.sent30d, txStats.total30d);
+      : deliveryRate(txStats.sent30d, txStats.settled30d);
+
+  const sliceDetail = txStats.hasMorePages ? "Latest 50 in 30d" : null;
 
   return (
     <PageFrame>
@@ -1216,17 +1232,17 @@ const TransactionalHomeOverview = ({
 
         <div className="mq-ledger-open">
           <KpiCell
-            detail={txStats.hasMorePages ? "Latest page" : "Via HTTP API"}
-            label="Sent (30d)"
+            detail={sliceDetail ?? "Via HTTP API"}
+            label={txStats.hasMorePages ? "Sent (recent)" : "Sent (30d)"}
             value={formatCount(txStats.sent30d)}
           />
           <KpiCell
-            detail="Last 30 days"
+            detail={sliceDetail ?? "Last 30 days"}
             label="Delivery rate"
             value={deliveryRateValue}
           />
           <KpiCell
-            detail="Bounces and drops"
+            detail={sliceDetail ?? "Bounces and drops"}
             label="Failed"
             value={formatCount(txStats.failed30d)}
           />
@@ -1268,7 +1284,9 @@ const TransactionalHomeOverview = ({
           </section>
 
           <div className="flex min-w-0 flex-col gap-8">
-            {canManage ? <ApiAccessSection apiKeys={apiKeys} /> : null}
+            {canManage ? (
+              <ApiAccessSection apiKeys={apiKeys} failed={apiKeysFailed} />
+            ) : null}
             <SendingSetupSection
               connections={connections}
               domains={domains}
@@ -1472,6 +1490,36 @@ const overviewModeOf = (
   };
 };
 
+const overviewQueryDefaults = ({
+  connections,
+  contactsTotal,
+  domains,
+  lists,
+  suppressedTotal,
+}: {
+  readonly connections: readonly ProviderConnection[] | undefined;
+  readonly contactsTotal: number | undefined;
+  readonly domains: readonly SendingDomain[] | undefined;
+  readonly lists: readonly List[] | undefined;
+  readonly suppressedTotal: number | undefined;
+}) => ({
+  connections: connections ?? [],
+  contactsTotal: contactsTotal ?? 0,
+  domains: domains ?? [],
+  lists: lists ?? [],
+  suppressedTotal: suppressedTotal ?? 0,
+});
+
+const isOverviewLoading = ({
+  apiKeysWaiting,
+  coreLoading,
+  transactionalWaiting,
+}: {
+  readonly apiKeysWaiting: boolean;
+  readonly coreLoading: boolean;
+  readonly transactionalWaiting: boolean;
+}) => coreLoading || transactionalWaiting || apiKeysWaiting;
+
 const useHomeOverviewData = (organization: Organization) => {
   const canManage = hasOrgRole(organization.role, "admin");
   const contacts = useContactPage(organization.id, EMPTY_CONTACT_SEARCH);
@@ -1513,8 +1561,16 @@ const useHomeOverviewData = (organization: Organization) => {
     { retryWhenFailed: false }
   );
 
+  const waitingForTransactional =
+    campaignTotalKnown === 0 && isWaitingForQuery(transactionalQuery);
+
+  const waitingForApiKeys =
+    canManage && isTransactionalMode && isWaitingForQuery(apiKeysQuery);
+
   const shouldLoadWhatsNext =
-    campaignTotalKnown !== undefined && !isTransactionalMode;
+    campaignTotalKnown !== undefined &&
+    !waitingForTransactional &&
+    !isTransactionalMode;
 
   const automationsQuery = useAutomations(organization.id, {
     enabled: shouldLoadWhatsNext,
@@ -1522,7 +1578,7 @@ const useHomeOverviewData = (organization: Organization) => {
   });
 
   const membersQuery = useMembers(organization.id, {
-    enabled: shouldLoadWhatsNext && canManage,
+    enabled: shouldLoadWhatsNext && organization.role === "owner",
     ...OPTIONAL_QUERY_OPTIONS,
   });
 
@@ -1536,28 +1592,32 @@ const useHomeOverviewData = (organization: Organization) => {
     domainsQuery,
   ] as const;
 
-  const waitingForTransactional =
-    isTransactionalGoal &&
-    campaignTotalKnown === 0 &&
-    isWaitingForQuery(transactionalQuery);
+  const defaults = overviewQueryDefaults({
+    connections: connectionsQuery.data,
+    contactsTotal: contacts.data?.total,
+    domains: domainsQuery.data,
+    lists: listsQuery.data,
+    suppressedTotal: suppressions.data?.total,
+  });
 
   return {
     apiKeys: apiKeysQuery.data,
+    apiKeysFailed: apiKeysQuery.isError,
     automations: automationsQuery.data,
     campaignOverview: campaignOverview.data,
     campaigns: campaigns.data,
     canManage,
-    connections: connectionsQuery.data ?? [],
-    contactsTotal: contacts.data?.total ?? 0,
-    domains: domainsQuery.data ?? [],
+    ...defaults,
     failed: queries.some(failedWithoutRealData),
     isTransactionalGoal,
     isTransactionalMode,
-    lists: listsQuery.data ?? [],
-    loading: queries.some(isWaitingForQuery) || waitingForTransactional,
+    loading: isOverviewLoading({
+      apiKeysWaiting: waitingForApiKeys,
+      coreLoading: queries.some(isWaitingForQuery),
+      transactionalWaiting: waitingForTransactional,
+    }),
     members: membersQuery.data,
     queries,
-    suppressedTotal: suppressions.data?.total ?? 0,
     transactionalPage: transactionalQuery.data,
   };
 };
@@ -1614,6 +1674,7 @@ export const HomeOverview = ({
     return (
       <TransactionalHomeOverview
         apiKeys={state.apiKeys}
+        apiKeysFailed={state.apiKeysFailed}
         blockedDomains={data.blockedDomains}
         canManage={state.canManage}
         connections={data.connections}
