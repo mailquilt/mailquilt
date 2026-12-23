@@ -1,0 +1,170 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "525c20e2-9c2b-4e67-827e-a7dc62fa5f36",
+  "prevIds": ["fdd3c424-430e-4de4-8307-3a35950ffd3c"],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": ["table", "public", "billing_usage_periods"],
+      "writes": [
+        "s|fk|public.billing_usage_periods.billing_usage_periods_organization_id_organizations_id_fkey",
+        "n|fk|public.billing_usage_periods.billing_usage_periods_organization_id_organizations_id_fkey",
+        "e|fk|public.billing_usage_periods.billing_usage_periods_organization_id_organizations_id_fkey",
+        "n|con|public.billing_usage_periods.billing_usage_periods_organization_id_organizations_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.billing_usage_periods",
+        "n|sch|public",
+        "e|col|public.billing_usage_periods.organization_id"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "trial_extended_at"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.trial_extended_at",
+        "n|col|public.billing_accounts.trial_extended_at",
+        "e|col|public.billing_accounts.trial_extended_at"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "billing_accounts",
+        "first_send_at"
+      ],
+      "writes": [
+        "s|col|public.billing_accounts.first_send_at",
+        "n|col|public.billing_accounts.first_send_at",
+        "e|col|public.billing_accounts.first_send_at"
+      ],
+      "reads": ["n|tbl|public.billing_accounts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_connections",
+        "ses_production_access_enabled"
+      ],
+      "writes": [
+        "s|col|public.provider_connections.ses_production_access_enabled",
+        "n|col|public.provider_connections.ses_production_access_enabled",
+        "e|col|public.provider_connections.ses_production_access_enabled"
+      ],
+      "reads": ["n|tbl|public.provider_connections", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "billing_accounts"],
+      "writes": [
+        "s|ck|public.billing_accounts.billing_accounts_trial_extended_at_check",
+        "n|ck|public.billing_accounts.billing_accounts_trial_extended_at_check",
+        "e|ck|public.billing_accounts.billing_accounts_trial_extended_at_check",
+        "n|con|public.billing_accounts.billing_accounts_trial_extended_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.billing_accounts",
+        "n|sch|public",
+        "n|col|public.billing_accounts.trial_extended_at",
+        "n|col|public.billing_accounts.trial_ends_at"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "onboarding_lifecycle_emails"],
+      "writes": [
+        "s|ck|public.onboarding_lifecycle_emails.onboarding_lifecycle_emails_kind_check"
+      ],
+      "reads": [
+        "n|tbl|public.onboarding_lifecycle_emails",
+        "n|sch|public",
+        "n|col|public.onboarding_lifecycle_emails.email_kind",
+        "e|col|public.onboarding_lifecycle_emails.email_kind"
+      ],
+      "sqlHash": "1cc3c52fafdae7f9"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "trial_extended_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "first_send_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_connections",
+        "name": "ses_production_access_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "billing_accounts",
+        "name": "billing_accounts_trial_extended_at_check",
+        "value": "\"trial_extended_at\" is null or \"trial_ends_at\" is not null",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"billing_usage_periods\",\"billing_usage_periods_organization_id_organizations_id_fkey\"]"
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"onboarding_lifecycle_emails\",\"onboarding_lifecycle_emails_kind_check\"]",
+      "set": {
+        "value": "\"email_kind\" in ('welcome', 'stalled_setup', 'stalled_no_org', 'stalled_first_send', 'trial_ending_day_10', 'trial_ending_day_13')"
+      }
+    }
+  ]
+}

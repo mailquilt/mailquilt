@@ -238,6 +238,7 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
               deleteAfter: null,
               extraOrganizations: 0,
               extraVolumeBlocks: 0,
+              firstSendAt: null,
               graceEndsAt: null,
               hasProviderCustomer: false,
               hasProviderSubscription: false,
@@ -254,6 +255,7 @@ const createDefaultApiHandler = ({ hosted, signedOut }) => {
               readOnlySince: null,
               status: "trialing",
               trialEndsAt,
+              trialExtendedAt: null,
               updatedAt: nowIso,
             }
           : null,

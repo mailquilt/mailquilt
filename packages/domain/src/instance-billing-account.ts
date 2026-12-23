@@ -24,6 +24,7 @@ export class InstanceBillingAccount extends Schema.Class<InstanceBillingAccount>
   deleteAfter: Schema.NullOr(Schema.DateTimeUtc),
   extraOrganizations: ExtraOrganizations,
   extraVolumeBlocks: ExtraVolumeBlocks,
+  firstSendAt: Schema.NullOr(Schema.DateTimeUtc),
   graceEndsAt: Schema.NullOr(Schema.DateTimeUtc),
   highVolumeVerificationRequestedAt: Schema.NullOr(Schema.DateTimeUtc),
   highVolumeVerifiedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -43,5 +44,6 @@ export class InstanceBillingAccount extends Schema.Class<InstanceBillingAccount>
   sentCount: NonNegativeInt,
   status: BillingStatusSchema,
   trialEndsAt: Schema.NullOr(Schema.DateTimeUtc),
+  trialExtendedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
 }) {}

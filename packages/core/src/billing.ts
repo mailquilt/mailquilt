@@ -12,6 +12,7 @@ import type {
   PlanVolumeLimitReached,
   PlanVolumeLimitScope,
   ReadOnlyReminderDay,
+  TrialExtensionNotEligible,
   UsageAlertThreshold,
   UserId,
   BillingAccountNotFound,
@@ -223,6 +224,18 @@ export class BillingAccounts extends Context.Service<
     readonly requestHighVolumeVerification: (
       now: DateTime.Utc
     ) => Effect.Effect<boolean, never, CurrentOrganization>;
+    /**
+     * Grants a one-time 7-day trial extension to `CurrentOrganization`'s
+     * Billing Account under a row lock when eligible (never extended, no sends
+     * yet, no subscription, `trialing` or unexpired `read_only`).
+     */
+    readonly extendTrial: (
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      Option.Option<BillingAccount>,
+      TrialExtensionNotEligible,
+      CurrentOrganization
+    >;
     /** Persists a Plan, BillingInterval, and add-on update after the provider accepts it. */
     readonly updateSubscriptionPlan: (input: {
       readonly billingAccountId: BillingAccountId;
@@ -728,6 +741,45 @@ export const requestHighVolumeVerification = Effect.gen(
     if (!recorded) {
       return yield* new OrganizationNotFound();
     }
+
+    return yield* getOrganizationBilling;
+  }
+);
+
+/**
+ * Grants a one-time 7-day extension to `CurrentOrganization`'s hosted trial
+ * when eligible (owner only, hosted only).
+ */
+export const extendOrganizationTrial = Effect.gen(
+  function* extendCurrentTrial() {
+    const { hosted } = yield* DeploymentMode;
+
+    if (!hosted) {
+      return yield* new BillingNotConfigured();
+    }
+
+    const billingAccounts = yield* BillingAccounts;
+    const now = yield* DateTime.now;
+    const extended = yield* billingAccounts.extendTrial(now);
+
+    if (Option.isNone(extended)) {
+      return yield* new OrganizationNotFound();
+    }
+
+    const account = extended.value;
+    const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
+    const user = yield* Effect.serviceOption(CurrentUser);
+
+    yield* captureTelemetry({
+      billingAccountId: account.id,
+      dedupKey: account.id,
+      event: "billing_trial_extended",
+      organizationId: Option.isSome(currentOrg)
+        ? currentOrg.value.id
+        : undefined,
+      properties: {},
+      userId: Option.isSome(user) ? user.value.id : undefined,
+    });
 
     return yield* getOrganizationBilling;
   }

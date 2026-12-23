@@ -124,6 +124,8 @@ const makeCorePorts = (
             provider: "ses",
             ses: {
               ...connection.ses,
+              productionAccessEnabled:
+                connection.ses.productionAccessEnabled ?? null,
               snsConfirmedAt: connection.ses.snsConfirmedAt ?? null,
             },
           });

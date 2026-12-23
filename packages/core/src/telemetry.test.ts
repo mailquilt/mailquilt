@@ -418,7 +418,7 @@ describe("telemetry", () => {
 
           yield* telemetry.capture({
             event: "template_created",
-            properties: { format: "visual" },
+            properties: { format: "visual", from_starter: false },
           });
           assert.strictEqual(sentBatches.length, 0);
 
@@ -428,7 +428,7 @@ describe("telemetry", () => {
 
           yield* telemetry.capture({
             event: "template_created",
-            properties: { format: "mjml" },
+            properties: { format: "mjml", from_starter: false },
           });
         }).pipe(
           Effect.provide(

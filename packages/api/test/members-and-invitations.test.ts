@@ -195,6 +195,11 @@ const TENANT_ENDPOINT_ROLES = {
         }),
       role: "owner",
     },
+  "POST /api/organizations/:organizationId/billing/extend-trial": {
+    call: (client, { organizationId }) =>
+      client.billing.extendTrial({ params: { organizationId } }),
+    role: "owner",
+  },
   "PUT /api/organizations/:organizationId/billing/plan": {
     call: (client, { organizationId }) =>
       client.billing.updatePlan({

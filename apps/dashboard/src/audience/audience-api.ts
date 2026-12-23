@@ -1076,7 +1076,7 @@ const addOrReuseTestContact = async (
     client.contacts
       .create({
         params: { organizationId },
-        payload: { email, listIds: [targetList.id] },
+        payload: { email, listIds: [targetList.id], testContact: true },
       })
       .pipe(
         Effect.catchTag("ContactAlreadyExists", () =>

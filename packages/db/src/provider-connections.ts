@@ -100,15 +100,23 @@ const encodeSendGridCredentials = Schema.encodeEffect(SendGridCredentialsJson);
 
 const decodeSendGridCredentials = Schema.decodeEffect(SendGridCredentialsJson);
 
+const SesAccountSettings = Schema.Struct({
+  authMode: SesAccount.fields.authMode,
+  configurationSetName: SesAccount.fields.configurationSetName,
+  region: SesAccount.fields.region,
+  roleArn: SesAccount.fields.roleArn,
+  snsConfirmedAt: SesAccount.fields.snsConfirmedAt,
+});
+
 const StoredSesAccountJson = Schema.toCodecJson(
   Schema.Struct({
-    ...SesAccount.fields,
     authMode: SesAccount.fields.authMode.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("access-key" as const))
     ),
     configurationSetName: SesAccount.fields.configurationSetName.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
+    region: SesAccount.fields.region,
     roleArn: SesAccount.fields.roleArn.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed(null))
     ),
@@ -135,7 +143,7 @@ const decodeSesCredentials = Schema.decodeEffect(SesCredentialsJson);
 
 const encodeServer = Schema.encodeEffect(SmtpServer);
 
-const encodeAccount = Schema.encodeEffect(SesAccount);
+const encodeAccount = Schema.encodeEffect(SesAccountSettings);
 
 // WARNING: a Schema error quotes the value it failed on, here the credentials; replace it before it can reach a log.
 const withoutCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -219,7 +227,10 @@ const settingsOf = (target: Target) =>
   Effect.gen(function* settingsOfTarget() {
     if (target.provider === "ses") {
       return yield* encodeAccount({
-        ...target.ses,
+        authMode: target.ses.authMode,
+        configurationSetName: target.ses.configurationSetName,
+        region: target.ses.region,
+        roleArn: target.ses.roleArn,
         snsConfirmedAt: target.ses.snsConfirmedAt ?? null,
       });
     }
@@ -323,6 +334,7 @@ export interface ConnectionRow {
   readonly fromName: string | null;
   readonly fromEmail: string;
   readonly settings: unknown;
+  readonly sesProductionAccessEnabled: boolean | null;
   readonly signsIn: boolean;
   readonly webhookConfigured: boolean;
   readonly emailsPerMinute: number | null;
@@ -356,6 +368,7 @@ const connectionColumns = {
   id: providerConnections.id,
   name: providerConnections.name,
   provider: providerConnections.provider,
+  sesProductionAccessEnabled: providerConnections.sesProductionAccessEnabled,
   settings: providerConnections.settings,
   signsIn: sql<boolean>`${providerConnections.credentials} is not null`,
   webhookConfigured: sql<boolean>`${providerConnections.smtpWebhookSecret} is not null`,
@@ -456,9 +469,14 @@ export const toConnection = (
     };
 
     if (row.provider === "ses") {
+      const sesSettings = yield* decodeStoredSesAccountJson(row.settings);
+
       return yield* decodeConnection({
         ...basics,
-        ses: yield* decodeStoredSesAccountJson(row.settings),
+        ses: {
+          ...sesSettings,
+          productionAccessEnabled: row.sesProductionAccessEnabled,
+        },
       });
     }
 
@@ -545,6 +563,8 @@ export const ProviderConnectionsLive = Layer.effect(
         const [existing] = yield* db
           .select({
             provider: providerConnections.provider,
+            sesProductionAccessEnabled:
+              providerConnections.sesProductionAccessEnabled,
             settings: providerConnections.settings,
           })
           .from(providerConnections)
@@ -554,6 +574,9 @@ export const ProviderConnectionsLive = Layer.effect(
 
         let snsConfirmedAt: DateTime.Utc | null =
           changes.ses.snsConfirmedAt ?? null;
+
+        let sesProductionAccessEnabled: boolean | null =
+          changes.ses.productionAccessEnabled ?? null;
 
         if (existing?.provider === "ses") {
           const existingAccount = yield* decodeStoredSesAccountJson(
@@ -571,12 +594,21 @@ export const ProviderConnectionsLive = Layer.effect(
           if (sameTarget && changes.ses.snsConfirmedAt === undefined) {
             ({ snsConfirmedAt } = existingAccount);
           }
+
+          if (sameTarget && changes.ses.productionAccessEnabled === undefined) {
+            ({ sesProductionAccessEnabled } = existing);
+          }
         }
 
-        return yield* encodeAccount({
-          ...changes.ses,
+        const settings = yield* encodeAccount({
+          authMode: changes.ses.authMode,
+          configurationSetName: changes.ses.configurationSetName,
+          region: changes.ses.region,
+          roleArn: changes.ses.roleArn,
           snsConfirmedAt,
         }).pipe(Effect.orDie);
+
+        return { sesProductionAccessEnabled, settings };
       });
 
     const preserveMailgunWebhookOnUpdate = (
@@ -966,6 +998,10 @@ export const ProviderConnectionsLive = Layer.effect(
                   and ${providerConnections.defaultForTransactional}
               )`,
                     provider: connection.provider,
+                    sesProductionAccessEnabled:
+                      connection.provider === "ses"
+                        ? (connection.ses.productionAccessEnabled ?? null)
+                        : null,
                     settings: yield* settingsOf(connection),
                   })
                   .returning(connectionColumns)
@@ -1225,8 +1261,9 @@ export const ProviderConnectionsLive = Layer.effect(
                   if (changes.provider === "ses") {
                     return Effect.map(
                       preserveSesSnsOnUpdate(organization, id, changes),
-                      (settings) => ({
+                      ({ sesProductionAccessEnabled, settings }) => ({
                         entered: initialEntered,
+                        sesProductionAccessEnabled,
                         settings,
                       })
                     );
@@ -1247,6 +1284,11 @@ export const ProviderConnectionsLive = Layer.effect(
                           changes,
                           encoded,
                           initialEntered
+                        ).pipe(
+                          Effect.map((result) => ({
+                            ...result,
+                            sesProductionAccessEnabled: null,
+                          }))
                         )
                     );
                   }
@@ -1266,6 +1308,11 @@ export const ProviderConnectionsLive = Layer.effect(
                           changes,
                           encoded,
                           initialEntered
+                        ).pipe(
+                          Effect.map((result) => ({
+                            ...result,
+                            sesProductionAccessEnabled: null,
+                          }))
                         )
                     );
                   }
@@ -1284,17 +1331,24 @@ export const ProviderConnectionsLive = Layer.effect(
                           changes,
                           encoded,
                           initialEntered
+                        ).pipe(
+                          Effect.map((result) => ({
+                            ...result,
+                            sesProductionAccessEnabled: null,
+                          }))
                         )
                     );
                   }
 
                   return Effect.map(settingsOf(changes), (resolved) => ({
                     entered: initialEntered,
+                    sesProductionAccessEnabled: null,
                     settings: resolved,
                   }));
                 };
 
-                const { entered, settings } = yield* resolveUpdatePayload();
+                const { entered, sesProductionAccessEnabled, settings } =
+                  yield* resolveUpdatePayload();
 
                 const credentials = Option.isSome(entered)
                   ? yield* sealedColumns(organization, id, entered.value)
@@ -1370,6 +1424,7 @@ export const ProviderConnectionsLive = Layer.effect(
                     fromName: normalizeSenderName(changes.from.name),
                     name: changes.name,
                     provider: changes.provider,
+                    sesProductionAccessEnabled,
                     settings,
                     updatedAt: sql`now()`,
                   })

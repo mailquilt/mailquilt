@@ -96,6 +96,7 @@ import {
   TrackingDomainRequired,
   TrackingDomainUnavailable,
   TransactionalMessageNotFound,
+  TrialExtensionNotEligible,
 } from "@repo/domain";
 import { HttpApiSchema } from "effect/http-api";
 
@@ -515,6 +516,11 @@ export const BillingPlanChangeNotAllowedError =
 /** The external billing provider could not be reached or returned an unexpected error. */
 export const BillingProviderUnavailableError = BillingProviderUnavailable.pipe(
   HttpApiSchema.status(502)
+);
+
+/** The hosted Billing Account isn't eligible for a one-time 7-day trial extension. */
+export const TrialExtensionNotEligibleError = TrialExtensionNotEligible.pipe(
+  HttpApiSchema.status(409)
 );
 
 /** The hosted Billing Account has reached its maximum number of Organizations for its Plan and add-ons. */

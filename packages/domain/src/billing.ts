@@ -29,6 +29,9 @@ export type BillingStatus = typeof BillingStatusSchema.Type;
 /** Length of the cardless hosted free trial in days. */
 export const TRIAL_DURATION_DAYS = 14;
 
+/** Length of the one-time hosted trial extension in days. */
+export const TRIAL_EXTENSION_DAYS = 7;
+
 const TRIAL_MONTHLY_SEND_LIMIT = 10_000;
 
 const TRIAL_ORGANIZATION_LIMIT = 2;

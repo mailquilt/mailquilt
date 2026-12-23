@@ -707,6 +707,9 @@ const API_ENDPOINT_AUTH = {
     {
       access: "session-only",
     },
+  "POST /api/organizations/:organizationId/billing/extend-trial": {
+    access: "session-only",
+  },
   "PUT /api/organizations/:organizationId/billing/plan": {
     access: "session-only",
   },

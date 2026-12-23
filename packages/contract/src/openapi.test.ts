@@ -126,6 +126,7 @@ const EXPECTED_SESSION_ONLY_OPERATIONS = [
   "apiKeys.revoke",
   "billing.createCheckout",
   "billing.createPortal",
+  "billing.extendTrial",
   "billing.get",
   "billing.requestHighVolumeVerification",
   "billing.updatePlan",

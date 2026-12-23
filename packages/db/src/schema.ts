@@ -234,6 +234,8 @@ export const billingAccounts = pgTable(
     extraVolumeBlocks: integer("extra_volume_blocks").notNull().default(0),
     betaMonthlyLimit: integer("beta_monthly_limit"),
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    trialExtendedAt: timestamp("trial_extended_at", { withTimezone: true }),
+    firstSendAt: timestamp("first_send_at", { withTimezone: true }),
     graceEndsAt: timestamp("grace_ends_at", { withTimezone: true }),
     readOnlySince: timestamp("read_only_since", { withTimezone: true }),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
@@ -294,6 +296,10 @@ export const billingAccounts = pgTable(
     check(
       "billing_accounts_trial_ends_at_check",
       sql`${table.status} <> 'trialing' or ${table.trialEndsAt} is not null`
+    ),
+    check(
+      "billing_accounts_trial_extended_at_check",
+      sql`${table.trialExtendedAt} is null or ${table.trialEndsAt} is not null`
     ),
     check(
       "billing_accounts_grace_ends_at_check",
@@ -420,9 +426,7 @@ export const billingUsagePeriods = pgTable(
     billingAccountId: text("billing_account_id")
       .notNull()
       .references(() => billingAccounts.id, { onDelete: "cascade" }),
-    organizationId: text("organization_id")
-      .notNull()
-      .references(() => organizations.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id").notNull(),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
     periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
     sentCount: bigint("sent_count", { mode: "number" }).notNull().default(0),
@@ -1018,6 +1022,7 @@ export const providerConnections = pgTable(
     credentialsKeyVersion: integer("credentials_key_version"),
     smtpWebhookSecret: text("smtp_webhook_secret"),
     smtpWebhookSecretKeyVersion: integer("smtp_webhook_secret_key_version"),
+    sesProductionAccessEnabled: boolean("ses_production_access_enabled"),
     emailsPerMinute: integer("emails_per_minute"),
     defaultForCampaigns: boolean("default_for_campaigns")
       .notNull()
@@ -2879,7 +2884,7 @@ export const onboardingLifecycleEmails = pgTable(
     index("onboarding_lifecycle_emails_sent_at_idx").on(table.sentAt),
     check(
       "onboarding_lifecycle_emails_kind_check",
-      sql`${table.emailKind} in ('welcome', 'stalled_setup', 'trial_ending_day_10', 'trial_ending_day_13')`
+      sql`${table.emailKind} in ('welcome', 'stalled_setup', 'stalled_no_org', 'stalled_first_send', 'trial_ending_day_10', 'trial_ending_day_13')`
     ),
   ]
 );

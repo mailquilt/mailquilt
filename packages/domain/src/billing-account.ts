@@ -24,6 +24,7 @@ export class BillingAccount extends Schema.Class<BillingAccount>(
   deleteAfter: Schema.NullOr(Schema.DateTimeUtc),
   extraOrganizations: ExtraOrganizations,
   extraVolumeBlocks: ExtraVolumeBlocks,
+  firstSendAt: Schema.NullOr(Schema.DateTimeUtc),
   graceEndsAt: Schema.NullOr(Schema.DateTimeUtc),
   hasProviderCustomer: Schema.Boolean,
   hasProviderSubscription: Schema.Boolean,
@@ -40,5 +41,6 @@ export class BillingAccount extends Schema.Class<BillingAccount>(
   readOnlySince: Schema.NullOr(Schema.DateTimeUtc),
   status: BillingStatusSchema,
   trialEndsAt: Schema.NullOr(Schema.DateTimeUtc),
+  trialExtendedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
 }) {}

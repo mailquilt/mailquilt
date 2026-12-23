@@ -561,6 +561,91 @@ const isAllowedCrossAccountRoleArn = (
   return accountId !== null && accountId !== hostedAwsAccountId.value;
 };
 
+const detectSesProductionAccess = (
+  account: SesAccountInput,
+  credentials: typeof StoredSesCredentials.Type
+) =>
+  Effect.gen(function* readSesSandboxStatus() {
+    const ses = yield* Effect.serviceOption(SesProvider);
+
+    if (Option.isNone(ses) || ses.value.productionAccessEnabled === undefined) {
+      return null;
+    }
+
+    const result = yield* ses.value
+      .productionAccessEnabled({ account, credentials })
+      .pipe(Effect.orElseSucceed(() => Option.none<boolean>()));
+
+    return Option.getOrNull(result);
+  });
+
+const resolveSesProductionAccessForCreate = (
+  connection: Extract<NewProviderConnection, { readonly provider: "ses" }>,
+  setupSessions: typeof ProviderSetupSessions.Service,
+  hostedAwsAccountId: Option.Option<string>,
+  now: DateTime.Utc
+) =>
+  Effect.gen(function* resolveCreateSesSandbox() {
+    if (connection.ses.productionAccessEnabled !== undefined) {
+      return connection.ses.productionAccessEnabled;
+    }
+
+    if (
+      connection.setupSessionId === undefined &&
+      connection.ses.authMode === "access-key" &&
+      connection.credentials !== undefined
+    ) {
+      return yield* detectSesProductionAccess(
+        connection.ses,
+        connection.credentials
+      );
+    }
+
+    if (connection.setupSessionId === undefined) {
+      return null;
+    }
+
+    const peekedSession = yield* setupSessions
+      .get(connection.setupSessionId)
+      .pipe(
+        Effect.map(Option.some),
+        Effect.orElseSucceed(() => Option.none())
+      );
+
+    if (
+      Option.isNone(peekedSession) ||
+      !DateTime.isGreaterThanOrEqualTo(peekedSession.value.expiresAt, now) ||
+      peekedSession.value.region !== connection.ses.region
+    ) {
+      return null;
+    }
+
+    if (
+      connection.ses.authMode === "iam-role" &&
+      peekedSession.value.authMode === "iam-role" &&
+      Option.isSome(peekedSession.value.externalId) &&
+      connection.ses.roleArn !== null &&
+      isAllowedCrossAccountRoleArn(connection.ses.roleArn, hostedAwsAccountId)
+    ) {
+      return yield* detectSesProductionAccess(connection.ses, {
+        authMode: "iam-role",
+        externalId: peekedSession.value.externalId.value,
+      });
+    }
+
+    if (
+      connection.ses.authMode === "access-key" &&
+      connection.credentials !== undefined
+    ) {
+      return yield* detectSesProductionAccess(
+        connection.ses,
+        connection.credentials
+      );
+    }
+
+    return null;
+  });
+
 const prepareSendGridConnection = (
   organizationId: CurrentOrganization["Service"]["id"],
   connection: Extract<NewProviderConnection, { readonly provider: "sendgrid" }>
@@ -763,6 +848,17 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
       );
     }
 
+    // WARNING: probe SES sandbox status before the transaction so no database lock is held across an outbound AWS HTTP request.
+    const detectedSesProductionAccess =
+      connection.provider === "ses"
+        ? yield* resolveSesProductionAccessForCreate(
+            connection,
+            setupSessions,
+            setupConfig.hostedAwsAccountId,
+            now
+          )
+        : null;
+
     const { created, detail } = yield* withSecurityEventTransaction(
       Effect.gen(function* createAndRecord() {
         let toSave: StoredNewProviderConnection;
@@ -790,6 +886,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
               provider: "ses",
               ses: {
                 ...connection.ses,
+                productionAccessEnabled: detectedSesProductionAccess,
                 snsConfirmedAt: null,
               },
             };
@@ -838,6 +935,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
+                  productionAccessEnabled: detectedSesProductionAccess,
                   snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
@@ -859,6 +957,7 @@ export const createProviderConnection = (connection: NewProviderConnection) =>
                   configurationSetName:
                     connection.ses.configurationSetName ??
                     session.configurationSetName,
+                  productionAccessEnabled: detectedSesProductionAccess,
                   snsConfirmedAt: session.snsConfirmedAt,
                 },
               };
@@ -995,9 +1094,31 @@ export const updateProviderConnection = (
 
     const connections = yield* ProviderConnections;
 
+    let resolvedChanges = changes;
+
+    if (
+      changes.provider === "ses" &&
+      changes.credentials !== "keep" &&
+      changes.ses.authMode === "access-key" &&
+      changes.ses.productionAccessEnabled === undefined
+    ) {
+      const productionAccessEnabled = yield* detectSesProductionAccess(
+        changes.ses,
+        changes.credentials
+      );
+
+      resolvedChanges = {
+        ...changes,
+        ses: {
+          ...changes.ses,
+          productionAccessEnabled,
+        },
+      };
+    }
+
     const { detail, updated } = yield* withSecurityEventTransaction(
       Effect.gen(function* updateAndRecord() {
-        const saved = yield* connections.update(id, changes);
+        const saved = yield* connections.update(id, resolvedChanges);
         const summary = `Updated provider connection "${saved.name}" (${saved.provider}).`;
         yield* recordSecurityEvent("provider_connection_updated", summary);
 

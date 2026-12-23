@@ -43,6 +43,7 @@ const ACCOUNTS = [
     deleteAfter: null,
     extraOrganizations: 5,
     extraVolumeBlocks: 0,
+    firstSendAt: null,
     graceEndsAt: null,
     highVolumeVerificationRequestedAt: "2026-12-19T00:00:00.000Z",
     highVolumeVerifiedAt: null,
@@ -62,6 +63,7 @@ const ACCOUNTS = [
     sentCount: 8_420_000,
     status: "active",
     trialEndsAt: null,
+    trialExtendedAt: null,
     updatedAt: "2026-12-10T00:00:00.000Z",
   },
   {
@@ -71,6 +73,7 @@ const ACCOUNTS = [
     deleteAfter: null,
     extraOrganizations: 0,
     extraVolumeBlocks: 0,
+    firstSendAt: null,
     graceEndsAt: null,
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
@@ -90,6 +93,7 @@ const ACCOUNTS = [
     sentCount: 0,
     status: "beta",
     trialEndsAt: null,
+    trialExtendedAt: null,
     updatedAt: "2026-12-12T00:00:00.000Z",
   },
   {
@@ -99,6 +103,7 @@ const ACCOUNTS = [
     deleteAfter: null,
     extraOrganizations: 0,
     extraVolumeBlocks: 0,
+    firstSendAt: null,
     graceEndsAt: "2026-12-23T00:00:00.000Z",
     highVolumeVerificationRequestedAt: null,
     highVolumeVerifiedAt: null,
@@ -118,6 +123,7 @@ const ACCOUNTS = [
     sentCount: 0,
     status: "past_due",
     trialEndsAt: null,
+    trialExtendedAt: null,
     updatedAt: "2026-12-16T00:00:00.000Z",
   },
 ] as const;

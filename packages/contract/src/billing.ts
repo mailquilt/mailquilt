@@ -16,6 +16,7 @@ import {
   OrganizationNotFoundError,
   RateLimitedError,
   SignInRequiredError,
+  TrialExtensionNotEligibleError,
 } from "./errors.ts";
 import { organizationParams } from "./params.ts";
 
@@ -105,6 +106,24 @@ export class BillingApi extends HttpApiGroup.make("billing")
           OrganizationNotFoundError,
           InsufficientRoleError,
           BillingNotConfiguredError,
+          RateLimitedError,
+        ],
+        params: organizationParams,
+        success: OrganizationBilling,
+      }
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "extendTrial",
+      "/organizations/:organizationId/billing/extend-trial",
+      {
+        error: [
+          SignInRequiredError,
+          OrganizationNotFoundError,
+          InsufficientRoleError,
+          BillingNotConfiguredError,
+          TrialExtensionNotEligibleError,
           RateLimitedError,
         ],
         params: organizationParams,

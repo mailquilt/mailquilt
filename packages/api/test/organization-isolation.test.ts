@@ -133,6 +133,10 @@ const TENANT_ENDPOINTS = {
       client.billing.requestHighVolumeVerification({
         params: { organizationId },
       }),
+  "POST /api/organizations/:organizationId/billing/extend-trial": (
+    client: Client,
+    { organizationId }: Target
+  ) => client.billing.extendTrial({ params: { organizationId } }),
   "PUT /api/organizations/:organizationId/billing/plan": (
     client: Client,
     { organizationId }: Target

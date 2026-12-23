@@ -26,6 +26,7 @@ import {
   imageStorageKey,
   READ_ONLY_RETENTION_DAYS,
   TRIAL_DURATION_DAYS,
+  TRIAL_EXTENSION_DAYS,
 } from "@repo/domain";
 import type { OrganizationId } from "@repo/domain";
 import { creemBillingProviderLayer } from "@repo/providers/creem";
@@ -1729,6 +1730,7 @@ layer(
       "DELETE /api/organizations/{organizationId}",
       "POST /api/organizations/{organizationId}/automations/{automationId}/simulate",
       "POST /api/organizations/{organizationId}/billing/checkout",
+      "POST /api/organizations/{organizationId}/billing/extend-trial",
       "POST /api/organizations/{organizationId}/billing/high-volume-verification-request",
       "POST /api/organizations/{organizationId}/billing/portal",
       "PUT /api/organizations/{organizationId}/billing/plan",
@@ -1777,6 +1779,141 @@ layer(
     assert.isAbove(checked.length, 40);
     assert.deepStrictEqual(missing, []);
   });
+
+  test.effect(
+    "extends an eligible trial once by 7 days, restores unexpired read_only trials, enforces eligibility gates, and preserves billing_usage_periods when an organization is deleted",
+    () =>
+      Effect.gen(function* testTrialExtensionAndUsagePreservation() {
+        const startMs = yield* TestClock.withLive(Clock.currentTimeMillis);
+        yield* TestClock.setTime(startMs);
+
+        const account = yield* signedInAccount;
+        const owner = yield* clientWithCookie(account.cookie);
+        const sql = yield* SqlClient.SqlClient;
+        const telemetryOutbox = yield* TelemetryOutbox;
+
+        const org = yield* owner.organizations.create({
+          payload: { name: "Extendable Trial Org" },
+        });
+
+        const params = { organizationId: org.id };
+        const before = yield* owner.billing.get({ params });
+        const billingAccountId = before.billingAccount?.id;
+        assert.isDefined(billingAccountId);
+        assert.isNotNull(before.billingAccount?.trialEndsAt);
+        assert.isNull(before.billingAccount?.trialExtendedAt);
+        assert.isNull(before.billingAccount?.firstSendAt);
+
+        const originalTrialEndsAt = DateTime.toEpochMillis(
+          before.billingAccount.trialEndsAt
+        );
+
+        yield* TestClock.adjust(Duration.days(TRIAL_DURATION_DAYS + 1));
+        yield* maintainBillingLifecycle;
+
+        const expired = yield* owner.billing.get({ params });
+        assert.strictEqual(expired.billingAccount?.status, "read_only");
+
+        yield* telemetryOutbox.clear;
+
+        const extended = yield* owner.billing.extendTrial({ params });
+        assert.strictEqual(extended.billingAccount?.status, "trialing");
+        assert.isNotNull(extended.billingAccount?.trialExtendedAt);
+        assert.isNull(extended.billingAccount?.readOnlySince);
+        assert.isNull(extended.billingAccount?.deleteAfter);
+
+        assert.isNotNull(extended.billingAccount?.trialEndsAt);
+
+        const extendedEndsAt = DateTime.toEpochMillis(
+          extended.billingAccount.trialEndsAt
+        );
+
+        assert.isAtLeast(
+          extendedEndsAt,
+          originalTrialEndsAt +
+            Duration.toMillis(Duration.days(TRIAL_EXTENSION_DAYS)) -
+            1000
+        );
+
+        const extendEvents = (yield* telemetryOutbox.events).filter(
+          (entry) => entry.event === "billing_trial_extended"
+        );
+
+        assert.strictEqual(extendEvents.length, 1);
+        assert.strictEqual(extendEvents[0]?.billingAccountId, billingAccountId);
+        assert.deepStrictEqual(extendEvents[0]?.properties, {});
+
+        const secondExtendErr = yield* owner.billing
+          .extendTrial({ params })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(secondExtendErr._tag, "TrialExtensionNotEligible");
+
+        const firstSendAccount = yield* signedInAccount;
+        const firstSendOwner = yield* clientWithCookie(firstSendAccount.cookie);
+
+        const sentOrg = yield* firstSendOwner.organizations.create({
+          payload: { name: "Sent Trial Org" },
+        });
+
+        const sentParams = { organizationId: sentOrg.id };
+
+        const sentBefore = yield* firstSendOwner.billing.get({
+          params: sentParams,
+        });
+
+        const sentAccountId = sentBefore.billingAccount?.id;
+        assert.isDefined(sentAccountId);
+
+        yield* sql`
+          update billing_accounts
+          set first_send_at = now()
+          where id = ${sentAccountId}
+        `;
+
+        const sentExtendErr = yield* firstSendOwner.billing
+          .extendTrial({ params: sentParams })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(sentExtendErr._tag, "TrialExtensionNotEligible");
+
+        const nowDate = yield* DateTime.now;
+        const periodStart = DateTime.toDateUtc(nowDate);
+
+        const periodEnd = DateTime.toDateUtc(
+          DateTime.addDuration(nowDate, Duration.days(14))
+        );
+
+        yield* sql`
+          insert into billing_usage_periods (
+            billing_account_id,
+            organization_id,
+            period_start,
+            period_end,
+            sent_count
+          )
+          values (
+            ${billingAccountId},
+            ${org.id},
+            ${periodStart},
+            ${periodEnd},
+            42
+          )
+        `;
+
+        yield* owner.organizations.delete({ params });
+
+        const preserved = yield* sql<{ readonly sent_count: string }>`
+          select sent_count::text as sent_count
+          from billing_usage_periods
+          where billing_account_id = ${billingAccountId}
+            and organization_id = ${org.id}
+        `;
+
+        assert.strictEqual(preserved.length, 1);
+        assert.strictEqual(Number(preserved[0]?.sent_count), 42);
+      }).pipe(Effect.provide(TestClock.layer()))
+  );
 });
 
 layer(

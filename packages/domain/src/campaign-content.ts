@@ -234,7 +234,7 @@ export const CampaignDraft = Schema.Struct({
   from: SenderInput,
   replyTo: Schema.optionalKey(MailAddress),
   ...CampaignLists.fields,
-  providerConnectionId: ProviderConnectionIdSchema,
+  providerConnectionId: Schema.NullOr(ProviderConnectionIdSchema),
   html: CampaignHtml,
   sampleFirst: Schema.optionalKey(Schema.Boolean),
   trackOpens: Schema.optionalKey(Schema.Boolean),

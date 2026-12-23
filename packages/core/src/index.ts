@@ -407,6 +407,7 @@ export {
 
 export type {
   OnboardingRecipient,
+  StalledFirstSendEmailClaim,
   StalledSetupEmailClaim,
   TrialEndingEmailClaim,
 } from "./onboarding-emails.ts";
@@ -776,6 +777,7 @@ export {
   BillingAccounts,
   createBillingCheckout,
   createBillingPortal,
+  extendOrganizationTrial,
   getOrganizationBilling,
   listAllBillingAccounts,
   maintainBillingLifecycle,

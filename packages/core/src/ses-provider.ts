@@ -17,6 +17,7 @@ import type { Provider } from "./provider-port.ts";
 export interface SesAccountInput {
   readonly authMode: SesAuthMode;
   readonly configurationSetName: typeof SesConfigurationSetName.Type | null;
+  readonly productionAccessEnabled?: boolean | null | undefined;
   readonly region: typeof SesRegion.Type;
   readonly roleArn: typeof AwsRoleArn.Type | null;
   readonly snsConfirmedAt?: DateTime.Utc | null | undefined;
@@ -44,6 +45,14 @@ export class SesProvider extends Context.Service<
     readonly maxSendRate: (
       settings: SesSettings
     ) => Effect.Effect<Option.Option<number>>;
+    /**
+     * The account's sandbox/production access flag (`ProductionAccessEnabled`)
+     * from `ses:GetAccount`, or `None` when it can't be read (such as when the
+     * credentials may send but not call `ses:GetAccount`).
+     */
+    readonly productionAccessEnabled?: (
+      settings: SesSettings
+    ) => Effect.Effect<Option.Option<boolean>>;
     /**
      * Validates the SES credentials and reads account quota, sandbox status,
      * and (when permitted) verified identities with their DKIM selectors and

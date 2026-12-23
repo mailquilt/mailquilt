@@ -3,6 +3,7 @@ import {
   asMemberOf,
   createBillingCheckout,
   createBillingPortal,
+  extendOrganizationTrial,
   getOrganizationBilling,
   requestHighVolumeVerification,
   updateBillingPlan,
@@ -47,6 +48,12 @@ export const BillingHandlers = HttpApiBuilder.group(
       )
       .handle("requestHighVolumeVerification", ({ params }) =>
         requestHighVolumeVerification.pipe(
+          asMemberOf(params.organizationId, "owner"),
+          signedIn
+        )
+      )
+      .handle("extendTrial", ({ params }) =>
+        extendOrganizationTrial.pipe(
           asMemberOf(params.organizationId, "owner"),
           signedIn
         )

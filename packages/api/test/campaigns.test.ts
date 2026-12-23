@@ -3201,4 +3201,66 @@ layer(TestApp, { timeout: "2 minutes" })("Campaigns", (test) => {
         }
       })
   );
+
+  test.effect(
+    "saves and updates a draft without a provider connection, coerces sampleFirst to false, and refuses send, schedule, and testSend",
+    () =>
+      Effect.gen(function* draftWithoutProviderConnection() {
+        const { client, list, params } = yield* draftCampaign;
+
+        const created = yield* client.campaigns.create({
+          params,
+          payload: {
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Draft without provider</p>",
+            listIds: [list.id],
+            providerConnectionId: null,
+            sampleFirst: true,
+            subject: "Draft first",
+          },
+        });
+
+        assert.isNull(created.providerConnectionId);
+        assert.isFalse(created.sampleFirst);
+
+        const updated = yield* client.campaigns.update({
+          params: { ...params, campaignId: created.id },
+          payload: {
+            from: { email: "news@acme.example", name: "Acme" },
+            html: "<p>Updated draft without provider</p>",
+            listIds: [list.id],
+            providerConnectionId: null,
+            sampleFirst: true,
+            subject: "Draft updated",
+          },
+        });
+
+        assert.isNull(updated.providerConnectionId);
+        assert.isFalse(updated.sampleFirst);
+
+        const sendError = yield* client.campaigns
+          .send({ params: { ...params, campaignId: created.id } })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(sendError._tag, "ProviderConnectionNotFound");
+
+        const scheduleError = yield* client.campaigns
+          .schedule({
+            params: { ...params, campaignId: created.id },
+            payload: NINE_IN_NEW_YORK,
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(scheduleError._tag, "ProviderConnectionNotFound");
+
+        const testSendError = yield* client.campaigns
+          .testSend({
+            params: { ...params, campaignId: created.id },
+            payload: { to: "preview@acme.example" },
+          })
+          .pipe(Effect.flip);
+
+        assert.strictEqual(testSendError._tag, "ProviderConnectionNotFound");
+      })
+  );
 });

@@ -171,7 +171,10 @@ export const createTemplate = (draft: typeof TemplateDraft.Type) =>
     yield* captureTelemetry({
       event: "template_created",
       organizationId,
-      properties: { format: created.format },
+      properties: {
+        format: created.format,
+        from_starter: draft.fromStarter ?? false,
+      },
       userId,
     });
 
