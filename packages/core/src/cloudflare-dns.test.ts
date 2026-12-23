@@ -142,6 +142,39 @@ describe(planCloudflareDnsChanges, () => {
     assert.strictEqual(quarantineActions[0]?.action, "create");
     assert.strictEqual(quarantineActions[0]?.content, "v=DMARC1; p=quarantine");
   });
+
+  it("skips creating a non-DKIM CNAME when any conflicting record already exists at the hostname", () => {
+    const existing = new Map([
+      [
+        "track.acme.example",
+        [
+          {
+            content: "203.0.113.10",
+            id: "rec-a",
+            name: "track.acme.example",
+            type: "A",
+          },
+        ],
+      ],
+    ]);
+
+    const actions = planCloudflareDnsChanges(
+      "acme.example",
+      [
+        {
+          content: "links.mailquilt.example",
+          name: "track.acme.example",
+          type: "CNAME",
+        },
+      ],
+      existing
+    );
+
+    assert.deepStrictEqual(
+      actions.map((item) => [item.name, item.type, item.action]),
+      [["track.acme.example", "CNAME", "skip-existing-conflict"]]
+    );
+  });
 });
 
 describe(classifyDnsHost, () => {
