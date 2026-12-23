@@ -54,6 +54,7 @@
         "HOSTED_AWS_*",
         "MAILQUILT_HOSTED",
         "MAILQUILT_VERSION",
+        "METRICS_SECRET",
         "NODE_ENV",
         "OPERATOR_POSTAL_ADDRESS",
         "OTEL_*",

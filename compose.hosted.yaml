@@ -27,6 +27,9 @@
 #   TLS_ALLOW_SECRET        optional shared Bearer secret enabling
 #                           GET /api/internal/tls-allow for reverse-proxy
 #                           on-demand TLS checks (disabled when unset).
+#   METRICS_SECRET          optional shared Bearer secret enabling
+#                           GET /api/internal/metrics for internal Prometheus
+#                           scraping (disabled when unset).
 #   ABUSE_EMAIL             optional contact email shown on the public /abuse page.
 #   OPERATOR_POSTAL_ADDRESS optional physical postal address shown in the footer
 #                           of hosted onboarding lifecycle emails.
@@ -89,8 +92,8 @@
 #                           optional comma-separated key=value headers for the
 #                           OTLP collector, such as Authorization=Bearer%20...
 #   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default).
-#   OTEL_SDK_DISABLED       true disables OTLP trace and log export even when
-#                           OTEL_EXPORTER_OTLP_ENDPOINT is set.
+#   OTEL_SDK_DISABLED       true disables OTLP trace, log, and metric export
+#                           even when OTEL_EXPORTER_OTLP_ENDPOINT is set.
 
 services:
   app:
@@ -101,6 +104,7 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY for hosted mode}
       TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
       TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
+      METRICS_SECRET: ${METRICS_SECRET:-}
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
       OPERATOR_POSTAL_ADDRESS: ${OPERATOR_POSTAL_ADDRESS:-}
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}

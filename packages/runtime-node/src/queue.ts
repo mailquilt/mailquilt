@@ -59,6 +59,7 @@ import {
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
+  recordQueueJobMetrics,
   scrubLogText,
   QueueMessageSchema,
   queueRetryDelaySeconds,
@@ -857,59 +858,106 @@ export interface NodeQueueJob {
   readonly retryCount: number;
 }
 
+const classifyQueueJobOutcome = (exit: Exit.Exit<unknown, unknown>) => {
+  if (Exit.isSuccess(exit)) {
+    return "completed" as const;
+  }
+
+  if (Cause.hasInterruptsOnly(exit.cause)) {
+    return "interrupted" as const;
+  }
+
+  if (isDeferred(exit.cause)) {
+    return "deferred" as const;
+  }
+
+  return "failed" as const;
+};
+
+const withQueueJobMetrics = <A, E, R>(
+  queueName: string,
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.suspend(() => {
+    const startedAt = performance.now();
+
+    return effect.pipe(
+      Effect.onExit((exit) =>
+        recordQueueJobMetrics({
+          durationMs: Math.max(0, performance.now() - startedAt),
+          outcome: classifyQueueJobOutcome(exit),
+          queue: queueName,
+        })
+      )
+    );
+  });
+
 const consumeQueueJob = (job: NodeQueueJob, queueName: string) => {
   const attempt = job.retryCount + 1;
 
   return decodeMessage(job.data).pipe(
     Effect.matchEffect({
       onFailure: (error) =>
-        Effect.logError("A queue message didn't decode; it was dropped").pipe(
-          Effect.annotateLogs({
-            attempt,
-            jobId: job.id,
-            queue: queueName,
-            reason: scrubLogText(error.message),
-          })
-        ),
-      onSuccess: (decoded) =>
-        handleQueueMessage(decoded, attempt).pipe(
-          Effect.tapCause((cause) => {
-            const annotations = {
-              attempt,
-              jobId: job.id,
-              messageType: decoded._tag,
-              organizationId: decoded.organizationId,
-              queue: queueName,
-              reason: failureReason(cause),
-            };
-
-            if (Cause.hasInterruptsOnly(cause)) {
-              return Effect.logWarning(
-                "A queue message was interrupted; pg-boss will deliver it again"
-              ).pipe(Effect.annotateLogs(annotations));
-            }
-
-            if (isDeferred(cause)) {
-              return Effect.logWarning(
-                "A queue message was deferred; pg-boss will deliver it again"
-              ).pipe(Effect.annotateLogs(annotations));
-            }
-
-            return Effect.logError(
-              "A queue message failed; pg-boss will deliver it again"
-            ).pipe(Effect.annotateLogs(annotations));
-          }),
-          Effect.onInterrupt(() =>
-            Effect.logWarning(
-              "A queue message was interrupted; pg-boss will deliver it again"
+        recordQueueJobMetrics({
+          durationMs: 0,
+          outcome: "failed",
+          queue: queueName,
+        }).pipe(
+          Effect.andThen(
+            Effect.logError(
+              "A queue message didn't decode; it was dropped"
             ).pipe(
               Effect.annotateLogs({
+                attempt,
+                jobId: job.id,
+                queue: queueName,
+                reason: scrubLogText(error.message),
+              })
+            )
+          )
+        ),
+      onSuccess: (decoded) =>
+        withQueueJobMetrics(
+          queueName,
+          handleQueueMessage(decoded, attempt).pipe(
+            Effect.tapCause((cause) => {
+              const annotations = {
                 attempt,
                 jobId: job.id,
                 messageType: decoded._tag,
                 organizationId: decoded.organizationId,
                 queue: queueName,
-              })
+                reason: failureReason(cause),
+              };
+
+              if (Cause.hasInterruptsOnly(cause)) {
+                return Effect.logWarning(
+                  "A queue message was interrupted; pg-boss will deliver it again"
+                ).pipe(Effect.annotateLogs(annotations));
+              }
+
+              if (isDeferred(cause)) {
+                return Effect.logWarning(
+                  "A queue message was deferred; pg-boss will deliver it again"
+                ).pipe(Effect.annotateLogs(annotations));
+              }
+
+              return Effect.logError(
+                "A queue message failed; pg-boss will deliver it again"
+              ).pipe(Effect.annotateLogs(annotations));
+            }),
+            Effect.onInterrupt(() =>
+              Effect.logWarning(
+                "A queue message was interrupted; pg-boss will deliver it again"
+              ).pipe(
+                Effect.annotateLogs({
+                  attempt,
+                  jobId: job.id,
+                  messageType: decoded._tag,
+                  organizationId: decoded.organizationId,
+                  queue: queueName,
+                })
+              )
             )
           )
         ),
@@ -1203,19 +1251,22 @@ export const makeQueueWorkersLive = (options?: {
               await Promise.all(
                 jobs.map((job) =>
                   run(
-                    dispatchDueSmtpBouncePolls.pipe(
-                      Effect.tapCause((cause) =>
-                        Effect.logError(
-                          "Failed to dispatch due SMTP bounce mailbox polls"
-                        ).pipe(
-                          Effect.annotateLogs({
-                            jobId: job.id,
-                            queue: SMTP_BOUNCE_SCHEDULER_QUEUE,
-                            reason: failureReason(cause),
-                          })
-                        )
-                      ),
-                      Effect.asVoid
+                    withQueueJobMetrics(
+                      SMTP_BOUNCE_SCHEDULER_QUEUE,
+                      dispatchDueSmtpBouncePolls.pipe(
+                        Effect.tapCause((cause) =>
+                          Effect.logError(
+                            "Failed to dispatch due SMTP bounce mailbox polls"
+                          ).pipe(
+                            Effect.annotateLogs({
+                              jobId: job.id,
+                              queue: SMTP_BOUNCE_SCHEDULER_QUEUE,
+                              reason: failureReason(cause),
+                            })
+                          )
+                        ),
+                        Effect.asVoid
+                      )
                     ),
                     { signal: job.signal }
                   )
@@ -1241,7 +1292,13 @@ export const makeQueueWorkersLive = (options?: {
             async (jobs) => {
               await Promise.all(
                 jobs.map((job) =>
-                  run(runMaintenanceJob(job.id), { signal: job.signal })
+                  run(
+                    withQueueJobMetrics(
+                      MAINTENANCE_QUEUE,
+                      runMaintenanceJob(job.id)
+                    ),
+                    { signal: job.signal }
+                  )
                 )
               );
             }

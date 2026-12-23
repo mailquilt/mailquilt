@@ -18,4 +18,6 @@ export {
 
 export { AuthConfigFromEnv, authConfigLayer } from "./auth/config.ts";
 
+export { RuntimeMetricsSamplerLive } from "./metrics.ts";
+
 export type { SocialProvidersConfig } from "./auth/config.ts";

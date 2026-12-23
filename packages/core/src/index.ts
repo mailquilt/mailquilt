@@ -266,6 +266,16 @@ export { checkHealth, DatabaseHealth } from "./health.ts";
 export { JsonLoggingLive, ObservabilityFromEnv } from "./observability.ts";
 
 export {
+  classifyHttpRouteGroup,
+  recordHttpRequestMetrics,
+  recordQueueJobMetrics,
+  recordRuntimeSnapshot,
+  recordRuntimeSnapshotUnsafe,
+} from "./metrics.ts";
+
+export { MetricsConfig, MetricsConfigFromEnv } from "./metrics-config.ts";
+
+export {
   checkForUpdate,
   UpdateChecker,
   updateCheckerDisabled,

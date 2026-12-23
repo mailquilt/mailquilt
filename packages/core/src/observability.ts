@@ -13,6 +13,7 @@ import { HttpClientRequest, HttpServerError, UrlParams } from "effect/http";
 import {
   OtlpExporter,
   OtlpLogger,
+  OtlpMetrics,
   OtlpSerialization,
   OtlpTracer,
 } from "effect/observability";
@@ -124,7 +125,7 @@ export const parseOtlpHeaders = (raw: string | undefined) => {
   return Object.keys(headers).length > 0 ? headers : undefined;
 };
 
-const signalUrl = (baseUrl: string, signal: "logs" | "traces") =>
+const signalUrl = (baseUrl: string, signal: "logs" | "metrics" | "traces") =>
   HttpClientRequest.appendUrl(HttpClientRequest.get(baseUrl), `/v1/${signal}`)
     .url;
 
@@ -355,9 +356,10 @@ const scrubTracer = (tracer: Tracer.Tracer) =>
  *   and wraps the OTLP tracer so `url.full`, `url.path`, `url.query`, span
  *   events, and 5xx `ResponseError` / failure causes strip query, hash, and
  *   semicolon parameters and pass through `scrubLogText` before export.
- * - Exports OpenTelemetry traces (`/v1/traces`) and logs (`/v1/logs`) over
- *   OTLP/HTTP JSON **only** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and
- *   `OTEL_SDK_DISABLED` is not `"true"`.
+ * - Exports OpenTelemetry traces (`/v1/traces`), logs (`/v1/logs`), and
+ *   metrics (`/v1/metrics`) over OTLP/HTTP JSON **only** when
+ *   `OTEL_EXPORTER_OTLP_ENDPOINT` is set and `OTEL_SDK_DISABLED` is not
+ *   `"true"`.
  */
 export const ObservabilityFromEnv = Layer.unwrap(
   Effect.gen(function* observabilityFromEnv() {
@@ -427,6 +429,11 @@ export const ObservabilityFromEnv = Layer.unwrap(
         mergeWithExisting: true,
         resource,
         url: signalUrl(endpoint.value, "logs"),
+      }),
+      OtlpMetrics.layer({
+        headers,
+        resource,
+        url: signalUrl(endpoint.value, "metrics"),
       })
     ).pipe(Layer.provide(OtlpSerialization.layerJson));
 
