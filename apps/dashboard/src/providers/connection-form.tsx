@@ -1803,27 +1803,35 @@ const AccountEmailsShortcutSection = ({
   readonly fromEmailField: React.ReactNode;
   readonly onCheckedChange: (checked: boolean) => void;
   readonly provider: Provider;
-}) => (
-  <SettingsSection
-    about="Applies to this entire Mailquilt instance. Account emails aren’t configured yet."
-    title="Account emails"
-  >
-    <div className="flex flex-col gap-1.5">
-      <Checkbox
-        checked={checked}
-        label="Also use these credentials for Account emails"
-        onCheckedChange={(next) => onCheckedChange(Boolean(next))}
-      />
-      <p className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle">
-        Also saves this {provider === "ses" ? "Amazon SES" : "SMTP"} connection
-        for Account emails (password resets, campaign pause alerts, and team
-        invitations). Change anytime in Instance settings.
-      </p>
-      {checked ? fromEmailField : null}
-    </div>
-    {children}
-  </SettingsSection>
-);
+}) => {
+  const hintId = useId();
+
+  return (
+    <SettingsSection
+      about="Applies to this entire Mailquilt instance. Account emails aren’t configured yet."
+      title="Account emails"
+    >
+      <div className="flex flex-col gap-1.5">
+        <Checkbox
+          aria-describedby={hintId}
+          checked={checked}
+          label="Also use these credentials for Account emails"
+          onCheckedChange={(next) => onCheckedChange(Boolean(next))}
+        />
+        <p
+          className="pl-6 text-sm leading-5 text-pretty text-kumo-subtle"
+          id={hintId}
+        >
+          Also saves this {provider === "ses" ? "Amazon SES" : "SMTP"}{" "}
+          connection for Account emails (password resets, campaign pause alerts,
+          and team invitations). Change anytime in Instance settings.
+        </p>
+        {checked ? fromEmailField : null}
+      </div>
+      {children}
+    </SettingsSection>
+  );
+};
 
 const isAccountEmailEligible = (
   result: ConnectionFormResult,

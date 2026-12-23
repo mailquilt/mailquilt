@@ -1233,9 +1233,11 @@ const ReadinessRow = ({
   readonly icon: React.ReactNode;
   readonly title: React.ReactNode;
 }) => (
-  <li className="flex items-start justify-between gap-4 py-3.5 last:border-b-0">
+  <li className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:border-b-0 last:pb-0">
     <div className="flex min-w-0 items-start gap-3">
-      <span className="flex h-lh shrink-0 items-center">{icon}</span>
+      <span className="flex h-lh w-3.5 shrink-0 items-center justify-center">
+        {icon}
+      </span>
       <div className="min-w-0">
         <p className="text-sm font-medium text-kumo-strong">{title}</p>
         <p className="mt-0.5 text-sm leading-5 text-pretty text-kumo-subtle">
@@ -1252,9 +1254,13 @@ const readinessMailerDetail = (mailer: SystemMailerSettings | null) => {
     return null;
   }
 
-  return mailer.provider === "ses"
-    ? `Amazon SES (${mailer.ses.region})`
-    : `SMTP (${mailer.smtp.host})`;
+  return mailer.provider === "ses" ? (
+    `Amazon SES (${mailer.ses.region})`
+  ) : (
+    <>
+      SMTP (<Breakable value={mailer.smtp.host} />)
+    </>
+  );
 };
 
 const InstanceReadinessSection = ({

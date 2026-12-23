@@ -1179,12 +1179,13 @@ describe("Instance settings", () => {
     });
     renderPage();
 
-    const smtpReady = within(
-      await screen.findByRole("region", { name: "Instance readiness" })
-    );
+    const smtpReadySection = await screen.findByRole("region", {
+      name: "Instance readiness",
+    });
 
-    const smtpHasHost =
-      smtpReady.queryByText(/SMTP \(smtp\.example\.com\)/u) !== null;
+    const smtpHasHost = /SMTP \(smtp\.example\.com\)/u.test(
+      smtpReadySection.textContent ?? ""
+    );
 
     cleanup();
 
