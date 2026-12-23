@@ -117,6 +117,25 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
 
         assert.deepStrictEqual([...servedBytes], [...PNG_BYTES]);
 
+        const headServed = yield* Effect.promise(() =>
+          fetch(png.url, { method: "HEAD" })
+        );
+
+        assert.strictEqual(headServed.status, 200);
+        assert.strictEqual(headServed.headers.get("content-type"), "image/png");
+        assert.strictEqual(
+          headServed.headers.get("content-length"),
+          String(PNG_BYTES.byteLength)
+        );
+        assert.strictEqual(
+          headServed.headers.get("x-content-type-options"),
+          "nosniff"
+        );
+        assert.strictEqual(
+          (yield* Effect.promise(() => headServed.arrayBuffer())).byteLength,
+          0
+        );
+
         yield* client.images.remove({
           params: { imageId: png.id, organizationId: params.organizationId },
         });
@@ -129,6 +148,12 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
 
         const servedAfterDelete = yield* Effect.promise(() => fetch(png.url));
         assert.strictEqual(servedAfterDelete.status, 404);
+
+        const headAfterDelete = yield* Effect.promise(() =>
+          fetch(png.url, { method: "HEAD" })
+        );
+
+        assert.strictEqual(headAfterDelete.status, 404);
       })
   );
 
@@ -275,6 +300,15 @@ layer(TestApp, { timeout: "120 seconds" })("image uploads", (it) => {
         );
 
         assert.strictEqual(wrongOrgResponse.status, 404);
+
+        const wrongOrgHead = yield* Effect.promise(() =>
+          fetch(
+            `${APP_URL}${imagePublicPath(orgB.params.organizationId, uploaded.id)}`,
+            { method: "HEAD" }
+          )
+        );
+
+        assert.strictEqual(wrongOrgHead.status, 404);
 
         const stillThere = yield* Effect.promise(() => fetch(uploaded.url));
         assert.strictEqual(stillThere.status, 200);

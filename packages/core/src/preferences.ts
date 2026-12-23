@@ -55,20 +55,21 @@ export class Preferences extends Context.Service<
     /**
      * Subscribes the Contact to one of their Lists. With an Opt-out, it also
      * lifts it and unsubscribes them from every other List, in one statement,
-     * so they get only what they chose, as the page showed it.
+     * so they get only what they chose, as the page showed it. Returns `false`
+     * when the Contact is gone.
      */
     readonly subscribe: (
       contactId: ContactId,
       listId: ListId,
       proof?: ConsentProof,
       onSubscribed?: () => Effect.Effect<void>
-    ) => Effect.Effect<void, never, CurrentOrganizationTag>;
-    /** Unsubscribes the Contact from one of their Lists. */
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
+    /** Unsubscribes the Contact from one of their Lists. Returns `false` when the Contact is gone. */
     readonly unsubscribe: (
       contactId: ContactId,
       listId: ListId,
       proof?: ConsentProof
-    ) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    ) => Effect.Effect<boolean, never, CurrentOrganizationTag>;
   }
 >()("@repo/core/Preferences") {}
 
@@ -119,24 +120,6 @@ export const preferencesPage = (token: string) =>
     return yield* foundFor(yield* targetOf(token));
   });
 
-const changeList =
-  (change: "subscribe" | "unsubscribe") =>
-  (token: string, list: string, proof: ConsentProof = EMPTY_CONSENT_PROOF) =>
-    Effect.gen(function* changeSubscription() {
-      const target = yield* targetOf(token);
-
-      const listId = yield* decodeListId(list).pipe(
-        Effect.mapError(() => new InvalidToken())
-      );
-
-      const preferences = yield* Preferences;
-
-      yield* foundFor(target);
-      yield* preferences[change](target.contactId, listId, proof).pipe(
-        inOrganizationOf(target)
-      );
-    });
-
 /** Subscribes the link's Contact to one of their Lists, lifting an Opt-out. */
 export const subscribeToList = (
   token: string,
@@ -153,14 +136,17 @@ export const subscribeToList = (
     const preferences = yield* Preferences;
     let subscribed = false;
 
-    yield* foundFor(target);
-    yield* preferences
+    const found = yield* preferences
       .subscribe(target.contactId, listId, proof, () =>
         Effect.sync(() => {
           subscribed = true;
         })
       )
       .pipe(inOrganizationOf(target));
+
+    if (!found) {
+      return yield* new InvalidToken();
+    }
 
     if (subscribed) {
       yield* emitAutomationTrigger({
@@ -172,7 +158,28 @@ export const subscribeToList = (
   });
 
 /** Unsubscribes the link's Contact from one of their Lists. */
-export const unsubscribeFromList = changeList("unsubscribe");
+export const unsubscribeFromList = (
+  token: string,
+  list: string,
+  proof: ConsentProof = EMPTY_CONSENT_PROOF
+) =>
+  Effect.gen(function* unsubscribeListFromPreferences() {
+    const target = yield* targetOf(token);
+
+    const listId = yield* decodeListId(list).pipe(
+      Effect.mapError(() => new InvalidToken())
+    );
+
+    const preferences = yield* Preferences;
+
+    const found = yield* preferences
+      .unsubscribe(target.contactId, listId, proof)
+      .pipe(inOrganizationOf(target));
+
+    if (!found) {
+      return yield* new InvalidToken();
+    }
+  });
 
 /** Records an Opt-out for the link's Contact, from their preferences page. */
 export const stopAllFromPreferences = (
@@ -183,8 +190,11 @@ export const stopAllFromPreferences = (
     const target = yield* targetOf(token);
     const unsubscribes = yield* Unsubscribes;
 
-    yield* foundFor(target);
-    yield* unsubscribes
+    const found = yield* unsubscribes
       .optOut(target.contactId, undefined, { proof, source: "preferences" })
       .pipe(inOrganizationOf(target));
+
+    if (!found) {
+      return yield* new InvalidToken();
+    }
   });

@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import nodePath from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import {
   AppOriginIsolationMiddleware,
@@ -18,7 +22,6 @@ import {
   HttpServerError,
   HttpServerRequest,
   HttpServerResponse,
-  HttpStaticServer,
 } from "effect/http";
 
 /**
@@ -28,6 +31,52 @@ import {
  * shutdown stays within `compose.yaml`'s 45s `stop_grace_period`.
  */
 export const HTTP_SHUTDOWN_TIMEOUT = Duration.seconds(10);
+
+const PUBLIC_PAGES_CSS_FILE = "public-pages.css";
+const DEFAULT_PUBLIC_PAGES_CSS_PATH = "/public-pages.css";
+const IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable";
+const PUBLIC_CSS_CACHE_CONTROL = "public, max-age=300";
+
+const MIME_TYPES = new Map<string, string>([
+  ["avif", "image/avif"],
+  ["css", "text/css; charset=utf-8"],
+  ["csv", "text/csv; charset=utf-8"],
+  ["eot", "application/vnd.ms-fontobject"],
+  ["gif", "image/gif"],
+  ["gz", "application/gzip"],
+  ["htm", "text/html; charset=utf-8"],
+  ["html", "text/html; charset=utf-8"],
+  ["ico", "image/x-icon"],
+  ["jpeg", "image/jpeg"],
+  ["jpg", "image/jpeg"],
+  ["js", "text/javascript; charset=utf-8"],
+  ["json", "application/json; charset=utf-8"],
+  ["map", "application/json"],
+  ["md", "text/markdown; charset=utf-8"],
+  ["mjs", "text/javascript; charset=utf-8"],
+  ["otf", "font/otf"],
+  ["pdf", "application/pdf"],
+  ["png", "image/png"],
+  ["svg", "image/svg+xml; charset=utf-8"],
+  ["ttf", "font/ttf"],
+  ["txt", "text/plain; charset=utf-8"],
+  ["wasm", "application/wasm"],
+  ["webmanifest", "application/manifest+json"],
+  ["webp", "image/webp"],
+  ["woff", "font/woff"],
+  ["woff2", "font/woff2"],
+  ["xml", "application/xml; charset=utf-8"],
+]);
+
+const mimeTypeFor = (filePath: string) => {
+  const ext = nodePath.extname(filePath).toLowerCase();
+
+  if (ext.length <= 1) {
+    return "application/octet-stream";
+  }
+
+  return MIME_TYPES.get(ext.slice(1)) ?? "application/octet-stream";
+};
 
 const scrubError = (error: Error) => {
   const scrubbed = new Error(scrubLogText(error.message));
@@ -132,21 +181,414 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
   })
 );
 
+const responseCompression = HttpMiddleware.compression({
+  algorithms: ["br", "gzip", "deflate"],
+  minSize: 1024,
+});
+
+const MAX_ACCEPT_ENCODING_LENGTH = 1024;
+
+const isAuthRoute = (pathname: string) =>
+  pathname === "/api/auth" || pathname.startsWith("/api/auth/");
+
+/**
+ * Global `HttpRouter` middleware that negotiates `br`, `gzip`, and `deflate`
+ * compression for compressible responses >= 1 KiB while skipping `/api/auth/*`
+ * responses and responses that already carry `Content-Encoding` (such as
+ * precompressed static assets).
+ */
+export const HttpCompressionMiddleware = HttpRouter.middleware(
+  Effect.gen(function* makeHttpCompressionMiddleware() {
+    const platform = yield* HttpPlatform.HttpPlatform;
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.gen(function* compressIfAllowed() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+
+        if (isAuthRoute(extractRequestPathname(request))) {
+          return yield* httpEffect;
+        }
+
+        return yield* responseCompression(httpEffect).pipe(
+          Effect.provideService(HttpPlatform.HttpPlatform, platform)
+        );
+      });
+  }),
+  { global: true }
+);
+
+interface CachedMemoryAsset {
+  readonly br: Uint8Array | undefined;
+  readonly compressible: boolean;
+  readonly contentType: string;
+  readonly etag: string;
+  readonly gzip: Uint8Array | undefined;
+  readonly hash12: string;
+  readonly lastModified: string;
+  readonly raw: Uint8Array;
+}
+
+interface StaticDiskEntry {
+  readonly absolutePath: string;
+  readonly contentType: string;
+  readonly etag: string;
+  readonly lastModified: string;
+  readonly size: number;
+}
+
+const ACCEPT_ENCODING_PART =
+  /^(?<encoding>[a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(?<quality>0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/u;
+
+const negotiatePrecompressedEncoding = (
+  header: string | undefined,
+  hasBr: boolean,
+  hasGzip: boolean
+) => {
+  if (header === undefined || header.length > MAX_ACCEPT_ENCODING_LENGTH) {
+    return;
+  }
+
+  const accepted = new Map<string, number>();
+
+  for (const part of header.split(",")) {
+    const member = part
+      .split(";")
+      .map((segment) => segment.trim())
+      .join(";")
+      .toLowerCase();
+
+    if (member === "") {
+      continue;
+    }
+
+    const match = ACCEPT_ENCODING_PART.exec(member);
+    const encoding = match?.groups?.encoding;
+
+    if (encoding === undefined) {
+      return;
+    }
+
+    const quality = match?.groups?.quality;
+
+    accepted.set(encoding, quality === undefined ? 1 : Number(quality));
+  }
+
+  const wildcardQuality = accepted.get("*");
+
+  if (hasBr) {
+    const brQuality = accepted.get("br") ?? wildcardQuality;
+
+    if (brQuality !== undefined && brQuality > 0) {
+      return "br" as const;
+    }
+  }
+
+  if (hasGzip) {
+    const gzipQuality = accepted.get("gzip") ?? wildcardQuality;
+
+    if (gzipQuality !== undefined && gzipQuality > 0) {
+      return "gzip" as const;
+    }
+  }
+};
+
+const stripWeakPrefix = (value: string) => {
+  const trimmed = value.trim();
+
+  return /^W\//iu.test(trimmed) ? trimmed.slice(2) : trimmed;
+};
+
+const matchesIfNoneMatch = (header: string | undefined, etag: string) => {
+  if (header === undefined) {
+    return false;
+  }
+
+  const trimmed = header.trim();
+
+  if (trimmed === "*") {
+    return true;
+  }
+
+  const normalized = stripWeakPrefix(etag);
+
+  for (const part of trimmed.split(",")) {
+    if (stripWeakPrefix(part) === normalized) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+const loadMemoryAsset = (
+  filePath: string,
+  contentType: string,
+  compressible: boolean
+) => {
+  try {
+    const stat = statSync(filePath);
+
+    if (!stat.isFile()) {
+      return null;
+    }
+
+    const raw = new Uint8Array(readFileSync(filePath));
+    const digest = createHash("sha256").update(raw).digest("hex");
+    const hash12 = digest.slice(0, 12);
+
+    const br = compressible
+      ? new Uint8Array(
+          brotliCompressSync(raw, {
+            params: { [constants.BROTLI_PARAM_QUALITY]: 6 },
+          })
+        )
+      : undefined;
+
+    const gzip = compressible
+      ? new Uint8Array(gzipSync(raw, { level: 9 }))
+      : undefined;
+
+    return {
+      br,
+      compressible,
+      contentType,
+      etag: compressible
+        ? `W/"${digest.slice(0, 16)}"`
+        : `"${digest.slice(0, 16)}"`,
+      gzip,
+      hash12,
+      lastModified: stat.mtime.toUTCString(),
+      raw,
+    } satisfies CachedMemoryAsset;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Returns the content-hashed immutable path `"/public-pages.<hash>.css"` for
+ * the built stylesheet under `root`, or `"/public-pages.css"` when absent.
+ */
+export const resolvePublicPagesStylesheetPath = (root: string) => {
+  const filePath = nodePath.resolve(root, PUBLIC_PAGES_CSS_FILE);
+
+  try {
+    const stat = statSync(filePath);
+
+    if (!stat.isFile()) {
+      return DEFAULT_PUBLIC_PAGES_CSS_PATH;
+    }
+
+    const hash = createHash("sha256")
+      .update(readFileSync(filePath))
+      .digest("hex")
+      .slice(0, 12);
+
+    return `/public-pages.${hash}.css`;
+  } catch {
+    return DEFAULT_PUBLIC_PAGES_CSS_PATH;
+  }
+};
+
+const respondMemoryAsset = (
+  request: HttpServerRequest.HttpServerRequest,
+  asset: CachedMemoryAsset,
+  cacheControl: string,
+  headOnly: boolean
+) => {
+  const conditionalHeaders = asset.compressible
+    ? {
+        "cache-control": cacheControl,
+        etag: asset.etag,
+        "last-modified": asset.lastModified,
+        vary: "Accept-Encoding",
+      }
+    : {
+        "cache-control": cacheControl,
+        etag: asset.etag,
+        "last-modified": asset.lastModified,
+      };
+
+  if (matchesIfNoneMatch(request.headers["if-none-match"], asset.etag)) {
+    return HttpServerResponse.empty({
+      headers: conditionalHeaders,
+      status: 304,
+    });
+  }
+
+  const encoding = asset.compressible
+    ? negotiatePrecompressedEncoding(
+        request.headers["accept-encoding"],
+        asset.br !== undefined,
+        asset.gzip !== undefined
+      )
+    : undefined;
+
+  let body = asset.raw;
+  let contentEncoding: "br" | "gzip" | undefined;
+
+  if (encoding === "br" && asset.br !== undefined) {
+    body = asset.br;
+    contentEncoding = "br";
+  } else if (encoding === "gzip" && asset.gzip !== undefined) {
+    body = asset.gzip;
+    contentEncoding = "gzip";
+  }
+
+  const headers =
+    contentEncoding === undefined
+      ? {
+          ...conditionalHeaders,
+          "content-length": String(body.byteLength),
+          "content-type": asset.contentType,
+        }
+      : {
+          ...conditionalHeaders,
+          "content-encoding": contentEncoding,
+          "content-length": String(body.byteLength),
+          "content-type": asset.contentType,
+        };
+
+  if (headOnly) {
+    return HttpServerResponse.empty({
+      headers,
+      status: 200,
+    });
+  }
+
+  return HttpServerResponse.uint8Array(body, {
+    contentType: asset.contentType,
+    headers,
+    status: 200,
+  });
+};
+
+const indexDirectoryFiles = (root: string) => {
+  const resolvedRoot = nodePath.resolve(root);
+  const files = new Map<string, StaticDiskEntry>();
+
+  const walk = (dir: string, prefix: string) => {
+    let entries: readonly Dirent[];
+
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      const fullPath = nodePath.join(dir, entry.name);
+      const webPath = `${prefix}/${entry.name}`;
+
+      if (entry.isDirectory()) {
+        walk(fullPath, webPath);
+        continue;
+      }
+
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      try {
+        const stat = statSync(fullPath);
+
+        files.set(webPath, {
+          absolutePath: fullPath,
+          contentType: mimeTypeFor(fullPath),
+          etag: `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`,
+          lastModified: stat.mtime.toUTCString(),
+          size: stat.size,
+        });
+      } catch {
+        continue;
+      }
+    }
+  };
+
+  walk(resolvedRoot, "");
+
+  return files;
+};
+
+const decodeStaticPathname = (url: string) => {
+  const queryIndex = url.indexOf("?");
+  const rawPath = queryIndex === -1 ? url : url.slice(0, queryIndex);
+
+  try {
+    const decoded = decodeURIComponent(rawPath);
+
+    if (decoded.includes("\0")) {
+      return null;
+    }
+
+    return decoded.startsWith("/") ? decoded : `/${decoded}`;
+  } catch {
+    return null;
+  }
+};
+
+const acceptsHtml = (accept: string | undefined) =>
+  accept !== undefined && accept.toLowerCase().includes("text/html");
+
+const respondDiskEntry = (
+  request: HttpServerRequest.HttpServerRequest,
+  entry: StaticDiskEntry,
+  cacheControl: string,
+  headOnly: boolean
+) => {
+  const headers = {
+    "accept-ranges": "bytes",
+    "cache-control": cacheControl,
+    "content-length": String(entry.size),
+    "content-type": entry.contentType,
+    etag: entry.etag,
+    "last-modified": entry.lastModified,
+  };
+
+  if (matchesIfNoneMatch(request.headers["if-none-match"], entry.etag)) {
+    return HttpServerResponse.empty({
+      headers: {
+        "cache-control": cacheControl,
+        etag: entry.etag,
+        "last-modified": entry.lastModified,
+      },
+      status: 304,
+    });
+  }
+
+  if (headOnly) {
+    return HttpServerResponse.empty({
+      headers,
+      status: 200,
+    });
+  }
+
+  return HttpServerResponse.raw(Bun.file(entry.absolutePath), {
+    headers,
+    status: 200,
+  });
+};
+
 const SHARED_PUBLIC_STATIC_ASSETS = [
   {
-    cacheControl: "no-cache",
+    cacheControl: PUBLIC_CSS_CACHE_CONTROL,
+    compressible: true,
     contentType: "text/css; charset=utf-8",
-    fileName: "public-pages.css",
-    routePath: "/public-pages.css",
+    fileName: PUBLIC_PAGES_CSS_FILE,
+    routePath: DEFAULT_PUBLIC_PAGES_CSS_PATH,
   },
   {
     cacheControl: "no-cache",
+    compressible: true,
     contentType: "image/svg+xml; charset=utf-8",
     fileName: "favicon.svg",
     routePath: "/favicon.svg",
   },
   {
     cacheControl: "no-cache",
+    compressible: false,
     contentType: "image/png",
     fileName: "mailquilt-logo-dark.png",
     routePath: "/mailquilt-logo-dark.png",
@@ -157,37 +599,121 @@ const makeSharedPublicStaticRoutes = (root: string) =>
   Layer.effectDiscard(
     Effect.gen(function* registerSharedPublicStaticFiles() {
       const router = yield* HttpRouter.HttpRouter;
-      const platform = yield* HttpPlatform.HttpPlatform;
 
-      for (const asset of SHARED_PUBLIC_STATIC_ASSETS) {
-        const filePath = nodePath.resolve(root, asset.fileName);
+      for (const assetSpec of SHARED_PUBLIC_STATIC_ASSETS) {
+        const filePath = nodePath.resolve(root, assetSpec.fileName);
 
-        const handler = Effect.gen(function* serveStaticAsset() {
-          const request = yield* HttpServerRequest.HttpServerRequest;
+        const cached = loadMemoryAsset(
+          filePath,
+          assetSpec.contentType,
+          assetSpec.compressible
+        );
 
-          return yield* platform
-            .fileResponse(filePath, {
-              contentType: asset.contentType,
-              headers: { "cache-control": asset.cacheControl },
-            })
-            .pipe(
-              Effect.catch((error) =>
-                error.reason._tag === "NotFound"
-                  ? Effect.succeed(HttpServerResponse.empty({ status: 404 }))
-                  : Effect.fail(
-                      new HttpServerError.HttpServerError({
-                        reason: new HttpServerError.InternalError({
-                          cause: error,
-                          request,
-                        }),
-                      })
-                    )
-              )
+        const makeHandler = (cacheControl: string) =>
+          Effect.gen(function* serveStaticAsset() {
+            if (cached === null) {
+              return HttpServerResponse.empty({ status: 404 });
+            }
+
+            const request = yield* HttpServerRequest.HttpServerRequest;
+
+            return respondMemoryAsset(
+              request,
+              cached,
+              cacheControl,
+              request.method === "HEAD"
             );
-        });
+          });
 
-        yield* router.add("GET", asset.routePath, handler);
+        yield* router.add(
+          "GET",
+          assetSpec.routePath,
+          makeHandler(assetSpec.cacheControl)
+        );
+
+        if (assetSpec.fileName === PUBLIC_PAGES_CSS_FILE && cached !== null) {
+          const hashedPath = `/public-pages.${cached.hash12}.css` as const;
+
+          yield* router.add(
+            "GET",
+            hashedPath,
+            makeHandler(IMMUTABLE_CACHE_CONTROL)
+          );
+        }
       }
+    })
+  );
+
+const makeCachedDashboardStaticRoutes = (root: string) =>
+  Layer.effectDiscard(
+    Effect.gen(function* registerDashboardStaticRoutes() {
+      const router = yield* HttpRouter.HttpRouter;
+      const fileIndex = indexDirectoryFiles(root);
+
+      const indexHtml = loadMemoryAsset(
+        nodePath.resolve(root, "index.html"),
+        "text/html; charset=utf-8",
+        true
+      );
+
+      const handleAssets = Effect.gen(function* serveHashedAsset() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const pathname = decodeStaticPathname(request.url);
+
+        if (pathname === null) {
+          return HttpServerResponse.empty({ status: 404 });
+        }
+
+        const entry = fileIndex.get(`/assets${pathname}`);
+
+        if (entry === undefined) {
+          return HttpServerResponse.empty({ status: 404 });
+        }
+
+        return respondDiskEntry(
+          request,
+          entry,
+          IMMUTABLE_CACHE_CONTROL,
+          request.method === "HEAD"
+        );
+      });
+
+      const handleRoot = Effect.gen(function* serveDashboardFile() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const headOnly = request.method === "HEAD";
+        const pathname = decodeStaticPathname(request.url);
+
+        if (pathname === null) {
+          return HttpServerResponse.empty({ status: 404 });
+        }
+
+        if (pathname === "/" || pathname === "/index.html") {
+          if (indexHtml === null) {
+            return HttpServerResponse.empty({ status: 404 });
+          }
+
+          return respondMemoryAsset(request, indexHtml, "no-cache", headOnly);
+        }
+
+        const entry = fileIndex.get(pathname);
+
+        if (entry !== undefined) {
+          return respondDiskEntry(request, entry, "no-cache", headOnly);
+        }
+
+        if (
+          indexHtml !== null &&
+          nodePath.extname(pathname) === "" &&
+          acceptsHtml(request.headers.accept)
+        ) {
+          return respondMemoryAsset(request, indexHtml, "no-cache", headOnly);
+        }
+
+        return HttpServerResponse.empty({ status: 404 });
+      });
+
+      yield* router.prefixed("/assets").add("GET", "/*", handleAssets);
+      yield* router.add("GET", "/*", handleRoot);
     })
   );
 
@@ -223,27 +749,17 @@ const DashboardPathGuardMiddleware = HttpRouter.middleware((httpEffect) =>
  * `/preferences/*`, `/confirm/*`, `/subscribe/*`, `/t/*`, `/legal/*`,
  * `/abuse/*`) return 404 with token-safe headers instead of falling back to the
  * dashboard `index.html`. Shared public assets (`/public-pages.css`,
- * `/favicon.svg`, and `/mailquilt-logo-dark.png`) are served by exact
- * single-file routes so `PUBLIC_PAGES_URL` never reaches wildcard
- * `HttpStaticServer`.
+ * `/public-pages.<hash>.css`, `/favicon.svg`, and `/mailquilt-logo-dark.png`)
+ * are served from boot-preloaded memory buffers with precompressed `br`/`gzip`
+ * and strong `ETag`s so `PUBLIC_PAGES_URL` never reaches wildcard static
+ * serving and static asset hits perform zero `fs.stat()` syscalls.
  */
 export const makeDashboardLive = (root: string) =>
   Layer.mergeAll(
     makeSharedPublicStaticRoutes(root).pipe(
       Layer.provide(OriginIsolationMiddleware)
     ),
-    Layer.mergeAll(
-      HttpStaticServer.layer({
-        cacheControl: "no-cache",
-        root,
-        spa: true,
-      }),
-      HttpStaticServer.layer({
-        cacheControl: "public, max-age=31536000, immutable",
-        prefix: "/assets",
-        root: `${root}/assets`,
-      })
-    ).pipe(
+    makeCachedDashboardStaticRoutes(root).pipe(
       Layer.provide(DashboardPathGuardMiddleware),
       Layer.provide(AppOriginIsolationMiddleware)
     )

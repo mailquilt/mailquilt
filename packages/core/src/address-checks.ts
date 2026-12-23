@@ -6,7 +6,7 @@ import {
   isRoleAddress,
   splitEmailAddress,
 } from "@repo/domain";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { Dns } from "effect/net";
 
 /** Write path running Mailquilt's built-in address checks. */
@@ -24,7 +24,102 @@ const TRAILING_DOT = /\.$/u;
 
 const MX_BATCH_CONCURRENCY = 8;
 
+const MX_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const MX_CACHE_MAX_ENTRIES = 10_000;
+
 const FLAG_ORDER: readonly AddressFlag[] = ["disposable", "no_mx", "role"];
+
+interface MxCacheEntry {
+  readonly expiresAt: number;
+  readonly reachable: boolean;
+}
+
+interface DomainMxCache {
+  readonly get: (domain: string, nowMs: number) => boolean | undefined;
+  readonly set: (domain: string, reachable: boolean, nowMs: number) => void;
+  readonly delete: (domain: string) => void;
+  readonly size: () => number;
+}
+
+/** Creates a bounded TTL LRU cache for domain MX lookups. */
+export const makeDomainMxCache = (options?: {
+  readonly maxEntries?: number;
+  readonly ttlMs?: number;
+}) => {
+  const maxEntries = Math.max(1, options?.maxEntries ?? MX_CACHE_MAX_ENTRIES);
+  const ttlMs = Math.max(0, options?.ttlMs ?? MX_CACHE_TTL_MS);
+  const entries = new Map<string, MxCacheEntry>();
+
+  const get = (domain: string, nowMs: number) => {
+    const entry = entries.get(domain);
+
+    if (entry === undefined) {
+      return;
+    }
+
+    if (nowMs >= entry.expiresAt) {
+      entries.delete(domain);
+
+      return;
+    }
+
+    entries.delete(domain);
+    entries.set(domain, entry);
+
+    return entry.reachable;
+  };
+
+  const set = (domain: string, reachable: boolean, nowMs: number) => {
+    if (entries.has(domain)) {
+      entries.delete(domain);
+    } else if (entries.size >= maxEntries) {
+      const oldestKey = entries.keys().next().value;
+
+      if (oldestKey !== undefined) {
+        entries.delete(oldestKey);
+      }
+    }
+
+    entries.set(domain, {
+      expiresAt: nowMs + ttlMs,
+      reachable,
+    });
+  };
+
+  return {
+    delete: (domain) => {
+      entries.delete(domain);
+    },
+    get,
+    set,
+    size: () => entries.size,
+  } satisfies DomainMxCache;
+};
+
+const mxCacheByDns = new WeakMap<Dns.Dns["Service"], DomainMxCache>();
+
+const getDnsMxCache = (dns: Dns.Dns["Service"]) => {
+  const existing = mxCacheByDns.get(dns);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const created = makeDomainMxCache();
+
+  mxCacheByDns.set(dns, created);
+
+  return created;
+};
+
+/** Invalidates a single domain in the `Dns`-scoped MX cache (used by `ScriptedDnsLive`). */
+export const invalidateDomainMxCache = (
+  dns: Dns.Dns["Service"],
+  domain: string
+) => {
+  mxCacheByDns.get(dns)?.delete(normalizeDomain(domain));
+};
 
 const normalizeDomain = (domain: string) =>
   domain.trim().toLowerCase().replace(TRAILING_DOT, "");
@@ -39,7 +134,11 @@ const logDnsFailOpen = (recordType: "A" | "AAAA" | "MX", reason: string) =>
   });
 
 type MxStepResult =
-  | { readonly kind: "definite"; readonly hasMailHost: boolean }
+  | {
+      readonly cacheable: boolean;
+      readonly hasMailHost: boolean;
+      readonly kind: "definite";
+    }
   | { readonly kind: "fallback" };
 
 const mapMxRecords = (records: readonly Dns.Mx[]) => {
@@ -51,7 +150,11 @@ const mapMxRecords = (records: readonly Dns.Mx[]) => {
     (record) => record.exchange !== NULL_MX && record.exchange !== ""
   );
 
-  return { hasMailHost, kind: "definite" } as const satisfies MxStepResult;
+  return {
+    cacheable: true,
+    hasMailHost,
+    kind: "definite",
+  } as const satisfies MxStepResult;
 };
 
 const handleMxDnsError = (error: Dns.DnsError) => {
@@ -61,13 +164,18 @@ const handleMxDnsError = (error: Dns.DnsError) => {
 
   if (error.reason === "BadName") {
     return Effect.succeed<MxStepResult>({
+      cacheable: true,
       hasMailHost: false,
       kind: "definite",
     });
   }
 
   return logDnsFailOpen("MX", error.reason).pipe(
-    Effect.as<MxStepResult>({ hasMailHost: true, kind: "definite" })
+    Effect.as<MxStepResult>({
+      cacheable: false,
+      hasMailHost: true,
+      kind: "definite",
+    })
   );
 };
 
@@ -79,13 +187,23 @@ const resolveMxStep = (dns: Dns.Dns["Service"], domain: string) =>
       Effect.catchTag("DnsError", handleMxDnsError)
     );
 
+interface FallbackStepResult {
+  readonly cacheable: boolean;
+  readonly hasRecord: boolean;
+}
+
 const handleFallbackDnsError =
   (recordType: "A" | "AAAA") => (error: Dns.DnsError) => {
     if (!isTransientDnsError(error)) {
-      return Effect.succeed(false);
+      return Effect.succeed<FallbackStepResult>({
+        cacheable: true,
+        hasRecord: false,
+      });
     }
 
-    return logDnsFailOpen(recordType, error.reason).pipe(Effect.as(true));
+    return logDnsFailOpen(recordType, error.reason).pipe(
+      Effect.as<FallbackStepResult>({ cacheable: false, hasRecord: true })
+    );
   };
 
 const resolveAddressFallback = (
@@ -94,7 +212,13 @@ const resolveAddressFallback = (
   recordType: "A" | "AAAA"
 ) =>
   dns.resolve(domain, recordType).pipe(
-    Effect.map((records) => records.length > 0),
+    Effect.map(
+      (records) =>
+        ({
+          cacheable: true,
+          hasRecord: records.length > 0,
+        }) satisfies FallbackStepResult
+    ),
     Effect.catchTag("DnsError", handleFallbackDnsError(recordType))
   );
 
@@ -102,7 +226,8 @@ const resolveAddressFallback = (
  * Checks whether `domain` can receive mail via DNS MX lookup with RFC 5321
  * A/AAAA fallback (respecting RFC 7505 null MX `.`). Never probes SMTP port
  * 25, and fails open on transient DNS timeouts / SERVFAIL rather than blocking
- * valid addresses. Results are cached in `cache` when supplied.
+ * valid addresses. Definite results are cached per `Dns` service instance in a
+ * bounded 10-minute TTL LRU cache (and in `cache` when supplied).
  */
 export const checkDomainMx = (domain: string, cache?: Map<string, boolean>) =>
   Effect.gen(function* checkMxForDomain() {
@@ -112,24 +237,50 @@ export const checkDomainMx = (domain: string, cache?: Map<string, boolean>) =>
       return false;
     }
 
-    const cached = cache?.get(normalized);
+    const batchCached = cache?.get(normalized);
 
-    if (cached !== undefined) {
-      return cached;
+    if (batchCached !== undefined) {
+      return batchCached;
     }
 
     const dns = yield* Dns.Dns;
+    const dnsCache = getDnsMxCache(dns);
+    const nowMs = yield* Clock.currentTimeMillis;
+    const ttlCached = dnsCache.get(normalized, nowMs);
+
+    if (ttlCached !== undefined) {
+      cache?.set(normalized, ttlCached);
+
+      return ttlCached;
+    }
+
     const mxResult = yield* resolveMxStep(dns, normalized);
 
     let reachable: boolean;
+    let cacheable: boolean;
 
     if (mxResult.kind === "definite") {
-      reachable = mxResult.hasMailHost;
+      ({ cacheable, hasMailHost: reachable } = mxResult);
     } else {
-      const hasA = yield* resolveAddressFallback(dns, normalized, "A");
+      const aResult = yield* resolveAddressFallback(dns, normalized, "A");
 
-      reachable =
-        hasA || (yield* resolveAddressFallback(dns, normalized, "AAAA"));
+      if (aResult.hasRecord) {
+        reachable = true;
+        ({ cacheable } = aResult);
+      } else {
+        const aaaaResult = yield* resolveAddressFallback(
+          dns,
+          normalized,
+          "AAAA"
+        );
+
+        reachable = aaaaResult.hasRecord;
+        cacheable = aResult.cacheable && aaaaResult.cacheable;
+      }
+    }
+
+    if (cacheable) {
+      dnsCache.set(normalized, reachable, nowMs);
     }
 
     cache?.set(normalized, reachable);

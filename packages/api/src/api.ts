@@ -21,7 +21,11 @@ import { ContactFieldsHandlers } from "./contact-fields.ts";
 import { ContactImportsHandlers } from "./contact-imports.ts";
 import { ContactsHandlers } from "./contacts.ts";
 import { EventsHandlers } from "./events.ts";
-import { ImageServeRoutes, ImagesHandlers } from "./images.ts";
+import {
+  DefaultImageCacheMiddleware,
+  ImageServeRoutes,
+  ImagesHandlers,
+} from "./images.ts";
 import { IncomingWebhooksHandlers } from "./incoming-webhooks.ts";
 import { InstanceHandlers } from "./instance.ts";
 import { IntegrationsHandlers } from "./integrations.ts";
@@ -93,6 +97,12 @@ const SHARED_PUBLIC_STATIC_PATHS = new Set([
   EMAIL_LOGO_PATH,
 ]);
 
+const HASHED_PUBLIC_PAGES_CSS = /^\/public-pages\.[a-f0-9]{12}\.css$/u;
+
+const isSharedPublicStaticPath = (pathname: string) =>
+  SHARED_PUBLIC_STATIC_PATHS.has(pathname) ||
+  HASHED_PUBLIC_PAGES_CSS.test(pathname);
+
 const isHostAllowedForRequest = (
   request: HttpServerRequest.HttpServerRequest,
   origins: {
@@ -118,7 +128,7 @@ const isHostAllowedForRequest = (
     return requestHostname !== publicPagesHostname;
   }
 
-  if (SHARED_PUBLIC_STATIC_PATHS.has(pathname)) {
+  if (isSharedPublicStaticPath(pathname)) {
     return (
       requestHostname !== null &&
       (requestHostname === appHostname ||
@@ -316,7 +326,10 @@ export const ApiLive = Layer.mergeAll(
     TlsAllowRoutes,
     TrackingRoutes,
     UnsubscribeRoutes
-  ).pipe(Layer.provide(OriginIsolationRouteMiddleware)),
+  ).pipe(
+    Layer.provide(DefaultImageCacheMiddleware),
+    Layer.provide(OriginIsolationRouteMiddleware)
+  ),
   HttpMetricsMiddleware,
   SecurityHeadersMiddleware
 );

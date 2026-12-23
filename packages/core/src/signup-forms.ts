@@ -237,7 +237,8 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
     return toSignupForm(saved, origin, challenge);
   });
 
-interface PublicSignupPage {
+/** A published signup form paired with its active bot-protection challenge. */
+export interface PublicSignupPage {
   readonly form: PublicSignupForm;
   readonly challenge: SignupFormChallenge;
 }
@@ -270,7 +271,12 @@ export const publicSignupPage = (slug: string) =>
  * subscribes the Contact while respecting double opt-in, Opt-outs and
  * Suppressions.
  */
-export const submitSignupForm = (input: SubmitSignupFormInput) =>
+export const submitSignupForm = (
+  input: SubmitSignupFormInput,
+  hooks?: {
+    readonly onPageLoaded?: (page: PublicSignupPage) => void;
+  }
+) =>
   Effect.gen(function* handleSignupSubmission() {
     const rateLimiter = yield* RateLimiter;
     const ipKey = input.remoteIp?.trim() || "unknown";
@@ -290,6 +296,7 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
     }
 
     const signupForms = yield* SignupForms;
+    const captcha = yield* Captcha;
     const found = yield* signupForms.findPublishedBySlug(input.slug);
 
     if (
@@ -298,6 +305,11 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
     ) {
       return yield* new SignupFormNotFound();
     }
+
+    hooks?.onPageLoaded?.({
+      challenge: captcha.challenge,
+      form: found.value,
+    });
 
     const email = yield* decodeEmail(input.email).pipe(
       Effect.mapError(() => new InvalidSignupEmail())
@@ -312,8 +324,6 @@ export const submitSignupForm = (input: SubmitSignupFormInput) =>
     if (suggestion !== null && !confirmedKeep) {
       return yield* new SignupEmailTypo({ suggestion });
     }
-
-    const captcha = yield* Captcha;
 
     const passed = yield* captcha.verify({
       honeypot: input.honeypot,

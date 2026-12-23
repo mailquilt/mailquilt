@@ -1,10 +1,21 @@
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { Context } from "effect";
 import { createElement as h } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// WARNING: the dashboard's build publishes its stylesheet, with Kumo and the Mailquilt theme, under this name (apps/dashboard/vite.config.ts); rename both together.
+// WARNING: the dashboard's build publishes its minimal stylesheet, with Kumo and the Mailquilt theme, under this name (apps/dashboard/vite.config.ts); rename both together.
 const STYLESHEET = "/public-pages.css";
+
+/**
+ * Path linked by server-rendered public pages for their stylesheet. Defaults to
+ * `"/public-pages.css"` and is overridden at server boot with the content-hashed
+ * immutable path `"/public-pages.<hash>.css"`.
+ */
+export class PublicPagesStylesheet extends Context.Reference<string>(
+  "@repo/api/PublicPagesStylesheet",
+  { defaultValue: () => STYLESHEET }
+) {}
 
 /**
  * Sets light or dark before the first paint, as the dashboard does
@@ -208,10 +219,11 @@ export const PostButton = ({
     h(Button, { className: "mq-public-action", type: "submit", variant }, label)
   );
 
-/** Controls which operator-specific links appear in the public page footer. */
+/** Controls which operator-specific links and stylesheet path appear on public pages. */
 export interface PublicPageFooter {
   readonly hosted: boolean;
   readonly showAbuseLink: boolean;
+  readonly stylesheet?: string | undefined;
 }
 
 /**
@@ -252,7 +264,7 @@ export const page = ({
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">',
     `<script>${THEME_SCRIPT}</script>`,
     extraHead ?? "",
-    `<link rel="stylesheet" href="${STYLESHEET}">`,
+    `<link rel="stylesheet" href="${footer?.stylesheet ?? STYLESHEET}">`,
     `<style>${STYLES}</style></head>`,
     renderToStaticMarkup(
       h(

@@ -1,13 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { AddressCheckSettings } from "@repo/domain";
 import { DEFAULT_ADDRESS_CHECK_SETTINGS } from "@repo/domain";
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   checkContactEmail,
   checkDomainMx,
   evaluateEmailAddress,
   evaluateEmailAddressBatch,
+  makeDomainMxCache,
 } from "./address-checks.ts";
 import {
   aaaaRecord,
@@ -279,5 +281,74 @@ describe("built-in address checks in core", () => {
           assert.strictEqual(yield* zone.lookupCount("dead.example", "MX"), 1);
         }).pipe(Effect.provide(ScriptedDnsLive))
     );
+
+    it.effect(
+      "caches definite MX lookups per Dns instance for 10 minutes via TestClock without caching transient failures or leaking across instances",
+      () =>
+        Effect.gen(function* testMxTtlCache() {
+          yield* Effect.gen(function* firstInstance() {
+            const zone = yield* DnsZone;
+
+            yield* zone.set("cached.example", [
+              mxRecord("mail.cached.example"),
+            ]);
+            yield* zone.fail("transient.example", "Timeout");
+
+            assert.isTrue(yield* checkDomainMx("cached.example"));
+            assert.isTrue(yield* checkDomainMx("cached.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("cached.example", "MX"),
+              1
+            );
+
+            yield* TestClock.adjust(Duration.minutes(9));
+            assert.isTrue(yield* checkDomainMx("cached.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("cached.example", "MX"),
+              1
+            );
+
+            yield* TestClock.adjust(Duration.minutes(2));
+            assert.isTrue(yield* checkDomainMx("cached.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("cached.example", "MX"),
+              2
+            );
+
+            assert.isTrue(yield* checkDomainMx("transient.example"));
+            assert.isTrue(yield* checkDomainMx("transient.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("transient.example", "MX"),
+              2
+            );
+          }).pipe(Effect.provide(ScriptedDnsLive));
+
+          yield* Effect.gen(function* secondInstance() {
+            const zone = yield* DnsZone;
+
+            yield* zone.set("cached.example", []);
+            assert.isFalse(yield* checkDomainMx("cached.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("cached.example", "MX"),
+              1
+            );
+          }).pipe(Effect.provide(ScriptedDnsLive));
+        })
+    );
+
+    it("evicts least-recently-used domains when the MX TTL cache reaches capacity", () => {
+      const cache = makeDomainMxCache({ maxEntries: 2, ttlMs: 60_000 });
+
+      cache.set("a.example", true, 1000);
+      cache.set("b.example", false, 1000);
+      assert.isTrue(cache.get("a.example", 2000));
+
+      cache.set("c.example", true, 2000);
+      assert.strictEqual(cache.size(), 2);
+      assert.isTrue(cache.get("a.example", 3000));
+      assert.isUndefined(cache.get("b.example", 3000));
+      assert.isTrue(cache.get("c.example", 3000));
+      assert.isUndefined(cache.get("a.example", 61_000));
+    });
   });
 });

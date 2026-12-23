@@ -1,11 +1,18 @@
 import { Context, Effect, Layer } from "effect";
-import type { Option } from "effect";
+import type { Option, Stream } from "effect";
 
 import { StorageError } from "./storage-error.ts";
 
 /** An object retrieved from `Storage`. */
 export interface StoredObject {
   readonly body: Uint8Array;
+  readonly contentType: string;
+}
+
+/** A streaming object retrieved from `Storage`, avoiding full-body RAM buffering. */
+export interface StoredObjectStream {
+  readonly body: Stream.Stream<Uint8Array, StorageError>;
+  readonly contentLength?: number | undefined;
   readonly contentType: string;
 }
 
@@ -28,6 +35,10 @@ export class Storage extends Context.Service<
     readonly get: (
       key: string
     ) => Effect.Effect<Option.Option<StoredObject>, StorageError>;
+    /** Streams the object at `key`, or `Option.none()` when no object exists. */
+    readonly getStream?: (
+      key: string
+    ) => Effect.Effect<Option.Option<StoredObjectStream>, StorageError>;
     /** Deletes the object at `key`. Succeeds when no object exists at `key`. */
     readonly delete: (key: string) => Effect.Effect<void, StorageError>;
   }
@@ -45,5 +56,6 @@ export const StorageUnconfigured = Layer.succeed(Storage, {
   configured: false,
   delete: () => unconfigured,
   get: () => unconfigured,
+  getStream: () => unconfigured,
   put: () => unconfigured,
 });

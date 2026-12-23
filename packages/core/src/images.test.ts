@@ -1,5 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
+import {
+  ImageIdSchema,
+  ImageNotFound,
+  OrganizationIdSchema,
+} from "@repo/domain";
 import {
   DateTime,
   Deferred,
@@ -14,7 +18,15 @@ import {
 import { TestClock } from "effect/testing";
 
 import { CurrentOrganization } from "./current-organization.ts";
-import { deleteImage, Images, serveImage, uploadImage } from "./images.ts";
+import { imageCacheLayer } from "./image-cache.ts";
+import {
+  deleteImage,
+  getCachedPublicImage,
+  Images,
+  serveImage,
+  serveImageStream,
+  uploadImage,
+} from "./images.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { StorageError } from "./storage-error.ts";
 import { Storage } from "./storage.ts";
@@ -373,6 +385,347 @@ describe("image upload stream timeouts", () => {
         assert.strictEqual(error._tag, "InvalidImageFile");
         assert.include(error.detail, "timed out");
         assert.strictEqual(stored.length, 0);
+      })
+  );
+});
+
+const ORG_B_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02r");
+const IMAGE_B_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02r");
+const IMAGE_C_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02s");
+
+describe("image byte-budget LRU cache, single-flight coalescing, and streaming fallback", () => {
+  it.effect(
+    "caches repeat reads with zero DB/S3 calls, isolates cache keys by Organization, evicts LRU by byte budget, and invalidates on deleteImage",
+    () =>
+      Effect.gen(function* testImageLruAndEviction() {
+        let dbGets = 0;
+        let storageGets = 0;
+
+        const bodyA = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+        const bodyB = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 5, 6, 7, 8]);
+        const bodyC = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 10, 11, 12]);
+
+        const records = new Map([
+          [
+            `${ORG_ID}:${IMAGE_ID}`,
+            {
+              ...RECORD,
+              byteSize: bodyA.byteLength,
+              filename: "a.png",
+              id: IMAGE_ID,
+              organizationId: ORG_ID,
+              storageKey: `organizations/${ORG_ID}/images/${IMAGE_ID}`,
+            },
+          ],
+          [
+            `${ORG_ID}:${IMAGE_B_ID}`,
+            {
+              ...RECORD,
+              byteSize: bodyB.byteLength,
+              filename: "b.png",
+              id: IMAGE_B_ID,
+              organizationId: ORG_ID,
+              storageKey: `organizations/${ORG_ID}/images/${IMAGE_B_ID}`,
+            },
+          ],
+          [
+            `${ORG_ID}:${IMAGE_C_ID}`,
+            {
+              ...RECORD,
+              byteSize: bodyC.byteLength,
+              filename: "c.png",
+              id: IMAGE_C_ID,
+              organizationId: ORG_ID,
+              storageKey: `organizations/${ORG_ID}/images/${IMAGE_C_ID}`,
+            },
+          ],
+        ]);
+
+        const bodies = new Map([
+          [`organizations/${ORG_ID}/images/${IMAGE_ID}`, bodyA],
+          [`organizations/${ORG_ID}/images/${IMAGE_B_ID}`, bodyB],
+          [`organizations/${ORG_ID}/images/${IMAGE_C_ID}`, bodyC],
+        ]);
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 16, maxItemBytes: 16 }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Images, {
+            get: (id) =>
+              Effect.gen(function* mockGet() {
+                const org = yield* CurrentOrganization;
+
+                dbGets += 1;
+                const found = records.get(`${org.id}:${id}`);
+
+                if (found === undefined) {
+                  return yield* new ImageNotFound({ id });
+                }
+
+                return found;
+              }),
+            remove: (id) =>
+              Effect.gen(function* mockRemove() {
+                const org = yield* CurrentOrganization;
+                const key = `${org.id}:${id}`;
+                const found = records.get(key);
+
+                if (found === undefined) {
+                  return yield* new ImageNotFound({ id });
+                }
+
+                records.delete(key);
+
+                return found;
+              }),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: (key) =>
+              Effect.sync(() => {
+                bodies.delete(key);
+              }),
+            get: (key) =>
+              Effect.sync(() => {
+                storageGets += 1;
+                const found = bodies.get(key);
+
+                return found === undefined
+                  ? Option.none()
+                  : Option.some({ body: found, contentType: "image/png" });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runCacheChecks() {
+          const first = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(first.kind, "buffered");
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+
+          const cached = yield* getCachedPublicImage(ORG_ID, IMAGE_ID);
+
+          assert.isTrue(Option.isSome(cached));
+
+          const crossTenantCached = yield* getCachedPublicImage(
+            ORG_B_ID,
+            IMAGE_ID
+          );
+
+          assert.isTrue(Option.isNone(crossTenantCached));
+
+          const repeat = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(repeat.kind, "buffered");
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+
+          yield* serveImageStream(ORG_ID, IMAGE_B_ID);
+          assert.strictEqual(dbGets, 2);
+          assert.strictEqual(storageGets, 2);
+
+          assert.isTrue(
+            Option.isSome(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+
+          yield* serveImageStream(ORG_ID, IMAGE_C_ID);
+          assert.isTrue(
+            Option.isSome(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_B_ID))
+          );
+          assert.isTrue(
+            Option.isSome(yield* getCachedPublicImage(ORG_ID, IMAGE_C_ID))
+          );
+
+          yield* deleteImage(IMAGE_ID);
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+
+          const afterDelete = yield* Effect.flip(
+            serveImageStream(ORG_ID, IMAGE_ID)
+          );
+
+          assert.strictEqual(afterDelete._tag, "ImageNotFound");
+        }).pipe(Effect.provide(ports));
+      })
+  );
+
+  it.effect(
+    "coalesces concurrent misses into a single DB + S3 read and prevents deleted images from resurrecting in-flight",
+    () =>
+      Effect.gen(function* testSingleFlightAndDeleteRace() {
+        let dbGets = 0;
+        let storageGets = 0;
+
+        const started = yield* Deferred.make<undefined>();
+        const release = yield* Deferred.make<undefined>();
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 1024, maxItemBytes: 1024 }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Images, {
+            get: () =>
+              Effect.sync(() => {
+                dbGets += 1;
+
+                return RECORD;
+              }),
+            remove: () => Effect.succeed(RECORD),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.gen(function* gatedGet() {
+                storageGets += 1;
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+
+                return Option.some({
+                  body: PNG_BYTES,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runSingleFlight() {
+          const fibers = yield* Effect.all(
+            Array.from({ length: 16 }, () =>
+              serveImageStream(ORG_ID, IMAGE_ID).pipe(Effect.forkChild)
+            )
+          );
+
+          yield* Deferred.await(started);
+          yield* Deferred.succeed(release, undefined);
+
+          const results = yield* Effect.all(fibers.map(Fiber.join));
+
+          assert.strictEqual(results.length, 16);
+          assert.strictEqual(dbGets, 1);
+          assert.strictEqual(storageGets, 1);
+
+          for (const result of results) {
+            assert.strictEqual(result.kind, "buffered");
+
+            if (result.kind === "buffered") {
+              assert.deepStrictEqual([...result.body], [...PNG_BYTES]);
+            }
+          }
+        }).pipe(Effect.provide(ports));
+
+        const raceStarted = yield* Deferred.make<undefined>();
+        const raceRelease = yield* Deferred.make<undefined>();
+
+        const racePorts = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 1024, maxItemBytes: 1024 }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.mock(Images, {
+            get: () => Effect.succeed(RECORD),
+            remove: () => Effect.succeed(RECORD),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.gen(function* gatedRaceGet() {
+                yield* Deferred.succeed(raceStarted, undefined);
+                yield* Deferred.await(raceRelease);
+
+                return Option.some({
+                  body: PNG_BYTES,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runDeleteRace() {
+          const reader = yield* serveImageStream(ORG_ID, IMAGE_ID).pipe(
+            Effect.forkChild
+          );
+
+          yield* Deferred.await(raceStarted);
+          yield* deleteImage(IMAGE_ID);
+          yield* Deferred.succeed(raceRelease, undefined);
+          yield* Fiber.join(reader);
+
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+        }).pipe(Effect.provide(racePorts));
+      })
+  );
+
+  it.effect(
+    "streams images larger than maxItemBytes via Storage.getStream without buffering or caching them",
+    () =>
+      Effect.gen(function* testStreamingFallback() {
+        let storageGets = 0;
+        let storageStreams = 0;
+
+        const chunk1 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+        const chunk2 = new Uint8Array([5, 6, 7, 8, 9, 10, 11, 12]);
+        const totalSize = chunk1.byteLength + chunk2.byteLength;
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({ maxBytes: 1024, maxItemBytes: 8 }),
+          Layer.mock(Images, {
+            get: () =>
+              Effect.succeed({
+                ...RECORD,
+                byteSize: totalSize,
+              }),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.sync(() => {
+                storageGets += 1;
+
+                return Option.none();
+              }),
+            getStream: () =>
+              Effect.sync(() => {
+                storageStreams += 1;
+
+                return Option.some({
+                  body: Stream.make(chunk1, chunk2),
+                  contentLength: totalSize,
+                  contentType: "image/png",
+                });
+              }),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runStreamCheck() {
+          const served = yield* serveImageStream(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(served.kind, "stream");
+          assert.strictEqual(storageGets, 0);
+          assert.strictEqual(storageStreams, 1);
+
+          if (served.kind === "stream") {
+            const chunks = yield* Stream.runCollect(served.body);
+
+            assert.strictEqual(chunks.length, 2);
+            assert.deepStrictEqual([...(chunks[0] ?? [])], [...chunk1]);
+            assert.deepStrictEqual([...(chunks[1] ?? [])], [...chunk2]);
+          }
+
+          assert.isTrue(
+            Option.isNone(yield* getCachedPublicImage(ORG_ID, IMAGE_ID))
+          );
+        }).pipe(Effect.provide(ports));
       })
   );
 });

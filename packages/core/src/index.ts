@@ -715,7 +715,11 @@ export {
   updateSignupForm,
 } from "./signup-forms.ts";
 
-export type { PublicSignupForm, SavedSignupForm } from "./signup-forms.ts";
+export type {
+  PublicSignupForm,
+  PublicSignupPage,
+  SavedSignupForm,
+} from "./signup-forms.ts";
 
 export { withUploadTimeouts } from "./upload-stream.ts";
 
@@ -739,18 +743,24 @@ export type {
   StoredIncomingWebhook,
 } from "./incoming-webhooks.ts";
 
+export { ImageCache, imageCacheLayer, makeImageCache } from "./image-cache.ts";
+
 export {
   deleteImage,
+  getCachedPublicImage,
   getPublicImage,
   Images,
   listImages,
   serveImage,
+  serveImageStream,
   uploadImage,
 } from "./images.ts";
 
 export type { ImageRecord } from "./images.ts";
 
 export { Storage, StorageUnconfigured } from "./storage.ts";
+
+export type { StoredObjectStream } from "./storage.ts";
 
 export { StorageError } from "./storage-error.ts";
 

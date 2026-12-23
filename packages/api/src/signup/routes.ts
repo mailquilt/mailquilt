@@ -5,6 +5,7 @@ import {
   submitSignupForm,
   TURNSTILE_RESPONSE_FIELD,
 } from "@repo/core";
+import type { PublicSignupPage } from "@repo/core";
 import { addressBlockedSignupMessage } from "@repo/domain";
 import type { AddressFlag, EmailTypoSuggestion } from "@repo/domain";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
@@ -102,23 +103,29 @@ const renderFormError = (
     readonly emailError?: string | undefined;
     readonly formError?: string | undefined;
   },
-  footer: PublicPageFooter
-) =>
-  publicSignupPage(slug).pipe(
-    Effect.map(({ challenge, form }) =>
-      signupHtmlPage(
-        signupFormPage({
-          action: pathOf(form.slug),
-          challenge,
-          email,
-          error: options.emailError,
-          footer,
-          form,
-          formError: options.formError,
-        }),
-        { status: 400, turnstile: challenge.kind === "turnstile" }
-      )
-    ),
+  footer: PublicPageFooter,
+  loadedPage?: PublicSignupPage
+) => {
+  const render = ({ challenge, form }: PublicSignupPage) =>
+    signupHtmlPage(
+      signupFormPage({
+        action: pathOf(form.slug),
+        challenge,
+        email,
+        error: options.emailError,
+        footer,
+        form,
+        formError: options.formError,
+      }),
+      { status: 400, turnstile: challenge.kind === "turnstile" }
+    );
+
+  if (loadedPage !== undefined) {
+    return Effect.succeed(render(loadedPage));
+  }
+
+  return publicSignupPage(slug).pipe(
+    Effect.map(render),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
         signupHtmlPage(notFoundSignupPage(footer), {
@@ -128,27 +135,34 @@ const renderFormError = (
       )
     )
   );
+};
 
 const renderTypoSuggestion = (
   slug: string,
   email: string,
   typoSuggestion: EmailTypoSuggestion,
-  footer: PublicPageFooter
-) =>
-  publicSignupPage(slug).pipe(
-    Effect.map(({ challenge, form }) =>
-      signupHtmlPage(
-        signupFormPage({
-          action: pathOf(form.slug),
-          challenge,
-          email,
-          footer,
-          form,
-          typoSuggestion,
-        }),
-        { status: 200, turnstile: challenge.kind === "turnstile" }
-      )
-    ),
+  footer: PublicPageFooter,
+  loadedPage?: PublicSignupPage
+) => {
+  const render = ({ challenge, form }: PublicSignupPage) =>
+    signupHtmlPage(
+      signupFormPage({
+        action: pathOf(form.slug),
+        challenge,
+        email,
+        footer,
+        form,
+        typoSuggestion,
+      }),
+      { status: 200, turnstile: challenge.kind === "turnstile" }
+    );
+
+  if (loadedPage !== undefined) {
+    return Effect.succeed(render(loadedPage));
+  }
+
+  return publicSignupPage(slug).pipe(
+    Effect.map(render),
     Effect.catchTag("SignupFormNotFound", () =>
       Effect.succeed(
         signupHtmlPage(notFoundSignupPage(footer), {
@@ -158,6 +172,7 @@ const renderTypoSuggestion = (
       )
     )
   );
+};
 
 const signupBlockedMessage = (reason: AddressFlag) =>
   reason === "role"
@@ -190,15 +205,24 @@ const submit = Effect.gen(function* handleSignupSubmit() {
     clientIpFromHeaderOrPeer(request, authConfig.clientIpHeader)
   );
 
-  return yield* submitSignupForm({
-    captchaToken,
-    email,
-    honeypot,
-    keepEmail: keepEmail === "" ? undefined : keepEmail,
-    remoteIp,
-    slug,
-    userAgent: request.headers["user-agent"],
-  }).pipe(
+  let loadedPage: PublicSignupPage | undefined;
+
+  return yield* submitSignupForm(
+    {
+      captchaToken,
+      email,
+      honeypot,
+      keepEmail: keepEmail === "" ? undefined : keepEmail,
+      remoteIp,
+      slug,
+      userAgent: request.headers["user-agent"],
+    },
+    {
+      onPageLoaded: (loaded) => {
+        loadedPage = loaded;
+      },
+    }
+  ).pipe(
     Effect.map((result) => seeOther(`${pathOf(result.slug)}?submitted=1`)),
     Effect.catchTag("RateLimited", (limited) =>
       Effect.succeed(
@@ -222,18 +246,20 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         slug,
         email,
         { emailError: "Enter an email address like name@example.com." },
-        footer
+        footer,
+        loadedPage
       )
     ),
     Effect.catchTag("SignupEmailTypo", ({ suggestion }) =>
-      renderTypoSuggestion(slug, email, suggestion, footer)
+      renderTypoSuggestion(slug, email, suggestion, footer, loadedPage)
     ),
     Effect.catchTag("AddressBlocked", (blocked) =>
       renderFormError(
         slug,
         email,
         { emailError: signupBlockedMessage(blocked.reason) },
-        footer
+        footer,
+        loadedPage
       )
     ),
     Effect.catchTag("CaptchaFailed", () =>
@@ -241,7 +267,8 @@ const submit = Effect.gen(function* handleSignupSubmit() {
         slug,
         email,
         { formError: "We couldn’t verify your submission. Please try again." },
-        footer
+        footer,
+        loadedPage
       )
     ),
     Effect.catchDefect((defect) =>

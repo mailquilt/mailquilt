@@ -1,8 +1,37 @@
 import { createHash } from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";
+import { AbuseContact, DeploymentMode } from "@repo/core";
+import { Layer, Option } from "effect";
+import { HttpRouter } from "effect/http";
 
-import { page, THEME_SCRIPT, THEME_SCRIPT_HASH } from "./shell.ts";
+import { LegalRoutes } from "../legal/routes.ts";
+import {
+  page,
+  PublicPagesStylesheet,
+  THEME_SCRIPT,
+  THEME_SCRIPT_HASH,
+} from "./shell.ts";
+
+const makeLegalApp = (options: {
+  readonly abuseEmail: string | null;
+  readonly hosted: boolean;
+  readonly stylesheet: string;
+}) =>
+  HttpRouter.toWebHandler(
+    LegalRoutes.pipe(
+      HttpRouter.provideRequest(
+        Layer.mergeAll(
+          Layer.succeed(AbuseContact, {
+            email: Option.fromNullishOr(options.abuseEmail),
+          }),
+          Layer.succeed(DeploymentMode, { hosted: options.hosted }),
+          Layer.succeed(PublicPagesStylesheet, options.stylesheet)
+        )
+      )
+    ),
+    { disableLogger: true }
+  );
 
 describe("public pages", () => {
   it("allow their theme script by the script's own hash, so the policy blocks any other", () => {
@@ -12,9 +41,10 @@ describe("public pages", () => {
     );
   });
 
-  it("gates Report abuse, DPA, and Subprocessors footer links on runtime flags", () => {
+  it("gates Report abuse, DPA, and Subprocessors footer links on runtime flags and links custom hashed stylesheets", () => {
     const defaultHtml = page({ body: "Body", title: "Title" });
 
+    assert.include(defaultHtml, 'href="/public-pages.css"');
     assert.notInclude(defaultHtml, 'href="/abuse"');
     assert.notInclude(defaultHtml, 'href="/legal/dpa"');
     assert.notInclude(defaultHtml, 'href="/legal/subprocessors"');
@@ -24,10 +54,18 @@ describe("public pages", () => {
 
     const selfHostedWithAbuse = page({
       body: "Body",
-      footer: { hosted: false, showAbuseLink: true },
+      footer: {
+        hosted: false,
+        showAbuseLink: true,
+        stylesheet: "/public-pages.0123456789ab.css",
+      },
       title: "Title",
     });
 
+    assert.include(
+      selfHostedWithAbuse,
+      'href="/public-pages.0123456789ab.css"'
+    );
     assert.include(selfHostedWithAbuse, 'href="/abuse"');
     assert.notInclude(selfHostedWithAbuse, 'href="/legal/dpa"');
     assert.notInclude(selfHostedWithAbuse, 'href="/legal/subprocessors"');
@@ -51,5 +89,67 @@ describe("public pages", () => {
     assert.include(hostedWithAbuse, 'href="/abuse"');
     assert.include(hostedWithAbuse, 'href="/legal/dpa"');
     assert.include(hostedWithAbuse, 'href="/legal/subprocessors"');
+  });
+
+  it("memoizes static legal and abuse pages keyed by abuseEmail, hosted mode, and stylesheet", async () => {
+    const appA = makeLegalApp({
+      abuseEmail: "abuse-a@example.test",
+      hosted: false,
+      stylesheet: "/public-pages.aaaaaaaaaaaa.css",
+    });
+
+    const appB = makeLegalApp({
+      abuseEmail: "abuse-b@example.test",
+      hosted: true,
+      stylesheet: "/public-pages.bbbbbbbbbbbb.css",
+    });
+
+    try {
+      const abuseA1Res = await appA.handler(
+        new Request("https://pages.mailquilt.test/abuse")
+      );
+
+      const abuseA1 = await abuseA1Res.text();
+
+      const abuseA2Res = await appA.handler(
+        new Request("https://pages.mailquilt.test/abuse")
+      );
+
+      const abuseA2 = await abuseA2Res.text();
+
+      const abuseBRes = await appB.handler(
+        new Request("https://pages.mailquilt.test/abuse")
+      );
+
+      const abuseB = await abuseBRes.text();
+
+      assert.strictEqual(abuseA1, abuseA2);
+      assert.include(abuseA1, "abuse-a@example.test");
+      assert.include(abuseA1, 'href="/public-pages.aaaaaaaaaaaa.css"');
+      assert.notInclude(abuseA1, 'href="/legal/dpa"');
+
+      assert.include(abuseB, "abuse-b@example.test");
+      assert.notInclude(abuseB, "abuse-a@example.test");
+      assert.include(abuseB, 'href="/public-pages.bbbbbbbbbbbb.css"');
+      assert.include(abuseB, 'href="/legal/dpa"');
+
+      const privacyARes = await appA.handler(
+        new Request("https://pages.mailquilt.test/legal/privacy")
+      );
+
+      const privacyA = await privacyARes.text();
+
+      const privacyBRes = await appB.handler(
+        new Request("https://pages.mailquilt.test/legal/privacy")
+      );
+
+      const privacyB = await privacyBRes.text();
+
+      assert.notInclude(privacyA, "PostHog US Cloud");
+      assert.include(privacyB, "PostHog US Cloud");
+    } finally {
+      await appA.dispose();
+      await appB.dispose();
+    }
   });
 });
