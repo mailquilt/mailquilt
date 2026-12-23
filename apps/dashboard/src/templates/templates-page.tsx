@@ -1,16 +1,16 @@
-import { Banner, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
 import type {
   Organization,
   TemplateFormat,
   TemplateSummary,
 } from "@repo/domain";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
   createColumnHelper,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
@@ -33,11 +33,13 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
+import { oneCursor } from "../search-in-url.ts";
+import { StarterBrowserDialog } from "./starter-browser.tsx";
 import type { TemplateSearch } from "./template-search.ts";
 import { useDeleteTemplate, useTemplatePage } from "./templates-api.ts";
 
 const DESCRIPTION =
-  "Reusable email designs you can start campaigns from. Editing a template never changes campaigns already created from it.";
+  "Reusable email designs for campaigns and transactional emails. Editing a template never changes campaigns already created from it.";
 
 const formatLabel = (format: TemplateFormat) => {
   if (format === "visual") {
@@ -282,12 +284,35 @@ export const TemplatesPage = ({
   readonly organization: Organization;
   readonly search: TemplateSearch;
 }) => {
-  const page = useTemplatePage(organization.id, search);
+  const page = useTemplatePage(organization.id, oneCursor(search));
+  const navigate = useNavigate();
   const toast = useConfirmationToast();
   const deleteDialog = useDialog();
+  const starterDialog = useDialog();
+  const { setOpen: setStarterOpen } = starterDialog;
+  const isFirstLoad = loadingFirstTime(page);
   const newTemplateRef = useRef<HTMLAnchorElement>(null);
+  const browseStartersRef = useRef<HTMLButtonElement>(null);
   const deleteTriggerRef = useRef<HTMLElement | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
+
+  useEffect(() => {
+    if (isFirstLoad || search.starters === undefined) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => setStarterOpen(true));
+
+    return () => cancelAnimationFrame(frame);
+  }, [isFirstLoad, search.starters, setStarterOpen]);
+
+  const handleStarterOpenChange = (open: boolean) => {
+    starterDialog.handleOpenChange(open);
+
+    if (!open && search.starters !== undefined) {
+      onSearch(oneCursor(search));
+    }
+  };
 
   const openDelete = (
     template: TemplateSummary,
@@ -311,7 +336,7 @@ export const TemplatesPage = ({
     void copy();
   };
 
-  if (loadingFirstTime(page)) {
+  if (isFirstLoad) {
     return <PageAreaLoading label="Loading templates" />;
   }
 
@@ -326,8 +351,20 @@ export const TemplatesPage = ({
 
   const count = failed ? undefined : page.data?.total;
 
+  const browseStartersButton = (
+    <Button
+      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
+      onClick={() => starterDialog.setOpen(true)}
+      ref={browseStartersRef}
+      variant="secondary"
+    >
+      Browse starters
+    </Button>
+  );
+
   const newButton = (
     <LinkButton
+      className="max-sm:h-11 max-sm:w-full max-sm:justify-center"
       href="/templates/new"
       icon={PlusIcon}
       ref={newTemplateRef}
@@ -353,7 +390,12 @@ export const TemplatesPage = ({
     body = (
       <TableRegion bordered label="Templates">
         <EmptyState
-          actions={newButton}
+          actions={
+            <>
+              {newButton}
+              {browseStartersButton}
+            </>
+          }
           description="Design reusable emails in the visual Mailquilt editor, MJML, or raw HTML. Creating a campaign from a template copies its content so later edits never touch past campaigns."
           title="No templates yet"
         />
@@ -388,7 +430,14 @@ export const TemplatesPage = ({
   return (
     <PageFrame>
       <PageHeader
-        actions={count === undefined || count === 0 ? undefined : newButton}
+        actions={
+          count === undefined || count === 0 ? undefined : (
+            <>
+              {browseStartersButton}
+              {newButton}
+            </>
+          )
+        }
         description={DESCRIPTION}
         title="Templates"
         titleDetail={
@@ -396,6 +445,23 @@ export const TemplatesPage = ({
         }
       />
       {body}
+      <StarterBrowserDialog
+        finalFocus={browseStartersRef}
+        initialParam={search.starters}
+        key={starterDialog.key}
+        onCreated={(created) => {
+          starterDialog.handleOpenChange(false);
+          toast.add({ title: `Created “${created.name}” from starter.` });
+          void navigate({
+            params: { templateId: created.id },
+            to: "/templates/$templateId",
+          });
+        }}
+        onExited={starterDialog.handleExited}
+        onOpenChange={handleStarterOpenChange}
+        open={starterDialog.open}
+        organization={organization}
+      />
       <DeleteTemplateDialog
         finalFocus={deleteTriggerRef}
         key={deleteDialog.key}

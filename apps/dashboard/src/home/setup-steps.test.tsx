@@ -1178,4 +1178,788 @@ describe("setup steps", () => {
       providerHint: null,
     });
   });
+
+  it("links to starter templates from Steps 2 and 3, including for members and transactional goals", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, role: "member" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([])),
+      NO_DOMAINS,
+      NO_CONTACTS,
+      NO_CAMPAIGN_OVERVIEW
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const campaignLink = await screen.findByRole("link", {
+      name: "Explore starter templates while you wait",
+    });
+
+    expect(campaignLink.getAttribute("href")).toBe("/templates?starters=1");
+    cleanup();
+
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([
+          { ...ACME, onboardingGoal: "transactional_api", role: "member" },
+        ])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      NO_DOMAINS,
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const transactionalLink = await screen.findByRole("link", {
+      name: "Explore starter templates while you wait",
+    });
+
+    expect(transactionalLink.getAttribute("href")).toBe(
+      "/templates?starters=transactional"
+    );
+  });
+
+  it("adds a test contact idempotently by creating a single-opt-in Test recipients list and completing Step 4", async () => {
+    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02q";
+    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02q";
+    const listPayloads: unknown[] = [];
+    const contactPayloads: unknown[] = [];
+    let contactCount = 0;
+
+    const confirmationEmail = {
+      body: "Confirm your subscription",
+      buttonLabel: "Confirm subscription",
+      providerConnectionId: null,
+      subject: "Confirm your subscription",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      http.get(CONTACTS, () =>
+        HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: contactCount,
+        })
+      ),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([])
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/lists",
+        async ({ request }) => {
+          listPayloads.push(await request.json());
+
+          return HttpResponse.json(
+            {
+              confirmationEmail,
+              createdAt: "2026-12-05T10:00:00.000Z",
+              doubleOptIn: false,
+              id: LIST_ID,
+              lastImportedAt: null,
+              lastSentAt: null,
+              name: "Test recipients",
+              signupFormUrl: null,
+              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      http.post(CONTACTS, async ({ request }) => {
+        contactPayloads.push(await request.json());
+        contactCount = 1;
+
+        return HttpResponse.json(
+          {
+            addressFlags: [],
+            addressVerificationStatus: null,
+            addressVerifiedAt: null,
+            createdAt: "2026-12-05T10:00:00.000Z",
+            email: "ada@example.com",
+            engagement: {
+              bounced: 0,
+              clicked: 0,
+              complained: 0,
+              lastClickedAt: null,
+              lastOpenedAt: null,
+              lastSentAt: null,
+              opened: 0,
+              sent: 0,
+              unsubscribed: 0,
+            },
+            fields: {},
+            id: CONTACT_ID,
+            optedOutAt: null,
+            subscriptions: [
+              {
+                consentSource: "member",
+                consentedAt: "2026-12-05T10:00:00.000Z",
+                createdAt: "2026-12-05T10:00:00.000Z",
+                listId: LIST_ID,
+                listName: "Test recipients",
+                status: "subscribed",
+                updatedAt: "2026-12-05T10:00:00.000Z",
+              },
+            ],
+            suppression: null,
+            tags: [],
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    const trigger = await screen.findByRole("button", {
+      name: "Add a test contact",
+    });
+
+    fireEvent.click(trigger);
+
+    await screen.findByRole("dialog", { name: "Add a test contact" });
+
+    const input = screen.getByLabelText<HTMLInputElement>("Email address");
+
+    expect(input.value).toBe("ada@example.com");
+
+    fireEvent.change(input, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
+
+    await expect(
+      screen.findByText("Enter an email address like name@example.com.")
+    ).resolves.toBeTruthy();
+    expect(listPayloads).toHaveLength(0);
+
+    fireEvent.change(input, { target: { value: "ada@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add test contact" }));
+
+    await vi.waitFor(() => {
+      expect(listPayloads).toStrictEqual([
+        { doubleOptIn: false, name: "Test recipients" },
+      ]);
+      expect(contactPayloads).toStrictEqual([
+        { email: "ada@example.com", listIds: [LIST_ID] },
+      ]);
+    });
+
+    await expect(
+      screen.findByRole("list", {
+        name: "Steps to your first campaign, 4 of 5 done",
+      })
+    ).resolves.toBeTruthy();
+  });
+
+  it("reuses an existing Test recipients list and subscribes an existing contact on ContactAlreadyExists", async () => {
+    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02r";
+    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02r";
+    let listCreated = false;
+    let addedContacts: unknown;
+
+    const confirmationEmail = {
+      body: "Confirm your subscription",
+      buttonLabel: "Confirm subscription",
+      providerConnectionId: null,
+      subject: "Confirm your subscription",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      http.get(CONTACTS, ({ request }) => {
+        const url = new URL(request.url);
+
+        if (url.searchParams.get("search") === "ada@example.com") {
+          return HttpResponse.json({
+            contacts: [
+              {
+                addressFlags: [],
+                addressVerificationStatus: null,
+                addressVerifiedAt: null,
+                createdAt: "2026-12-05T10:00:00.000Z",
+                email: "ada@example.com",
+                engagement: {
+                  bounced: 0,
+                  clicked: 0,
+                  complained: 0,
+                  lastClickedAt: null,
+                  lastOpenedAt: null,
+                  lastSentAt: null,
+                  opened: 0,
+                  sent: 0,
+                  unsubscribed: 0,
+                },
+                fields: {},
+                id: CONTACT_ID,
+                optedOutAt: null,
+                subscriptions: [],
+                suppression: null,
+                tags: [],
+              },
+            ],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 1,
+          });
+        }
+
+        return HttpResponse.json({
+          contacts: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        });
+      }),
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([
+          {
+            confirmationEmail,
+            createdAt: "2026-12-05T10:00:00.000Z",
+            doubleOptIn: false,
+            id: LIST_ID,
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "Test recipients",
+            signupFormUrl: null,
+            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+          },
+        ])
+      ),
+      http.post("*/api/organizations/:organizationId/lists", () => {
+        listCreated = true;
+
+        return new HttpResponse(null, { status: 500 });
+      }),
+      http.post(CONTACTS, () =>
+        HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
+      ),
+      http.post(
+        `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
+        async ({ request }) => {
+          addedContacts = await request.json();
+
+          return HttpResponse.json({
+            added: 1,
+            alreadySubscribed: 0,
+            leftPending: 0,
+            leftUnsubscribed: 0,
+          });
+        }
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    await vi.waitFor(() => {
+      expect(addedContacts).toStrictEqual({ contactIds: [CONTACT_ID] });
+    });
+    expect(listCreated).toBeFalsy();
+  });
+
+  it("shows an error banner when adding a test contact fails", async () => {
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      NO_CONTACTS,
+      http.get(
+        "*/api/organizations/:organizationId/lists",
+        () => new HttpResponse(null, { status: 500 })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+    expect(
+      screen.getByRole("dialog", { name: "Add a test contact" })
+    ).toBeTruthy();
+  });
+
+  it("creates a fresh single-opt-in Test recipients list instead of reusing a double-opt-in one", async () => {
+    const DOUBLE_OPT_IN_LIST_ID = "lst_01h455vb4pex5vsknk084sn02s";
+    const NEW_LIST_ID = "lst_01h455vb4pex5vsknk084sn02t";
+    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02s";
+    const listPayloads: unknown[] = [];
+    const contactPayloads: unknown[] = [];
+
+    const confirmationEmail = {
+      body: "Confirm your subscription",
+      buttonLabel: "Confirm subscription",
+      providerConnectionId: null,
+      subject: "Confirm your subscription",
+    };
+
+    server.use(
+      http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      NO_CAMPAIGN_OVERVIEW,
+      NO_CONTACTS,
+      http.get("*/api/organizations/:organizationId/lists", () =>
+        HttpResponse.json([
+          {
+            confirmationEmail,
+            createdAt: "2026-12-05T10:00:00.000Z",
+            doubleOptIn: true,
+            id: DOUBLE_OPT_IN_LIST_ID,
+            lastImportedAt: null,
+            lastSentAt: null,
+            name: "Test recipients",
+            signupFormUrl: null,
+            subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+          },
+        ])
+      ),
+      http.post(
+        "*/api/organizations/:organizationId/lists",
+        async ({ request }) => {
+          listPayloads.push(await request.json());
+
+          return HttpResponse.json(
+            {
+              confirmationEmail,
+              createdAt: "2026-12-05T10:00:00.000Z",
+              doubleOptIn: false,
+              id: NEW_LIST_ID,
+              lastImportedAt: null,
+              lastSentAt: null,
+              name: "Test recipients",
+              signupFormUrl: null,
+              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+            },
+            { status: 201 }
+          );
+        }
+      ),
+      http.post(CONTACTS, async ({ request }) => {
+        contactPayloads.push(await request.json());
+
+        return HttpResponse.json(
+          {
+            addressFlags: [],
+            addressVerificationStatus: null,
+            addressVerifiedAt: null,
+            createdAt: "2026-12-05T10:00:00.000Z",
+            email: "ada@example.com",
+            engagement: {
+              bounced: 0,
+              clicked: 0,
+              complained: 0,
+              lastClickedAt: null,
+              lastOpenedAt: null,
+              lastSentAt: null,
+              opened: 0,
+              sent: 0,
+              unsubscribed: 0,
+            },
+            fields: {},
+            id: CONTACT_ID,
+            optedOutAt: null,
+            subscriptions: [
+              {
+                consentSource: "member",
+                consentedAt: "2026-12-05T10:00:00.000Z",
+                createdAt: "2026-12-05T10:00:00.000Z",
+                listId: NEW_LIST_ID,
+                listName: "Test recipients",
+                status: "subscribed",
+                updatedAt: "2026-12-05T10:00:00.000Z",
+              },
+            ],
+            suppression: null,
+            tags: [],
+          },
+          { status: 201 }
+        );
+      })
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    await vi.waitFor(() => {
+      expect(listPayloads).toStrictEqual([
+        { doubleOptIn: false, name: "Test recipients" },
+      ]);
+      expect(contactPayloads).toStrictEqual([
+        { email: "ada@example.com", listIds: [NEW_LIST_ID] },
+      ]);
+    });
+  });
+
+  it("shows a specific error and keeps the dialog open for suppressed or opted-out existing contacts", async () => {
+    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02w";
+    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02w";
+    let addContactsCalled = false;
+
+    const confirmationEmail = {
+      body: "Confirm your subscription",
+      buttonLabel: "Confirm subscription",
+      providerConnectionId: null,
+      subject: "Confirm your subscription",
+    };
+
+    const baseExistingContact = {
+      addressFlags: [],
+      addressVerificationStatus: null,
+      addressVerifiedAt: null,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      email: "ada@example.com",
+      engagement: {
+        bounced: 0,
+        clicked: 0,
+        complained: 0,
+        lastClickedAt: null,
+        lastOpenedAt: null,
+        lastSentAt: null,
+        opened: 0,
+        sent: 0,
+        unsubscribed: 0,
+      },
+      fields: {},
+      id: CONTACT_ID,
+      subscriptions: [],
+      tags: [],
+    };
+
+    const setupHandlers = (override: {
+      readonly optedOutAt: string | null;
+      readonly suppression: {
+        readonly createdAt: string;
+        readonly id: string;
+        readonly reason: string;
+      } | null;
+    }) => {
+      addContactsCalled = false;
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+        http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+        NO_CAMPAIGN_OVERVIEW,
+        http.get(CONTACTS, ({ request }) => {
+          const url = new URL(request.url);
+
+          if (url.searchParams.get("search") === "ada@example.com") {
+            return HttpResponse.json({
+              contacts: [{ ...baseExistingContact, ...override }],
+              next: null,
+              previous: null,
+              start: 0,
+              total: 1,
+            });
+          }
+
+          return HttpResponse.json({
+            contacts: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }),
+        http.get("*/api/organizations/:organizationId/lists", () =>
+          HttpResponse.json([
+            {
+              confirmationEmail,
+              createdAt: "2026-12-05T10:00:00.000Z",
+              doubleOptIn: false,
+              id: LIST_ID,
+              lastImportedAt: null,
+              lastSentAt: null,
+              name: "Test recipients",
+              signupFormUrl: null,
+              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+            },
+          ])
+        ),
+        http.post(CONTACTS, () =>
+          HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
+        ),
+        http.post(
+          `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
+          () => {
+            addContactsCalled = true;
+
+            return HttpResponse.json({
+              added: 1,
+              alreadySubscribed: 0,
+              leftPending: 0,
+              leftUnsubscribed: 0,
+            });
+          }
+        )
+      );
+    };
+
+    setupHandlers({
+      optedOutAt: null,
+      suppression: {
+        createdAt: "2026-12-01T10:00:00.000Z",
+        id: "sup_01h455vb4pex5vsknk084sn02q",
+        reason: "manual",
+      },
+    });
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    const suppressedAlert = await screen.findByRole("alert");
+
+    expect({
+      addContactsCalled,
+      dialogOpen:
+        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
+      text: suppressedAlert.textContent,
+    }).toStrictEqual({
+      addContactsCalled: false,
+      dialogOpen: true,
+      text: "This email address is suppressed in this organization and can’t receive test emails. Remove the suppression or use another address.",
+    });
+
+    cleanup();
+    setupHandlers({
+      optedOutAt: "2026-12-02T10:00:00.000Z",
+      suppression: null,
+    });
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    const optedOutAlert = await screen.findByRole("alert");
+
+    expect({
+      addContactsCalled,
+      dialogOpen:
+        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
+      text: optedOutAlert.textContent,
+    }).toStrictEqual({
+      addContactsCalled: false,
+      dialogOpen: true,
+      text: "This contact has opted out of emails from this organization and can’t be subscribed. Use another email address.",
+    });
+  });
+
+  it("shows a specific error and keeps the dialog open when addContacts reports leftUnsubscribed or leftPending", async () => {
+    const LIST_ID = "lst_01h455vb4pex5vsknk084sn02v";
+    const CONTACT_ID = "cnt_01h455vb4pex5vsknk084sn02v";
+
+    const confirmationEmail = {
+      body: "Confirm your subscription",
+      buttonLabel: "Confirm subscription",
+      providerConnectionId: null,
+      subject: "Confirm your subscription",
+    };
+
+    const setupHandlers = (addResult: {
+      readonly leftPending: number;
+      readonly leftUnsubscribed: number;
+    }) => {
+      server.use(
+        http.get("*/api/organizations", () => HttpResponse.json([ACME])),
+        http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+        http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+        NO_CAMPAIGN_OVERVIEW,
+        http.get(CONTACTS, ({ request }) => {
+          const url = new URL(request.url);
+
+          if (url.searchParams.get("search") === "ada@example.com") {
+            return HttpResponse.json({
+              contacts: [
+                {
+                  addressFlags: [],
+                  addressVerificationStatus: null,
+                  addressVerifiedAt: null,
+                  createdAt: "2026-12-05T10:00:00.000Z",
+                  email: "ada@example.com",
+                  engagement: {
+                    bounced: 0,
+                    clicked: 0,
+                    complained: 0,
+                    lastClickedAt: null,
+                    lastOpenedAt: null,
+                    lastSentAt: null,
+                    opened: 0,
+                    sent: 0,
+                    unsubscribed: 0,
+                  },
+                  fields: {},
+                  id: CONTACT_ID,
+                  optedOutAt: null,
+                  subscriptions: [],
+                  suppression: null,
+                  tags: [],
+                },
+              ],
+              next: null,
+              previous: null,
+              start: 0,
+              total: 1,
+            });
+          }
+
+          return HttpResponse.json({
+            contacts: [],
+            next: null,
+            previous: null,
+            start: 0,
+            total: 0,
+          });
+        }),
+        http.get("*/api/organizations/:organizationId/lists", () =>
+          HttpResponse.json([
+            {
+              confirmationEmail,
+              createdAt: "2026-12-05T10:00:00.000Z",
+              doubleOptIn: false,
+              id: LIST_ID,
+              lastImportedAt: null,
+              lastSentAt: null,
+              name: "Test recipients",
+              signupFormUrl: null,
+              subscriptions: { pending: 0, subscribed: 0, unsubscribed: 0 },
+            },
+          ])
+        ),
+        http.post(CONTACTS, () =>
+          HttpResponse.json({ _tag: "ContactAlreadyExists" }, { status: 409 })
+        ),
+        http.post(
+          `*/api/organizations/:organizationId/lists/${LIST_ID}/subscriptions`,
+          () =>
+            HttpResponse.json({
+              added: 0,
+              alreadySubscribed: 0,
+              leftPending: addResult.leftPending,
+              leftUnsubscribed: addResult.leftUnsubscribed,
+            })
+        )
+      );
+    };
+
+    setupHandlers({ leftPending: 0, leftUnsubscribed: 1 });
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    const unsubscribedAlert = await screen.findByRole("alert");
+
+    expect({
+      dialogOpen:
+        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
+      text: unsubscribedAlert.textContent,
+    }).toStrictEqual({
+      dialogOpen: true,
+      text: "This contact previously unsubscribed from Test recipients. Resubscribe them manually or use another email address.",
+    });
+
+    cleanup();
+    setupHandlers({ leftPending: 1, leftUnsubscribed: 0 });
+    renderWithOrganizations(<SetupSteps />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add a test contact" })
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add test contact" })
+    );
+
+    const pendingAlert = await screen.findByRole("alert");
+
+    expect({
+      dialogOpen:
+        screen.queryByRole("dialog", { name: "Add a test contact" }) !== null,
+      text: pendingAlert.textContent,
+    }).toStrictEqual({
+      dialogOpen: true,
+      text: "This contact is still pending confirmation on Test recipients. Confirm their subscription or use another email address.",
+    });
+  });
+
+  it("hides Add a test contact on the transactional onboarding track", async () => {
+    server.use(
+      http.get("*/api/organizations", () =>
+        HttpResponse.json([{ ...ACME, onboardingGoal: "transactional_api" }])
+      ),
+      http.get(CONNECTIONS, () => HttpResponse.json([POSTMARK])),
+      http.get(DOMAINS, () => HttpResponse.json([ACME_DOMAIN])),
+      http.get("*/api/organizations/:organizationId/api-keys", () =>
+        HttpResponse.json([])
+      ),
+      http.get("*/api/organizations/:organizationId/transactional", () =>
+        HttpResponse.json({
+          messages: [],
+          next: null,
+          previous: null,
+          start: 0,
+          total: 0,
+        })
+      )
+    );
+
+    renderWithOrganizations(<SetupSteps />);
+
+    await expect(
+      screen.findByRole("link", { name: "Create API key" })
+    ).resolves.toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Add a test contact" })
+    ).toBeNull();
+  });
 });
