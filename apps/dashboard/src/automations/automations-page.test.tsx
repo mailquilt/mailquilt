@@ -1,5 +1,5 @@
 import { AutomationDraftSchema, Organization } from "@repo/domain";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Schema } from "effect";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -951,7 +951,7 @@ describe("automations starter blueprints", () => {
       disabled: createButton.matches(":disabled"),
       providerNotice:
         within(dialog).queryByText(
-          "No provider connected yet — you can edit the draft and connect one before publishing."
+          "No provider connected yet. You can edit the draft and connect one before publishing."
         ) !== null,
     }).toStrictEqual({
       disabled: false,
@@ -982,5 +982,62 @@ describe("automations starter blueprints", () => {
     await expect(
       screen.findByText("Created Welcome series")
     ).resolves.toBeTruthy();
+  });
+
+  it("keeps the blueprint dialog open when pressing Escape inside an open SearchablePicker", async () => {
+    window.happyDOM?.setViewport({ height: 900, width: 1440 });
+    server.use(
+      ...baseHandlers(),
+      http.get("*/api/organizations/:organizationId/provider-connections", () =>
+        HttpResponse.json([DEFAULT_PROVIDER])
+      ),
+      http.get("*/api/organizations/:organizationId/automations", () =>
+        HttpResponse.json([])
+      )
+    );
+
+    renderWithOrganizations(<AutomationsPage organization={organization} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Browse blueprints" })
+    );
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Automation blueprints",
+    });
+
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: "Trigger list" })
+    );
+
+    const searchInput = await screen.findByRole("combobox", {
+      name: "Search trigger list",
+    });
+
+    fireEvent.change(searchInput, { target: { value: "roast" } });
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+
+    expect({
+      dialogStillOpen:
+        screen.queryByRole("dialog", { name: "Automation blueprints" }) !==
+        null,
+      queryCleared:
+        searchInput instanceof HTMLInputElement ? searchInput.value : null,
+    }).toStrictEqual({
+      dialogStillOpen: true,
+      queryCleared: "",
+    });
+
+    fireEvent.keyDown(searchInput, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("combobox", { name: "Search trigger list" })
+      ).toBeNull();
+    });
+
+    expect(
+      screen.queryByRole("dialog", { name: "Automation blueprints" })
+    ).not.toBeNull();
   });
 });

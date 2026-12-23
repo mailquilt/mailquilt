@@ -130,6 +130,10 @@ const useScrollDownCue = (ref: React.RefObject<HTMLElement | null>) => {
     const observer = new ResizeObserver(handleScroll);
     observer.observe(node);
 
+    if (node.firstElementChild !== null) {
+      observer.observe(node.firstElementChild);
+    }
+
     return () => observer.disconnect();
   }, [ref, handleScroll]);
 
@@ -164,21 +168,11 @@ const BlueprintStepIcon = ({
   return <TagIcon aria-hidden="true" className="size-4" />;
 };
 
-const PreviewNodeCard = ({
-  card,
-  compact = false,
-}: {
-  readonly card: BlueprintPreviewCard;
-  readonly compact?: boolean;
-}) => {
+const PreviewNodeCard = ({ card }: { readonly card: BlueprintPreviewCard }) => {
   const isTrigger = card.kind === "trigger";
 
   return (
-    <div
-      className={`w-full rounded-lg border border-kumo-line bg-kumo-base ${
-        compact ? "px-3 py-2" : "px-3 py-2"
-      }`}
-    >
+    <div className="w-full rounded-lg border border-kumo-line bg-kumo-base px-3 py-2">
       <div className="flex items-start gap-2.5">
         <span
           aria-hidden="true"
@@ -284,7 +278,7 @@ const BlueprintFlowPreview = ({
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
               />
-              <PreviewNodeCard card={preview.branch.yesStep} compact />
+              <PreviewNodeCard card={preview.branch.yesStep} />
             </div>
 
             <div className="relative flex flex-col items-center">
@@ -301,7 +295,7 @@ const BlueprintFlowPreview = ({
                 aria-hidden="true"
                 className="h-2.5 w-[1.5px] bg-(--mq-seam)"
               />
-              <PreviewNodeCard card={preview.branch.noStep} compact />
+              <PreviewNodeCard card={preview.branch.noStep} />
             </div>
           </div>
 
@@ -319,7 +313,7 @@ const BlueprintFlowPreview = ({
                 />
                 <BranchChip label="Yes" outcome="yes" />
                 <div className="mt-2.5 w-full">
-                  <PreviewNodeCard card={preview.branch.yesStep} compact />
+                  <PreviewNodeCard card={preview.branch.yesStep} />
                 </div>
               </div>
             </div>
@@ -336,7 +330,7 @@ const BlueprintFlowPreview = ({
                 />
                 <BranchChip label="No" outcome="no" />
                 <div className="mt-2.5 w-full">
-                  <PreviewNodeCard card={preview.branch.noStep} compact />
+                  <PreviewNodeCard card={preview.branch.noStep} />
                 </div>
               </div>
             </div>
@@ -636,7 +630,7 @@ const BlueprintProviderSummary = ({
 }) => (
   <p className="mt-2.5 text-xs leading-relaxed text-kumo-subtle">
     {provider === null ? (
-      "No provider connected yet — you can edit the draft and connect one before publishing."
+      "No provider connected yet. You can edit the draft and connect one before publishing."
     ) : (
       <>
         Sending with{" "}
@@ -861,6 +855,39 @@ const BlueprintSetupFields = ({
   );
 };
 
+const DesktopBlueprintPreview = ({
+  missingBanner,
+  preview,
+}: {
+  readonly missingBanner: React.ReactNode;
+  readonly preview: BlueprintPreviewModel;
+}) => {
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const previewCue = useScrollDownCue(previewRef);
+
+  return (
+    <div className="relative flex min-h-48 flex-1 flex-col">
+      <div
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-recessed px-5 py-3.5"
+        onScroll={previewCue.handleScroll}
+        ref={previewRef}
+      >
+        <BlueprintFlowPreview
+          isDesktop
+          missingBanner={missingBanner}
+          preview={preview}
+        />
+      </div>
+      {previewCue.canScrollDown ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 bottom-0 left-0 h-10 bg-gradient-to-t from-kumo-recessed to-transparent"
+        />
+      ) : null}
+    </div>
+  );
+};
+
 const BlueprintDesktopShell = ({
   blockedByMissingResource,
   busy,
@@ -869,13 +896,12 @@ const BlueprintDesktopShell = ({
   formId,
   isWideDesktop,
   missingBanner,
+  missingKey,
   onExitComplete,
   onOpenChange,
   onSelect,
   open,
   preview,
-  previewCue,
-  previewRef,
   railFocusRef,
   selected,
   selectFocusRef,
@@ -889,19 +915,19 @@ const BlueprintDesktopShell = ({
   readonly formId: string;
   readonly isWideDesktop: boolean;
   readonly missingBanner: React.ReactNode;
+  readonly missingKey: string;
   readonly onExitComplete: () => void;
   readonly onOpenChange: (
     nextOpen: boolean,
-    details: { readonly cancel: () => void; readonly reason: string }
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
   ) => void;
   readonly onSelect: (id: AutomationBlueprintId) => void;
   readonly open: boolean;
   readonly preview: BlueprintPreviewModel;
-  readonly previewCue: {
-    readonly canScrollDown: boolean;
-    readonly handleScroll: () => void;
-  };
-  readonly previewRef: React.RefObject<HTMLDivElement | null>;
   readonly railFocusRef: React.RefObject<HTMLButtonElement | null>;
   readonly selected: ReturnType<typeof findAutomationBlueprint>;
   readonly selectFocusRef: React.RefObject<HTMLSelectElement | null>;
@@ -985,25 +1011,11 @@ const BlueprintDesktopShell = ({
                 </div>
               </div>
 
-              <div className="relative flex min-h-48 flex-1 flex-col">
-                <div
-                  className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-kumo-recessed px-5 py-3.5"
-                  onScroll={previewCue.handleScroll}
-                  ref={previewRef}
-                >
-                  <BlueprintFlowPreview
-                    isDesktop
-                    missingBanner={missingBanner}
-                    preview={preview}
-                  />
-                </div>
-                {previewCue.canScrollDown ? (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-0 bottom-0 left-0 h-10 bg-gradient-to-t from-kumo-recessed to-transparent"
-                  />
-                ) : null}
-              </div>
+              <DesktopBlueprintPreview
+                key={`${selected.id}:${missingKey}`}
+                missingBanner={missingBanner}
+                preview={preview}
+              />
 
               <div className="shrink-0">{setupFields}</div>
             </div>
@@ -1057,7 +1069,11 @@ const BlueprintPhoneDrawer = ({
   readonly onExitComplete: () => void;
   readonly onOpenChange: (
     nextOpen: boolean,
-    details: { readonly cancel: () => void; readonly reason: string }
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
   ) => void;
   readonly onSelect: (id: AutomationBlueprintId) => void;
   readonly open: boolean;
@@ -1221,8 +1237,6 @@ export const AutomationBlueprintsDialog = ({
   const selectFocusRef = useRef<HTMLSelectElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const eventInputRef = useRef<HTMLInputElement | null>(null);
-  const desktopPreviewRef = useRef<HTMLDivElement | null>(null);
-  const previewCue = useScrollDownCue(desktopPreviewRef);
 
   const isDesktopWidth = useSyncExternalStore(
     subscribeToDesktop,
@@ -1400,8 +1414,22 @@ export const AutomationBlueprintsDialog = ({
 
   const handleOpenChange = (
     nextOpen: boolean,
-    details: { readonly cancel: () => void; readonly reason: string }
+    details: {
+      readonly cancel: () => void;
+      readonly event?: { readonly defaultPrevented?: boolean };
+      readonly reason: string;
+    }
   ) => {
+    if (
+      !nextOpen &&
+      details.reason === "escape-key" &&
+      details.event?.defaultPrevented === true
+    ) {
+      details.cancel();
+
+      return;
+    }
+
     if (!nextOpen && busy && DISMISSALS_HELD_WHILE_BUSY.has(details.reason)) {
       details.cancel();
 
@@ -1473,13 +1501,12 @@ export const AutomationBlueprintsDialog = ({
         formId={formId}
         isWideDesktop={isWideDesktop}
         missingBanner={missingBanner}
+        missingKey={`${missingList}:${missingTag}`}
         onExitComplete={handleExitComplete}
         onOpenChange={handleOpenChange}
         onSelect={handleSelect}
         open={open}
         preview={preview}
-        previewCue={previewCue}
-        previewRef={desktopPreviewRef}
         railFocusRef={railFocusRef}
         selected={selected}
         selectFocusRef={selectFocusRef}
