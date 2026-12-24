@@ -6,6 +6,10 @@ const BYTES_PER_MB = BYTES_PER_KB * BYTES_PER_KB;
 /** A whole number as people read it: 1,204. */
 export const formatCount = (value: number) => value.toLocaleString("en");
 
+/** A paginated total as people read it: "1,204", or "10,000+" when capped (ADR 0008). */
+export const formatCappedCount = (count: number, capped = false) =>
+  capped ? `${formatCount(count)}+` : formatCount(count);
+
 /**
  * A file size as people read it: "0 B", "1 KB", "10.1 MB". Megabyte values
  * round up to the tenth so a file slightly over a limit (such as 10 MiB)

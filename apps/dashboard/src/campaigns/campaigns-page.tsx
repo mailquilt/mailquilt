@@ -19,7 +19,11 @@ import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useLists, useSegments } from "../audience/audience-api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
-import { formatCount, formatDay } from "../audience/format.ts";
+import {
+  formatCappedCount,
+  formatCount,
+  formatDay,
+} from "../audience/format.ts";
 import {
   CopyIcon,
   DotsThreeIcon,
@@ -403,6 +407,7 @@ export const CampaignsPage = ({
   );
 
   const total = failed ? 0 : (page.data?.total ?? 0);
+  const totalCapped = !failed && page.data?.totalCapped === true;
 
   const body = () => {
     if (
@@ -495,7 +500,9 @@ export const CampaignsPage = ({
       actions={total === 0 ? undefined : <NewCampaignButton />}
       description={DESCRIPTION}
       title="Campaigns"
-      titleDetail={total === 0 ? undefined : formatCount(total)}
+      titleDetail={
+        total === 0 ? undefined : formatCappedCount(total, totalCapped)
+      }
     >
       {body()}
       <DeleteDraftDialog

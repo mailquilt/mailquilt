@@ -32,7 +32,7 @@ import {
   useLists,
   useTags,
 } from "../audience/audience-api.ts";
-import { formatCount } from "../audience/format.ts";
+import { formatCappedCount } from "../audience/format.ts";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   ArchiveIcon,
@@ -1307,11 +1307,13 @@ const AutomationViewTabs = ({
   onSelectFlow,
   onSelectRuns,
   runsTotal,
+  runsTotalCapped,
 }: {
   readonly activeTab: "flow" | "runs";
   readonly onSelectFlow: () => void;
   readonly onSelectRuns: (onDone?: () => void) => void;
   readonly runsTotal: number | undefined;
+  readonly runsTotalCapped?: boolean | undefined;
 }) => {
   const handleSelect = (
     nextTab: "flow" | "runs",
@@ -1370,7 +1372,7 @@ const AutomationViewTabs = ({
         <span>Runs</span>
         {runsTotal !== undefined && runsTotal > 0 ? (
           <span className="text-xs text-kumo-subtle tabular-nums">
-            {formatCount(runsTotal)}
+            {formatCappedCount(runsTotal, runsTotalCapped)}
           </span>
         ) : null}
       </button>
@@ -2192,6 +2194,7 @@ const AutomationDetailWorkspace = ({
   );
 
   const runsTotal = runsSummaryQuery.data?.total;
+  const runsTotalCapped = runsSummaryQuery.data?.totalCapped;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -2224,6 +2227,7 @@ const AutomationDetailWorkspace = ({
               })
             }
             runsTotal={runsTotal}
+            runsTotalCapped={runsTotalCapped}
           />
 
           <DetailHeaderActions

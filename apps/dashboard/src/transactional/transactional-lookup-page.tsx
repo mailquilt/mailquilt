@@ -16,7 +16,7 @@ import { Predicate } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
-import { formatCount, formatDay } from "../audience/format.ts";
+import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { LabeledSelect } from "../audience/labeled-select.tsx";
 import { useSendingDomains } from "../domains/domains-api.ts";
 import {
@@ -713,15 +713,19 @@ const computeTransactionalView = (input: {
   readonly filtered: boolean;
   readonly quickstartHold: boolean;
   readonly total: number;
+  readonly totalCapped?: boolean | undefined;
 }) => {
-  const { data, failed, filtered, quickstartHold, total } = input;
+  const { data, failed, filtered, quickstartHold, total, totalCapped } = input;
   const loaded = !failed && data !== undefined;
   const isEmpty = loaded && total === 0 && !filtered;
   const showQuickstart = loaded && (isEmpty || quickstartHold);
 
   return {
     showQuickstart,
-    titleDetail: total === 0 || showQuickstart ? undefined : formatCount(total),
+    titleDetail:
+      total === 0 || showQuickstart
+        ? undefined
+        : formatCappedCount(total, totalCapped),
   };
 };
 
@@ -795,6 +799,7 @@ export const TransactionalLookupPage = ({
     filtered,
     quickstartHold,
     total,
+    totalCapped: !failed && page.data?.totalCapped === true,
   });
 
   const handleSentTest = (sent: SentTransactionalTest) => {

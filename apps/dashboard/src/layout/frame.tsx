@@ -3,7 +3,7 @@ import type { Organization } from "@repo/domain";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import { formatCount } from "../audience/format.ts";
+import { formatCappedCount } from "../audience/format.ts";
 import { MailquiltLogo, MailquiltMark } from "../brand/logo.tsx";
 import {
   EnvelopeBlockIcon,
@@ -168,16 +168,27 @@ const NAV: readonly {
 
 type NavCounts = Partial<Record<CountedPage, number>>;
 
+type NavCappedCounts = Partial<Record<CountedPage, boolean>>;
+
+const EMPTY_CAPPED_COUNTS: NavCappedCounts = {};
+
 const isCurrent = (pathname: string, href: string) =>
   href === "/" ? pathname === "/" : pathname.startsWith(href);
 
-const countBadge = (count: number | undefined) =>
-  count === undefined || count === 0 ? undefined : formatCount(count);
+const countBadge = (
+  count: number | undefined,
+  isCapped: boolean | undefined
+) =>
+  count === undefined || count === 0
+    ? undefined
+    : formatCappedCount(count, isCapped);
 
 export const Navigation = ({
+  capped = EMPTY_CAPPED_COUNTS,
   counts,
   hasOrganization = true,
 }: {
+  capped?: NavCappedCounts;
   counts: NavCounts;
   hasOrganization?: boolean;
 }) => {
@@ -213,7 +224,8 @@ export const Navigation = ({
               }
 
               const shownCount = countBadge(
-                item.counted === undefined ? undefined : counts[item.counted]
+                item.counted === undefined ? undefined : counts[item.counted],
+                item.counted === undefined ? undefined : capped[item.counted]
               );
 
               if (item.children !== undefined && !collapsed) {
@@ -256,7 +268,10 @@ export const Navigation = ({
                             const childCount = countBadge(
                               child.counted === undefined
                                 ? undefined
-                                : counts[child.counted]
+                                : counts[child.counted],
+                              child.counted === undefined
+                                ? undefined
+                                : capped[child.counted]
                             );
 
                             return (

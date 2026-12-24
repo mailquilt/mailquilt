@@ -1267,6 +1267,7 @@ export const ListDetailPage = ({
         organization={organization}
         search={shownExportSearch}
         stale={pageQuery.isPlaceholderData}
+        totalCapped={loadedPage.totalCapped}
       />
 
       <EditContactDialog

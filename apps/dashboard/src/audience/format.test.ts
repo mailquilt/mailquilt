@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { suppressedMessage } from "./addresses.ts";
 import {
+  formatCappedCount,
   formatRows,
   formatSize,
   WRAP_POINT,
@@ -31,6 +32,14 @@ describe(formatSize, () => {
     [10 * 1024 * 1024 + 1, "10.1 MB"],
   ])("formats %i bytes as %s", (bytes, expected) => {
     expect(formatSize(bytes)).toBe(expected);
+  });
+});
+
+describe(formatCappedCount, () => {
+  it("formats uncapped totals normally and appends a plus sign when capped", () => {
+    expect(formatCappedCount(1204)).toBe("1,204");
+    expect(formatCappedCount(10_000, false)).toBe("10,000");
+    expect(formatCappedCount(10_000, true)).toBe("10,000+");
   });
 });
 

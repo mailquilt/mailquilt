@@ -20,7 +20,11 @@ import {
   useSuppressionPage,
 } from "../audience/audience-api.ts";
 import type { ContactSearch } from "../audience/contact-search.ts";
-import { formatCount, formatDay } from "../audience/format.ts";
+import {
+  formatCappedCount,
+  formatCount,
+  formatDay,
+} from "../audience/format.ts";
 import type { SuppressionSearch } from "../audience/suppression-search.ts";
 import { useAutomations } from "../automations/automations-api.ts";
 import { TrialEndingNotice } from "../billing/global-billing-banner.tsx";
@@ -1010,9 +1014,13 @@ const deliveredDetailOf = (delivered: CampaignOverview["delivered"]) =>
     ? "No sends yet"
     : `${deliveryRate(delivered.sent, delivered.total)} across ${plural(delivered.campaigns, "campaign", "campaigns")}`;
 
-const audienceDetailOf = (listCount: number, suppressedTotal: number) =>
+const audienceDetailOf = (
+  listCount: number,
+  suppressedTotal: number,
+  suppressedTotalCapped = false
+) =>
   suppressedTotal > 0
-    ? `${plural(listCount, "list", "lists")}, ${formatCount(suppressedTotal)} suppressed`
+    ? `${plural(listCount, "list", "lists")}, ${formatCappedCount(suppressedTotal, suppressedTotalCapped)} suppressed`
     : plural(listCount, "list", "lists");
 
 const domainHealthOf = (domains: readonly SendingDomain[]) => {
@@ -1058,27 +1066,35 @@ const overviewDataOf = ({
   campaigns,
   connections,
   contactsTotal,
+  contactsTotalCapped,
   domains,
   lists,
   suppressedTotal,
+  suppressedTotalCapped,
 }: {
   readonly campaignOverview: CampaignOverview | undefined;
   readonly campaigns:
     | {
         readonly campaigns: readonly CampaignSummary[];
         readonly total: number;
+        readonly totalCapped?: boolean | undefined;
       }
     | undefined;
   readonly connections: readonly ProviderConnection[];
   readonly contactsTotal: number;
+  readonly contactsTotalCapped: boolean;
   readonly domains: readonly SendingDomain[];
   readonly lists: readonly List[];
   readonly suppressedTotal: number;
+  readonly suppressedTotalCapped: boolean;
 }) => {
   const campaignList = campaigns?.campaigns ?? [];
 
   const campaignTotal =
     campaignOverview?.total ?? campaigns?.total ?? campaignList.length;
+
+  const campaignTotalCapped =
+    campaignOverview === undefined && campaigns?.totalCapped === true;
 
   const delivered = campaignOverview?.delivered ?? EMPTY_DELIVERED;
   const nextScheduled = campaignOverview?.nextScheduled ?? null;
@@ -1086,11 +1102,17 @@ const overviewDataOf = ({
   const { blocked: blockedDomains, readyCount } = domainHealthOf(domains);
 
   return {
-    audienceDetail: audienceDetailOf(lists.length, suppressedTotal),
+    audienceDetail: audienceDetailOf(
+      lists.length,
+      suppressedTotal,
+      suppressedTotalCapped
+    ),
     blockedDomains,
     campaignTotal,
+    campaignTotalCapped,
     connections,
     contactTotal: contactsTotal,
+    contactTotalCapped: contactsTotalCapped,
     delivered,
     deliveredDetail: deliveredDetailOf(delivered),
     domainDetail: domainSummary(blockedDomains.length, domains.length),
@@ -1390,7 +1412,10 @@ const CampaignHomeOverview = ({
           <KpiCell
             detail={data.audienceDetail}
             label="Audience"
-            value={formatCount(data.contactTotal)}
+            value={formatCappedCount(
+              data.contactTotal,
+              data.contactTotalCapped
+            )}
           />
           <KpiCell
             detail={data.deliveredDetail}
@@ -1432,7 +1457,11 @@ const CampaignHomeOverview = ({
                 Recent campaigns
               </h2>
               <Link className={SECTION_LINK} to="/campaigns">
-                View all {formatCount(data.campaignTotal)}
+                View all{" "}
+                {formatCappedCount(
+                  data.campaignTotal,
+                  data.campaignTotalCapped
+                )}
               </Link>
             </div>
             {data.recentCampaigns.length === 0 ? (
@@ -1493,21 +1522,27 @@ const overviewModeOf = (
 const overviewQueryDefaults = ({
   connections,
   contactsTotal,
+  contactsTotalCapped,
   domains,
   lists,
   suppressedTotal,
+  suppressedTotalCapped,
 }: {
   readonly connections: readonly ProviderConnection[] | undefined;
   readonly contactsTotal: number | undefined;
+  readonly contactsTotalCapped: boolean | undefined;
   readonly domains: readonly SendingDomain[] | undefined;
   readonly lists: readonly List[] | undefined;
   readonly suppressedTotal: number | undefined;
+  readonly suppressedTotalCapped: boolean | undefined;
 }) => ({
   connections: connections ?? [],
   contactsTotal: contactsTotal ?? 0,
+  contactsTotalCapped: contactsTotalCapped === true,
   domains: domains ?? [],
   lists: lists ?? [],
   suppressedTotal: suppressedTotal ?? 0,
+  suppressedTotalCapped: suppressedTotalCapped === true,
 });
 
 const isOverviewLoading = ({
@@ -1595,9 +1630,11 @@ const useHomeOverviewData = (organization: Organization) => {
   const defaults = overviewQueryDefaults({
     connections: connectionsQuery.data,
     contactsTotal: contacts.data?.total,
+    contactsTotalCapped: contacts.data?.totalCapped,
     domains: domainsQuery.data,
     lists: listsQuery.data,
     suppressedTotal: suppressions.data?.total,
+    suppressedTotalCapped: suppressions.data?.totalCapped,
   });
 
   return {
@@ -1665,9 +1702,11 @@ export const HomeOverview = ({
     campaigns: state.campaigns,
     connections: state.connections,
     contactsTotal: state.contactsTotal,
+    contactsTotalCapped: state.contactsTotalCapped,
     domains: state.domains,
     lists: state.lists,
     suppressedTotal: state.suppressedTotal,
+    suppressedTotalCapped: state.suppressedTotalCapped,
   });
 
   if (state.isTransactionalMode) {

@@ -81,7 +81,13 @@ import {
 } from "./audience-api.ts";
 import { useDiscardContactImport } from "./contact-imports-api.ts";
 import { downloadCsvFile } from "./csv-download.ts";
-import { formatCount, formatDay, formatRows, formatSize } from "./format.ts";
+import {
+  formatCappedCount,
+  formatCount,
+  formatDay,
+  formatRows,
+  formatSize,
+} from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 import { importDoubleOptInSummary, listPickerDetail } from "./list-copy.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
@@ -1240,7 +1246,7 @@ const RecentImportsCard = ({
   const countBadge =
     data === undefined || data.total === 0 ? null : (
       <span className="text-sm font-normal text-kumo-subtle tabular-nums">
-        {formatCount(data.total)}
+        {formatCappedCount(data.total, data.totalCapped)}
       </span>
     );
 

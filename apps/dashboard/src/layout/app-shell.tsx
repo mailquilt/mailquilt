@@ -105,6 +105,12 @@ const OrganizationNavigation = ({
 
   return (
     <Navigation
+      capped={{
+        campaigns: campaigns.data?.totalCapped,
+        contacts: contacts.data?.totalCapped,
+        suppressions: suppressions.data?.totalCapped,
+        templates: templates.data?.totalCapped,
+      }}
       counts={{
         automations: automations.data?.length,
         campaigns: campaigns.data?.total,

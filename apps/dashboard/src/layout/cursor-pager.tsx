@@ -1,7 +1,7 @@
 import { Pagination } from "@cloudflare/kumo";
 import { useEffect, useRef } from "react";
 
-import { formatCount } from "../audience/format.ts";
+import { formatCappedCount, formatCount } from "../audience/format.ts";
 
 /** The cursor a page step asks for: the rows after the last one shown, or before the first (ADR 0008). */
 export type PageCursor<Id> = { readonly after: Id } | { readonly before: Id };
@@ -12,9 +12,7 @@ const formatPagerInfo = (
   total: number,
   totalCapped: boolean
 ) => {
-  const formattedTotal = totalCapped
-    ? `${formatCount(total)}+`
-    : formatCount(total);
+  const formattedTotal = formatCappedCount(total, totalCapped);
 
   if (totalCapped && start >= total) {
     return `Showing ${formatCount(shown)} of ${formattedTotal}`;

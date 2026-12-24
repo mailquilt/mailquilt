@@ -137,6 +137,7 @@ describe("schema and migrations sync", () => {
       "provider_connections_default_for_transactional_key",
       "security_events_actor_user_id_idx",
       "segments_organization_id_updated_at_id_idx",
+      "sns_messages_expires_at_org_message_idx",
       "sns_messages_organization_id_expires_at_idx",
       "subscriptions_organization_id_list_id_status_contact_id_idx",
       "tags_organization_id_name_key",
