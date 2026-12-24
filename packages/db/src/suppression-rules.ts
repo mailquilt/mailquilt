@@ -80,34 +80,23 @@ export const suppressAddressesForFeedbackBatch = (
     );
 
     if (immediateList.length > 0) {
-      const ids: string[] = [];
-      const emails: string[] = [];
-      const reasons: string[] = [];
+      const immediateRows: {
+        readonly email: string;
+        readonly id: string;
+        readonly reason: "hard-bounce" | "complaint";
+      }[] = [];
 
       for (const [, entry] of immediateList) {
         const id = yield* newSuppressionId.pipe(
           Effect.provideService(SecureRandom.SecureRandom, random)
         );
 
-        ids.push(id);
-        emails.push(entry.email);
-        reasons.push(entry.kind);
+        immediateRows.push({
+          email: entry.email,
+          id,
+          reason: entry.kind,
+        });
       }
-
-      const idArray = sql.join(
-        ids.map((value) => sql`${value}`),
-        sql`, `
-      );
-
-      const emailArray = sql.join(
-        emails.map((value) => sql`${value}`),
-        sql`, `
-      );
-
-      const reasonArray = sql.join(
-        reasons.map((value) => sql`${value}`),
-        sql`, `
-      );
 
       yield* db.execute(sql`
         insert into suppressions (id, organization_id, email, reason)
@@ -116,11 +105,11 @@ export const suppressAddressesForFeedbackBatch = (
           ${organization},
           u.email,
           u.reason
-        from unnest(
-          array[${idArray}]::text[],
-          array[${emailArray}]::text[],
-          array[${reasonArray}]::text[]
-        ) as u(id, email, reason)
+        from jsonb_to_recordset(${JSON.stringify(immediateRows)}::jsonb) as u(
+          id text,
+          email text,
+          reason text
+        )
         order by lower(u.email) asc
         on conflict (organization_id, lower(email)) do update
           set reason = excluded.reason
@@ -136,34 +125,18 @@ export const suppressAddressesForFeedbackBatch = (
       return;
     }
 
-    const softIds: string[] = [];
-    const softEmails: string[] = [];
-    const softLowers: string[] = [];
+    const softRows: {
+      readonly email: string;
+      readonly id: string;
+    }[] = [];
 
-    for (const [lower, email] of softList) {
+    for (const [, email] of softList) {
       const id = yield* newSuppressionId.pipe(
         Effect.provideService(SecureRandom.SecureRandom, random)
       );
 
-      softIds.push(id);
-      softEmails.push(email);
-      softLowers.push(lower);
+      softRows.push({ email, id });
     }
-
-    const softIdArray = sql.join(
-      softIds.map((value) => sql`${value}`),
-      sql`, `
-    );
-
-    const softEmailArray = sql.join(
-      softEmails.map((value) => sql`${value}`),
-      sql`, `
-    );
-
-    const softLowerList = sql.join(
-      softLowers.map((value) => sql`${value}`),
-      sql`, `
-    );
 
     // WARNING: counted by the address each bounced email went to, not the Contact, since a Suppression blocks an address.
     yield* db.execute(sql`
@@ -172,41 +145,45 @@ export const suppressAddressesForFeedbackBatch = (
           u.id,
           u.email,
           lower(u.email) as email_lower
-        from unnest(
-          array[${softIdArray}]::text[],
-          array[${softEmailArray}]::text[]
-        ) as u(id, email)
+        from jsonb_to_recordset(${JSON.stringify(softRows)}::jsonb) as u(
+          id text,
+          email text
+        )
       ),
       counts as (
         select email_lower, count(*)::int as cnt
         from (
           select lower(r.email) as email_lower
           from campaign_recipients as r
+          inner join candidates as c
+            on lower(r.email) = c.email_lower
           where r.organization_id = ${organization}
             and r.soft_bounced_at is not null
             and r.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-            and lower(r.email) in (${softLowerList})
           union all
           select lower(d.email) as email_lower
           from confirmation_deliveries as d
+          inner join candidates as c
+            on lower(d.email) = c.email_lower
           where d.organization_id = ${organization}
             and d.soft_bounced_at is not null
             and d.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-            and lower(d.email) in (${softLowerList})
           union all
           select lower(t.to_email) as email_lower
           from transactional_messages as t
+          inner join candidates as c
+            on lower(t.to_email) = c.email_lower
           where t.organization_id = ${organization}
             and t.soft_bounced_at is not null
             and t.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-            and lower(t.to_email) in (${softLowerList})
           union all
           select lower(a.email) as email_lower
           from automation_deliveries as a
+          inner join candidates as c
+            on lower(a.email) = c.email_lower
           where a.organization_id = ${organization}
             and a.soft_bounced_at is not null
             and a.soft_bounced_at > now() - make_interval(days => ${SOFT_BOUNCE_DAYS})
-            and lower(a.email) in (${softLowerList})
         ) as all_soft
         group by email_lower
       )

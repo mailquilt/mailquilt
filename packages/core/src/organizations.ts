@@ -29,11 +29,13 @@ import {
 } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { ImageCache } from "./image-cache.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
 import { checkRecentSignIn } from "./recent-sign-in.ts";
+import { SignupPageCache } from "./signup-page-cache.ts";
 import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
@@ -138,6 +140,13 @@ export class Organizations extends Context.Service<
     readonly isVerifiedTrackingDomainAllowed: (
       hostname: string
     ) => Effect.Effect<boolean>;
+    /**
+     * Loads up to `limit` active (non-suspended) Organizations' verified
+     * `tracking_domain` hostnames for the TLS-allow snapshot cache.
+     */
+    readonly listVerifiedTrackingDomains?: (
+      limit: number
+    ) => Effect.Effect<readonly string[]>;
     /** Reads the current Organization's built-in email address check policy. */
     readonly addressCheckSettings: Effect.Effect<
       AddressCheckSettings,
@@ -489,8 +498,15 @@ export const asWritableMemberOf =
 export const updateOrganizationName = (name: string) =>
   Effect.gen(function* renameOrganization() {
     const organizations = yield* Organizations;
+    const organizationId = yield* currentOrganizationId;
+    const updated = yield* organizations.updateName(name);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
 
-    return yield* organizations.updateName(name);
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
+
+    return updated;
   });
 
 /** Sets or clears the current Organization's optional onboarding goal (admin or owner). */
@@ -658,6 +674,18 @@ export const deleteOrganization = Effect.gen(
 
     if (Option.isSome(cache)) {
       cache.value.invalidateOrganization(organizationId);
+    }
+
+    const imageCache = yield* Effect.serviceOption(ImageCache);
+
+    if (Option.isSome(imageCache)) {
+      imageCache.value.evictOrganization(organizationId);
+    }
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
     }
 
     yield* captureTelemetry({

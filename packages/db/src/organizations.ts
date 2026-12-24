@@ -544,6 +544,33 @@ export const OrganizationsLive = Layer.effect(
             Effect.orDie
           ),
 
+      listVerifiedTrackingDomains: (limit) =>
+        db
+          .select({ trackingDomain: organizations.trackingDomain })
+          .from(organizations)
+          .where(
+            and(
+              isNotNull(organizations.trackingDomain),
+              isNotNull(organizations.trackingDomainVerifiedAt),
+              isNull(organizations.suspendedAt)
+            )
+          )
+          .limit(limit)
+          .pipe(
+            Effect.map((rows) => {
+              const domains: string[] = [];
+
+              for (const row of rows) {
+                if (row.trackingDomain !== null) {
+                  domains.push(row.trackingDomain);
+                }
+              }
+
+              return domains;
+            }),
+            Effect.orDie
+          ),
+
       addressCheckSettings: Effect.gen(
         function* currentOrganizationAddressCheckSettings() {
           const organizationId = yield* currentOrganizationId;

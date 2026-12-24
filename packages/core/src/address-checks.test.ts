@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { AddressCheckSettings } from "@repo/domain";
 import { DEFAULT_ADDRESS_CHECK_SETTINGS } from "@repo/domain";
-import { Duration, Effect } from "effect";
+import { Deferred, Duration, Effect, Fiber, Layer } from "effect";
+import { Dns } from "effect/net";
 import { TestClock } from "effect/testing";
 
 import {
@@ -58,19 +59,24 @@ describe("built-in address checks in core", () => {
         }).pipe(Effect.provide(ScriptedDnsLive))
     );
 
-    it.effect("falls back to A records when no MX records exist", () =>
-      Effect.gen(function* fallbackA() {
-        const zone = yield* DnsZone;
-        yield* zone.set("a-only.example", [aRecord("198.51.100.20")]);
+    it.effect(
+      "falls back to A and AAAA records in parallel when no MX records exist",
+      () =>
+        Effect.gen(function* fallbackA() {
+          const zone = yield* DnsZone;
+          yield* zone.set("a-only.example", [aRecord("198.51.100.20")]);
 
-        assert.isTrue(yield* checkDomainMx("a-only.example"));
-        assert.strictEqual(yield* zone.lookupCount("a-only.example", "MX"), 1);
-        assert.strictEqual(yield* zone.lookupCount("a-only.example", "A"), 1);
-        assert.strictEqual(
-          yield* zone.lookupCount("a-only.example", "AAAA"),
-          0
-        );
-      }).pipe(Effect.provide(ScriptedDnsLive))
+          assert.isTrue(yield* checkDomainMx("a-only.example"));
+          assert.strictEqual(
+            yield* zone.lookupCount("a-only.example", "MX"),
+            1
+          );
+          assert.strictEqual(yield* zone.lookupCount("a-only.example", "A"), 1);
+          assert.strictEqual(
+            yield* zone.lookupCount("a-only.example", "AAAA"),
+            1
+          );
+        }).pipe(Effect.provide(ScriptedDnsLive))
     );
 
     it.effect("falls back to AAAA records when neither MX nor A exist", () =>
@@ -292,7 +298,8 @@ describe("built-in address checks in core", () => {
             yield* zone.set("cached.example", [
               mxRecord("mail.cached.example"),
             ]);
-            yield* zone.fail("transient.example", "Timeout");
+            yield* zone.fail("transient.example", "ServerFailure");
+            yield* zone.fail("timed-out.example", "Timeout");
 
             assert.isTrue(yield* checkDomainMx("cached.example"));
             assert.isTrue(yield* checkDomainMx("cached.example"));
@@ -319,6 +326,20 @@ describe("built-in address checks in core", () => {
             assert.isTrue(yield* checkDomainMx("transient.example"));
             assert.strictEqual(
               yield* zone.lookupCount("transient.example", "MX"),
+              2
+            );
+
+            assert.isTrue(yield* checkDomainMx("timed-out.example"));
+            assert.isTrue(yield* checkDomainMx("timed-out.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("timed-out.example", "MX"),
+              1
+            );
+
+            yield* TestClock.adjust(Duration.seconds(31));
+            assert.isTrue(yield* checkDomainMx("timed-out.example"));
+            assert.strictEqual(
+              yield* zone.lookupCount("timed-out.example", "MX"),
               2
             );
           }).pipe(Effect.provide(ScriptedDnsLive));
@@ -350,5 +371,81 @@ describe("built-in address checks in core", () => {
       assert.isTrue(cache.get("c.example", 3000));
       assert.isUndefined(cache.get("a.example", 61_000));
     });
+
+    it.effect(
+      "coalesces concurrent MX lookups via single-flight and fails open within budgetMs with 30s timeout caching",
+      () =>
+        Effect.gen(function* testSingleFlightAndBudget() {
+          let lookups = 0;
+          const entered = yield* Deferred.make<undefined>();
+          const release = yield* Deferred.make<undefined>();
+
+          const slowDns = Layer.succeed(
+            Dns.Dns,
+            Dns.make({
+              lookup: () => Effect.succeed([]),
+              resolve: (name, type) =>
+                Effect.gen(function* slowResolve() {
+                  lookups += 1;
+
+                  if (name === "coalesce.example") {
+                    if (lookups === 1) {
+                      yield* Deferred.succeed(entered, undefined);
+                      yield* Deferred.await(release);
+                    }
+
+                    return type === "MX"
+                      ? [mxRecord("mail.coalesce.example")]
+                      : [];
+                  }
+
+                  yield* Effect.sleep(Duration.seconds(10));
+
+                  return type === "MX" ? [mxRecord("mail.tarpit.example")] : [];
+                }),
+            })
+          );
+
+          yield* Effect.gen(function* runChecks() {
+            const fibers = yield* Effect.all(
+              Array.from({ length: 4 }, () =>
+                checkDomainMx("coalesce.example").pipe(Effect.forkChild)
+              )
+            );
+
+            yield* Deferred.await(entered);
+            yield* Effect.yieldNow;
+            yield* Deferred.succeed(release, undefined);
+
+            const results = yield* Effect.all(fibers.map(Fiber.join));
+
+            assert.deepStrictEqual(results, [true, true, true, true]);
+            assert.strictEqual(lookups, 1);
+
+            const tarpitFiber = yield* evaluateEmailAddress(
+              "ada@tarpit.example",
+              settings({ mx: "block" }),
+              "signup"
+            ).pipe(Effect.forkChild);
+
+            yield* Effect.yieldNow;
+            yield* TestClock.adjust(Duration.millis(2500));
+
+            const outcome = yield* Fiber.join(tarpitFiber);
+
+            assert.strictEqual(outcome.status, "allowed");
+            assert.strictEqual(lookups, 2);
+
+            const cachedRepeat = yield* checkDomainMx(
+              "tarpit.example",
+              undefined,
+              { budgetMs: 2500 }
+            );
+
+            assert.isTrue(cachedRepeat);
+            assert.strictEqual(lookups, 2);
+          }).pipe(Effect.provide(slowDns));
+        })
+    );
   });
 });

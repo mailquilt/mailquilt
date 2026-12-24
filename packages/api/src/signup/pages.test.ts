@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import type { PublicSignupForm } from "@repo/core";
@@ -10,7 +12,16 @@ import {
 } from "@repo/domain";
 
 import { signupFormPage, submittedSignupPage } from "./pages.ts";
-import { SIGNUP_TYPO_SCRIPT, SIGNUP_TYPO_SCRIPT_HASH } from "./typo-script.ts";
+import {
+  SIGNUP_TYPO_SCRIPT,
+  SIGNUP_TYPO_SCRIPT_HASH,
+  SIGNUP_TYPO_SCRIPT_PATH,
+} from "./typo-script.ts";
+
+const PUBLIC_PAGES_CSS = readFileSync(
+  path.join(import.meta.dirname, "..", "public-pages", "public-pages.css"),
+  "utf-8"
+);
 
 const XSS = '<script>alert("xss")</script>';
 
@@ -164,8 +175,17 @@ describe("public signup pages", () => {
     assert.isAbove(submitIndex, -1);
     assert.isAbove(typoSlotIndex, submitIndex);
     assert.isBelow(typoSlotIndex, formCloseIndex);
-    assert.include(html, ".mq-signup-typo-slot:empty { margin-top: -12px; }");
-    assert.notInclude(html, ".mq-signup-typo-slot:empty { display: none; }");
+    assert.include(
+      html,
+      `<script src="${SIGNUP_TYPO_SCRIPT_PATH}" defer></script>`
+    );
+    assert.notInclude(html, "<style>");
+    assert.include(PUBLIC_PAGES_CSS, ".mq-signup-typo-slot:empty");
+    assert.include(PUBLIC_PAGES_CSS, "margin-top: -12px;");
+    assert.notInclude(
+      PUBLIC_PAGES_CSS,
+      ".mq-signup-typo-slot:empty { display: none; }"
+    );
 
     const emptySlotHtml = signupFormPage({
       action: "/subscribe/acme-dispatch",

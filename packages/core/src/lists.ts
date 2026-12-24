@@ -11,7 +11,7 @@ import type {
   SubscriptionNotPending,
 } from "@repo/domain";
 import { List } from "@repo/domain";
-import { Context, Effect } from "effect";
+import { Context, Effect, Option } from "effect";
 import type { DateTime } from "effect";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
@@ -23,6 +23,7 @@ import { DeploymentMode } from "./deployment-mode.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { Queue } from "./queue.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
+import { SignupPageCache } from "./signup-page-cache.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
 
 /** What a new List is made from. */
@@ -183,7 +184,13 @@ export const updateList = (id: ListId, changes: ListChanges) =>
   Effect.gen(function* updateOrganizationList() {
     const lists = yield* Lists;
     const { origin } = yield* PublicPagesUrl;
+    const organizationId = yield* currentOrganizationId;
     const updated = yield* lists.update(id, changes);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
 
     return toPublicList(updated, origin);
   });
@@ -195,8 +202,15 @@ export const updateList = (id: ListId, changes: ListChanges) =>
 export const deleteList = (id: ListId) =>
   Effect.gen(function* deleteOrganizationList() {
     const lists = yield* Lists;
+    const organizationId = yield* currentOrganizationId;
 
-    return yield* lists.remove(id);
+    yield* lists.remove(id);
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
   });
 
 /** Every List in the Organization, oldest first. */

@@ -6,7 +6,7 @@ import {
   isRoleAddress,
   splitEmailAddress,
 } from "@repo/domain";
-import { Clock, Effect } from "effect";
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Option } from "effect";
 import { Dns } from "effect/net";
 
 /** Write path running Mailquilt's built-in address checks. */
@@ -17,6 +17,12 @@ export type AddressCheckOutcome =
   | { readonly flags: readonly AddressFlag[]; readonly status: "allowed" }
   | { readonly reason: AddressFlag; readonly status: "blocked" };
 
+/** Optional overrides for `checkDomainMx`. */
+export interface CheckDomainMxOptions {
+  /** Optional wall-clock DNS budget in milliseconds; fails open on expiry and caches briefly. */
+  readonly budgetMs?: number | undefined;
+}
+
 // WARNING: RFC 7505 defines an MX record with target "." as a null MX meaning the domain explicitly accepts no mail; senders must not fall back to A/AAAA.
 const NULL_MX = ".";
 
@@ -25,6 +31,10 @@ const TRAILING_DOT = /\.$/u;
 const MX_BATCH_CONCURRENCY = 8;
 
 const MX_CACHE_TTL_MS = 10 * 60 * 1000;
+
+const MX_TIMEOUT_CACHE_TTL_MS = 30_000;
+
+const SIGNUP_MX_BUDGET_MS = 2500;
 
 const MX_CACHE_MAX_ENTRIES = 10_000;
 
@@ -37,9 +47,24 @@ interface MxCacheEntry {
 
 interface DomainMxCache {
   readonly get: (domain: string, nowMs: number) => boolean | undefined;
-  readonly set: (domain: string, reachable: boolean, nowMs: number) => void;
+  readonly set: (
+    domain: string,
+    reachable: boolean,
+    nowMs: number,
+    overrideTtlMs?: number
+  ) => void;
   readonly delete: (domain: string) => void;
   readonly size: () => number;
+}
+
+type InFlightMxOutcome =
+  | { readonly kind: "value"; readonly reachable: boolean }
+  | { readonly cause: Cause.Cause<never>; readonly kind: "cause" }
+  | { readonly kind: "interrupted" };
+
+interface DnsMxState {
+  readonly cache: DomainMxCache;
+  readonly inFlight: Map<string, Deferred.Deferred<InFlightMxOutcome>>;
 }
 
 /** Creates a bounded TTL LRU cache for domain MX lookups. */
@@ -70,7 +95,14 @@ export const makeDomainMxCache = (options?: {
     return entry.reachable;
   };
 
-  const set = (domain: string, reachable: boolean, nowMs: number) => {
+  const set = (
+    domain: string,
+    reachable: boolean,
+    nowMs: number,
+    overrideTtlMs?: number
+  ) => {
+    const effectiveTtlMs = Math.max(0, overrideTtlMs ?? ttlMs);
+
     if (entries.has(domain)) {
       entries.delete(domain);
     } else if (entries.size >= maxEntries) {
@@ -82,7 +114,7 @@ export const makeDomainMxCache = (options?: {
     }
 
     entries.set(domain, {
-      expiresAt: nowMs + ttlMs,
+      expiresAt: nowMs + effectiveTtlMs,
       reachable,
     });
   };
@@ -97,18 +129,21 @@ export const makeDomainMxCache = (options?: {
   } satisfies DomainMxCache;
 };
 
-const mxCacheByDns = new WeakMap<Dns.Dns["Service"], DomainMxCache>();
+const mxStateByDns = new WeakMap<Dns.Dns["Service"], DnsMxState>();
 
-const getDnsMxCache = (dns: Dns.Dns["Service"]) => {
-  const existing = mxCacheByDns.get(dns);
+const getDnsMxState = (dns: Dns.Dns["Service"]) => {
+  const existing = mxStateByDns.get(dns);
 
   if (existing !== undefined) {
     return existing;
   }
 
-  const created = makeDomainMxCache();
+  const created: DnsMxState = {
+    cache: makeDomainMxCache(),
+    inFlight: new Map(),
+  };
 
-  mxCacheByDns.set(dns, created);
+  mxStateByDns.set(dns, created);
 
   return created;
 };
@@ -118,7 +153,16 @@ export const invalidateDomainMxCache = (
   dns: Dns.Dns["Service"],
   domain: string
 ) => {
-  mxCacheByDns.get(dns)?.delete(normalizeDomain(domain));
+  const state = mxStateByDns.get(dns);
+
+  if (state === undefined) {
+    return;
+  }
+
+  const normalized = normalizeDomain(domain);
+
+  state.cache.delete(normalized);
+  state.inFlight.delete(normalized);
 };
 
 const normalizeDomain = (domain: string) =>
@@ -133,9 +177,11 @@ const logDnsFailOpen = (recordType: "A" | "AAAA" | "MX", reason: string) =>
     recordType,
   });
 
+type CachePersistence = "definite" | "timeout" | "none";
+
 type MxStepResult =
   | {
-      readonly cacheable: boolean;
+      readonly cachePersistence: CachePersistence;
       readonly hasMailHost: boolean;
       readonly kind: "definite";
     }
@@ -151,7 +197,7 @@ const mapMxRecords = (records: readonly Dns.Mx[]) => {
   );
 
   return {
-    cacheable: true,
+    cachePersistence: "definite",
     hasMailHost,
     kind: "definite",
   } as const satisfies MxStepResult;
@@ -164,7 +210,7 @@ const handleMxDnsError = (error: Dns.DnsError) => {
 
   if (error.reason === "BadName") {
     return Effect.succeed<MxStepResult>({
-      cacheable: true,
+      cachePersistence: "definite",
       hasMailHost: false,
       kind: "definite",
     });
@@ -172,7 +218,7 @@ const handleMxDnsError = (error: Dns.DnsError) => {
 
   return logDnsFailOpen("MX", error.reason).pipe(
     Effect.as<MxStepResult>({
-      cacheable: false,
+      cachePersistence: error.reason === "Timeout" ? "timeout" : "none",
       hasMailHost: true,
       kind: "definite",
     })
@@ -188,7 +234,7 @@ const resolveMxStep = (dns: Dns.Dns["Service"], domain: string) =>
     );
 
 interface FallbackStepResult {
-  readonly cacheable: boolean;
+  readonly cachePersistence: CachePersistence;
   readonly hasRecord: boolean;
 }
 
@@ -196,13 +242,16 @@ const handleFallbackDnsError =
   (recordType: "A" | "AAAA") => (error: Dns.DnsError) => {
     if (!isTransientDnsError(error)) {
       return Effect.succeed<FallbackStepResult>({
-        cacheable: true,
+        cachePersistence: "definite",
         hasRecord: false,
       });
     }
 
     return logDnsFailOpen(recordType, error.reason).pipe(
-      Effect.as<FallbackStepResult>({ cacheable: false, hasRecord: true })
+      Effect.as<FallbackStepResult>({
+        cachePersistence: error.reason === "Timeout" ? "timeout" : "none",
+        hasRecord: true,
+      })
     );
   };
 
@@ -215,21 +264,74 @@ const resolveAddressFallback = (
     Effect.map(
       (records) =>
         ({
-          cacheable: true,
+          cachePersistence: "definite",
           hasRecord: records.length > 0,
         }) satisfies FallbackStepResult
     ),
     Effect.catchTag("DnsError", handleFallbackDnsError(recordType))
   );
 
+const performDomainMxLookup = (dns: Dns.Dns["Service"], normalized: string) =>
+  Effect.gen(function* runDomainMxLookup() {
+    const mxResult = yield* resolveMxStep(dns, normalized);
+
+    if (mxResult.kind === "definite") {
+      return {
+        cachePersistence: mxResult.cachePersistence,
+        reachable: mxResult.hasMailHost,
+      };
+    }
+
+    const [aResult, aaaaResult] = yield* Effect.all(
+      [
+        resolveAddressFallback(dns, normalized, "A"),
+        resolveAddressFallback(dns, normalized, "AAAA"),
+      ],
+      { concurrency: 2 }
+    );
+
+    if (aResult.hasRecord || aaaaResult.hasRecord) {
+      const definitePositive =
+        (aResult.hasRecord && aResult.cachePersistence === "definite") ||
+        (aaaaResult.hasRecord && aaaaResult.cachePersistence === "definite");
+
+      if (definitePositive) {
+        return {
+          cachePersistence: "definite" as const,
+          reachable: true,
+        };
+      }
+
+      const timedOut =
+        aResult.cachePersistence === "timeout" ||
+        aaaaResult.cachePersistence === "timeout";
+
+      return {
+        cachePersistence: timedOut ? ("timeout" as const) : ("none" as const),
+        reachable: true,
+      };
+    }
+
+    return {
+      cachePersistence: "definite" as const,
+      reachable: false,
+    };
+  });
+
 /**
- * Checks whether `domain` can receive mail via DNS MX lookup with RFC 5321
- * A/AAAA fallback (respecting RFC 7505 null MX `.`). Never probes SMTP port
- * 25, and fails open on transient DNS timeouts / SERVFAIL rather than blocking
- * valid addresses. Definite results are cached per `Dns` service instance in a
- * bounded 10-minute TTL LRU cache (and in `cache` when supplied).
+ * Checks whether `domain` can receive mail via DNS MX lookup with parallel
+ * RFC 5321 A/AAAA fallback (respecting RFC 7505 null MX `.`). Never probes
+ * SMTP port 25, coalesces concurrent lookups per domain via single-flight,
+ * supports an optional `budgetMs` ceiling, and fails open on transient DNS
+ * timeouts / SERVFAIL (caching timeout fail-opens for 30s so tarpit domains
+ * cannot pin fibers). Definite results are cached per `Dns` service instance
+ * in a bounded 10-minute TTL LRU cache (and in `cache` when supplied).
  */
-export const checkDomainMx = (domain: string, cache?: Map<string, boolean>) =>
+export const checkDomainMx = (
+  domain: string,
+  cache?: Map<string, boolean>,
+  options?: CheckDomainMxOptions
+) =>
   Effect.gen(function* checkMxForDomain() {
     const normalized = normalizeDomain(domain);
 
@@ -244,48 +346,146 @@ export const checkDomainMx = (domain: string, cache?: Map<string, boolean>) =>
     }
 
     const dns = yield* Dns.Dns;
-    const dnsCache = getDnsMxCache(dns);
-    const nowMs = yield* Clock.currentTimeMillis;
-    const ttlCached = dnsCache.get(normalized, nowMs);
+    const { cache: dnsCache, inFlight } = getDnsMxState(dns);
 
-    if (ttlCached !== undefined) {
-      cache?.set(normalized, ttlCached);
+    const budgetMs =
+      options?.budgetMs !== undefined && options.budgetMs > 0
+        ? options.budgetMs
+        : undefined;
 
-      return ttlCached;
-    }
+    for (;;) {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const ttlCached = dnsCache.get(normalized, nowMs);
 
-    const mxResult = yield* resolveMxStep(dns, normalized);
+      if (ttlCached !== undefined) {
+        cache?.set(normalized, ttlCached);
 
-    let reachable: boolean;
-    let cacheable: boolean;
-
-    if (mxResult.kind === "definite") {
-      ({ cacheable, hasMailHost: reachable } = mxResult);
-    } else {
-      const aResult = yield* resolveAddressFallback(dns, normalized, "A");
-
-      if (aResult.hasRecord) {
-        reachable = true;
-        ({ cacheable } = aResult);
-      } else {
-        const aaaaResult = yield* resolveAddressFallback(
-          dns,
-          normalized,
-          "AAAA"
-        );
-
-        reachable = aaaaResult.hasRecord;
-        cacheable = aResult.cacheable && aaaaResult.cacheable;
+        return ttlCached;
       }
+
+      const pending = inFlight.get(normalized);
+
+      if (pending !== undefined) {
+        const awaited =
+          budgetMs === undefined
+            ? yield* Deferred.await(pending).pipe(Effect.map(Option.some))
+            : yield* Deferred.await(pending).pipe(
+                Effect.timeoutOption(Duration.millis(budgetMs))
+              );
+
+        if (Option.isNone(awaited)) {
+          yield* Effect.logWarning(
+            "Address MX check exceeded lookup budget while awaiting single-flight; failing open",
+            { budgetMs }
+          );
+
+          const timedOutAt = yield* Clock.currentTimeMillis;
+
+          if (dnsCache.get(normalized, timedOutAt) === undefined) {
+            dnsCache.set(normalized, true, timedOutAt, MX_TIMEOUT_CACHE_TTL_MS);
+          }
+
+          cache?.set(normalized, true);
+
+          return true;
+        }
+
+        const outcome = awaited.value;
+
+        if (outcome.kind === "value") {
+          cache?.set(normalized, outcome.reachable);
+
+          return outcome.reachable;
+        }
+
+        if (outcome.kind === "cause") {
+          return yield* Effect.failCause(outcome.cause);
+        }
+
+        continue;
+      }
+
+      const deferred = Deferred.makeUnsafe<InFlightMxOutcome>();
+
+      inFlight.set(normalized, deferred);
+
+      const lookupEffect =
+        budgetMs === undefined
+          ? performDomainMxLookup(dns, normalized)
+          : performDomainMxLookup(dns, normalized).pipe(
+              Effect.timeoutOption(Duration.millis(budgetMs)),
+              Effect.flatMap((result) =>
+                Option.isSome(result)
+                  ? Effect.succeed(result.value)
+                  : Effect.logWarning(
+                      "Address MX check exceeded lookup budget; failing open",
+                      { budgetMs }
+                    ).pipe(
+                      Effect.as({
+                        cachePersistence: "timeout" as const,
+                        reachable: true,
+                      })
+                    )
+              )
+            );
+
+      const resolved = yield* lookupEffect.pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* finishInFlightMx() {
+            const stillCurrent = inFlight.get(normalized) === deferred;
+
+            if (stillCurrent) {
+              inFlight.delete(normalized);
+            }
+
+            if (Exit.isSuccess(exit)) {
+              if (stillCurrent) {
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                if (exit.value.cachePersistence === "definite") {
+                  dnsCache.set(normalized, exit.value.reachable, completedAt);
+                } else if (exit.value.cachePersistence === "timeout") {
+                  dnsCache.set(
+                    normalized,
+                    exit.value.reachable,
+                    completedAt,
+                    MX_TIMEOUT_CACHE_TTL_MS
+                  );
+                }
+              }
+
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({
+                  kind: "value",
+                  reachable: exit.value.reachable,
+                })
+              );
+
+              return;
+            }
+
+            if (Cause.hasInterruptsOnly(exit.cause)) {
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "interrupted" })
+              );
+
+              return;
+            }
+
+            Deferred.doneUnsafe(
+              deferred,
+              Exit.succeed({ cause: exit.cause, kind: "cause" })
+            );
+          })
+        )
+      );
+
+      cache?.set(normalized, resolved.reachable);
+
+      return resolved.reachable;
     }
-
-    if (cacheable) {
-      dnsCache.set(normalized, reachable, nowMs);
-    }
-
-    cache?.set(normalized, reachable);
-
-    return reachable;
   });
 
 const disposableActionFor = (
@@ -376,7 +576,11 @@ export const evaluateEmailAddress = (
     const flags = [...pure.flags];
 
     if (settings.mx !== "off" && pure.domain !== null) {
-      const hasMx = yield* checkDomainMx(pure.domain, mxCache);
+      const hasMx = yield* checkDomainMx(
+        pure.domain,
+        mxCache,
+        source === "signup" ? { budgetMs: SIGNUP_MX_BUDGET_MS } : undefined
+      );
 
       if (!hasMx) {
         if (settings.mx === "block") {

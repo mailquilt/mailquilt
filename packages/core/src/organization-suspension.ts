@@ -4,6 +4,7 @@ import { Effect, Option } from "effect";
 import { CurrentOrganization } from "./current-organization.ts";
 import { Organizations } from "./organizations.ts";
 import { SecurityEvents } from "./security-events.ts";
+import { SignupPageCache } from "./signup-page-cache.ts";
 import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 
 /** Lists every Organization on the install, for instance-admin oversight. */
@@ -57,6 +58,12 @@ export const suspendOrganization = (
       cache.value.invalidateOrganization(organizationId);
     }
 
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+    }
+
     return organization;
   });
 
@@ -97,6 +104,12 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
 
     if (Option.isSome(cache)) {
       cache.value.invalidateOrganization(organizationId);
+    }
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
     }
 
     return organization;

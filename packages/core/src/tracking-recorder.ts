@@ -33,13 +33,20 @@ import type {
   TrackingEventInput,
 } from "./tracking.ts";
 
-const DEFAULT_TRACKING_BUFFER_MAX = 25_000;
-const DEFAULT_TRACKING_BATCH_SIZE = 250;
+const DEFAULT_TRACKING_BUFFER_MAX = 100_000;
+const DEFAULT_TRACKING_BATCH_SIZE = 1000;
 const DEFAULT_TRACKING_FLUSH_INTERVAL = Duration.millis(250);
-const TRACKING_RECORDER_DRAIN_TIMEOUT = Duration.seconds(5);
+const TRACKING_RECORDER_DRAIN_TIMEOUT = Duration.seconds(15);
+
+const ACTIVE_TRIGGER_KINDS_CACHE_TTL_MS = 15_000;
+const ACTIVE_TRIGGER_KINDS_CACHE_MAX_ENTRIES = 10_000;
+const TRIGGER_WORKER_CONCURRENCY = 4;
+const DEFAULT_TRIGGER_QUEUE_MAX = 10_000;
 
 const DROP_LOG_COOLDOWN_MS = 30_000;
 const QUEUE_COMPACT_HEAD_THRESHOLD = 1024;
+
+const TRACKING_TRIGGER_KINDS = ["email_opened", "link_clicked"] as const;
 
 /** Optional tuning parameters for `makeTrackingRecorderBatchedLayer`. */
 export interface TrackingRecorderBatchOptions {
@@ -200,14 +207,17 @@ export const TrackingRecorderImmediateLive = Layer.effect(
  * Builds a scoped, micro-batched `TrackingRecorder` layer.
  *
  * `recordOpen` and `recordClick` enqueue events synchronously into a bounded
- * in-memory FIFO buffer (default 25,000 max) and return immediately so HTTP
+ * in-memory FIFO buffer (default 100,000 max) and return immediately so HTTP
  * pixel/redirect handlers never wait on Postgres. A single background flusher
- * drains chunks of up to `batchSize` (default 250) every `flushInterval`
- * (default 250ms) or immediately when a full batch accumulates, persisting each
- * Organization group under `CurrentOrganization` via set-based `recordBatch`
- * and evaluating Automation Triggers only for Organizations with active
- * `email_opened`/`link_clicked` Automations. On scope close (`SIGTERM`), all
- * remaining buffered events are drained cleanly up to `drainTimeout`.
+ * drains full `batchSize` chunks (default 1,000) immediately when accumulated
+ * and flushes partial tails only on `flushInterval` (default 250ms), explicit
+ * `flush()`, or graceful shutdown, persisting each Organization group under
+ * `CurrentOrganization` via set-based `recordBatch`. Automation Trigger
+ * checks (`activeTriggerKinds`) are cached per Organization for 15s in a
+ * bounded LRU and executed off the pixel-persistence lock by a bounded worker
+ * pool so one tenant's Automations never head-of-line block other tenants'
+ * opens/clicks. On scope close (`SIGTERM`), all remaining buffered events and
+ * pending trigger tasks are drained cleanly up to `drainTimeout` (default 15s).
  */
 export const makeTrackingRecorderBatchedLayer = (
   options?: TrackingRecorderBatchOptions
@@ -244,8 +254,91 @@ export const makeTrackingRecorderBatchedLayer = (
       let droppedSinceLastLog = 0;
       let lastDropLogAtMs: number | null = null;
 
+      interface TriggerTask {
+        readonly organizationId: OrganizationId;
+        readonly recorded: readonly RecordedTrackingEvent[];
+      }
+
+      const activeTriggerCache = new Map<
+        OrganizationId,
+        {
+          readonly expiresAtMs: number;
+          readonly kinds: ReadonlySet<string>;
+        }
+      >();
+
+      const triggerQueue = makeBoundedFifoQueue<TriggerTask>(
+        DEFAULT_TRIGGER_QUEUE_MAX
+      );
+
+      let triggersClosed = false;
+      let activeTriggerWorkers = 0;
+      let triggerWakeDeferred = Deferred.makeUnsafe<undefined>();
+      let triggerIdleDeferred = Deferred.makeUnsafe<undefined>();
+      Deferred.doneUnsafe(triggerIdleDeferred, Exit.succeed(undefined));
+      let droppedTriggersSinceLastLog = 0;
+      let lastTriggerDropLogAtMs: number | null = null;
+
       const wake = () => {
         Deferred.doneUnsafe(wakeDeferred, Exit.succeed(undefined));
+      };
+
+      const wakeTriggers = () => {
+        const current = triggerWakeDeferred;
+
+        triggerWakeDeferred = Deferred.makeUnsafe<undefined>();
+        Deferred.doneUnsafe(current, Exit.succeed(undefined));
+      };
+
+      const maybeSignalTriggersIdle = () => {
+        if (triggerQueue.size() === 0 && activeTriggerWorkers === 0) {
+          Deferred.doneUnsafe(triggerIdleDeferred, Exit.succeed(undefined));
+        }
+      };
+
+      const getCachedActiveTriggerKinds = (
+        organizationId: OrganizationId,
+        nowMs: number
+      ) => {
+        const entry = activeTriggerCache.get(organizationId);
+
+        if (entry === undefined) {
+          return;
+        }
+
+        if (nowMs >= entry.expiresAtMs) {
+          activeTriggerCache.delete(organizationId);
+
+          return;
+        }
+
+        activeTriggerCache.delete(organizationId);
+        activeTriggerCache.set(organizationId, entry);
+
+        return entry.kinds;
+      };
+
+      const setCachedActiveTriggerKinds = (
+        organizationId: OrganizationId,
+        kinds: ReadonlySet<string>,
+        nowMs: number
+      ) => {
+        if (activeTriggerCache.has(organizationId)) {
+          activeTriggerCache.delete(organizationId);
+        } else if (
+          activeTriggerCache.size >= ACTIVE_TRIGGER_KINDS_CACHE_MAX_ENTRIES
+        ) {
+          const oldestKey = activeTriggerCache.keys().next().value;
+
+          if (oldestKey !== undefined) {
+            activeTriggerCache.delete(oldestKey);
+          }
+        }
+
+        activeTriggerCache.set(organizationId, {
+          expiresAtMs: nowMs + ACTIVE_TRIGGER_KINDS_CACHE_TTL_MS,
+          kinds,
+        });
       };
 
       const persistSingleFallback = (
@@ -333,28 +426,32 @@ export const makeTrackingRecorderBatchedLayer = (
             return;
           }
 
-          const hasOpen = recorded.some((event) => event.kind === "open");
-          const hasClick = recorded.some((event) => event.kind === "click");
-          const neededKinds: ("email_opened" | "link_clicked")[] = [];
-
-          if (hasOpen) {
-            neededKinds.push("email_opened");
-          }
-
-          if (hasClick) {
-            neededKinds.push("link_clicked");
-          }
-
           let activeKinds: ReadonlySet<string> | null = null;
 
           if (automations.value.activeTriggerKinds !== undefined) {
-            activeKinds = yield* automations.value
-              .activeTriggerKinds(neededKinds)
-              .pipe(
-                Effect.provideService(CurrentOrganization, {
-                  id: organizationId,
-                })
+            const nowMs = yield* Clock.currentTimeMillis;
+
+            const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
+
+            if (cached === undefined) {
+              const loaded = yield* automations.value
+                .activeTriggerKinds(TRACKING_TRIGGER_KINDS)
+                .pipe(
+                  Effect.provideService(CurrentOrganization, {
+                    id: organizationId,
+                  })
+                );
+
+              setCachedActiveTriggerKinds(
+                organizationId,
+                loaded,
+                yield* Clock.currentTimeMillis
               );
+
+              activeKinds = loaded;
+            } else {
+              activeKinds = cached;
+            }
 
             if (activeKinds.size === 0) {
               return;
@@ -396,7 +493,120 @@ export const makeTrackingRecorderBatchedLayer = (
               );
             }
           }
+        }).pipe(
+          catchNonInterruptCause((cause) =>
+            Effect.logError(
+              "Emitting automation triggers for tracking events failed",
+              scrubLogText(Cause.pretty(cause))
+            )
+          )
+        );
+
+      const maybeLogDroppedTriggers = Effect.gen(
+        function* logTriggerQueueDrop() {
+          const now = yield* Clock.currentTimeMillis;
+
+          if (
+            lastTriggerDropLogAtMs !== null &&
+            now - lastTriggerDropLogAtMs < DROP_LOG_COOLDOWN_MS
+          ) {
+            return;
+          }
+
+          const dropped = droppedTriggersSinceLastLog;
+
+          droppedTriggersSinceLastLog = 0;
+          lastTriggerDropLogAtMs = now;
+
+          yield* Effect.logWarning(
+            "Tracking automation trigger queue reached capacity; dropped oldest trigger batches",
+            { dropped, maxTriggerQueueSize: DEFAULT_TRIGGER_QUEUE_MAX }
+          );
+        }
+      );
+
+      const enqueueTriggersForOrganization = (
+        organizationId: OrganizationId,
+        recorded: readonly RecordedTrackingEvent[]
+      ) =>
+        Effect.gen(function* queueOrgTriggers() {
+          if (
+            recorded.length === 0 ||
+            Option.isNone(automations) ||
+            Option.isNone(queue)
+          ) {
+            return;
+          }
+
+          if (automations.value.activeTriggerKinds !== undefined) {
+            const nowMs = yield* Clock.currentTimeMillis;
+            const cached = getCachedActiveTriggerKinds(organizationId, nowMs);
+
+            if (cached !== undefined) {
+              if (cached.size === 0) {
+                return;
+              }
+
+              const hasMatching = recorded.some((event) =>
+                event.kind === "open"
+                  ? cached.has("email_opened")
+                  : cached.has("link_clicked")
+              );
+
+              if (!hasMatching) {
+                return;
+              }
+            }
+          }
+
+          if (triggerQueue.size() === 0 && activeTriggerWorkers === 0) {
+            triggerIdleDeferred = Deferred.makeUnsafe<undefined>();
+          }
+
+          const pushed = triggerQueue.push({ organizationId, recorded });
+
+          if (pushed.dropped) {
+            droppedTriggersSinceLastLog += 1;
+            yield* maybeLogDroppedTriggers;
+          }
+
+          wakeTriggers();
         });
+
+      const releaseTriggerWorker = Effect.sync(() => {
+        activeTriggerWorkers -= 1;
+        maybeSignalTriggersIdle();
+      });
+
+      const hasPendingTriggers = () =>
+        triggerQueue.size() > 0 || activeTriggerWorkers > 0;
+
+      const triggerWorkerLoop = Effect.gen(function* runTriggerWorkerLoop() {
+        while (true) {
+          const [task] = triggerQueue.takeBatch(1);
+
+          if (task !== undefined) {
+            activeTriggerWorkers += 1;
+
+            yield* emitTriggersForOrganization(
+              task.organizationId,
+              task.recorded
+            ).pipe(Effect.ensuring(releaseTriggerWorker));
+
+            continue;
+          }
+
+          if (triggersClosed) {
+            maybeSignalTriggersIdle();
+
+            return;
+          }
+
+          const waitForWork = triggerWakeDeferred;
+
+          yield* Deferred.await(waitForWork);
+        }
+      });
 
       const persistOrganizationBatch = (
         organizationId: OrganizationId,
@@ -412,7 +622,7 @@ export const makeTrackingRecorderBatchedLayer = (
                   })
                 );
 
-          yield* emitTriggersForOrganization(organizationId, recorded);
+          yield* enqueueTriggersForOrganization(organizationId, recorded);
         }).pipe(
           catchNonInterruptCause((cause) =>
             Effect.logError(
@@ -422,7 +632,57 @@ export const makeTrackingRecorderBatchedLayer = (
           )
         );
 
-      const drainQueue = flushLock.withPermits(1)(
+      const persistBatchChunk = (batch: readonly TrackingEventInput[]) =>
+        Effect.gen(function* persistGroupedChunk() {
+          const byOrg = groupByOrganization(batch);
+
+          for (const [organizationId, orgEvents] of byOrg) {
+            yield* persistOrganizationBatch(organizationId, orgEvents);
+          }
+        });
+
+      const drainFullBatches = flushLock.withPermits(1)(
+        Effect.gen(function* drainFullChunks() {
+          while (buffer.size() >= batchSize) {
+            const batch = buffer.takeBatch(batchSize);
+
+            if (batch.length === 0) {
+              break;
+            }
+
+            yield* persistBatchChunk(batch);
+          }
+        })
+      );
+
+      const drainTickSnapshot = flushLock.withPermits(1)(
+        Effect.gen(function* drainIntervalSnapshot() {
+          let remaining = buffer.size();
+
+          while (remaining > 0 && buffer.size() > 0) {
+            const batch = buffer.takeBatch(Math.min(batchSize, remaining));
+
+            if (batch.length === 0) {
+              break;
+            }
+
+            remaining -= batch.length;
+            yield* persistBatchChunk(batch);
+          }
+
+          while (buffer.size() >= batchSize) {
+            const batch = buffer.takeBatch(batchSize);
+
+            if (batch.length === 0) {
+              break;
+            }
+
+            yield* persistBatchChunk(batch);
+          }
+        })
+      );
+
+      const drainAll = flushLock.withPermits(1)(
         Effect.gen(function* drainBufferedBatches() {
           while (buffer.size() > 0) {
             const batch = buffer.takeBatch(batchSize);
@@ -431,43 +691,89 @@ export const makeTrackingRecorderBatchedLayer = (
               break;
             }
 
-            const byOrg = groupByOrganization(batch);
-
-            for (const [organizationId, orgEvents] of byOrg) {
-              yield* persistOrganizationBatch(organizationId, orgEvents);
-            }
+            yield* persistBatchChunk(batch);
           }
         })
       );
+
+      const awaitTriggersIdle = Effect.gen(function* waitForTriggersIdle() {
+        while (hasPendingTriggers()) {
+          yield* Deferred.await(triggerIdleDeferred);
+        }
+      });
 
       const workerLoop = Effect.gen(function* runFlusherLoop() {
         while (true) {
           const currentWake = wakeDeferred;
 
-          yield* Deferred.await(currentWake).pipe(
+          const woken = yield* Deferred.await(currentWake).pipe(
             Effect.timeoutOption(flushInterval)
           );
 
           wakeDeferred = Deferred.makeUnsafe<undefined>();
 
-          if (buffer.size() > 0) {
-            yield* drainQueue;
+          if (closed) {
+            if (buffer.size() > 0) {
+              yield* drainAll;
+            }
+
+            return;
           }
 
-          if (closed && buffer.size() === 0) {
+          if (Option.isNone(woken)) {
+            if (buffer.size() > 0) {
+              yield* drainTickSnapshot;
+            }
+          } else if (buffer.size() >= batchSize) {
+            yield* drainFullBatches;
+          }
+
+          if (closed) {
+            if (buffer.size() > 0) {
+              yield* drainAll;
+            }
+
             return;
           }
         }
       });
 
-      yield* Effect.acquireRelease(
-        Effect.forkDetach(workerLoop),
-        (workerFiber) =>
-          Effect.gen(function* shutdownTrackingRecorder() {
-            closed = true;
-            wake();
+      const hasAutomations = Option.isSome(automations) && Option.isSome(queue);
 
-            const drained = yield* Fiber.join(workerFiber).pipe(
+      yield* Effect.acquireRelease(
+        Effect.gen(function* startFlusherFibers() {
+          const triggerFibers: Fiber.Fiber<void>[] = [];
+
+          if (hasAutomations) {
+            for (
+              let index = 0;
+              index < TRIGGER_WORKER_CONCURRENCY;
+              index += 1
+            ) {
+              triggerFibers.push(yield* Effect.forkDetach(triggerWorkerLoop));
+            }
+          }
+
+          const workerFiber = yield* Effect.forkDetach(workerLoop);
+
+          return { triggerFibers, workerFiber };
+        }),
+        ({ triggerFibers, workerFiber }) =>
+          Effect.gen(function* shutdownTrackingRecorder() {
+            const shutdownWork = Effect.gen(function* drainAllOnShutdown() {
+              closed = true;
+              wake();
+              yield* Fiber.join(workerFiber);
+
+              triggersClosed = true;
+              wakeTriggers();
+
+              for (const triggerFiber of triggerFibers) {
+                yield* Fiber.join(triggerFiber);
+              }
+            });
+
+            const drained = yield* shutdownWork.pipe(
               Effect.timeoutOption(drainTimeout)
             );
 
@@ -476,6 +782,10 @@ export const makeTrackingRecorderBatchedLayer = (
                 "Timed out waiting for buffered tracking events to flush during shutdown"
               );
               yield* Fiber.interrupt(workerFiber);
+
+              for (const triggerFiber of triggerFibers) {
+                yield* Fiber.interrupt(triggerFiber);
+              }
             }
           })
       );
@@ -516,7 +826,7 @@ export const makeTrackingRecorderBatchedLayer = (
         });
 
       return {
-        flush: drainQueue,
+        flush: drainAll.pipe(Effect.andThen(awaitTriggersIdle)),
         recordClick: (target, context) =>
           Effect.gen(function* enqueueClick() {
             const receivedAt = context?.receivedAt ?? (yield* DateTime.now);
@@ -538,5 +848,5 @@ export const makeTrackingRecorderBatchedLayer = (
     })
   );
 
-/** Production micro-batched `TrackingRecorder` layer with default bounds (250 events / 250ms, max 25,000). */
+/** Production micro-batched `TrackingRecorder` layer with default bounds (1,000 events / 250ms, max 100,000). */
 export const TrackingRecorderBatchedLive = makeTrackingRecorderBatchedLayer();

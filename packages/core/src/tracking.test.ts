@@ -1078,4 +1078,291 @@ describe("TrackingRecorderBatchedLive", () => {
         ]);
       })
   );
+
+  it.effect(
+    "does not collapse into micro-batches when events arrive mid-flush, caches activeTriggerKinds for 15s, and prevents slow Automation enrollment from head-of-line blocking other tenants",
+    () =>
+      Effect.gen(function* testBatchedHardening() {
+        const batchSizes: number[] = [];
+        const firstFlushEntered = yield* Deferred.make<undefined>();
+        const releaseFirstFlush = yield* Deferred.make<undefined>();
+        const slowEnrollEntered = yield* Deferred.make<undefined>();
+        const releaseSlowEnroll = yield* Deferred.make<undefined>();
+        const activeTriggerChecks: string[] = [];
+        const flushedOrgOrder: string[] = [];
+        let recordCalls = 0;
+
+        const fakeTrackingEvents = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.gen(function* recordTrackedBatch() {
+              const organizationId = yield* currentOrganizationId;
+
+              recordCalls += 1;
+              batchSizes.push(events.length);
+              flushedOrgOrder.push(organizationId);
+
+              if (recordCalls === 1) {
+                yield* Deferred.succeed(firstFlushEntered, undefined);
+                yield* Deferred.await(releaseFirstFlush);
+              }
+
+              return events.map((event) =>
+                event.kind === "open"
+                  ? ({
+                      contactId: event.target.contactId,
+                      kind: "open",
+                      likelyMachineOpen: false,
+                    } satisfies RecordedTrackingEvent)
+                  : ({
+                      contactId: event.target.contactId,
+                      kind: "click",
+                      url: event.target.url,
+                    } satisfies RecordedTrackingEvent)
+              );
+            }),
+          recordClick: unused,
+          recordOpen: unused,
+        });
+
+        const fakeAutomations = Layer.succeed(Automations, {
+          activeTriggerKinds: (kinds) =>
+            Effect.gen(function* recordTriggerCheck() {
+              const orgId = yield* currentOrganizationId;
+
+              activeTriggerChecks.push(`${orgId}:${kinds.join(",")}`);
+
+              return orgId === ORG_ID
+                ? new Set(["email_opened" as const])
+                : new Set();
+            }),
+          advancePastExecutedStep: unused,
+          archive: unused,
+          claimSendStep: unused,
+          completeExitStep: unused,
+          completeStepAndAdvance: unused,
+          completeWaitStep: unused,
+          create: unused,
+          enrollMatching: () =>
+            Effect.gen(function* slowEnroll() {
+              yield* Deferred.succeed(slowEnrollEntered, undefined);
+              yield* Deferred.await(releaseSlowEnroll);
+            }),
+          enterWaitStep: unused,
+          evaluateBranchCondition: unused,
+          executeTagStep: unused,
+          executeUpdateFieldStep: unused,
+          get: unused,
+          getRunSteps: unused,
+          getStepCounts: unused,
+          list: unused,
+          listRuns: unused,
+          loadRun: unused,
+          pause: unused,
+          publish: unused,
+          recordSendStepFailed: unused,
+          recordSendStepSent: unused,
+          releaseSendStepClaim: unused,
+          remove: unused,
+          resume: unused,
+          simulate: unused,
+          update: unused,
+        });
+
+        const fakeQueue = Layer.succeed(Queue, {
+          enqueue: () => Effect.void,
+        });
+
+        const recorderLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 3,
+          flushInterval: "10 seconds",
+          maxBufferSize: 100,
+        }).pipe(
+          Layer.provide(fakeTrackingEvents),
+          Layer.provide(fakeAutomations),
+          Layer.provide(fakeQueue)
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* runHardeningChecks() {
+            const context = yield* Layer.build(recorderLayer);
+            const recorder = yield* Effect.provide(TrackingRecorder, context);
+            const now = DateTime.makeUnsafe("2026-12-20T00:00:10Z");
+
+            yield* recorder.recordOpen(TARGET, { receivedAt: now });
+            yield* recorder.recordOpen(TARGET, { receivedAt: now });
+            yield* recorder.recordOpen(TARGET, { receivedAt: now });
+
+            yield* Deferred.await(firstFlushEntered);
+
+            yield* recorder.recordOpen(
+              { ...TARGET, organizationId: OTHER_ORG_ID },
+              { receivedAt: now }
+            );
+            yield* recorder.recordOpen(
+              { ...TARGET, organizationId: OTHER_ORG_ID },
+              { receivedAt: now }
+            );
+
+            yield* Deferred.succeed(releaseFirstFlush, undefined);
+            yield* Deferred.await(slowEnrollEntered);
+
+            yield* Effect.yieldNow;
+            yield* Effect.yieldNow;
+
+            assert.deepStrictEqual(batchSizes, [3]);
+
+            yield* recorder.recordOpen(
+              { ...TARGET, organizationId: OTHER_ORG_ID },
+              { receivedAt: now }
+            );
+
+            yield* Effect.yieldNow;
+            yield* Effect.yieldNow;
+
+            assert.deepStrictEqual(batchSizes, [3, 3]);
+            assert.deepStrictEqual(flushedOrgOrder, [ORG_ID, OTHER_ORG_ID]);
+
+            yield* Deferred.succeed(releaseSlowEnroll, undefined);
+            yield* recorder.flush;
+
+            const checksAfterFirstWindow = activeTriggerChecks.length;
+
+            yield* recorder.recordOpen(TARGET, { receivedAt: now });
+            yield* recorder.flush;
+
+            assert.strictEqual(
+              activeTriggerChecks.length,
+              checksAfterFirstWindow
+            );
+
+            yield* TestClock.adjust("16 seconds");
+
+            yield* recorder.recordOpen(TARGET, { receivedAt: now });
+            yield* recorder.flush;
+
+            assert.strictEqual(
+              activeTriggerChecks.length,
+              checksAfterFirstWindow + 1
+            );
+          })
+        );
+      })
+  );
+});
+
+describe("TrackingDomainCache snapshot & per-key invalidation", () => {
+  it.effect(
+    "serves random-SNI TLS probes from a cached verified-domain snapshot with zero extra DB queries and falls back when snapshot exceeds cap",
+    () =>
+      Effect.gen(function* testTlsSnapshot() {
+        let snapshotCalls = 0;
+        let pointLookups = 0;
+        let overflowMode = false;
+
+        const fakeOrgs = Layer.mock(Organizations, {
+          isVerifiedTrackingDomainAllowed: (hostname) =>
+            Effect.sync(() => {
+              pointLookups += 1;
+
+              return hostname === "overflow-allowed.example";
+            }),
+          listVerifiedTrackingDomains: (limit) =>
+            Effect.sync(() => {
+              snapshotCalls += 1;
+
+              if (overflowMode) {
+                return Array.from(
+                  { length: limit },
+                  (_, index) => `d${index}.example`
+                );
+              }
+
+              return ["track.acme.example", "links.beta.example"];
+            }),
+        });
+
+        const env = Layer.mergeAll(
+          TestLayer,
+          fakeOrgs,
+          trackingDomainCacheLayer({ tlsAllowTtlMs: 15_000 })
+        );
+
+        yield* Effect.gen(function* runSnapshotChecks() {
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.isTrue(yield* isTlsDomainAllowed("links.beta.example"));
+
+          for (let index = 0; index < 100; index += 1) {
+            assert.isFalse(
+              yield* isTlsDomainAllowed(`random-sni-${index}.attacker.example`)
+            );
+          }
+
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(snapshotCalls, 1);
+          assert.strictEqual(pointLookups, 0);
+
+          const cache = yield* TrackingDomainCache;
+
+          overflowMode = true;
+          cache.clear();
+
+          assert.isTrue(yield* isTlsDomainAllowed("overflow-allowed.example"));
+          assert.strictEqual(snapshotCalls, 2);
+          assert.strictEqual(pointLookups, 1);
+        }).pipe(Effect.provide(env));
+      })
+  );
+
+  it.effect(
+    "isolates per-key invalidation so invalidating org A does not discard org B's in-flight cache fill",
+    () =>
+      Effect.gen(function* testPerKeyInvalidation() {
+        const enteredOrgB = yield* Deferred.make<undefined>();
+        const releaseOrgB = yield* Deferred.make<undefined>();
+        let orgBLoads = 0;
+
+        const env = trackingDomainCacheLayer({ orgTtlMs: 30_000 });
+
+        yield* Effect.gen(function* runPerKeyChecks() {
+          const cache = yield* TrackingDomainCache;
+
+          const fiberB = yield* cache
+            .getOrLoadOrgTrackingDomain(OTHER_ORG_ID, () =>
+              Effect.gen(function* loadOrgB() {
+                orgBLoads += 1;
+                yield* Deferred.succeed(enteredOrgB, undefined);
+                yield* Deferred.await(releaseOrgB);
+
+                return Option.some({
+                  domain: "track.beta.example",
+                  verifiedAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+                });
+              })
+            )
+            .pipe(Effect.forkChild);
+
+          yield* Deferred.await(enteredOrgB);
+          cache.invalidateOrganization(ORG_ID);
+          yield* Deferred.succeed(releaseOrgB, undefined);
+
+          const firstB = yield* Fiber.join(fiberB);
+
+          assert.isTrue(Option.isSome(firstB));
+          assert.strictEqual(orgBLoads, 1);
+
+          const cachedB = yield* cache.getOrLoadOrgTrackingDomain(
+            OTHER_ORG_ID,
+            () =>
+              Effect.sync(() => {
+                orgBLoads += 1;
+
+                return Option.none();
+              })
+          );
+
+          assert.isTrue(Option.isSome(cachedB));
+          assert.strictEqual(orgBLoads, 1);
+        }).pipe(Effect.provide(env));
+      })
+  );
 });

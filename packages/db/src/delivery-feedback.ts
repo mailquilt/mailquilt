@@ -34,24 +34,6 @@ const compareAscii = (a: string, b: string) => {
   return a > b ? 1 : 0;
 };
 
-const sqlTextArray = (values: readonly (string | null)[]) =>
-  sql`array[${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `
-  )}]::text[]`;
-
-const sqlBoolArray = (values: readonly boolean[]) =>
-  sql`array[${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `
-  )}]::boolean[]`;
-
-const sqlIntArray = (values: readonly number[]) =>
-  sql`array[${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `
-  )}]::int[]`;
-
 const matchesExpectedRecipient = (
   email: string | null,
   expectedRecipient: string | undefined
@@ -682,14 +664,12 @@ export const DeliveryFeedbackLive = Layer.effect(
           compareAscii(a.id, b.id)
         );
 
-        const ids = sqlTextArray(sorted.map((message) => message.id));
-
-        const expiresAts = sql`array[${sql.join(
-          sorted.map(
-            (message) => sql`${DateTime.formatIso(message.expiresAt)}`
-          ),
-          sql`, `
-        )}]::timestamptz[]`;
+        const payload = JSON.stringify(
+          sorted.map((message) => ({
+            expires_at: DateTime.formatIso(message.expiresAt),
+            message_id: message.id,
+          }))
+        );
 
         const { rows } = yield* db.execute<{ readonly message_id: string }>(sql`
           insert into sns_messages (organization_id, message_id, expires_at)
@@ -697,7 +677,10 @@ export const DeliveryFeedbackLive = Layer.effect(
             ${organization},
             u.message_id,
             u.expires_at
-          from unnest(${ids}, ${expiresAts}) as u(message_id, expires_at)
+          from jsonb_to_recordset(${payload}::jsonb) as u(
+            message_id text,
+            expires_at timestamptz
+          )
           on conflict (organization_id, message_id) do update
             set expires_at = excluded.expires_at
             where sns_messages.expires_at <= now()
@@ -716,51 +699,56 @@ export const DeliveryFeedbackLive = Layer.effect(
           return indexLookupRows([]);
         }
 
-        const candidateList = sql.join(
-          candidates.map((candidate) => sql`${candidate}`),
-          sql`, `
-        );
+        const candidatePayload = JSON.stringify(candidates);
 
         // WARNING: perform one unlocked UNION ALL probe across all four delivery tables so unknown provider_message_ids never take row locks or issue four sequential probes.
         const { rows } = yield* db.execute<MessageIdLookupRow>(sql`
+          with candidates as (
+            select value as provider_message_id
+            from jsonb_array_elements_text(${candidatePayload}::jsonb) as c(value)
+          )
           select
             'campaign' as source,
-            provider_message_id,
-            campaign_id as k1,
-            contact_id as k2
-          from campaign_recipients
-          where organization_id = ${organization}
-            and provider_message_id is not null
-            and provider_message_id in (${candidateList})
+            cr.provider_message_id,
+            cr.campaign_id as k1,
+            cr.contact_id as k2
+          from campaign_recipients as cr
+          inner join candidates as c
+            on cr.provider_message_id = c.provider_message_id
+          where cr.organization_id = ${organization}
+            and cr.provider_message_id is not null
           union all
           select
             'confirmation' as source,
-            provider_message_id,
-            provider_message_id as k1,
+            cd.provider_message_id,
+            cd.provider_message_id as k1,
             '' as k2
-          from confirmation_deliveries
-          where organization_id = ${organization}
-            and provider_message_id in (${candidateList})
+          from confirmation_deliveries as cd
+          inner join candidates as c
+            on cd.provider_message_id = c.provider_message_id
+          where cd.organization_id = ${organization}
           union all
           select
             'transactional' as source,
-            provider_message_id,
-            id as k1,
+            tm.provider_message_id,
+            tm.id as k1,
             '' as k2
-          from transactional_messages
-          where organization_id = ${organization}
-            and provider_message_id is not null
-            and provider_message_id in (${candidateList})
+          from transactional_messages as tm
+          inner join candidates as c
+            on tm.provider_message_id = c.provider_message_id
+          where tm.organization_id = ${organization}
+            and tm.provider_message_id is not null
           union all
           select
             'automation' as source,
-            provider_message_id,
-            run_id as k1,
-            step_id as k2
-          from automation_deliveries
-          where organization_id = ${organization}
-            and provider_message_id is not null
-            and provider_message_id in (${candidateList})
+            ad.provider_message_id,
+            ad.run_id as k1,
+            ad.step_id as k2
+          from automation_deliveries as ad
+          inner join candidates as c
+            on ad.provider_message_id = c.provider_message_id
+          where ad.organization_id = ${organization}
+            and ad.provider_message_id is not null
         `);
 
         return indexLookupRows(rows);
@@ -780,8 +768,12 @@ export const DeliveryFeedbackLive = Layer.effect(
           return result;
         }
 
-        const contactIds = sqlTextArray(keys.map((key) => key.contactId));
-        const emailLowers = sqlTextArray(keys.map((key) => key.emailLower));
+        const payload = JSON.stringify(
+          keys.map((key) => ({
+            contact_id: key.contactId,
+            email_lower: key.emailLower,
+          }))
+        );
 
         const { rows } = yield* db.execute<{
           readonly contact_id: string;
@@ -793,7 +785,10 @@ export const DeliveryFeedbackLive = Layer.effect(
             lower(d.email) as email_lower,
             d.provider_message_id
           from confirmation_deliveries as d
-          inner join unnest(${contactIds}, ${emailLowers}) as k(contact_id, email_lower)
+          inner join jsonb_to_recordset(${payload}::jsonb) as k(
+            contact_id text,
+            email_lower text
+          )
             on d.contact_id = k.contact_id
            and lower(d.email) = k.email_lower
           where d.organization_id = ${organization}
@@ -860,12 +855,11 @@ export const DeliveryFeedbackLive = Layer.effect(
               compareAscii(a.contactId, b.contactId)
           );
 
-          const campaignIdArray = sqlTextArray(
-            sorted.map((key) => key.campaignId)
-          );
-
-          const contactIdArray = sqlTextArray(
-            sorted.map((key) => key.contactId)
+          const campaignPayload = JSON.stringify(
+            sorted.map((key) => ({
+              campaign_id: key.campaignId,
+              contact_id: key.contactId,
+            }))
           );
 
           // WARNING: lock matched `campaign_recipients` rows in ascending `(campaign_id, contact_id)` order before updating `campaign_totals` and `campaigns`, matching `recordOutcome` and preventing 40P01 deadlocks.
@@ -879,7 +873,10 @@ export const DeliveryFeedbackLive = Layer.effect(
               r.soft_bounced_at,
               r.complained_at
             from campaign_recipients as r
-            inner join unnest(${campaignIdArray}, ${contactIdArray}) as k(campaign_id, contact_id)
+            inner join jsonb_to_recordset(${campaignPayload}::jsonb) as k(
+              campaign_id text,
+              contact_id text
+            )
               on r.campaign_id = k.campaign_id
              and r.contact_id = k.contact_id
             where r.organization_id = ${organization}
@@ -903,23 +900,19 @@ export const DeliveryFeedbackLive = Layer.effect(
         if (confirmationIds.size > 0) {
           const sorted = [...confirmationIds].toSorted(compareAscii);
 
-          const idList = sql.join(
-            sorted.map((id) => sql`${id}`),
-            sql`, `
-          );
-
           const { rows } = yield* db.execute<ConfirmationDeliveryRow>(sql`
             select
-              provider_message_id,
-              email,
-              hard_bounced_at,
-              soft_bounced_at,
-              complained_at
-            from confirmation_deliveries
-            where organization_id = ${organization}
-              and provider_message_id in (${idList})
-            order by provider_message_id asc
-            for no key update
+              d.provider_message_id,
+              d.email,
+              d.hard_bounced_at,
+              d.soft_bounced_at,
+              d.complained_at
+            from confirmation_deliveries as d
+            inner join jsonb_array_elements_text(${JSON.stringify(sorted)}::jsonb) as k(provider_message_id)
+              on d.provider_message_id = k.provider_message_id
+            where d.organization_id = ${organization}
+            order by d.provider_message_id asc
+            for no key update of d
           `);
 
           for (const row of rows) {
@@ -936,23 +929,19 @@ export const DeliveryFeedbackLive = Layer.effect(
         if (transactionalIds.size > 0) {
           const sorted = [...transactionalIds].toSorted(compareAscii);
 
-          const idList = sql.join(
-            sorted.map((id) => sql`${id}`),
-            sql`, `
-          );
-
           const { rows } = yield* db.execute<TransactionalMessageRow>(sql`
             select
-              id,
-              to_email,
-              hard_bounced_at,
-              soft_bounced_at,
-              complained_at
-            from transactional_messages
-            where organization_id = ${organization}
-              and id in (${idList})
-            order by id asc
-            for no key update
+              t.id,
+              t.to_email,
+              t.hard_bounced_at,
+              t.soft_bounced_at,
+              t.complained_at
+            from transactional_messages as t
+            inner join jsonb_array_elements_text(${JSON.stringify(sorted)}::jsonb) as k(id)
+              on t.id = k.id
+            where t.organization_id = ${organization}
+            order by t.id asc
+            for no key update of t
           `);
 
           for (const row of rows) {
@@ -972,8 +961,12 @@ export const DeliveryFeedbackLive = Layer.effect(
               compareAscii(a.runId, b.runId) || compareAscii(a.stepId, b.stepId)
           );
 
-          const runIdArray = sqlTextArray(sorted.map((key) => key.runId));
-          const stepIdArray = sqlTextArray(sorted.map((key) => key.stepId));
+          const automationPayload = JSON.stringify(
+            sorted.map((key) => ({
+              run_id: key.runId,
+              step_id: key.stepId,
+            }))
+          );
 
           const { rows } = yield* db.execute<AutomationDeliveryRow>(sql`
             select
@@ -986,7 +979,10 @@ export const DeliveryFeedbackLive = Layer.effect(
               a.soft_bounced_at,
               a.complained_at
             from automation_deliveries as a
-            inner join unnest(${runIdArray}, ${stepIdArray}) as k(run_id, step_id)
+            inner join jsonb_to_recordset(${automationPayload}::jsonb) as k(
+              run_id text,
+              step_id text
+            )
               on a.run_id = k.run_id
              and a.step_id = k.step_id
             where a.organization_id = ${organization}
@@ -1024,6 +1020,16 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (dirtyCampaigns.length > 0) {
+          const payload = JSON.stringify(
+            dirtyCampaigns.map((row) => ({
+              campaign_id: row.campaignId,
+              contact_id: row.contactId,
+              set_complaint: row.dirtyComplaint,
+              set_hard: row.dirtyHard,
+              set_soft: row.dirtySoft,
+            }))
+          );
+
           yield* db.execute(sql`
             update campaign_recipients as r
             set
@@ -1039,13 +1045,13 @@ export const DeliveryFeedbackLive = Layer.effect(
                 when u.set_complaint then coalesce(r.complained_at, now())
                 else r.complained_at
               end
-            from unnest(
-              ${sqlTextArray(dirtyCampaigns.map((row) => row.campaignId))},
-              ${sqlTextArray(dirtyCampaigns.map((row) => row.contactId))},
-              ${sqlBoolArray(dirtyCampaigns.map((row) => row.dirtyHard))},
-              ${sqlBoolArray(dirtyCampaigns.map((row) => row.dirtySoft))},
-              ${sqlBoolArray(dirtyCampaigns.map((row) => row.dirtyComplaint))}
-            ) as u(campaign_id, contact_id, set_hard, set_soft, set_complaint)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              campaign_id text,
+              contact_id text,
+              set_hard boolean,
+              set_soft boolean,
+              set_complaint boolean
+            )
             where r.organization_id = ${organization}
               and r.campaign_id = u.campaign_id
               and r.contact_id = u.contact_id
@@ -1057,6 +1063,15 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (dirtyConfirmations.length > 0) {
+          const payload = JSON.stringify(
+            dirtyConfirmations.map((row) => ({
+              provider_message_id: row.providerMessageId,
+              set_complaint: row.dirtyComplaint,
+              set_hard: row.dirtyHard,
+              set_soft: row.dirtySoft,
+            }))
+          );
+
           yield* db.execute(sql`
             update confirmation_deliveries as d
             set
@@ -1072,12 +1087,12 @@ export const DeliveryFeedbackLive = Layer.effect(
                 when u.set_complaint then coalesce(d.complained_at, now())
                 else d.complained_at
               end
-            from unnest(
-              ${sqlTextArray(dirtyConfirmations.map((row) => row.providerMessageId))},
-              ${sqlBoolArray(dirtyConfirmations.map((row) => row.dirtyHard))},
-              ${sqlBoolArray(dirtyConfirmations.map((row) => row.dirtySoft))},
-              ${sqlBoolArray(dirtyConfirmations.map((row) => row.dirtyComplaint))}
-            ) as u(provider_message_id, set_hard, set_soft, set_complaint)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              provider_message_id text,
+              set_hard boolean,
+              set_soft boolean,
+              set_complaint boolean
+            )
             where d.organization_id = ${organization}
               and d.provider_message_id = u.provider_message_id
           `);
@@ -1088,6 +1103,15 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (dirtyTransactionals.length > 0) {
+          const payload = JSON.stringify(
+            dirtyTransactionals.map((row) => ({
+              id: row.id,
+              set_complaint: row.dirtyComplaint,
+              set_hard: row.dirtyHard,
+              set_soft: row.dirtySoft,
+            }))
+          );
+
           yield* db.execute(sql`
             update transactional_messages as t
             set
@@ -1104,12 +1128,12 @@ export const DeliveryFeedbackLive = Layer.effect(
                 else t.complained_at
               end,
               updated_at = now()
-            from unnest(
-              ${sqlTextArray(dirtyTransactionals.map((row) => row.id))},
-              ${sqlBoolArray(dirtyTransactionals.map((row) => row.dirtyHard))},
-              ${sqlBoolArray(dirtyTransactionals.map((row) => row.dirtySoft))},
-              ${sqlBoolArray(dirtyTransactionals.map((row) => row.dirtyComplaint))}
-            ) as u(id, set_hard, set_soft, set_complaint)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              id text,
+              set_hard boolean,
+              set_soft boolean,
+              set_complaint boolean
+            )
             where t.organization_id = ${organization}
               and t.id = u.id
           `);
@@ -1120,6 +1144,16 @@ export const DeliveryFeedbackLive = Layer.effect(
         );
 
         if (dirtyAutomations.length > 0) {
+          const payload = JSON.stringify(
+            dirtyAutomations.map((row) => ({
+              run_id: row.runId,
+              set_complaint: row.dirtyComplaint,
+              set_hard: row.dirtyHard,
+              set_soft: row.dirtySoft,
+              step_id: row.stepId,
+            }))
+          );
+
           yield* db.execute(sql`
             update automation_deliveries as a
             set
@@ -1135,13 +1169,13 @@ export const DeliveryFeedbackLive = Layer.effect(
                 when u.set_complaint then coalesce(a.complained_at, now())
                 else a.complained_at
               end
-            from unnest(
-              ${sqlTextArray(dirtyAutomations.map((row) => row.runId))},
-              ${sqlTextArray(dirtyAutomations.map((row) => row.stepId))},
-              ${sqlBoolArray(dirtyAutomations.map((row) => row.dirtyHard))},
-              ${sqlBoolArray(dirtyAutomations.map((row) => row.dirtySoft))},
-              ${sqlBoolArray(dirtyAutomations.map((row) => row.dirtyComplaint))}
-            ) as u(run_id, step_id, set_hard, set_soft, set_complaint)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              run_id text,
+              step_id text,
+              set_hard boolean,
+              set_soft boolean,
+              set_complaint boolean
+            )
             where a.organization_id = ${organization}
               and a.run_id = u.run_id
               and a.step_id = u.step_id
@@ -1167,6 +1201,15 @@ export const DeliveryFeedbackLive = Layer.effect(
     ) =>
       Effect.gen(function* insertEvents() {
         if (campaignEvents.length > 0) {
+          const payload = JSON.stringify(
+            campaignEvents.map((event) => ({
+              campaign_id: event.campaignId,
+              contact_id: event.contactId,
+              kind: event.kind,
+              provider_message_id: event.providerMessageId,
+            }))
+          );
+
           yield* db.execute(sql`
             insert into delivery_events (
               organization_id,
@@ -1181,23 +1224,26 @@ export const DeliveryFeedbackLive = Layer.effect(
               u.contact_id,
               u.kind,
               u.provider_message_id
-            from unnest(
-              ${sqlTextArray(campaignEvents.map((event) => event.campaignId))},
-              ${sqlTextArray(campaignEvents.map((event) => event.contactId))},
-              ${sqlTextArray(campaignEvents.map((event) => event.kind))},
-              ${sqlTextArray(campaignEvents.map((event) => event.providerMessageId))}
-            ) as u(campaign_id, contact_id, kind, provider_message_id)
-            where not exists (
-              select 1 from delivery_events as de
-              where de.organization_id = ${organization}
-                and de.campaign_id = u.campaign_id
-                and de.contact_id = u.contact_id
-                and de.kind = u.kind
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              campaign_id text,
+              contact_id text,
+              kind text,
+              provider_message_id text
             )
           `);
         }
 
         if (automationEvents.length > 0) {
+          const payload = JSON.stringify(
+            automationEvents.map((event) => ({
+              contact_id: event.contactId,
+              kind: event.kind,
+              provider_message_id: event.providerMessageId,
+              run_id: event.runId,
+              step_id: event.stepId,
+            }))
+          );
+
           yield* db.execute(sql`
             insert into delivery_events (
               organization_id,
@@ -1214,19 +1260,12 @@ export const DeliveryFeedbackLive = Layer.effect(
               u.contact_id,
               u.kind,
               u.provider_message_id
-            from unnest(
-              ${sqlTextArray(automationEvents.map((event) => event.runId))},
-              ${sqlTextArray(automationEvents.map((event) => event.stepId))},
-              ${sqlTextArray(automationEvents.map((event) => event.contactId))},
-              ${sqlTextArray(automationEvents.map((event) => event.kind))},
-              ${sqlTextArray(automationEvents.map((event) => event.providerMessageId))}
-            ) as u(run_id, step_id, contact_id, kind, provider_message_id)
-            where not exists (
-              select 1 from delivery_events as de
-              where de.organization_id = ${organization}
-                and de.automation_run_id = u.run_id
-                and de.automation_step_id = u.step_id
-                and de.kind = u.kind
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              run_id text,
+              step_id text,
+              contact_id text,
+              kind text,
+              provider_message_id text
             )
           `);
         }
@@ -1255,6 +1294,16 @@ export const DeliveryFeedbackLive = Layer.effect(
         }[] = [];
 
         if (sortedTotals.length > 0) {
+          const payload = JSON.stringify(
+            sortedTotals.map(([campaignId, delta]) => ({
+              bounced: delta.bounced,
+              campaign_id: campaignId,
+              complained: delta.complained,
+              hard_bounced: delta.hardBounced,
+              soft_bounced: delta.softBounced,
+            }))
+          );
+
           const { rows } = yield* db.execute<{
             readonly campaign_id: string;
             readonly complained: number;
@@ -1277,13 +1326,14 @@ export const DeliveryFeedbackLive = Layer.effect(
               u.hard_bounced,
               u.soft_bounced,
               u.complained
-            from unnest(
-              ${sqlTextArray(sortedTotals.map(([campaignId]) => campaignId))},
-              ${sqlIntArray(sortedTotals.map(([, delta]) => delta.bounced))},
-              ${sqlIntArray(sortedTotals.map(([, delta]) => delta.hardBounced))},
-              ${sqlIntArray(sortedTotals.map(([, delta]) => delta.softBounced))},
-              ${sqlIntArray(sortedTotals.map(([, delta]) => delta.complained))}
-            ) as u(campaign_id, bounced, hard_bounced, soft_bounced, complained)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              campaign_id text,
+              bounced int,
+              hard_bounced int,
+              soft_bounced int,
+              complained int
+            )
+            order by u.campaign_id asc
             on conflict (campaign_id) do update
               set bounced = campaign_totals.bounced + excluded.bounced,
                 hard_bounced = campaign_totals.hard_bounced + excluded.hard_bounced,
@@ -1301,6 +1351,14 @@ export const DeliveryFeedbackLive = Layer.effect(
         ].toSorted(([a], [b]) => compareAscii(a, b));
 
         if (sortedEngagement.length > 0) {
+          const payload = JSON.stringify(
+            sortedEngagement.map(([contactId, delta]) => ({
+              bounced_count: delta.bouncedCount,
+              complained_count: delta.complainedCount,
+              contact_id: contactId,
+            }))
+          );
+
           yield* db.execute(sql`
             insert into contact_engagement (
               organization_id,
@@ -1313,11 +1371,11 @@ export const DeliveryFeedbackLive = Layer.effect(
               c.id,
               u.bounced_count,
               u.complained_count
-            from unnest(
-              ${sqlTextArray(sortedEngagement.map(([contactId]) => contactId))},
-              ${sqlIntArray(sortedEngagement.map(([, delta]) => delta.bouncedCount))},
-              ${sqlIntArray(sortedEngagement.map(([, delta]) => delta.complainedCount))}
-            ) as u(contact_id, bounced_count, complained_count)
+            from jsonb_to_recordset(${payload}::jsonb) as u(
+              contact_id text,
+              bounced_count int,
+              complained_count int
+            )
             inner join contacts as c
               on c.organization_id = ${organization}
              and c.id = u.contact_id
@@ -1328,13 +1386,6 @@ export const DeliveryFeedbackLive = Layer.effect(
                 updated_at = now()
           `);
         }
-
-        yield* suppressAddressesForFeedbackBatch(
-          db,
-          random,
-          organization,
-          suppressionEntries
-        );
 
         const autoPaused: AutoPausedCampaign[] = [];
 
@@ -1399,6 +1450,13 @@ export const DeliveryFeedbackLive = Layer.effect(
             });
           }
         }
+
+        yield* suppressAddressesForFeedbackBatch(
+          db,
+          random,
+          organization,
+          suppressionEntries
+        );
 
         return autoPaused;
       });
@@ -1572,14 +1630,7 @@ export const DeliveryFeedbackLive = Layer.effect(
 
           yield* db.execute(sql`
             insert into delivery_events (organization_id, campaign_id, contact_id, kind, provider_message_id)
-            select ${organization}, ${recipient.campaign_id}, ${recipient.contact_id}, 'unsubscribed', ${recipient.provider_message_id}
-            where not exists (
-              select 1 from delivery_events
-              where organization_id = ${organization}
-                and campaign_id = ${recipient.campaign_id}
-                and contact_id = ${recipient.contact_id}
-                and kind = 'unsubscribed'
-            )
+            values (${organization}, ${recipient.campaign_id}, ${recipient.contact_id}, 'unsubscribed', ${recipient.provider_message_id})
           `);
 
           yield* db.execute(sql`
@@ -1633,19 +1684,13 @@ export const DeliveryFeedbackLive = Layer.effect(
               kind,
               provider_message_id
             )
-            select
+            values (
               ${organization},
               ${delivery.run_id},
               ${delivery.step_id},
               ${delivery.contact_id},
               'unsubscribed',
               ${delivery.provider_message_id}
-            where not exists (
-              select 1 from delivery_events
-              where organization_id = ${organization}
-                and automation_run_id = ${delivery.run_id}
-                and automation_step_id = ${delivery.step_id}
-                and kind = 'unsubscribed'
             )
           `);
 

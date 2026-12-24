@@ -7,11 +7,22 @@ import {
   UrlParams,
 } from "effect/http";
 
-import { SIGNUP_TYPO_SCRIPT_HASH } from "../signup/typo-script.ts";
+import {
+  makePrecompressedHtmlCache,
+  servePrecompressedAsset,
+} from "./precompressed.ts";
+import type { PrecompressedAsset } from "./precompressed.ts";
 import { PublicPagesStylesheet, THEME_SCRIPT_HASH } from "./shell.ts";
 import type { PublicPageFooter } from "./shell.ts";
 
 const MAX_FORM_BODY_SIZE = ByteSize.kibibytes(4);
+
+const MAX_MEMOIZED_ERROR_PAGES = 64;
+
+const memoizedErrorPages = makePrecompressedHtmlCache(MAX_MEMOIZED_ERROR_PAGES);
+
+const SIGNUP_PAGE_CACHE_CONTROL =
+  "public, max-age=60, stale-while-revalidate=300";
 
 // WARNING: the token is in the address, so no page may send a Referer, be cached or be indexed; nothing on it loads from elsewhere.
 const PAGE_HEADERS = {
@@ -31,9 +42,13 @@ const LEGAL_PAGE_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
-const SIGNUP_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' '${SIGNUP_TYPO_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const SIGNUP_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
-const TURNSTILE_CSP = `default-src 'none'; script-src '${THEME_SCRIPT_HASH}' '${SIGNUP_TYPO_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const TURNSTILE_CSP = `default-src 'none'; script-src 'self' '${THEME_SCRIPT_HASH}' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; frame-src https://challenges.cloudflare.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+/** Deterministic cache key fragment for a `PublicPageFooter`. */
+export const publicFooterCacheKey = (footer: PublicPageFooter) =>
+  `${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}`;
 
 /** A public page's HTML, with the headers every one of them carries. */
 export const htmlPage = (html: string, status = 200) =>
@@ -43,12 +58,74 @@ export const htmlPage = (html: string, status = 200) =>
     status,
   });
 
-/** A cookieless public legal or abuse-reporting page's HTML. */
-export const legalHtmlPage = (html: string, status = 200) =>
-  HttpServerResponse.text(html, {
-    contentType: "text/html; charset=utf-8",
+/**
+ * Serves a pre-rendered, precompressed static public error page (`brokenLink`,
+ * `notFound`, `rateLimited`), keeping strict `no-store`, `no-referrer`, and
+ * `noindex` headers.
+ */
+export const precompressedErrorPage = (
+  request: HttpServerRequest.HttpServerRequest,
+  pageName: string,
+  footer: PublicPageFooter,
+  render: () => string,
+  options: {
+    readonly retryAfterSeconds?: number;
+    readonly signupCsp?: boolean;
+    readonly status: number;
+  }
+) => {
+  const asset = memoizedErrorPages.getOrRender(
+    `${pageName}|${publicFooterCacheKey(footer)}`,
+    render
+  );
+
+  const headers: Record<string, string> = options.signupCsp
+    ? {
+        ...PAGE_HEADERS,
+        "Content-Security-Policy": SIGNUP_CSP,
+      }
+    : { ...PAGE_HEADERS };
+
+  if (options.retryAfterSeconds !== undefined) {
+    headers["Retry-After"] = String(options.retryAfterSeconds);
+  }
+
+  return servePrecompressedAsset(request, asset, {
+    enableNotModified: false,
+    headers,
+    includeEtag: false,
+    status: options.status,
+  });
+};
+
+/** Serves a precompressed cookieless public legal or abuse-reporting page with `ETag` and `304`. */
+export const precompressedLegalHtmlPage = (
+  request: HttpServerRequest.HttpServerRequest,
+  asset: PrecompressedAsset,
+  status = 200
+) =>
+  servePrecompressedAsset(request, asset, {
+    enableNotModified: status === 200,
     headers: LEGAL_PAGE_HEADERS,
+    includeEtag: status === 200,
     status,
+  });
+
+/** Serves a precompressed unsubmitted public signup page (`GET /subscribe/:slug`) with public SWR caching and `ETag`. */
+export const precompressedSignupHtmlPage = (
+  request: HttpServerRequest.HttpServerRequest,
+  asset: PrecompressedAsset,
+  options: { readonly turnstile: boolean }
+) =>
+  servePrecompressedAsset(request, asset, {
+    enableNotModified: true,
+    headers: {
+      ...PAGE_HEADERS,
+      "Cache-Control": SIGNUP_PAGE_CACHE_CONTROL,
+      "Content-Security-Policy": options.turnstile ? TURNSTILE_CSP : SIGNUP_CSP,
+    },
+    includeEtag: true,
+    status: 200,
   });
 
 /** A public signup page's HTML, allowing Cloudflare Turnstile only when active. */

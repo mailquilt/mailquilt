@@ -51,13 +51,27 @@ const postSignup = (
     return response;
   });
 
+const SIGNUP_GET_CACHE_CONTROL =
+  "public, max-age=60, stale-while-revalidate=300";
+
 const getSignup = (path: string) =>
   Effect.gen(function* fetchPublicPage() {
     const fetch = yield* AppFetch;
 
     const response = yield* Effect.promise(() => fetch(`${APP_URL}${path}`));
 
-    assertPublicPageHeaders(response.headers);
+    const isCachedGet =
+      response.status === 200 &&
+      new URL(path, APP_URL).searchParams.get("submitted") !== "1";
+
+    assertPublicPageHeaders(
+      response.headers,
+      isCachedGet ? { cacheControl: SIGNUP_GET_CACHE_CONTROL } : undefined
+    );
+
+    if (isCachedGet) {
+      assert.isNotNull(response.headers.get("etag"));
+    }
 
     return response;
   });

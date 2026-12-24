@@ -1,8 +1,13 @@
 import { AbuseContact } from "@repo/core";
 import { Effect, Layer, Option } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 
-import { legalHtmlPage, publicPageFooter } from "../public-pages/responses.ts";
+import { makePrecompressedHtmlCache } from "../public-pages/precompressed.ts";
+import {
+  precompressedLegalHtmlPage,
+  publicFooterCacheKey,
+  publicPageFooter,
+} from "../public-pages/responses.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
 import {
   renderAbusePage,
@@ -15,106 +20,62 @@ import {
 
 const MAX_MEMOIZED_LEGAL_PAGES = 64;
 
-const memoizedLegalHtml = new Map<string, string>();
+const memoizedLegalPages = makePrecompressedHtmlCache(MAX_MEMOIZED_LEGAL_PAGES);
 
 const legalCacheKey = (
   pageName: string,
   footer: PublicPageFooter,
   abuseEmail?: string | null
-) =>
-  `${pageName}|${footer.hosted ? "1" : "0"}|${footer.showAbuseLink ? "1" : "0"}|${footer.stylesheet ?? ""}|${abuseEmail ?? ""}`;
+) => `${pageName}|${publicFooterCacheKey(footer)}|${abuseEmail ?? ""}`;
 
-const cachedLegalHtml = (
+const serveCachedLegalPage = (
   pageName: string,
-  footer: PublicPageFooter,
-  render: () => string,
-  abuseEmail?: string | null
-) => {
-  const key = legalCacheKey(pageName, footer, abuseEmail);
-  const hit = memoizedLegalHtml.get(key);
+  render: (footer: PublicPageFooter, abuseEmail: string | null) => string,
+  includeAbuseEmail = false
+) =>
+  Effect.gen(function* renderLegalPage() {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const footer = yield* publicPageFooter;
 
-  if (hit !== undefined) {
-    memoizedLegalHtml.delete(key);
-    memoizedLegalHtml.set(key, hit);
+    const abuseEmail = includeAbuseEmail
+      ? Option.getOrNull((yield* AbuseContact).email)
+      : null;
 
-    return hit;
-  }
+    const asset = memoizedLegalPages.getOrRender(
+      legalCacheKey(pageName, footer, abuseEmail),
+      () => render(footer, abuseEmail)
+    );
 
-  const html = render();
+    return precompressedLegalHtmlPage(request, asset);
+  });
 
-  if (memoizedLegalHtml.size >= MAX_MEMOIZED_LEGAL_PAGES) {
-    const oldestKey = memoizedLegalHtml.keys().next().value;
+const handleAbusePage = serveCachedLegalPage(
+  "abuse",
+  (footer, abuseEmail) => renderAbusePage(abuseEmail, footer),
+  true
+);
 
-    if (oldestKey !== undefined) {
-      memoizedLegalHtml.delete(oldestKey);
-    }
-  }
+const handleTermsPage = serveCachedLegalPage("terms", (footer) =>
+  renderTermsPage(footer)
+);
 
-  memoizedLegalHtml.set(key, html);
+const handlePrivacyPage = serveCachedLegalPage("privacy", (footer) =>
+  renderPrivacyPage({ footer, hosted: footer.hosted })
+);
 
-  return html;
-};
+const handleAcceptableUsePage = serveCachedLegalPage(
+  "acceptable-use",
+  (footer) => renderAcceptableUsePage(footer)
+);
 
-const handleAbusePage = Effect.gen(function* abusePage() {
-  const { email } = yield* AbuseContact;
-  const footer = yield* publicPageFooter;
-  const abuseEmail = Option.getOrNull(email);
+const handleDpaPage = serveCachedLegalPage("dpa", (footer) =>
+  renderDpaPage(footer)
+);
 
-  return legalHtmlPage(
-    cachedLegalHtml(
-      "abuse",
-      footer,
-      () => renderAbusePage(abuseEmail, footer),
-      abuseEmail
-    )
-  );
-});
-
-const handleTermsPage = Effect.gen(function* termsPage() {
-  const footer = yield* publicPageFooter;
-
-  return legalHtmlPage(
-    cachedLegalHtml("terms", footer, () => renderTermsPage(footer))
-  );
-});
-
-const handlePrivacyPage = Effect.gen(function* privacyPage() {
-  const footer = yield* publicPageFooter;
-
-  return legalHtmlPage(
-    cachedLegalHtml("privacy", footer, () =>
-      renderPrivacyPage({ footer, hosted: footer.hosted })
-    )
-  );
-});
-
-const handleAcceptableUsePage = Effect.gen(function* acceptableUsePage() {
-  const footer = yield* publicPageFooter;
-
-  return legalHtmlPage(
-    cachedLegalHtml("acceptable-use", footer, () =>
-      renderAcceptableUsePage(footer)
-    )
-  );
-});
-
-const handleDpaPage = Effect.gen(function* dpaPage() {
-  const footer = yield* publicPageFooter;
-
-  return legalHtmlPage(
-    cachedLegalHtml("dpa", footer, () => renderDpaPage(footer))
-  );
-});
-
-const handleSubprocessorsPage = Effect.gen(function* subprocessorsPage() {
-  const footer = yield* publicPageFooter;
-
-  return legalHtmlPage(
-    cachedLegalHtml("subprocessors", footer, () =>
-      renderSubprocessorsPage(footer)
-    )
-  );
-});
+const handleSubprocessorsPage = serveCachedLegalPage(
+  "subprocessors",
+  (footer) => renderSubprocessorsPage(footer)
+);
 
 /**
  * Cookieless public abuse-reporting and legal pages:

@@ -749,6 +749,7 @@ export {
 export {
   getSignupForm,
   publicSignupPage,
+  publicSignupPageCached,
   SignupForms,
   submitSignupForm,
   updateSignupForm,
@@ -787,6 +788,16 @@ export {
   ImageCacheConfig,
   ImageCacheConfigFromEnv,
 } from "./image-cache-config.ts";
+
+export {
+  makeSignupPageCache,
+  SignupPageCache,
+  signupPageCacheLayer,
+} from "./signup-page-cache.ts";
+
+export type { SignupPageCacheService } from "./signup-page-cache.ts";
+
+export type { ProviderWebhookAuth } from "./provider-connections.ts";
 
 export {
   ImageCache,

@@ -147,6 +147,28 @@ describe("public pages", () => {
 
       assert.notInclude(privacyA, "PostHog US Cloud");
       assert.include(privacyB, "PostHog US Cloud");
+
+      const etag = abuseA1Res.headers.get("etag");
+
+      assert.isNotNull(etag);
+
+      const notModified = await appA.handler(
+        new Request("https://pages.mailquilt.test/abuse", {
+          headers: { "if-none-match": etag ?? "" },
+        })
+      );
+
+      assert.strictEqual(notModified.status, 304);
+
+      const brRes = await appA.handler(
+        new Request("https://pages.mailquilt.test/abuse", {
+          headers: { "accept-encoding": "gzip, br" },
+        })
+      );
+
+      assert.strictEqual(brRes.status, 200);
+      assert.strictEqual(brRes.headers.get("content-encoding"), "br");
+      assert.strictEqual(brRes.headers.get("vary"), "Accept-Encoding");
     } finally {
       await appA.dispose();
       await appB.dispose();

@@ -13,11 +13,11 @@ import { createElement as h, Fragment } from "react";
 
 import { page } from "../public-pages/shell.ts";
 import type { PublicPageFooter } from "../public-pages/shell.ts";
-import { SIGNUP_TYPO_SCRIPT } from "./typo-script.ts";
+import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
 
 const TURNSTILE_HEAD = `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
 
-const SIGNUP_TYPO_HEAD = `<script>${SIGNUP_TYPO_SCRIPT}</script>`;
+const SIGNUP_TYPO_HEAD = `<script src="${SIGNUP_TYPO_SCRIPT_PATH}" defer></script>`;
 
 /** Hosted signup page for a List, with Turnstile or a hidden honeypot field. */
 export const signupFormPage = ({

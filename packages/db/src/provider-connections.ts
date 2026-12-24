@@ -7,6 +7,7 @@ import {
 import type {
   ProviderConnectionChanges,
   ProviderConnectionWithCredentials,
+  ProviderWebhookAuth,
   StoredNewProviderConnection,
 } from "@repo/core";
 import type {
@@ -281,12 +282,24 @@ const SMTP_WEBHOOK_SECRET_CACHE_TTL_MS = 15_000;
 
 const MAX_CACHED_SMTP_WEBHOOK_SECRETS = 256;
 
+const WEBHOOK_AUTH_DECODE_CACHE_TTL_MS = 60_000;
+
+const MAX_CACHED_WEBHOOK_AUTH_DECODES = 1024;
+
 const smtpSecretCacheKey = (
   organization: OrganizationId,
   id: string,
   keyVersion: number,
   sealedValue: string
 ) => `${organization}:${id}:${keyVersion}:${sealedValue}`;
+
+const webhookAuthDecodeCacheKey = (
+  organization: OrganizationId,
+  id: string,
+  provider: string,
+  keyVersion: number,
+  sealedValue: string
+) => `${organization}:${id}:${provider}:${keyVersion}:${sealedValue}`;
 
 const smtpWebhookSealedFor = (organization: OrganizationId, id: string) =>
   `provider_connections_smtp_webhook:${organization}:${id}`;
@@ -510,6 +523,50 @@ export const ProviderConnectionsLive = Layer.effect(
     const db = yield* Database;
     const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
+
+    const webhookAuthDecodeCache = new Map<
+      string,
+      {
+        readonly auth: ProviderWebhookAuth;
+        readonly expiresAtMs: number;
+      }
+    >();
+
+    const invalidateWebhookAuthDecode = (
+      organization: OrganizationId,
+      id: string
+    ) => {
+      const prefix = `${organization}:${id}:`;
+
+      for (const key of webhookAuthDecodeCache.keys()) {
+        if (key.startsWith(prefix)) {
+          webhookAuthDecodeCache.delete(key);
+        }
+      }
+    };
+
+    const setCachedWebhookAuthDecode = (
+      key: string,
+      auth: ProviderWebhookAuth,
+      nowMs: number
+    ) => {
+      if (webhookAuthDecodeCache.has(key)) {
+        webhookAuthDecodeCache.delete(key);
+      } else if (
+        webhookAuthDecodeCache.size >= MAX_CACHED_WEBHOOK_AUTH_DECODES
+      ) {
+        const oldest = webhookAuthDecodeCache.keys().next().value;
+
+        if (oldest !== undefined) {
+          webhookAuthDecodeCache.delete(oldest);
+        }
+      }
+
+      webhookAuthDecodeCache.set(key, {
+        auth,
+        expiresAtMs: nowMs + WEBHOOK_AUTH_DECODE_CACHE_TTL_MS,
+      });
+    };
 
     const smtpWebhookSecretCache = new Map<
       string,
@@ -1000,7 +1057,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const created = yield* db
             .transaction(() =>
               Effect.gen(function* createConnection() {
                 yield* requireActingRole(
@@ -1028,7 +1085,7 @@ export const ProviderConnectionsLive = Layer.effect(
                   connection
                 );
 
-                const [created] = yield* db
+                const [inserted] = yield* db
                   .insert(providerConnections)
                   .values({
                     ...sealed,
@@ -1060,16 +1117,18 @@ export const ProviderConnectionsLive = Layer.effect(
                   .returning(connectionColumns)
                   .pipe(Effect.orDie);
 
-                if (created === undefined) {
+                if (inserted === undefined) {
                   return yield* Effect.die(
                     new Error("Inserting a Provider Connection returned no row")
                   );
                 }
 
-                return yield* toConnection(created);
+                return yield* toConnection(inserted);
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          return created;
         }),
 
       // WARNING: the partial unique index allows one default per Organization at every moment, so the old default is cleared before the new one is set, with the Organization's defaults locked.
@@ -1246,6 +1305,7 @@ export const ProviderConnectionsLive = Layer.effect(
             .pipe(Effect.catchTag("SqlError", Effect.die));
 
           invalidateSmtpWebhookSecret(organization, id);
+          invalidateWebhookAuthDecode(organization, id);
 
           return result;
         }),
@@ -1328,7 +1388,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const updatedConnection = yield* db
             .transaction(() =>
               Effect.gen(function* updateInsideTransaction() {
                 yield* requireActingRole(
@@ -1544,8 +1604,6 @@ export const ProviderConnectionsLive = Layer.effect(
                     )
                     .pipe(Effect.orDie);
 
-                  invalidateSmtpWebhookSecret(organization, id);
-
                   return yield* toConnection(updated, null);
                 }
 
@@ -1578,6 +1636,11 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateSmtpWebhookSecret(organization, id);
+          invalidateWebhookAuthDecode(organization, id);
+
+          return updatedConnection;
         }),
 
       updateMailgunWebhookConfig: (id, config) =>
@@ -1585,7 +1648,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* updateWebhookInsideTransaction() {
                 yield* requireActingRole(
@@ -1677,6 +1740,10 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
         }),
 
       updatePostmarkWebhookConfig: (id, config) =>
@@ -1684,7 +1751,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* updateWebhookInsideTransaction() {
                 yield* requireActingRole(
@@ -1781,6 +1848,10 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
         }),
 
       updateSendGridWebhookConfig: (id, config) =>
@@ -1788,7 +1859,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* updateWebhookInsideTransaction() {
                 yield* requireActingRole(
@@ -1883,6 +1954,10 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
         }),
 
       saveSmtpWebhookSecret: (id, signingSecret) =>
@@ -1890,7 +1965,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* saveSecretInsideTransaction() {
                 yield* requireActingRole(
@@ -1970,12 +2045,15 @@ export const ProviderConnectionsLive = Layer.effect(
                   );
                 }
 
-                invalidateSmtpWebhookSecret(organization, id);
-
                 return decoded;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateSmtpWebhookSecret(organization, id);
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
         }),
 
       removeSmtpWebhookSecret: (id) =>
@@ -1983,7 +2061,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* removeSecretInsideTransaction() {
                 yield* requireActingRole(
@@ -2058,12 +2136,15 @@ export const ProviderConnectionsLive = Layer.effect(
                   );
                 }
 
-                invalidateSmtpWebhookSecret(organization, id);
-
                 return decoded;
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateSmtpWebhookSecret(organization, id);
+          invalidateWebhookAuthDecode(organization, id);
+
+          return result;
         }),
 
       withSmtpWebhookSecret: (id) =>
@@ -2124,6 +2205,156 @@ export const ProviderConnectionsLive = Layer.effect(
           setCachedSmtpWebhookSecret(cacheKey, opened, nowMs);
 
           return Option.some(opened);
+        }),
+
+      withWebhookAuth: (id) =>
+        Effect.gen(function* loadWebhookAuth() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              credentials: providerConnections.credentials,
+              credentialsKeyVersion: providerConnections.credentialsKeyVersion,
+              provider: providerConnections.provider,
+              smtpWebhookSecret: providerConnections.smtpWebhookSecret,
+              smtpWebhookSecretKeyVersion:
+                providerConnections.smtpWebhookSecretKeyVersion,
+            })
+            .from(providerConnections)
+            .where(inOrganization(organization, id))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          if (row.provider === "ses") {
+            return { provider: "ses" } satisfies ProviderWebhookAuth;
+          }
+
+          if (row.provider === "smtp") {
+            if (
+              row.smtpWebhookSecret === null ||
+              row.smtpWebhookSecretKeyVersion === null
+            ) {
+              return {
+                provider: "smtp",
+                signingSecret: undefined,
+              } satisfies ProviderWebhookAuth;
+            }
+
+            const cacheKey = webhookAuthDecodeCacheKey(
+              organization,
+              id,
+              row.provider,
+              row.smtpWebhookSecretKeyVersion,
+              row.smtpWebhookSecret
+            );
+
+            const nowMs = yield* Clock.currentTimeMillis;
+            const cached = webhookAuthDecodeCache.get(cacheKey);
+
+            if (cached !== undefined) {
+              if (nowMs < cached.expiresAtMs) {
+                webhookAuthDecodeCache.delete(cacheKey);
+                webhookAuthDecodeCache.set(cacheKey, cached);
+
+                return cached.auth;
+              }
+
+              webhookAuthDecodeCache.delete(cacheKey);
+            }
+
+            const signingSecret = yield* cipher.open(
+              {
+                keyVersion: row.smtpWebhookSecretKeyVersion,
+                value: row.smtpWebhookSecret,
+              },
+              smtpWebhookSealedFor(organization, id)
+            );
+
+            const auth = {
+              provider: "smtp",
+              signingSecret,
+            } satisfies ProviderWebhookAuth;
+
+            setCachedWebhookAuthDecode(cacheKey, auth, nowMs);
+
+            return auth;
+          }
+
+          if (row.credentials === null || row.credentialsKeyVersion === null) {
+            return yield* withoutCredentials(Effect.fromOption(Option.none()));
+          }
+
+          const cacheKey = webhookAuthDecodeCacheKey(
+            organization,
+            id,
+            row.provider,
+            row.credentialsKeyVersion,
+            row.credentials
+          );
+
+          const nowMs = yield* Clock.currentTimeMillis;
+          const cached = webhookAuthDecodeCache.get(cacheKey);
+
+          if (cached !== undefined) {
+            if (nowMs < cached.expiresAtMs) {
+              webhookAuthDecodeCache.delete(cacheKey);
+              webhookAuthDecodeCache.set(cacheKey, cached);
+
+              return cached.auth;
+            }
+
+            webhookAuthDecodeCache.delete(cacheKey);
+          }
+
+          const json = Redacted.value(
+            yield* cipher.open(
+              {
+                keyVersion: row.credentialsKeyVersion,
+                value: row.credentials,
+              },
+              sealedFor(organization, id)
+            )
+          );
+
+          let auth: ProviderWebhookAuth;
+
+          if (row.provider === "mailgun") {
+            const credentials = yield* withoutCredentials(
+              decodeMailgunCredentials(json)
+            );
+
+            auth = {
+              httpSigningKey: credentials.httpSigningKey,
+              provider: "mailgun",
+            };
+          } else if (row.provider === "postmark") {
+            const credentials = yield* withoutCredentials(
+              decodePostmarkCredentials(json)
+            );
+
+            auth = {
+              provider: "postmark",
+              webhookSecret: credentials.webhookSecret,
+            };
+          } else if (row.provider === "sendgrid") {
+            const credentials = yield* withoutCredentials(
+              decodeSendGridCredentials(json)
+            );
+
+            auth = {
+              provider: "sendgrid",
+              webhookPublicKey: credentials.webhookPublicKey,
+            };
+          } else {
+            return yield* new ProviderConnectionNotFound();
+          }
+
+          setCachedWebhookAuthDecode(cacheKey, auth, nowMs);
+
+          return auth;
         }),
 
       withCredentials: (id) =>

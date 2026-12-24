@@ -93,6 +93,9 @@ export interface ConfirmationDelivery {
   readonly providerMessageId: string;
 }
 
+/** Outcome of attempting to confirm a Subscription in one transaction. */
+export type ConfirmSubscriptionOutcome = "confirmed" | "notFound" | "unchanged";
+
 /**
  * Port: double opt-in confirmation reads and transitions, scoped to the
  * Organization the token or queue message names.
@@ -113,14 +116,19 @@ export class Confirmations extends Context.Service<
      * Moves a `pending` Subscription to `subscribed`, recording
      * `double-opt-in` consent and its time. If the Contact had an Opt-out,
      * lifts it and unsubscribes their other Lists in the same statement.
-     * Leaves `subscribed` and `unsubscribed` Subscriptions untouched.
+     * Leaves `subscribed` and `unsubscribed` Subscriptions untouched, and
+     * returns `"notFound"` when the Contact or Subscription does not exist.
      */
     readonly confirm: (
       listId: ListId,
       contactId: ContactId,
       proof?: ConsentProof,
       onConfirmed?: () => Effect.Effect<void>
-    ) => Effect.Effect<void, never, CurrentOrganizationTag>;
+    ) => Effect.Effect<
+      ConfirmSubscriptionOutcome,
+      never,
+      CurrentOrganizationTag
+    >;
     /**
      * Loads what's needed to send a confirmation email, or none when the
      * Subscription is no longer `pending`, the Contact has an Opt-out, or
@@ -241,18 +249,16 @@ export const confirmSubscription = (
   Effect.gen(function* confirmPendingSubscription() {
     const target = yield* targetOf(token);
     const confirmations = yield* Confirmations;
-    let confirmed = false;
 
-    yield* foundFor(target);
-    yield* confirmations
-      .confirm(target.listId, target.contactId, proof, () =>
-        Effect.sync(() => {
-          confirmed = true;
-        })
-      )
+    const outcome = yield* confirmations
+      .confirm(target.listId, target.contactId, proof)
       .pipe(inOrganizationOf(target));
 
-    if (confirmed) {
+    if (outcome === "notFound") {
+      return yield* new InvalidToken();
+    }
+
+    if (outcome === "confirmed") {
       yield* emitAutomationTrigger({
         contactId: target.contactId,
         kind: "list_joined",

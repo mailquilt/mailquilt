@@ -7,6 +7,7 @@ import {
   HoneypotCaptchaLive,
   Queue,
   RateLimiter,
+  signupPageCacheLayer,
   SignupForms,
 } from "@repo/core";
 import { makeScriptedDns } from "@repo/core/testing";
@@ -21,6 +22,7 @@ import { HttpRouter } from "effect/http";
 import { authConfigLayer } from "../auth/config.ts";
 import { SecurityHeadersMiddleware } from "../security-headers.ts";
 import { SignupRoutes } from "./routes.ts";
+import { SIGNUP_TYPO_SCRIPT_PATH } from "./typo-script.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const LIST_ID = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02q");
@@ -82,6 +84,7 @@ const makeSignupTestHandler = (captchaPass = true) => {
       update: () => Effect.die("unused"),
     }),
     captchaLayer,
+    signupPageCacheLayer(),
     makeScriptedDns()
   );
 
@@ -169,6 +172,82 @@ describe("signup POST read deduplication", () => {
       assert.strictEqual(captchaFailApp.getFindCalls(), 1);
     } finally {
       await captchaFailApp.dispose();
+    }
+  });
+
+  it("caches unsubmitted GET /subscribe/:slug with ETag/304, keeps ?submitted=1 no-store, and serves precompressed immutable typo script", async () => {
+    const app = makeSignupTestHandler(true);
+
+    try {
+      const first = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/acme-weekly")
+      );
+
+      assert.strictEqual(first.status, 200);
+      assert.strictEqual(
+        first.headers.get("cache-control"),
+        "public, max-age=60, stale-while-revalidate=300"
+      );
+
+      const etag = first.headers.get("etag");
+
+      assert.isNotNull(etag);
+      assert.strictEqual(app.getFindCalls(), 1);
+
+      const second = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/acme-weekly", {
+          headers: { "accept-encoding": "br, gzip" },
+        })
+      );
+
+      assert.strictEqual(second.status, 200);
+      assert.strictEqual(second.headers.get("content-encoding"), "br");
+      assert.strictEqual(app.getFindCalls(), 1);
+
+      const notModified = await app.handler(
+        new Request("https://pages.mailquilt.test/subscribe/acme-weekly", {
+          headers: { "if-none-match": etag ?? "" },
+        })
+      );
+
+      assert.strictEqual(notModified.status, 304);
+      assert.strictEqual(app.getFindCalls(), 1);
+
+      const submitted = await app.handler(
+        new Request(
+          "https://pages.mailquilt.test/subscribe/acme-weekly?submitted=1"
+        )
+      );
+
+      assert.strictEqual(submitted.status, 200);
+      assert.strictEqual(submitted.headers.get("cache-control"), "no-store");
+
+      const scriptRes = await app.handler(
+        new Request(`https://pages.mailquilt.test${SIGNUP_TYPO_SCRIPT_PATH}`, {
+          headers: { "accept-encoding": "br, gzip" },
+        })
+      );
+
+      assert.strictEqual(scriptRes.status, 200);
+      assert.strictEqual(
+        scriptRes.headers.get("cache-control"),
+        "public, max-age=31536000, immutable"
+      );
+      assert.strictEqual(scriptRes.headers.get("content-encoding"), "br");
+
+      const scriptEtag = scriptRes.headers.get("etag");
+
+      assert.isNotNull(scriptEtag);
+
+      const script304 = await app.handler(
+        new Request(`https://pages.mailquilt.test${SIGNUP_TYPO_SCRIPT_PATH}`, {
+          headers: { "if-none-match": scriptEtag ?? "" },
+        })
+      );
+
+      assert.strictEqual(script304.status, 304);
+    } finally {
+      await app.dispose();
     }
   });
 });

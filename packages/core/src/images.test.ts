@@ -30,10 +30,11 @@ import {
   MIN_IMAGE_CACHE_TTL_MS,
   readImageCacheConfig,
 } from "./image-cache-config.ts";
-import { imageCacheLayer, ImageCacheLive } from "./image-cache.ts";
+import { ImageCache, imageCacheLayer, ImageCacheLive } from "./image-cache.ts";
 import {
   deleteImage,
   getCachedPublicImage,
+  getPublicImage,
   Images,
   serveImage,
   serveImageStream,
@@ -1023,6 +1024,132 @@ describe("image byte-budget LRU cache, single-flight coalescing, and streaming f
           yield* serveImageStream(ORG_ID, IMAGE_ID);
           assert.strictEqual(storageGets, 2);
         }).pipe(Effect.provide(disabledCachePorts));
+      })
+  );
+
+  it.effect(
+    "caches image metadata and negative 404s, isolates per-key invalidation for in-flight fills, and evicts by organization",
+    () =>
+      Effect.gen(function* testImageMetadataAndPerKey() {
+        const OTHER_ORG = OrganizationIdSchema.make(
+          "org_01h455vb4pex5vsknk084sn02r"
+        );
+
+        const OTHER_IMAGE = ImageIdSchema.make(
+          "img_01h455vb4pex5vsknk084sn02r"
+        );
+
+        const MISSING_IMAGE = ImageIdSchema.make(
+          "img_01h455vb4pex5vsknk084sn02s"
+        );
+
+        let dbGets = 0;
+        let missingGets = 0;
+
+        const ports = Layer.mergeAll(
+          imageCacheLayer({
+            maxBytes: 1024,
+            maxItemBytes: 1024,
+            ttlMs: 30_000,
+          }),
+          Layer.mock(Images, {
+            get: (id) =>
+              Effect.gen(function* mockGet() {
+                if (id === MISSING_IMAGE) {
+                  missingGets += 1;
+
+                  return yield* new ImageNotFound({ id });
+                }
+
+                dbGets += 1;
+
+                return {
+                  ...RECORD,
+                  id,
+                };
+              }),
+          }),
+          Layer.succeed(Storage, {
+            configured: true,
+            delete: () => Effect.void,
+            get: () =>
+              Effect.succeed(
+                Option.some({ body: PNG_BYTES, contentType: "image/png" })
+              ),
+            put: () => Effect.void,
+          })
+        );
+
+        yield* Effect.gen(function* runMetaChecks() {
+          const cache = yield* ImageCache;
+
+          const first = yield* getPublicImage(ORG_ID, IMAGE_ID);
+          const second = yield* getPublicImage(ORG_ID, IMAGE_ID);
+
+          assert.strictEqual(first.id, IMAGE_ID);
+          assert.strictEqual(second.id, IMAGE_ID);
+          assert.strictEqual(dbGets, 1);
+
+          const missing1 = yield* getPublicImage(ORG_ID, MISSING_IMAGE).pipe(
+            Effect.flip
+          );
+
+          const missing2 = yield* getPublicImage(ORG_ID, MISSING_IMAGE).pipe(
+            Effect.flip
+          );
+
+          assert.strictEqual(missing1._tag, "ImageNotFound");
+          assert.strictEqual(missing2._tag, "ImageNotFound");
+          assert.strictEqual(missingGets, 1);
+
+          yield* TestClock.adjust(Duration.seconds(16));
+
+          const missing3 = yield* getPublicImage(ORG_ID, MISSING_IMAGE).pipe(
+            Effect.flip
+          );
+
+          assert.strictEqual(missing3._tag, "ImageNotFound");
+          assert.strictEqual(missingGets, 2);
+
+          cache.evictOrganization(ORG_ID);
+
+          yield* getPublicImage(ORG_ID, IMAGE_ID);
+          assert.strictEqual(dbGets, 2);
+
+          const enteredOther = yield* Deferred.make<undefined>();
+          const releaseOther = yield* Deferred.make<undefined>();
+          let otherLoads = 0;
+
+          const otherFiber = yield* cache
+            .getOrLoad(OTHER_ORG, OTHER_IMAGE, () =>
+              Effect.gen(function* loadOther() {
+                otherLoads += 1;
+                yield* Deferred.succeed(enteredOther, undefined);
+                yield* Deferred.await(releaseOther);
+
+                return {
+                  image: {
+                    body: PNG_BYTES,
+                    byteSize: PNG_BYTES.byteLength,
+                    contentType: "image/png" as const,
+                    filename: "other.png",
+                  },
+                  kind: "buffered" as const,
+                };
+              })
+            )
+            .pipe(Effect.forkChild);
+
+          yield* Deferred.await(enteredOther);
+          cache.evict(ORG_ID, IMAGE_ID);
+          yield* Deferred.succeed(releaseOther, undefined);
+
+          const otherResult = yield* Fiber.join(otherFiber);
+
+          assert.strictEqual(otherResult.kind, "buffered");
+          assert.strictEqual(otherLoads, 1);
+          assert.isDefined(yield* cache.get(OTHER_ORG, OTHER_IMAGE));
+        }).pipe(Effect.provide(ports));
       })
   );
 });

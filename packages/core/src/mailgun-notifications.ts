@@ -97,27 +97,46 @@ export const receiveMailgunNotification = (
     const feedback = yield* DeliveryFeedback;
     const now = yield* DateTime.now;
 
-    const opened = yield* connections
-      .withCredentials(target.providerConnectionId)
-      .pipe(
-        inOrganizationOf(target),
-        Effect.catchTags({
-          CredentialsUnreadable: () =>
-            Effect.fail(
-              new InvalidMailgunWebhook({
-                detail:
-                  "Mailgun connection credentials could not be opened to verify webhook.",
-              })
-            ),
-          ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
-        })
-      );
+    const loadWebhookKey =
+      connections.withWebhookAuth === undefined
+        ? connections
+            .withCredentials(target.providerConnectionId)
+            .pipe(
+              Effect.map((opened) =>
+                opened.provider === "mailgun"
+                  ? Option.some(opened.credentials.httpSigningKey)
+                  : Option.none()
+              )
+            )
+        : connections
+            .withWebhookAuth(target.providerConnectionId)
+            .pipe(
+              Effect.map((auth) =>
+                auth.provider === "mailgun"
+                  ? Option.some(auth.httpSigningKey)
+                  : Option.none()
+              )
+            );
 
-    if (opened.provider !== "mailgun") {
+    const keyOption = yield* loadWebhookKey.pipe(
+      inOrganizationOf(target),
+      Effect.catchTags({
+        CredentialsUnreadable: () =>
+          Effect.fail(
+            new InvalidMailgunWebhook({
+              detail:
+                "Mailgun connection credentials could not be opened to verify webhook.",
+            })
+          ),
+        ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
+      })
+    );
+
+    if (Option.isNone(keyOption)) {
       return yield* new InvalidToken();
     }
 
-    const { httpSigningKey } = opened.credentials;
+    const httpSigningKey = keyOption.value;
 
     if (httpSigningKey === undefined) {
       return yield* new InvalidMailgunWebhook({

@@ -10,6 +10,8 @@ import {
   pruneExpiredRateLimits,
   ProviderConnections,
   RateLimiter,
+  SignupPageCache,
+  signupPageCacheLayer,
   TrackingDomainCache,
   trackingDomainCacheLayer,
 } from "@repo/core";
@@ -45,6 +47,7 @@ import { GenericContainer, Wait } from "testcontainers";
 import {
   IMAGE_CACHE_EVICT_CHANNEL,
   makeRedisCacheInvalidationLayer,
+  SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
   TRACKING_CACHE_EVICT_CHANNEL,
 } from "../src/cache-invalidation-redis.ts";
 import { migrateOnBoot } from "../src/migrate.ts";
@@ -487,6 +490,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
               Layer.mergeAll(
                 imageCacheLayer(),
                 trackingDomainCacheLayer(),
+                signupPageCacheLayer(),
                 Layer.succeed(
                   OptionalRedisClient,
                   Option.some(failingPublishConnection)
@@ -499,6 +503,7 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const imageCache = Context.get(context, ImageCache);
         const trackingCache = Context.get(context, TrackingDomainCache);
+        const signupPageCache = Context.get(context, SignupPageCache);
 
         let imageLoads = 0;
 
@@ -520,8 +525,11 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         const imageListener = listeners.get(IMAGE_CACHE_EVICT_CHANNEL);
         const trackingListener = listeners.get(TRACKING_CACHE_EVICT_CHANNEL);
+        const signupListener = listeners.get(SIGNUP_PAGE_CACHE_EVICT_CHANNEL);
+
         assert.isDefined(imageListener);
         assert.isDefined(trackingListener);
+        assert.isDefined(signupListener);
 
         imageListener?.("not valid json {{{", IMAGE_CACHE_EVICT_CHANNEL);
         imageListener?.(
@@ -555,6 +563,35 @@ describe("Redis client, rate limiter, send_slots, and cache invalidation unit gu
 
         trackingCache.invalidateOrganization(ORG_A);
         trackingListener?.("invalid-json", TRACKING_CACHE_EVICT_CHANNEL);
+
+        let signupLoads = 0;
+
+        yield* signupPageCache.getOrLoad("acme-news", () =>
+          Effect.sync(() => {
+            signupLoads += 1;
+
+            return Option.none();
+          })
+        );
+        assert.strictEqual(signupLoads, 1);
+
+        signupListener?.(
+          JSON.stringify({
+            kind: "slug",
+            originId: "origin-remote",
+            slug: "acme-news",
+          }),
+          SIGNUP_PAGE_CACHE_EVICT_CHANNEL
+        );
+
+        yield* signupPageCache.getOrLoad("acme-news", () =>
+          Effect.sync(() => {
+            signupLoads += 1;
+
+            return Option.none();
+          })
+        );
+        assert.strictEqual(signupLoads, 2);
 
         yield* Scope.close(scope, Exit.void);
 

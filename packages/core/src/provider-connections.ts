@@ -83,6 +83,30 @@ import { ProviderSetupSessions } from "./ses-setup-sessions.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 
+/**
+ * Minimal per-connection authentication material needed to verify incoming
+ * provider webhooks without loading bounce mailboxes, full settings, or
+ * sending API keys.
+ */
+export type ProviderWebhookAuth =
+  | { readonly provider: "ses" }
+  | {
+      readonly httpSigningKey: Redacted.Redacted<string> | undefined;
+      readonly provider: "mailgun";
+    }
+  | {
+      readonly provider: "postmark";
+      readonly webhookSecret: Redacted.Redacted<string> | undefined;
+    }
+  | {
+      readonly provider: "sendgrid";
+      readonly webhookPublicKey: Redacted.Redacted<string> | undefined;
+    }
+  | {
+      readonly provider: "smtp";
+      readonly signingSecret: Redacted.Redacted<string> | undefined;
+    };
+
 const providerErrorCategoryOf = (reason: string) => {
   if (reason === "auth") {
     return "auth" as const;
@@ -455,6 +479,18 @@ export class ProviderConnections extends Context.Service<
       id: ProviderConnectionId
     ) => Effect.Effect<
       Option.Option<Redacted.Redacted<string>>,
+      ProviderConnectionNotFound | CredentialsUnreadable,
+      CurrentOrganization
+    >;
+    /**
+     * Loads minimal incoming-webhook verification material for `id` in the
+     * current Organization without joining `smtp_bounce_mailboxes` or decoding
+     * full connection settings, backed by a short-TTL bounded LRU cache.
+     */
+    readonly withWebhookAuth?: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<
+      ProviderWebhookAuth,
       ProviderConnectionNotFound | CredentialsUnreadable,
       CurrentOrganization
     >;

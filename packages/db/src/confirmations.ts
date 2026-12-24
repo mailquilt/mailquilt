@@ -66,15 +66,23 @@ export const ConfirmationsLive = Layer.effect(
                 .for("no key update");
 
               if (contact === undefined) {
-                return;
+                return "notFound" as const;
               }
 
               const { rows } = yield* db.execute<{
                 readonly did_confirm: boolean;
                 readonly did_lift: boolean;
+                readonly found: boolean;
                 readonly unsubscribed_list_ids: readonly string[];
               }>(sql`
-                with confirmed as (
+                with existing as (
+                  select status
+                  from subscriptions
+                  where organization_id = ${organization}
+                    and list_id = ${listId}
+                    and contact_id = ${contactId}
+                ),
+                confirmed as (
                   update subscriptions
                   set status = 'subscribed',
                       consent_source = 'double-opt-in',
@@ -104,6 +112,7 @@ export const ConfirmationsLive = Layer.effect(
                   returning list_id
                 )
                 select
+                  exists(select 1 from existing) as found,
                   exists(select 1 from confirmed) as did_confirm,
                   exists(select 1 from lifted) as did_lift,
                   coalesce(array(select list_id from others order by list_id), '{}'::text[]) as unsubscribed_list_ids
@@ -111,8 +120,12 @@ export const ConfirmationsLive = Layer.effect(
 
               const [outcome] = rows;
 
-              if (outcome === undefined || !outcome.did_confirm) {
-                return;
+              if (outcome === undefined || !outcome.found) {
+                return "notFound" as const;
+              }
+
+              if (!outcome.did_confirm) {
+                return "unchanged" as const;
               }
 
               const events: {
@@ -164,6 +177,8 @@ export const ConfirmationsLive = Layer.effect(
               if (onConfirmed !== undefined) {
                 yield* onConfirmed();
               }
+
+              return "confirmed" as const;
             })
           )
           .pipe(Effect.orDie),

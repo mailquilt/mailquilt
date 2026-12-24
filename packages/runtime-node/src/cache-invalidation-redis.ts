@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { ImageCache, TrackingDomainCache } from "@repo/core";
-import type { ImageCacheService, TrackingDomainCacheService } from "@repo/core";
+import { ImageCache, SignupPageCache, TrackingDomainCache } from "@repo/core";
+import type {
+  ImageCacheService,
+  SignupPageCacheService,
+  TrackingDomainCacheService,
+} from "@repo/core";
 import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
 import {
   Context,
@@ -25,11 +29,22 @@ export const IMAGE_CACHE_EVICT_CHANNEL = "mailquilt:cache:image:evict";
 /** Redis Pub/Sub channel for cross-replica `TrackingDomainCache` invalidations. */
 export const TRACKING_CACHE_EVICT_CHANNEL = "mailquilt:cache:tracking:evict";
 
-const ImageEvictMessageSchema = Schema.Struct({
-  imageId: ImageIdSchema,
-  orgId: OrganizationIdSchema,
-  originId: Schema.String,
-});
+/** Redis Pub/Sub channel for cross-replica `SignupPageCache` invalidations. */
+export const SIGNUP_PAGE_CACHE_EVICT_CHANNEL =
+  "mailquilt:cache:signup-page:evict";
+
+const ImageEvictMessageSchema = Schema.Union([
+  Schema.Struct({
+    imageId: ImageIdSchema,
+    orgId: OrganizationIdSchema,
+    originId: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("organization"),
+    orgId: OrganizationIdSchema,
+    originId: Schema.String,
+  }),
+]);
 
 const TrackingEvictMessageSchema = Schema.Union([
   Schema.Struct({
@@ -48,8 +63,26 @@ const TrackingEvictMessageSchema = Schema.Union([
   }),
 ]);
 
+const SignupPageEvictMessageSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("slug"),
+    originId: Schema.String,
+    slug: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("organization"),
+    organizationId: OrganizationIdSchema,
+    originId: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("clear"),
+    originId: Schema.String,
+  }),
+]);
+
 type CacheInvalidationPayload =
   | typeof ImageEvictMessageSchema.Type
+  | typeof SignupPageEvictMessageSchema.Type
   | typeof TrackingEvictMessageSchema.Type;
 
 const decodeImageEvictMessage = Schema.decodeUnknownOption(
@@ -58,6 +91,10 @@ const decodeImageEvictMessage = Schema.decodeUnknownOption(
 
 const decodeTrackingEvictMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(TrackingEvictMessageSchema)
+);
+
+const decodeSignupPageEvictMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(SignupPageEvictMessageSchema)
 );
 
 /** Optional settings for Redis Pub/Sub cache invalidation layers. */
@@ -84,12 +121,21 @@ export const makeRedisCacheInvalidationLayer = (
     Effect.gen(function* buildRedisCacheInvalidation() {
       const localImageCache = yield* ImageCache;
       const localTrackingCache = yield* TrackingDomainCache;
+      const localSignupPageCache = yield* Effect.serviceOption(SignupPageCache);
       const maybeRedis = yield* OptionalRedisClient;
 
       if (Option.isNone(maybeRedis)) {
-        return Context.make(ImageCache, localImageCache).pipe(
+        let passthrough = Context.make(ImageCache, localImageCache).pipe(
           Context.add(TrackingDomainCache, localTrackingCache)
         );
+
+        if (Option.isSome(localSignupPageCache)) {
+          passthrough = passthrough.pipe(
+            Context.add(SignupPageCache, localSignupPageCache.value)
+          );
+        }
+
+        return passthrough;
       }
 
       const connection = maybeRedis.value;
@@ -106,6 +152,12 @@ export const makeRedisCacheInvalidationLayer = (
         const decoded = decodeImageEvictMessage(raw);
 
         if (Option.isNone(decoded) || decoded.value.originId === originId) {
+          return;
+        }
+
+        if ("kind" in decoded.value) {
+          localImageCache.evictOrganization(decoded.value.orgId);
+
           return;
         }
 
@@ -136,6 +188,34 @@ export const makeRedisCacheInvalidationLayer = (
         localTrackingCache.clear();
       };
 
+      const handleSignupPageMessage = (raw: string) => {
+        if (Option.isNone(localSignupPageCache)) {
+          return;
+        }
+
+        const decoded = decodeSignupPageEvictMessage(raw);
+
+        if (Option.isNone(decoded) || decoded.value.originId === originId) {
+          return;
+        }
+
+        if (decoded.value.kind === "slug") {
+          localSignupPageCache.value.invalidateSlug(decoded.value.slug);
+
+          return;
+        }
+
+        if (decoded.value.kind === "organization") {
+          localSignupPageCache.value.invalidateOrganization(
+            decoded.value.organizationId
+          );
+
+          return;
+        }
+
+        localSignupPageCache.value.clear();
+      };
+
       yield* Effect.acquireRelease(
         connection.openSubscriber().pipe(
           Effect.flatMap((subscriber) =>
@@ -155,6 +235,15 @@ export const makeRedisCacheInvalidationLayer = (
                     handleTrackingMessage(message);
                   }
                 );
+
+                if (Option.isSome(localSignupPageCache)) {
+                  await subscriber.subscribe(
+                    SIGNUP_PAGE_CACHE_EVICT_CHANNEL,
+                    (message) => {
+                      handleSignupPageMessage(message);
+                    }
+                  );
+                }
 
                 return subscriber;
               },
@@ -242,8 +331,17 @@ export const makeRedisCacheInvalidationLayer = (
             originId,
           });
         },
+        evictOrganization: (organizationId) => {
+          localImageCache.evictOrganization(organizationId);
+          publishBestEffort(IMAGE_CACHE_EVICT_CHANNEL, {
+            kind: "organization",
+            orgId: organizationId,
+            originId,
+          });
+        },
         get: localImageCache.get,
         getOrLoad: localImageCache.getOrLoad,
+        getOrLoadMeta: localImageCache.getOrLoadMeta,
         maxBytes: localImageCache.maxBytes,
         maxItemBytes: localImageCache.maxItemBytes,
         ttlMs: localImageCache.ttlMs,
@@ -260,6 +358,8 @@ export const makeRedisCacheInvalidationLayer = (
         getOrLoadOrgTrackingDomain:
           localTrackingCache.getOrLoadOrgTrackingDomain,
         getOrLoadTlsAllowed: localTrackingCache.getOrLoadTlsAllowed,
+        getOrLoadTlsAllowedSnapshot:
+          localTrackingCache.getOrLoadTlsAllowedSnapshot,
         invalidateHost: (hostname) => {
           localTrackingCache.invalidateHost(hostname);
           publishBestEffort(TRACKING_CACHE_EVICT_CHANNEL, {
@@ -278,9 +378,44 @@ export const makeRedisCacheInvalidationLayer = (
         },
       };
 
-      return Context.make(ImageCache, imageCache).pipe(
+      let wrapped = Context.make(ImageCache, imageCache).pipe(
         Context.add(TrackingDomainCache, trackingDomainCache)
       );
+
+      if (Option.isSome(localSignupPageCache)) {
+        const localSignup = localSignupPageCache.value;
+
+        const signupPageCache: SignupPageCacheService = {
+          clear: () => {
+            localSignup.clear();
+            publishBestEffort(SIGNUP_PAGE_CACHE_EVICT_CHANNEL, {
+              kind: "clear",
+              originId,
+            });
+          },
+          getOrLoad: localSignup.getOrLoad,
+          invalidateOrganization: (organizationId) => {
+            localSignup.invalidateOrganization(organizationId);
+            publishBestEffort(SIGNUP_PAGE_CACHE_EVICT_CHANNEL, {
+              kind: "organization",
+              organizationId,
+              originId,
+            });
+          },
+          invalidateSlug: (slug) => {
+            localSignup.invalidateSlug(slug);
+            publishBestEffort(SIGNUP_PAGE_CACHE_EVICT_CHANNEL, {
+              kind: "slug",
+              originId,
+              slug,
+            });
+          },
+        };
+
+        wrapped = wrapped.pipe(Context.add(SignupPageCache, signupPageCache));
+      }
+
+      return wrapped;
     })
   );
 

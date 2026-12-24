@@ -38,6 +38,7 @@ import { RateLimiter } from "./rate-limiter.ts";
 import { SendConfirmationEmail } from "./send-confirmation-email.ts";
 import { SignupEmailTypo } from "./signup-email-typo.ts";
 import { SignupFormNotFound } from "./signup-form-not-found.ts";
+import { SignupPageCache } from "./signup-page-cache.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 import { VerifySignupAddress } from "./verify-signup-address.ts";
 
@@ -222,6 +223,20 @@ export const updateSignupForm = (listId: ListId, changes: SignupFormChanges) =>
 
     const saved = yield* signupForms.update(listId, changes);
 
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.invalidateOrganization(organizationId);
+
+      if (saved.slug !== null) {
+        signupCache.value.invalidateSlug(saved.slug);
+      }
+
+      if (changes.slug !== null) {
+        signupCache.value.invalidateSlug(changes.slug);
+      }
+    }
+
     if (
       Option.isSome(before) &&
       (Option.isNone(before.value) ||
@@ -261,6 +276,35 @@ export const publicSignupPage = (slug: string) =>
       challenge,
       form: found.value,
     } satisfies PublicSignupPage;
+  });
+
+/**
+ * Loads a published signup page through the bounded short-TTL `SignupPageCache`
+ * (including single-flight coalescing and negative-404 caching) when mounted,
+ * falling back to `publicSignupPage(slug)` otherwise.
+ */
+export const publicSignupPageCached = (slug: string) =>
+  Effect.gen(function* loadCachedPublicSignupPage() {
+    const cache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isNone(cache)) {
+      return yield* publicSignupPage(slug);
+    }
+
+    const loaded = yield* cache.value.getOrLoad(slug, () =>
+      publicSignupPage(slug).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag("SignupFormNotFound", () =>
+          Effect.succeed(Option.none<PublicSignupPage>())
+        )
+      )
+    );
+
+    if (Option.isNone(loaded)) {
+      return yield* new SignupFormNotFound();
+    }
+
+    return loaded.value;
   });
 
 /**

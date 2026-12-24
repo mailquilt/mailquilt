@@ -337,7 +337,9 @@ layer(
         );
 
         assert.strictEqual(signupResponse.status, 200);
-        assertPublicPageHeaders(signupResponse.headers);
+        assertPublicPageHeaders(signupResponse.headers, {
+          cacheControl: "public, max-age=60, stale-while-revalidate=300",
+        });
         const signupHtml = yield* Effect.promise(() => signupResponse.text());
 
         assert.include(signupHtml, 'href="/abuse"');
@@ -547,7 +549,9 @@ layer(
         );
 
         assert.strictEqual(signupBeforeSuspend.status, 200);
-        assertPublicPageHeaders(signupBeforeSuspend.headers);
+        assertPublicPageHeaders(signupBeforeSuspend.headers, {
+          cacheControl: "public, max-age=60, stale-while-revalidate=300",
+        });
 
         const nonAdminListError = yield* client.instance
           .listOrganizations()
@@ -944,7 +948,9 @@ layer(
         );
 
         assert.strictEqual(signupAfterUnsuspend.status, 200);
-        assertPublicPageHeaders(signupAfterUnsuspend.headers);
+        assertPublicPageHeaders(signupAfterUnsuspend.headers, {
+          cacheControl: "public, max-age=60, stale-while-revalidate=300",
+        });
 
         const eventsAfterUnsuspend = yield* client.securityEvents.list({
           params: { organizationId: org.id },

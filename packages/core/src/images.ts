@@ -358,10 +358,20 @@ export const getPublicImage = (
 ) =>
   Effect.gen(function* findPublicImage() {
     const images = yield* Images;
+    const cache = yield* Effect.serviceOption(ImageCache);
 
-    return yield* images
-      .get(imageId)
-      .pipe(Effect.provideService(CurrentOrganization, { id: organizationId }));
+    const load = () =>
+      images
+        .get(imageId)
+        .pipe(
+          Effect.provideService(CurrentOrganization, { id: organizationId })
+        );
+
+    if (Option.isSome(cache)) {
+      return yield* cache.value.getOrLoadMeta(organizationId, imageId, load);
+    }
+
+    return yield* load();
   });
 
 const openImageStream = (record: ImageRecord, imageId: ImageId) =>
