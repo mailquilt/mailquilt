@@ -16,6 +16,7 @@ import {
   SenderNameInput,
 } from "../providers/provider-connection.ts";
 import { SendFailureReasonSchema } from "../providers/provider-errors.ts";
+import { Count } from "../shared/count.ts";
 import { noNulCharacters } from "../shared/no-nul-characters.ts";
 
 /** How many hours an `Idempotency-Key` deduplicates Transactional Message sends per Organization (ADR 0025). */
@@ -161,4 +162,32 @@ export class TransactionalMessage extends Schema.Class<TransactionalMessage>(
   templateId: Schema.NullOr(TemplateIdSchema),
   to: MailAddress,
   updatedAt: Schema.DateTimeUtc,
+}) {}
+
+/**
+ * Immediate `202 Accepted` response returned once a Transactional Message has
+ * passed synchronous validation and been persisted and enqueued (ADR 0025).
+ */
+export class TransactionalMessageAccepted extends Schema.Class<TransactionalMessageAccepted>(
+  "TransactionalMessageAccepted"
+)({
+  id: TransactionalMessageIdSchema,
+  status: TransactionalMessageStatusSchema,
+}) {}
+
+/**
+ * One page of an Organization's Transactional Messages, newest first (ADR 0008,
+ * ADR 0025). `total` counts every message the filters match, and `start` is
+ * how many of them come before this page. `previous` and `next` are the
+ * cursors for the pages either side, or null at either end.
+ */
+export class TransactionalMessagePage extends Schema.Class<TransactionalMessagePage>(
+  "TransactionalMessagePage"
+)({
+  messages: Schema.Array(TransactionalMessage),
+  next: Schema.NullOr(TransactionalMessageIdSchema),
+  previous: Schema.NullOr(TransactionalMessageIdSchema),
+  start: Count,
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}

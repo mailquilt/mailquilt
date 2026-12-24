@@ -5,8 +5,8 @@ import {
   BROWSER_EMAIL_INPUT_PATTERN,
   MAX_EMAIL_LENGTH,
 } from "../account/account.ts";
-import { InvitationIdSchema } from "../ids.ts";
-import { RoleSchema } from "./organization.ts";
+import { InvitationIdSchema, OrganizationIdSchema } from "../ids.ts";
+import { OrganizationName, RoleSchema } from "./organization.ts";
 
 /** How many days an Organization invitation stays valid before expiring. */
 export const INVITATION_LIFETIME_DAYS = 7;
@@ -45,6 +45,27 @@ export const InvitationEmail = Schema.Trim.check(
 export class Invitation extends Schema.Class<Invitation>("Invitation")({
   id: InvitationIdSchema,
   email: InvitationEmail,
+  role: RoleSchema,
+  expiresAt: Schema.DateTimeUtc,
+  createdAt: Schema.DateTimeUtc,
+}) {}
+
+/** Public summary of a pending invitation, returned from its signed token without exposing personal data. */
+export class InvitationPreview extends Schema.Class<InvitationPreview>(
+  "InvitationPreview"
+)({
+  organizationName: OrganizationName,
+  role: RoleSchema,
+  expiresAt: Schema.DateTimeUtc,
+}) {}
+
+/** A pending, unexpired Organization invitation addressed to the signed-in user's verified email. */
+export class PendingInvitation extends Schema.Class<PendingInvitation>(
+  "PendingInvitation"
+)({
+  id: InvitationIdSchema,
+  organizationId: OrganizationIdSchema,
+  organizationName: OrganizationName,
   role: RoleSchema,
   expiresAt: Schema.DateTimeUtc,
   createdAt: Schema.DateTimeUtc,

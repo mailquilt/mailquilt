@@ -107,3 +107,22 @@ export const SmtpBounceMailboxVerifyInput = Schema.Struct({
   folder: Schema.optionalKey(ImapFolder),
   credentials: ImapCredentials,
 });
+
+/** Summary returned when verifying an IMAP bounce mailbox live. */
+export class SmtpBounceMailboxInspection extends Schema.Class<SmtpBounceMailboxInspection>(
+  "SmtpBounceMailboxInspection"
+)({
+  folder: ImapFolder,
+  uidValidity: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  messageCount: Count,
+}) {}
+
+/** Summary returned after polling an IMAP bounce mailbox for DSN and ARF reports. */
+export class SmtpBouncePollResult extends Schema.Class<SmtpBouncePollResult>(
+  "SmtpBouncePollResult"
+)({
+  processed: Count,
+  recorded: Count,
+  skipped: Count,
+  hasMore: Schema.Boolean,
+}) {}

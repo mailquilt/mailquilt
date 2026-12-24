@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 
+import { AddressVerificationVendorSchema } from "../address-checks/integration.ts";
 import {
   ContactFieldKey,
-  isValidIsoDate,
   MAX_CONTACT_FIELD_TEXT_LENGTH,
+  isValidIsoDate,
 } from "../contacts/contact-field.ts";
 import type {
   ContactFieldType,
@@ -13,8 +14,8 @@ import type {
 import { ContactImportIdSchema, ListIdSchema } from "../ids.ts";
 import { Count } from "../shared/count.ts";
 import {
-  hasNoNulCharacters,
   NO_NUL_CHARACTERS_MESSAGE,
+  hasNoNulCharacters,
   noNulCharacters,
 } from "../shared/no-nul-characters.ts";
 
@@ -111,8 +112,7 @@ export const EMPTY_CONTACT_IMPORT_PREVIEW_SUMMARY: ContactImportPreviewSummary =
     unsubscribed: 0,
   };
 
-/** Lifecycle state of a Contact CSV import job. */
-export const ContactImportStatusSchema = Schema.Literals([
+const ContactImportStatusSchema = Schema.Literals([
   "pending_mapping",
   "queued",
   "processing",
@@ -269,3 +269,81 @@ export const parseCsvFieldValue = (
 
   return failValidation("Expected a boolean value (true/false, yes/no, 1/0).");
 };
+
+/** Summary of a Contact import job for paginated lists, omitting headers and sample rows. */
+export class ContactImportSummary extends Schema.Class<ContactImportSummary>(
+  "ContactImportSummary"
+)({
+  id: ContactImportIdSchema,
+  filename: Schema.NullOr(ContactImportFilename),
+  sourcePlatform: ContactImportSourcePlatformSchema,
+  optOutUnsubscribed: Schema.Boolean,
+  status: ContactImportStatusSchema,
+  listIds: Schema.Array(ListIdSchema),
+  mapping: Schema.NullOr(ContactImportMappingSchema),
+  totalRows: Count,
+  processedRows: Count,
+  createdCount: Count,
+  updatedCount: Count,
+  skippedCount: Count,
+  taggedCount: Count,
+  unsubscribedCount: Count,
+  pendingCount: Count,
+  optedOutCount: Count,
+  suppressedCount: Count,
+  errorMessage: Schema.NullOr(Schema.String),
+  createdAt: Schema.DateTimeUtc,
+  startedAt: Schema.NullOr(Schema.DateTimeUtc),
+  completedAt: Schema.NullOr(Schema.DateTimeUtc),
+}) {}
+
+/** One page of an Organization's Contact CSV imports, newest first (ADR 0008). */
+export class ContactImportPage extends Schema.Class<ContactImportPage>(
+  "ContactImportPage"
+)({
+  imports: Schema.Array(ContactImportSummary),
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
+  start: Count,
+  previous: Schema.NullOr(ContactImportIdSchema),
+  next: Schema.NullOr(ContactImportIdSchema),
+}) {}
+
+/** Positive 1-based data row number inside an imported CSV (excluding the header). */
+export const ContactImportRowNumber = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1)
+);
+
+/** One CSV data row skipped during import, with the reason it was skipped. */
+export class ContactImportSkippedRow extends Schema.Class<ContactImportSkippedRow>(
+  "ContactImportSkippedRow"
+)({
+  rowNumber: ContactImportRowNumber,
+  email: Schema.NullOr(Schema.String),
+  reason: Schema.String,
+}) {}
+
+/** One page of skipped rows for a Contact CSV import, ordered by `rowNumber` ascending. */
+export class ContactImportSkippedRowPage extends Schema.Class<ContactImportSkippedRowPage>(
+  "ContactImportSkippedRowPage"
+)({
+  rows: Schema.Array(ContactImportSkippedRow),
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
+  start: Count,
+  previous: Schema.NullOr(ContactImportRowNumber),
+  next: Schema.NullOr(ContactImportRowNumber),
+}) {}
+
+/** Pre-import billable address verification estimate for a staged CSV import. */
+export class ContactImportVerificationEstimate extends Schema.Class<ContactImportVerificationEstimate>(
+  "ContactImportVerificationEstimate"
+)({
+  alreadyMailedCount: Count,
+  billableCount: Count,
+  cachedCount: Count,
+  enabled: Schema.Boolean,
+  onlyUnmailed: Schema.Boolean,
+  totalUniqueCount: Count,
+  vendor: Schema.NullOr(AddressVerificationVendorSchema),
+}) {}

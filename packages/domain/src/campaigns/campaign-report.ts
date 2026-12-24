@@ -1,7 +1,64 @@
 import { Schema } from "effect";
 
+import { ContactIdSchema } from "../ids.ts";
+import { MailAddress } from "../providers/provider-connection.ts";
 import { Count } from "../shared/count.ts";
-import { CampaignLinkClick } from "./campaign-link-click.ts";
+
+/**
+ * Click counts for one destination URL inside a Campaign, stored separately
+ * from raw delivery events so they survive event retention. `totalClicks`
+ * counts every click on the link, while `uniqueClicks` counts distinct
+ * recipients who clicked it at least once.
+ */
+export class CampaignLinkClick extends Schema.Class<CampaignLinkClick>(
+  "CampaignLinkClick"
+)({
+  totalClicks: Count,
+  uniqueClicks: Count,
+  url: Schema.NonEmptyString,
+}) {}
+
+/** Categories of per-recipient delivery issues returned by the drill-down endpoint. */
+export const CampaignDeliveryIssueTypeSchema = Schema.Literals([
+  "hard-bounce",
+  "soft-bounce",
+  "complaint",
+  "failed",
+]);
+
+export type CampaignDeliveryIssueType =
+  typeof CampaignDeliveryIssueTypeSchema.Type;
+
+/**
+ * One recipient affected by a delivery issue (`hard-bounce`, `soft-bounce`,
+ * `complaint`, or `failed`) for a Campaign. `email` is `null` if the Contact
+ * was deleted and anonymized. `reason` carries `failureDetail ?? failureReason`
+ * for `failed` rows and `failureDetail` (if present) for bounce or complaint
+ * rows. `suppressed` indicates whether the recipient's address currently has an
+ * active Suppression in the Organization.
+ */
+export class CampaignDeliveryIssue extends Schema.Class<CampaignDeliveryIssue>(
+  "CampaignDeliveryIssue"
+)({
+  contactId: ContactIdSchema,
+  email: Schema.NullOr(MailAddress),
+  type: CampaignDeliveryIssueTypeSchema,
+  reason: Schema.NullOr(Schema.String),
+  suppressed: Schema.Boolean,
+  recordedAt: Schema.NullOr(Schema.DateTimeUtc),
+}) {}
+
+/** One page of a Campaign's delivery issues, ordered by `contactId` descending (ADR 0008). */
+export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssuePage>(
+  "CampaignDeliveryIssuePage"
+)({
+  issues: Schema.Array(CampaignDeliveryIssue),
+  next: Schema.NullOr(ContactIdSchema),
+  previous: Schema.NullOr(ContactIdSchema),
+  start: Count,
+  total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
+}) {}
 
 /**
  * Delivery counts for one Campaign, stored separately from raw delivery

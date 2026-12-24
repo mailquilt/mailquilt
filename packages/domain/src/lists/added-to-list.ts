@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Count } from "../shared/count.ts";
 
 /** The most Contacts one request can add to a List: one page of them. */
-export { PAGE_SIZE as MAX_CONTACTS_ADDED_AT_ONCE } from "../contacts/contact-page.ts";
+export { PAGE_SIZE as MAX_CONTACTS_ADDED_AT_ONCE } from "../contacts/contact.ts";
 
 /**
  * What adding Contacts to a List did. Only Contacts without a Subscription to

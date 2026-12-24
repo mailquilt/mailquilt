@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { providerConnectionFields, SesAccount } from "./provider-connection.ts";
+import { SesAccount, providerConnectionFields } from "./provider-connection.ts";
 
 /**
  * One Organization's SES account, as the API shows it: its Region, never
@@ -14,3 +14,14 @@ export class SesConnection extends Schema.Class<SesConnection>("SesConnection")(
     ses: SesAccount,
   }
 ) {}
+
+/**
+ * Where an SES Provider Connection's SNS topic posts its bounces and
+ * complaints. The URL carries a signed token naming the connection, so it
+ * is a secret: anyone with it can post messages SNS signed to it.
+ */
+export class SesNotificationsUrl extends Schema.Class<SesNotificationsUrl>(
+  "SesNotificationsUrl"
+)({
+  url: Schema.String,
+}) {}

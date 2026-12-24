@@ -76,3 +76,14 @@ export class ApiKey extends Schema.Class<ApiKey>("ApiKey")({
   revokedAt: Schema.NullOr(Schema.DateTimeUtc),
   scopes: ApiKeyScopes,
 }) {}
+
+/**
+ * Returned once when an API key is created. `token` is the full `mq_…` secret
+ * and is never stored or returned again.
+ */
+export class CreatedApiKey extends Schema.Class<CreatedApiKey>("CreatedApiKey")(
+  {
+    apiKey: ApiKey,
+    token: Schema.NonEmptyString,
+  }
+) {}
