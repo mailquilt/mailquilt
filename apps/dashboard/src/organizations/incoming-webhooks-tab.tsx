@@ -12,6 +12,7 @@ import {
   IncomingWebhookAuthModeSchema,
   IncomingWebhookName,
   MAX_INCOMING_WEBHOOK_SECRET_LENGTH,
+  hasRole,
 } from "@repo/domain";
 import type {
   IncomingWebhook,
@@ -57,7 +58,6 @@ import {
   WEBHOOK_AUTH_MODE_SELECT_ITEMS,
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
-import { hasOrgRole } from "./roles.ts";
 
 const decodeName = Schema.decodeUnknownOption(IncomingWebhookName);
 const decodeHeader = Schema.decodeUnknownOption(IncomingWebhookAuthHeader);
@@ -795,7 +795,7 @@ export const IncomingWebhooksTab = ({
 }: {
   readonly organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const navigate = useNavigate();
   const toasts = useConfirmationToast();
   const webhooksQuery = useIncomingWebhooks(organization.id, canManage);

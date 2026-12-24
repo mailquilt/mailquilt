@@ -12,6 +12,7 @@ import {
   MAX_INCOMING_WEBHOOK_CUSTOM_FIELDS,
   MAX_INCOMING_WEBHOOK_TAGS,
   parseJsonPath,
+  hasRole,
 } from "@repo/domain";
 import type {
   ContactField,
@@ -82,7 +83,6 @@ import {
   WEBHOOK_AUTH_MODE_SHORT_LABELS,
 } from "./incoming-webhooks-shared.ts";
 import { RotateSecretDialog } from "./incoming-webhooks-tab.tsx";
-import { hasOrgRole } from "./roles.ts";
 
 const NO_LIST_VALUE = "__none__";
 
@@ -2556,7 +2556,7 @@ export const IncomingWebhookDetailPage = ({
   readonly organization: Organization;
   readonly webhookId: IncomingWebhookId;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const navigate = useNavigate();
 
   const webhookQuery = useIncomingWebhook(

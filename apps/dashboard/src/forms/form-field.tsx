@@ -1,14 +1,10 @@
 import { Input, InputArea, InputGroup } from "@cloudflare/kumo";
-import { useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
-import { Option, Schema } from "effect";
+
+import { useFieldError } from "./field-error.tsx";
 
 const TEXT_SAFARI_WONT_ZOOM_INTO = "max-sm:text-lg pointer-coarse:text-lg";
 const TOUCH_FIELD_HEIGHT = "max-sm:h-11 pointer-coarse:h-11";
-
-const FieldIssue = Schema.Struct({ message: Schema.String });
-
-const decodeFieldIssue = Schema.decodeUnknownOption(FieldIssue);
 
 type InputProps = Omit<
   React.ComponentProps<typeof Input>,
@@ -68,31 +64,8 @@ export const FormField = ({
   labelAction?: React.ReactNode;
   rows?: number;
 }) => {
-  const submissions = useStore(
-    field.form.store,
-    (state) => state.submissionAttempts
-  );
-
-  const message = Option.getOrUndefined(
-    Option.map(
-      decodeFieldIssue(field.state.meta.errors.at(0)),
-      (issue) => issue.message
-    )
-  );
-
+  const { error, message } = useFieldError(field);
   const invalid = message !== undefined;
-
-  // WARNING: keyed by submission so a repeated error is a new alert, which screen readers announce again.
-  const error = invalid
-    ? {
-        match: true,
-        message: (
-          <span key={submissions} role="alert">
-            {message}
-          </span>
-        ),
-      }
-    : undefined;
 
   const control = {
     "aria-invalid": invalid,

@@ -32,6 +32,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
+import { escapeLikePattern } from "./like-pattern.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import { transactionalMessages } from "./schema.ts";
 import { suppressAddressForFeedback } from "./suppression-rules.ts";
@@ -43,11 +44,6 @@ const decodeAccepted = Schema.decodeUnknownEffect(TransactionalMessageAccepted);
 const decodeMessage = Schema.decodeUnknownEffect(TransactionalMessage);
 
 const decodePage = Schema.decodeUnknownEffect(TransactionalMessagePage);
-
-const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
-
-const escapeLikePattern = (value: string) =>
-  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
 const searchPredicate = (search: string | undefined) => {
   if (search === undefined) {

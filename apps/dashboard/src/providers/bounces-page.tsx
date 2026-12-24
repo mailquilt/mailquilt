@@ -7,6 +7,7 @@ import {
   SendFailed,
   SendGridWebhookPublicKey,
   SignInRequired,
+  hasRole,
 } from "@repo/domain";
 import type {
   MailgunConnection,
@@ -54,7 +55,6 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { DoneLine } from "./provider-assistants.tsx";
 import {
   useConfigureMailgunWebhooks,
@@ -1698,7 +1698,7 @@ export const BouncesPage = ({
     setPollSesStatus(shouldPollSes);
   }
 
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const initialNeeded = neededNotificationsUrls(connection, canManage, false);
 

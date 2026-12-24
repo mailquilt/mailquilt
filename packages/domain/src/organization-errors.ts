@@ -1,0 +1,79 @@
+import { Schema } from "effect";
+
+import { ApiKeyScopeSchema } from "./api-key.ts";
+import { PlanSchema } from "./billing.ts";
+import { RoleSchema } from "./organization.ts";
+
+/** No active API key with this ID exists in the Organization. */
+export class ApiKeyNotFound extends Schema.TaggedError<ApiKeyNotFound>()(
+  "ApiKeyNotFound",
+  {}
+) {}
+
+/** The signed-in member's role in the Organization is too low for this action. */
+export class InsufficientRole extends Schema.TaggedError<InsufficientRole>()(
+  "InsufficientRole",
+  {
+    required: RoleSchema,
+  }
+) {}
+
+/** The API key does not grant the scope required by this endpoint. */
+export class InsufficientScope extends Schema.TaggedError<InsufficientScope>()(
+  "InsufficientScope",
+  {
+    required: ApiKeyScopeSchema,
+  }
+) {}
+
+/** The hosted Billing Account has reached the maximum number of Organizations allowed by its Plan and add-ons. */
+export class OrganizationLimitReached extends Schema.TaggedError<OrganizationLimitReached>()(
+  "OrganizationLimitReached",
+  {
+    limit: Schema.Int,
+    plan: PlanSchema,
+  }
+) {}
+
+/**
+ * The Organization doesn't exist, or the person asking isn't a member of it.
+ * The two look the same, so an ID never reveals another tenant.
+ */
+export class OrganizationNotFound extends Schema.TaggedError<OrganizationNotFound>()(
+  "OrganizationNotFound",
+  {}
+) {}
+
+/**
+ * The Organization has been suspended by an instance admin and cannot send
+ * email until unsuspended.
+ */
+export class OrganizationSuspended extends Schema.TaggedError<OrganizationSuspended>()(
+  "OrganizationSuspended",
+  {}
+) {}
+
+/** The Organization has no postal address yet, and every Campaign must end with one. */
+export class PostalAddressRequired extends Schema.TaggedError<PostalAddressRequired>()(
+  "PostalAddressRequired",
+  {}
+) {}
+
+/**
+ * On hosted installs, open and click tracking require the Organization to
+ * configure its own tracking domain so tracking links never share the hosted
+ * service's domain.
+ */
+export class TrackingDomainRequired extends Schema.TaggedError<TrackingDomainRequired>()(
+  "TrackingDomainRequired",
+  {}
+) {}
+
+/**
+ * The requested tracking domain is reserved by this install (`APP_URL` or
+ * `PUBLIC_PAGES_URL`) or already assigned to another Organization.
+ */
+export class TrackingDomainUnavailable extends Schema.TaggedError<TrackingDomainUnavailable>()(
+  "TrackingDomainUnavailable",
+  {}
+) {}

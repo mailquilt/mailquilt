@@ -97,6 +97,13 @@ export default {
   jsPlugins: [...shadcn.jsPlugins, ...landmines.jsPlugins],
   overrides: [
     {
+      files: ["packages/domain/src/**/*.ts", "packages/core/src/**/*.ts"],
+      rules: {
+        "max-classes-per-file": "off",
+        "unicorn/throw-new-error": "off",
+      },
+    },
+    {
       files: ["packages/api/src/**/*.ts"],
       rules: {
         "no-restricted-properties": [

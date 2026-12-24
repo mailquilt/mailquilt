@@ -1,4 +1,5 @@
 import { Banner, LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   Organization,
   ProviderConnection,
@@ -24,7 +25,6 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { AccountContext } from "../layout/session-gates.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import {
   clearProviderDraft,
   ConnectionForm,
@@ -226,7 +226,7 @@ export const ConnectPage = ({
 }: {
   organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const account = useContext(AccountContext);
   const canCheckInstance = canManage && account?.instanceAdmin === true;
   const instanceStatus = useInstanceStatus({ enabled: canCheckInstance });
@@ -469,7 +469,7 @@ export const EditPage = ({
   organization: Organization;
   providerConnectionId: ProviderConnectionId;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const connections = useProviderConnections(organization.id, {
     enabled: canManage,

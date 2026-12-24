@@ -1,5 +1,13 @@
 import { DateTime, Duration, Schema } from "effect";
 
+/** Non-negative integer count used across billing usage and limits. */
+export const NonNegativeInt = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0)
+);
+
+/** Positive integer allowance or limit used across billing schemas. */
+export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
 /** Supported hosted Merchant of Record billing providers (ADR 0028). */
 export const BillingProviderKindSchema = Schema.Literals(["creem"]);
 

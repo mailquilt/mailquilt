@@ -159,12 +159,8 @@ const fillAndSubmit = () => {
 
 describe("first-run setup", () => {
   it("draws a signed-out page only once the install's status is known", async () => {
-    let answer: ((value: undefined) => void) | undefined;
-
-    // oxlint-disable-next-line promise/avoid-new -- the test holds this response open and answers it itself.
-    const answered = new Promise<undefined>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<undefined>();
 
     answerStatus({ setUp: true, signUp: "invite-only" });
     server.use(
@@ -185,7 +181,7 @@ describe("first-run setup", () => {
 
     expect(screen.queryByText("Mailquilt is open source.")).toBeNull();
 
-    answer?.(undefined);
+    answer(undefined);
 
     await expect(
       screen.findByRole("heading", { name: "Sign in" })
@@ -296,12 +292,9 @@ describe("first-run setup", () => {
 
   it("isn't sent back to setup by a status answer that left before setup finished", async () => {
     let statusRequests = 0;
-    let answerLate: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds the late status answer open and releases it itself.
-    const lateAnswer = new Promise<undefined>((resolve) => {
-      answerLate = resolve;
-    });
+    const { promise: lateAnswer, resolve: answerLate } =
+      Promise.withResolvers<undefined>();
 
     const queryClient = createTestQueryClient();
     answerStatus({ setUp: false, signUp: "invite-only" });
@@ -339,7 +332,7 @@ describe("first-run setup", () => {
     fillAndSubmit();
     await screen.findByRole("heading", { name: "Sign in" });
 
-    answerLate?.(undefined);
+    answerLate(undefined);
     await expect.poll(() => queryClient.isFetching()).toBe(0);
     await act(() => lateAnswer);
 
@@ -450,12 +443,9 @@ describe("first-run setup", () => {
 
   it("keeps Try again focused while retrying a failed install status check", async () => {
     let attempts = 0;
-    let releaseRetry: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds the retry response open and releases it itself.
-    const retryReady = new Promise<undefined>((resolve) => {
-      releaseRetry = resolve;
-    });
+    const { promise: retryReady, resolve: releaseRetry } =
+      Promise.withResolvers<undefined>();
 
     server.use(
       http.get("*/api/auth/get-session", () => HttpResponse.json(null)),
@@ -492,7 +482,7 @@ describe("first-run setup", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(document.activeElement).toBe(retry);
 
-    releaseRetry?.(undefined);
+    releaseRetry(undefined);
 
     await expect(
       screen.findByRole("heading", { name: "Sign in" })

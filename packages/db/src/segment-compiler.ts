@@ -19,15 +19,11 @@ import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Effect, Predicate, Schema } from "effect";
 
+import { escapeLikePattern } from "./like-pattern.ts";
 import { requireLists } from "./require-lists.ts";
 import { contactFields, tags } from "./schema.ts";
 
 const decodeFieldType = Schema.decodeUnknownSync(ContactFieldTypeSchema);
-
-const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
-
-const escapeLikePattern = (value: string) =>
-  value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
 /** A resolved Organization custom field definition used during SQL compilation. */
 export interface ResolvedSegmentField {

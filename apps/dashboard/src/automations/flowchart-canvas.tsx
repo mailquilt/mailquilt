@@ -24,6 +24,7 @@ import {
   XIcon,
 } from "../icons/icons.tsx";
 import { Breakable } from "../layout/breakable.tsx";
+import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
   describeStep,
@@ -1036,7 +1037,7 @@ export const FlowchartCanvas = ({
       ) {
         const focusable = [
           ...mobileSheetRef.current.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            FOCUSABLE_SELECTOR
           ),
         ];
 

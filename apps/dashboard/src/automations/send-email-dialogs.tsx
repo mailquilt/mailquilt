@@ -51,6 +51,7 @@ import { ActionDialog } from "../layout/action-dialog.tsx";
 import { BusyButton } from "../layout/busy-button.tsx";
 import { CursorPager } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
+import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import type { TemplateSearch } from "../templates/template-search.ts";
 import {
@@ -108,9 +109,6 @@ const sampleForField = (field: ContactField) => {
 const MAX_KB = Math.floor(MAX_CAMPAIGN_HTML_BYTES / 1024);
 const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
 const decodeRecipientEmail = Schema.decodeUnknownOption(MailAddress);
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const focusablesIn = (root: ParentNode | null | undefined) => {
   if (root === null || root === undefined) {

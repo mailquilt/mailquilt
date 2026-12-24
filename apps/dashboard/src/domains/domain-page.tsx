@@ -1,4 +1,5 @@
 import { Banner, Button, LinkButton, Radio } from "@cloudflare/kumo";
+import { hasRole, DnsLookupFailed } from "@repo/domain";
 import type {
   CampaignId,
   Organization,
@@ -6,7 +7,6 @@ import type {
   SendingDomain,
   SendingDomainId,
 } from "@repo/domain";
-import { DnsLookupFailed } from "@repo/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { DateTime } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -25,7 +25,6 @@ import { PageHeader } from "../layout/page-header.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { CloudflareDnsDialog } from "./cloudflare-dns-dialog.tsx";
 import type { DmarcPolicy, DnsRecordRow, RecordGroup } from "./dns-records.ts";
@@ -778,7 +777,7 @@ const DomainView = ({
   const ready = status === "ready";
   const readyToSend = status === "ready" || status === "warning";
   const backIsPrimary = hasBackToCampaignPrimary(returnToCampaign, readyToSend);
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const { isPending: checking, mutate: checkNow } = check;
   const unchecked = domain.check === null;
   const { canShorten, detectedHost, zoneApex } = shorteningInfoOf(domain.check);

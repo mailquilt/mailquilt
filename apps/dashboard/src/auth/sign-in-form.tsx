@@ -27,7 +27,10 @@ import {
 } from "./send-verification-link.ts";
 import { SocialButtons } from "./social-buttons.tsx";
 import type { SocialProvidersCapability } from "./social-buttons.tsx";
-import { TurnstileWidget } from "./turnstile-widget.tsx";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "./turnstile-widget.tsx";
 
 const Credentials = Schema.Struct({ email: EmailAddress, password: Password });
 const MagicLinkInput = Schema.Struct({ email: EmailAddress });
@@ -60,9 +63,6 @@ const signInErrorCallbackUrl = (callbackURL: string) =>
   callbackURL === "/"
     ? "/sign-in"
     : `/sign-in?next=${encodeURIComponent(callbackURL)}`;
-
-const TURNSTILE_REQUIRED_MESSAGE =
-  "Complete the verification challenge and try again.";
 
 const TEXT_LINK_BUTTON =
   "inline-flex min-h-6 cursor-pointer items-center justify-center rounded-sm py-0.5 text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-kumo-focus aria-disabled:cursor-not-allowed aria-disabled:opacity-50";

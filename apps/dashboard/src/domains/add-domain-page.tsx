@@ -1,11 +1,12 @@
 import { Banner, Button, LinkButton } from "@cloudflare/kumo";
-import type { CampaignId, Organization } from "@repo/domain";
 import {
+  hasRole,
   DkimSelector,
   DomainName,
   MAX_DKIM_SELECTORS,
   SendingDomainAlreadyExists,
 } from "@repo/domain";
+import type { CampaignId, Organization } from "@repo/domain";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
 import { Schema } from "effect";
@@ -21,7 +22,6 @@ import { PageFrame } from "../layout/page-frame.tsx";
 import { PageHeader } from "../layout/page-header.tsx";
 import { SettingsSection } from "../layout/settings-section.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { DKIM_SELECTOR_EXAMPLES } from "./dns-records.ts";
 import { ICON_BUTTON } from "./domain-status.tsx";
 import { useAddSendingDomain } from "./domains-api.ts";
@@ -189,7 +189,7 @@ export const AddDomainPage = ({
     }
   }, [domain, form]);
 
-  if (!hasOrgRole(organization.role, "admin")) {
+  if (!hasRole(organization.role, "admin")) {
     return (
       <PageFrame>
         <div className="mq-capped">

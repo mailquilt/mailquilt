@@ -41,13 +41,13 @@ import {
   HttpClient,
   HttpClientRequest,
 } from "effect/http";
-import type { HttpClientError } from "effect/http";
 
 import {
   boundedBodyText,
   drainResponse,
   makeCachedHostCheck,
 } from "./provider-http.ts";
+import { isConnectFailure } from "./unanswered.ts";
 
 const SENDGRID_HOST = "api.sendgrid.com";
 
@@ -73,80 +73,6 @@ const DKIM_RECORD_HOST =
 const TIMESTAMP_PATTERN = /^\d+$/u;
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/u;
-
-const CONNECT_FAILURE_CODES = new Set([
-  "EAI_AGAIN",
-  "ECONNREFUSED",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "ENOTFOUND",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
-
-const MAX_CAUSE_DEPTH = 5;
-
-const MAX_CAUSES = 32;
-
-const ErrorCauseSchema = Schema.Struct({
-  cause: Schema.optionalKey(Schema.Unknown),
-  code: Schema.optionalKey(Schema.String),
-  errors: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-  syscall: Schema.optionalKey(Schema.String),
-});
-
-const decodeErrorCause = Schema.decodeUnknownOption(ErrorCauseSchema);
-
-const isConnectFailure = (error: HttpClientError.HttpClientError) => {
-  const seen = new Set<unknown>();
-
-  const stack: { readonly depth: number; readonly value: unknown }[] = [
-    { depth: 0, value: error.reason },
-  ];
-
-  let visited = 0;
-
-  while (stack.length > 0 && visited < MAX_CAUSES) {
-    const current = stack.pop();
-
-    if (
-      current === undefined ||
-      current.depth >= MAX_CAUSE_DEPTH ||
-      seen.has(current.value)
-    ) {
-      continue;
-    }
-
-    seen.add(current.value);
-    visited += 1;
-
-    const decoded = decodeErrorCause(current.value);
-
-    if (Option.isNone(decoded)) {
-      continue;
-    }
-
-    const { cause, code = "", errors, syscall } = decoded.value;
-
-    if (
-      CONNECT_FAILURE_CODES.has(code) ||
-      (code === "ETIMEDOUT" && syscall === "connect")
-    ) {
-      return true;
-    }
-
-    if (errors !== undefined) {
-      for (const nested of errors) {
-        stack.push({ depth: current.depth + 1, value: nested });
-      }
-    }
-
-    if (cause !== undefined) {
-      stack.push({ depth: current.depth + 1, value: cause });
-    }
-  }
-
-  return false;
-};
 
 const bearerAuthHeader = (apiKey: Redacted.Redacted<string>) =>
   `Bearer ${Redacted.value(apiKey)}`;

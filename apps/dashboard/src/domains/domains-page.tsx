@@ -1,4 +1,5 @@
 import { LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type { CampaignId, Organization, SendingDomain } from "@repo/domain";
 import { Link } from "@tanstack/react-router";
 import {
@@ -20,7 +21,6 @@ import { EmptyState, LoadFailed } from "../layout/empty-state.tsx";
 import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import {
   checkedWhen,
   recordsOf,
@@ -62,7 +62,7 @@ const RowActions = ({ domain, onRemoved, organization }: DomainRow) => {
   const editing = useDialog();
   const removing = useDialog();
   const menuButton = useRef<HTMLButtonElement>(null);
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   return (
     <>
@@ -244,7 +244,7 @@ export const DomainsPage = ({
 
   const empty = domains.data?.length === 0;
   const loaded = domains.data !== undefined;
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const body = () => {
     if (domains.data === undefined) {

@@ -12,10 +12,10 @@ import { NewAccountForm } from "./new-account-form.tsx";
 import type { NewAccount } from "./new-account-form.tsx";
 import { SocialButtons } from "./social-buttons.tsx";
 import type { SocialProvidersCapability } from "./social-buttons.tsx";
-import { TurnstileWidget } from "./turnstile-widget.tsx";
-
-const TURNSTILE_REQUIRED_MESSAGE =
-  "Complete the verification challenge and try again.";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "./turnstile-widget.tsx";
 
 /**
  * Email and password sign-up. The account can't sign in until the person

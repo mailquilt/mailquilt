@@ -25,6 +25,7 @@ import {
   SAMPLE_FIRST_WAIT_MINUTES,
   SegmentIdSchema,
   SenderNameInput,
+  hasRole,
 } from "@repo/domain";
 import type {
   Campaign,
@@ -62,7 +63,6 @@ import {
   UnsavedChangesDialog,
   useUnsavedChangesGuard,
 } from "../layout/unsaved-changes-guard.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import {
   buildMergeTagOptions,
   literalFallbackWarning,
@@ -916,7 +916,7 @@ export const CampaignForm = ({
   const trackClicksLabelId = useId();
   const trackClicksDescId = useId();
 
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const hasVerifiedTrackingDomain =
     organization.trackingDomain !== null &&

@@ -28,7 +28,7 @@ import type {
 import { PostmarkMessageStreamId, SendFailed } from "@repo/domain";
 import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { HttpClientError, HttpClientResponse } from "effect/http";
+import type { HttpClientResponse } from "effect/http";
 import {
   encodeWord,
   isPlainText,
@@ -40,6 +40,7 @@ import {
   drainResponse,
   makeCachedHostCheck,
 } from "./provider-http.ts";
+import { isConnectFailure } from "./unanswered.ts";
 
 const POSTMARK_HOST = "api.postmarkapp.com";
 
@@ -72,80 +73,6 @@ const NEEDS_QUOTES = /[()<>@,;:\\".[\]]/u;
 const LINE_BREAK = /[\r\n]/u;
 
 const LINE_BREAKS = /[\r\n]+/gu;
-
-const CONNECT_FAILURE_CODES = new Set([
-  "EAI_AGAIN",
-  "ECONNREFUSED",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
-  "ENOTFOUND",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
-
-const MAX_CAUSE_DEPTH = 5;
-
-const MAX_CAUSES = 32;
-
-const ErrorCauseSchema = Schema.Struct({
-  cause: Schema.optionalKey(Schema.Unknown),
-  code: Schema.optionalKey(Schema.String),
-  errors: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-  syscall: Schema.optionalKey(Schema.String),
-});
-
-const decodeErrorCause = Schema.decodeUnknownOption(ErrorCauseSchema);
-
-const isConnectFailure = (error: HttpClientError.HttpClientError) => {
-  const seen = new Set<unknown>();
-
-  const stack: { readonly depth: number; readonly value: unknown }[] = [
-    { depth: 0, value: error.reason },
-  ];
-
-  let visited = 0;
-
-  while (stack.length > 0 && visited < MAX_CAUSES) {
-    const current = stack.pop();
-
-    if (
-      current === undefined ||
-      current.depth >= MAX_CAUSE_DEPTH ||
-      seen.has(current.value)
-    ) {
-      continue;
-    }
-
-    seen.add(current.value);
-    visited += 1;
-
-    const decoded = decodeErrorCause(current.value);
-
-    if (Option.isNone(decoded)) {
-      continue;
-    }
-
-    const { cause, code = "", errors, syscall } = decoded.value;
-
-    if (
-      CONNECT_FAILURE_CODES.has(code) ||
-      (code === "ETIMEDOUT" && syscall === "connect")
-    ) {
-      return true;
-    }
-
-    if (errors !== undefined) {
-      for (const nested of errors) {
-        stack.push({ depth: current.depth + 1, value: nested });
-      }
-    }
-
-    if (cause !== undefined) {
-      stack.push({ depth: current.depth + 1, value: cause });
-    }
-  }
-
-  return false;
-};
 
 // WARNING: a name with a line break would start a header of its own, so it's encoded like any name that isn't plain ASCII, never quoted.
 const mailbox = ({ email, name }: typeof Sender.Type) => {

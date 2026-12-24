@@ -1,4 +1,5 @@
 import { Button, DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   Organization,
   ProviderConnection,
@@ -44,7 +45,6 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast, useProblemToast } from "../layout/toast.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { DeleteConnectionDialog } from "./delete-connection-dialog.tsx";
 import {
   useMakeCampaignDefault,
@@ -209,7 +209,7 @@ const ConnectionActions = ({
   const makeDefault = useMakeCampaignDefault(organization.id);
   const makeTransactionalDefault = useMakeTransactionalDefault(organization.id);
   const confirmations = useConfirmationToast();
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
 
   const problem = useProblemToast(
     `make-default-${connection.id}`,
@@ -509,7 +509,7 @@ const COLUMNS = helper.columns([
   helper.accessor((row) => row.connection.name, {
     cell: ({ row }) => {
       const { connection, organization } = row.original;
-      const canManage = hasOrgRole(organization.role, "admin");
+      const canManage = hasRole(organization.role, "admin");
 
       const redundantProviderName =
         connection.provider === "ses" &&
@@ -896,7 +896,7 @@ export const ProvidersPage = ({
   }
 
   const connected = connections.data ?? [];
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const sandboxConnections = connected.filter(isSesSandboxConnection);
 
   const body = () => {

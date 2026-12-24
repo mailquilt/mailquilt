@@ -373,12 +373,8 @@ describe("session gates", () => {
   });
 
   it("waits for the session check before drawing a signed-out page", async () => {
-    let releaseSession: ((value: undefined) => void) | undefined;
-
-    // oxlint-disable-next-line promise/avoid-new -- the test holds the session response open and releases it itself.
-    const sessionReady = new Promise<undefined>((resolve) => {
-      releaseSession = resolve;
-    });
+    const { promise: sessionReady, resolve: releaseSession } =
+      Promise.withResolvers<undefined>();
 
     const sessionAtom = authClient.$store.atoms.session;
 
@@ -410,7 +406,7 @@ describe("session gates", () => {
     expect(document.querySelector(".mq-frame-loading")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
 
-    releaseSession?.(undefined);
+    releaseSession(undefined);
 
     await expect(screen.findByText("Home for Ada")).resolves.toBeDefined();
   });

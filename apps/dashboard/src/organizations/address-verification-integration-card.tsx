@@ -2,6 +2,7 @@ import { Banner, Button, Input, Radio, Switch } from "@cloudflare/kumo";
 import {
   AddressVerificationVendorSchema,
   MAX_CREDENTIAL_LENGTH,
+  hasRole,
 } from "@repo/domain";
 import type {
   AddressVerificationCatchAllAction,
@@ -35,7 +36,6 @@ import {
   addressVerificationVendorInfo,
 } from "./address-verification-vendors.ts";
 import type { AddressVerificationVendorInfo } from "./address-verification-vendors.ts";
-import { hasOrgRole } from "./roles.ts";
 
 const connectErrorCopy = (
   error: Error,
@@ -884,7 +884,7 @@ export const AddressVerificationIntegrationCard = ({
 }: {
   readonly organization: Organization;
 }) => {
-  const canManage = hasOrgRole(organization.role, "admin");
+  const canManage = hasRole(organization.role, "admin");
   const integrationQuery = useAddressVerificationIntegration(organization.id);
   const toggle = useUpdateAddressVerification(organization.id);
   const update = useUpdateAddressVerification(organization.id);

@@ -24,7 +24,10 @@ import { clearVerificationEmail } from "../auth/check-inbox.tsx";
 import { PasswordField } from "../auth/password-field.tsx";
 import { SocialButtons } from "../auth/social-buttons.tsx";
 import type { SocialProvidersCapability } from "../auth/social-buttons.tsx";
-import { TurnstileWidget } from "../auth/turnstile-widget.tsx";
+import {
+  TURNSTILE_REQUIRED_MESSAGE,
+  TurnstileWidget,
+} from "../auth/turnstile-widget.tsx";
 import { FormField } from "../forms/form-field.tsx";
 import { submitForm } from "../forms/submit-form.ts";
 import { WarningCircleIcon, WarningIcon } from "../icons/icons.tsx";
@@ -48,15 +51,12 @@ import {
   readPendingInvitationToken,
   savePendingInvitationToken,
 } from "./pending-invitation-token.ts";
-import { ROLE_LABELS } from "./roles.tsx";
+import { ROLE_LABELS } from "./roles.ts";
 
 const InviteNewAccount = Schema.Struct({
   name: PersonName,
   password: NewPassword,
 });
-
-const TURNSTILE_REQUIRED_MESSAGE =
-  "Complete the verification challenge and try again.";
 
 const formatExpiry = (dt: DateTime.Utc) =>
   new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(

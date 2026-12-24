@@ -1,4 +1,5 @@
 import { DropdownMenu, LinkButton } from "@cloudflare/kumo";
+import { hasRole } from "@repo/domain";
 import type {
   CampaignId,
   CampaignSummary,
@@ -37,7 +38,6 @@ import { PageAreaLoading } from "../layout/page-states.tsx";
 import { TablePage } from "../layout/table-page.tsx";
 import { TableRegion } from "../layout/table-region.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
-import { hasOrgRole } from "../organizations/roles.ts";
 import { useProviderConnections } from "../providers/providers-api.ts";
 import { formatSince, formatTime } from "./campaign-dates.ts";
 import { audienceNamesOf, listSummary } from "./campaign-lists.tsx";
@@ -418,7 +418,7 @@ export const CampaignsPage = ({
 
   const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const toasts = useConfirmationToast();
-  const canWrite = hasOrgRole(organization.role, "member");
+  const canWrite = hasRole(organization.role, "member");
 
   const loading = [page, lists, segments, connections].some(loadingFirstTime);
 

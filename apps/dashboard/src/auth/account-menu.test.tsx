@@ -87,12 +87,9 @@ describe("account menu", () => {
 
   it("signs the person out", async () => {
     let signedOut = false;
-    let finishSignOut: ((value: undefined) => void) | undefined;
 
-    // oxlint-disable-next-line promise/avoid-new -- the test holds sign-out open to observe the pending and settled menu states.
-    const pendingSignOut = new Promise<undefined>((resolve) => {
-      finishSignOut = resolve;
-    });
+    const { promise: pendingSignOut, resolve: finishSignOut } =
+      Promise.withResolvers<undefined>();
 
     saveSignInReturnPath("/settings?tab=api-keys");
 
@@ -117,7 +114,7 @@ describe("account menu", () => {
     await expect(
       screen.findByRole("menuitem", { name: "Signing out…" })
     ).resolves.toBeDefined();
-    finishSignOut?.(undefined);
+    finishSignOut(undefined);
 
     await expect(
       screen.findByRole("menuitem", { name: "Sign out" })
