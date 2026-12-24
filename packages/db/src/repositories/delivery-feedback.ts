@@ -19,20 +19,13 @@ import { DateTime, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { compareAscii } from "../helpers/compare-ascii.ts";
 import { suppressAddressesForFeedbackBatch } from "../helpers/suppression-rules.ts";
 import { contactConsentEvents } from "../schema.ts";
 
 const SNS_EXPIRY_DELETE_BATCH_SIZE = 5000;
 
 const POSTMARK_TEST_PROBE_MESSAGE_ID = "00000000-0000-0000-0000-000000000000";
-
-const compareAscii = (a: string, b: string) => {
-  if (a < b) {
-    return -1;
-  }
-
-  return a > b ? 1 : 0;
-};
 
 const matchesExpectedRecipient = (
   email: string | null,

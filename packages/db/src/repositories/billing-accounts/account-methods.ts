@@ -1,8 +1,10 @@
 import { currentOrganizationId } from "@repo/core";
 import type {
+  BillingAccounts,
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
   PurgedBillingOrganization,
+  SendVolumeGateMode,
 } from "@repo/core";
 import {
   BillingAccountIdSchema,
@@ -28,10 +30,8 @@ import {
 import type {
   BillingAccount,
   BillingAccountId,
-  BillingInterval,
   OnboardingGoal,
   OrganizationId,
-  Plan,
   UserId,
 } from "@repo/domain";
 import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
@@ -406,7 +406,7 @@ export const makeBillingAccountMethods = (deps: {
             .pipe(Effect.orDie);
 
           if (joined === undefined) {
-            return Option.none();
+            return Option.none<never>();
           }
 
           const count = yield* shared.countOrganizations(joined.account.id);
@@ -530,7 +530,7 @@ export const makeBillingAccountMethods = (deps: {
             .pipe(Effect.orDie);
 
           if (row === undefined) {
-            return Option.none();
+            return Option.none<never>();
           }
 
           const plan = yield* decodePlan(row.plan).pipe(Effect.orDie);
@@ -539,7 +539,7 @@ export const makeBillingAccountMethods = (deps: {
           return Option.some({ plan, status });
         }),
 
-      checkSendVolume: (mode: "campaign" | "soft_buffer", now: DateTime.Utc) =>
+      checkSendVolume: (mode: SendVolumeGateMode, now: DateTime.Utc) =>
         Effect.gen(function* checkCurrentOrgSendVolume() {
           const organizationId = yield* currentOrganizationId;
           const nowDate = DateTime.toDateUtc(now);
@@ -809,14 +809,7 @@ export const makeBillingAccountMethods = (deps: {
           return updated;
         }),
 
-      updateSubscriptionPlan: (input: {
-        readonly billingAccountId: BillingAccountId;
-        readonly billingInterval: BillingInterval;
-        readonly extraOrganizations: number;
-        readonly extraVolumeBlocks: number;
-        readonly now: DateTime.Utc;
-        readonly plan: Plan;
-      }) =>
+      updateSubscriptionPlan: (input) =>
         db
           .transaction(() =>
             Effect.gen(function* persistSubscriptionPlan() {
@@ -1003,14 +996,7 @@ export const makeBillingAccountMethods = (deps: {
           );
         }),
 
-      setBeta: (
-        billingAccountId: BillingAccountId,
-        input: {
-          readonly betaMonthlyLimit: number | null;
-          readonly enabled: boolean;
-        },
-        now: DateTime.Utc
-      ) =>
+      setBeta: (billingAccountId, input, now) =>
         db
           .transaction(() =>
             Effect.gen(function* setBetaInsideTransaction() {
@@ -1431,5 +1417,25 @@ export const makeBillingAccountMethods = (deps: {
         }),
 
       flushUsage: usageFlusher.flushPendingUsage,
-    };
+    } satisfies Pick<
+      BillingAccounts["Service"],
+      | "createHostedOrganization"
+      | "forCurrentOrganization"
+      | "isCurrentOrganizationReadOnly"
+      | "isOrganizationReadOnly"
+      | "planStatusForOrganization"
+      | "checkSendVolume"
+      | "recordAcceptedSend"
+      | "recordAcceptedSends"
+      | "extendTrial"
+      | "requestHighVolumeVerification"
+      | "updateSubscriptionPlan"
+      | "listAll"
+      | "setBeta"
+      | "setHighVolumeVerified"
+      | "expireTrialsAndGracePeriods"
+      | "claimDueReadOnlyReminders"
+      | "purgeExpiredOrganizations"
+      | "flushUsage"
+    >;
   });

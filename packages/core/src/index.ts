@@ -7,6 +7,11 @@ export {
 
 export { AdvanceAutomationRun } from "./automations/advance-automation-run.ts";
 
+export type {
+  AutomationRunFilter,
+  AutomationTriggerOptions,
+} from "./automations/automations-port.ts";
+
 export {
   archiveAutomation,
   Automations,
@@ -105,7 +110,10 @@ export {
 } from "./campaigns/campaigns.ts";
 
 export type {
+  CampaignDeliveryIssueFilter,
+  CampaignFilter,
   CheckedCampaignSend,
+  PruneExpiredRecipientsOptions,
   RecipientClaim,
   RecipientOutcome,
 } from "./campaigns/campaigns.ts";
@@ -256,6 +264,8 @@ export {
 } from "./contacts/contact-imports.ts";
 
 export type {
+  ContactImportFilter,
+  ContactImportSkippedRowFilter,
   ImportEmailEvaluationOutcome,
   ImportEmailVerificationResult,
 } from "./contacts/contact-imports.ts";
@@ -950,6 +960,7 @@ export type {
   DueReadOnlyReminder,
   HighVolumeVerificationTransition,
   PurgedBillingOrganization,
+  SendVolumeGateMode,
 } from "./billing/billing.ts";
 
 export {

@@ -1,21 +1,16 @@
 import { currentOrganizationId } from "@repo/core";
 import type {
+  Automations,
+  AutomationTriggerOptions,
   AutomationTriggerSignal,
   EnrolledAutomationRun,
   LoadedAutomationRun,
   MutationStepOutcome,
 } from "@repo/core";
 import type {
-  AutomationId,
   AutomationRunId,
-  AutomationRunStepStatus,
   AutomationStep,
   AutomationTrigger,
-  AutomationTriggerContext,
-  AutomationVersionId,
-  ContactId,
-  StepId,
-  TagId,
 } from "@repo/domain";
 import {
   AutomationIdSchema,
@@ -235,10 +230,7 @@ export const makeRunLifecycleMethods = (deps: {
 
     enrollMatching: (
       signal: AutomationTriggerSignal,
-      options: {
-        readonly hopDepth?: number;
-        readonly sourceAutomationId?: AutomationId;
-      },
+      options: AutomationTriggerOptions,
       onEnrolled: (
         runs: readonly EnrolledAutomationRun[]
       ) => Effect.Effect<void>
@@ -579,13 +571,7 @@ export const makeRunLifecycleMethods = (deps: {
         });
       }),
 
-    completeWaitStep: (input: {
-      readonly expectedWakeAt: DateTime.Utc | null;
-      readonly nextStepId: StepId | null;
-      readonly runId: AutomationRunId;
-      readonly stepId: StepId;
-      readonly versionId: AutomationVersionId;
-    }) =>
+    completeWaitStep: (input) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -660,16 +646,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    enterWaitStep: (
-      input: {
-        readonly automationId: AutomationId;
-        readonly runId: AutomationRunId;
-        readonly stepId: StepId;
-        readonly versionId: AutomationVersionId;
-        readonly wakeAt: DateTime.Utc;
-      },
-      onSchedule: () => Effect.Effect<void>
-    ) =>
+    enterWaitStep: (input, onSchedule) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -749,15 +726,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    completeStepAndAdvance: (input: {
-      readonly automationId: AutomationId;
-      readonly detail: string | null;
-      readonly nextStepId: StepId | null;
-      readonly runId: AutomationRunId;
-      readonly status: AutomationRunStepStatus;
-      readonly stepId: StepId;
-      readonly versionId: AutomationVersionId;
-    }) =>
+    completeStepAndAdvance: (input) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -828,12 +797,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    completeExitStep: (input: {
-      readonly automationId: AutomationId;
-      readonly runId: AutomationRunId;
-      readonly stepId: StepId;
-      readonly versionId: AutomationVersionId;
-    }) =>
+    completeExitStep: (input) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -911,16 +875,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    executeTagStep: (input: {
-      readonly action: "add" | "remove";
-      readonly automationId: AutomationId;
-      readonly contactId: ContactId;
-      readonly nextStepId: StepId | null;
-      readonly runId: AutomationRunId;
-      readonly stepId: StepId;
-      readonly tagId: TagId;
-      readonly versionId: AutomationVersionId;
-    }) =>
+    executeTagStep: (input) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -1105,16 +1060,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    executeUpdateFieldStep: (input: {
-      readonly automationId: AutomationId;
-      readonly contactId: ContactId;
-      readonly fieldKey: string;
-      readonly nextStepId: StepId | null;
-      readonly runId: AutomationRunId;
-      readonly stepId: StepId;
-      readonly value: string | number | boolean | null;
-      readonly versionId: AutomationVersionId;
-    }) =>
+    executeUpdateFieldStep: (input) =>
       withCommittedStepCounts((committedDeltas) =>
         db
           .transaction(() =>
@@ -1297,15 +1243,7 @@ export const makeRunLifecycleMethods = (deps: {
           .pipe(Effect.orDie)
       ),
 
-    evaluateBranchCondition: (input: {
-      readonly condition: Extract<
-        AutomationStep,
-        { readonly kind: "branch" }
-      >["condition"];
-      readonly contactId: ContactId;
-      readonly runId: AutomationRunId;
-      readonly triggerContext: AutomationTriggerContext;
-    }) =>
+    evaluateBranchCondition: (input) =>
       Effect.gen(function* evalBranch() {
         const organization = yield* currentOrganizationId;
         const { condition } = input;
@@ -1434,7 +1372,19 @@ export const makeRunLifecycleMethods = (deps: {
 
         return compareScalar(actual, condition.operator, condition.value);
       }),
-  };
+  } satisfies Pick<
+    Automations["Service"],
+    | "activeTriggerKinds"
+    | "enrollMatching"
+    | "loadRun"
+    | "completeWaitStep"
+    | "enterWaitStep"
+    | "completeStepAndAdvance"
+    | "completeExitStep"
+    | "executeTagStep"
+    | "executeUpdateFieldStep"
+    | "evaluateBranchCondition"
+  >;
 
   return methods;
 };

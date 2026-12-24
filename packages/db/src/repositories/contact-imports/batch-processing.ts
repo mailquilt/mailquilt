@@ -1,5 +1,6 @@
 import { currentOrganizationId } from "@repo/core";
 import type {
+  ContactImports,
   ImportEmailEvaluationOutcome,
   PendingSubscription,
 } from "@repo/core";
@@ -67,7 +68,7 @@ import type {
   MergedSuppressionEntry,
 } from "./shared.ts";
 
-export const createBatchProcessingMethods = ({
+export const makeBatchProcessingMethods = ({
   db,
   random,
 }: ContactImportDeps) => {
@@ -1650,5 +1651,5 @@ export const createBatchProcessingMethods = ({
 
         return { hasMore: outcome.hasMore };
       }),
-  };
+  } satisfies Pick<ContactImports["Service"], "processNextBatch">;
 };

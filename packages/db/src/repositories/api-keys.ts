@@ -25,6 +25,7 @@ import {
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "../database.ts";
+import { compareAscii } from "../helpers/compare-ascii.ts";
 import { requireActingRole } from "../helpers/require-acting-role.ts";
 import { apiKeys, billingAccounts, organizations } from "../schema.ts";
 
@@ -94,14 +95,6 @@ const apiKeyColumns = {
   prefix: apiKeys.prefix,
   revokedAt: apiKeys.revokedAt,
   scopes: apiKeys.scopes,
-};
-
-const compareAscii = (a: string, b: string) => {
-  if (a < b) {
-    return -1;
-  }
-
-  return a > b ? 1 : 0;
 };
 
 const makeApiKeysLive = (options?: {

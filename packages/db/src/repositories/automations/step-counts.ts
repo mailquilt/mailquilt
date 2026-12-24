@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { Cause, Duration, Effect, Option, Schedule, Semaphore } from "effect";
 
+import { compareAscii } from "../../helpers/compare-ascii.ts";
+
 export interface StepCountDelta {
   readonly automationId: AutomationId;
   readonly enteredDelta?: number;
@@ -34,14 +36,6 @@ const STEP_COUNT_SHUTDOWN_FLUSH_TIMEOUT = Duration.seconds(5);
 const MAX_PENDING_STEP_COUNT_ENTRIES = 50_000;
 
 const STEP_COUNT_FLUSH_CHUNK_SIZE = 500;
-
-export const compareAscii = (a: string, b: string) => {
-  if (a < b) {
-    return -1;
-  }
-
-  return a > b ? 1 : 0;
-};
 
 export const stepCountKeyOf = (
   organizationId: string,

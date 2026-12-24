@@ -1,5 +1,10 @@
 import { currentOrganizationId, withUploadTimeouts } from "@repo/core";
 import type {
+  ContactImportFilter,
+  ContactImports,
+  ContactImportSkippedRowFilter,
+} from "@repo/core";
+import type {
   ContactImportId,
   ContactImportMapping,
   ContactImportMappingInput,
@@ -71,7 +76,7 @@ import {
   streamPlatformUpload,
 } from "./upload-stream.ts";
 
-export const createCrudMethods = ({ db, random }: ContactImportDeps) => {
+export const makeCrudMethods = ({ db, random }: ContactImportDeps) => {
   const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
   const cleanupAbortedUpload = (
@@ -494,10 +499,7 @@ export const createCrudMethods = ({ db, random }: ContactImportDeps) => {
         yield* deleteStagedRowsForImports(db, [id]);
       }),
 
-    page: (filter: {
-      readonly after?: ContactImportId;
-      readonly before?: ContactImportId;
-    }) =>
+    page: (filter: ContactImportFilter) =>
       withRepeatableReadReadOnly(db, () =>
         Effect.gen(function* pageImports() {
           const organization = yield* currentOrganizationId;
@@ -684,10 +686,7 @@ export const createCrudMethods = ({ db, random }: ContactImportDeps) => {
         return totalPruned;
       }),
 
-    skippedRows: (
-      id: ContactImportId,
-      filter: { readonly after?: number; readonly before?: number }
-    ) =>
+    skippedRows: (id: ContactImportId, filter: ContactImportSkippedRowFilter) =>
       withRepeatableReadReadOnly(db, () =>
         Effect.gen(function* pageSkippedRows() {
           const organization = yield* currentOrganizationId;
@@ -973,5 +972,16 @@ export const createCrudMethods = ({ db, random }: ContactImportDeps) => {
           })
         )
         .pipe(Effect.catchTag("SqlError", Effect.die)),
-  };
+  } satisfies Pick<
+    ContactImports["Service"],
+    | "createFromStream"
+    | "discard"
+    | "estimateVerification"
+    | "get"
+    | "markFailed"
+    | "page"
+    | "pruneAbandonedPendingMapping"
+    | "skippedRows"
+    | "start"
+  >;
 };
