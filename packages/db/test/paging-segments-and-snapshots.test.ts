@@ -505,7 +505,9 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           assert.strictEqual(stats?.max_sample_batch, 9);
           assert.strictEqual(stats?.min_remainder_batch, 10);
           assert.strictEqual(stats?.mixed_batches, 0);
-        })
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- seeds >20,000 contacts and subscriptions and runs multi-chunk campaign snapshotting against real Postgres.
+      30_000
     );
 
     test.effect(
