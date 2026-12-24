@@ -15,6 +15,7 @@ export class SuppressionPage extends Schema.Class<SuppressionPage>(
 )({
   suppressions: Schema.Array(Suppression),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(SuppressionIdSchema),
   next: Schema.NullOr(SuppressionIdSchema),

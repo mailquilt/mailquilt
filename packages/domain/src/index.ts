@@ -1,4 +1,5 @@
 export {
+  BROWSER_EMAIL_INPUT_PATTERN,
   CAPTCHA_FAILED,
   EmailAddress,
   MAX_EMAIL_LENGTH,
@@ -309,7 +310,7 @@ export { InvalidCsvFile } from "./invalid-csv-file.ts";
 
 export { InvalidContactFieldValue } from "./invalid-contact-field-value.ts";
 
-export { ContactPage, PAGE_SIZE } from "./contact-page.ts";
+export { ContactPage, PAGE_SIZE, PAGE_TOTAL_CAP } from "./contact-page.ts";
 
 export { Contact, ContactEmail } from "./contact.ts";
 

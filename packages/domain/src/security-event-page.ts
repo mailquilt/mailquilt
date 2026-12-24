@@ -15,6 +15,7 @@ export class SecurityEventPage extends Schema.Class<SecurityEventPage>(
 )({
   events: Schema.Array(SecurityEvent),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(SecurityEventIdSchema),
   next: Schema.NullOr(SecurityEventIdSchema),

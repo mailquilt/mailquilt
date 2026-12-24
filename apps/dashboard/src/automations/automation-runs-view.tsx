@@ -1097,6 +1097,7 @@ export const AutomationRunsView = ({
                 shown={page.runs.length}
                 start={page.start}
                 total={page.total}
+                totalCapped={page.totalCapped}
               />
             )
           }

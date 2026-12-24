@@ -3,8 +3,6 @@ import {
   CONTACT_IMPORT_BATCH_SIZE,
   ContactImports,
   currentOrganizationId,
-  isAlreadyMailedWithoutBounces,
-  isVerificationFresh,
   withUploadTimeouts,
 } from "@repo/core";
 import type {
@@ -26,10 +24,12 @@ import type {
   TypedContactFieldValue,
 } from "@repo/domain";
 import {
+  ADDRESS_VERIFICATION_CACHE_DAYS,
   addressBlockedImportReason,
   AddressCheckSettingsSchema,
   AddressVerificationSettingsSchema,
   AddressVerificationVendorSchema,
+  BROWSER_EMAIL_INPUT_PATTERN,
   buildPlatformDispositionIndex,
   ContactEmail,
   ContactFieldTypeSchema,
@@ -51,6 +51,7 @@ import {
   MAX_CSV_IMPORT_BYTES,
   MAX_CSV_IMPORT_ROWS,
   MAX_CSV_IMPORT_SAMPLE_ROWS,
+  MAX_EMAIL_LENGTH,
   MAX_TAGS_PER_CONTACT,
   MAX_TAGS_PER_ORGANIZATION,
   mergeRowDisposition,
@@ -60,6 +61,7 @@ import {
   newSuppressionId,
   newTagId,
   PAGE_SIZE,
+  PAGE_TOTAL_CAP,
   parseListmonkAttributesCell,
   parsePlatformFieldValue,
   parsePlatformTagsCell,
@@ -93,7 +95,6 @@ import { newestFirstPage } from "./newest-first-page.ts";
 import { requireLists } from "./require-lists.ts";
 import {
   contactConsentEvents,
-  contactEngagement,
   contactFields,
   contactFieldValues,
   contactImportRows,
@@ -120,6 +121,54 @@ const emptyBatchOutcome = (cleanupStagedRows: boolean, retry = false) => ({
   importedListIds: NO_IMPORTED_LISTS,
   retry,
 });
+
+const buildSkippedRowPagePayload = ({
+  counted,
+  isBackward,
+  items,
+  needHasNextCheck,
+  onFirstPage,
+  windowOverflow,
+}: {
+  readonly counted:
+    | {
+        readonly has_next: boolean;
+        readonly raw_start: number;
+        readonly raw_total: number;
+      }
+    | undefined;
+  readonly isBackward: boolean;
+  readonly items: readonly {
+    readonly email: string | null;
+    readonly reason: string;
+    readonly rowNumber: number;
+  }[];
+  readonly needHasNextCheck: boolean;
+  readonly onFirstPage: boolean;
+  readonly windowOverflow: boolean;
+}) => {
+  const rawTotal = counted?.raw_total ?? 0;
+  const rawStart = counted?.raw_start ?? 0;
+
+  const hasNext = needHasNextCheck
+    ? (counted?.has_next ?? false)
+    : windowOverflow;
+
+  let hasPrevious = false;
+
+  if (!onFirstPage) {
+    hasPrevious = isBackward ? windowOverflow : rawStart > 0;
+  }
+
+  return {
+    next: hasNext ? (items.at(-1)?.rowNumber ?? null) : null,
+    previous: hasPrevious ? (items[0]?.rowNumber ?? null) : null,
+    rows: items,
+    start: Math.min(rawStart, PAGE_TOTAL_CAP),
+    total: Math.min(rawTotal, PAGE_TOTAL_CAP),
+    totalCapped: rawTotal > PAGE_TOTAL_CAP,
+  };
+};
 
 const skippedBatchOutcome = (
   importRow:
@@ -162,9 +211,7 @@ const TAG_ATTACH_CHUNK_SIZE = 2000;
 
 const SUPPRESSION_INSERT_CHUNK_SIZE = 2000;
 
-const ESTIMATE_ROW_BATCH_SIZE = 2000;
-
-const ESTIMATE_CONTACT_LOOKUP_CHUNK_SIZE = 1000;
+const EMAIL_TRIM_CHARS = " \t\r\n\v\f\u00A0\uFEFF";
 
 const VENDOR_FLAG_SET: ReadonlySet<string> = new Set(VENDOR_ADDRESS_FLAGS);
 
@@ -1106,13 +1153,22 @@ const streamPlatformUpload = <
     );
 
     if (uploadState.mode === "zip") {
-      const archiveBytes = new Uint8Array(uploadState.zipByteLength);
-      let offset = 0;
+      const [singleChunk] = zipChunks;
+      let archiveBytes: Uint8Array;
 
-      for (const chunk of zipChunks) {
-        archiveBytes.set(chunk, offset);
-        offset += chunk.byteLength;
+      if (zipChunks.length === 1 && singleChunk !== undefined) {
+        archiveBytes = singleChunk;
+      } else {
+        archiveBytes = new Uint8Array(uploadState.zipByteLength);
+        let offset = 0;
+
+        for (const chunk of zipChunks) {
+          archiveBytes.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
       }
+
+      zipChunks.length = 0;
 
       return yield* stageMailchimpZipBuffer(archiveBytes, {
         batchSize,
@@ -2382,69 +2438,6 @@ export const ContactImportsLive = Layer.effect(
             )
             .pipe(Effect.orDie);
 
-          const collectUniqueEmails = Effect.gen(function* scanImportRows() {
-            const uniqueLowerEmails = new Set<string>();
-            let lastRowNumber = 0;
-
-            for (;;) {
-              const batch = yield* db
-                .select({
-                  disposition: contactImportRows.disposition,
-                  rowNumber: contactImportRows.rowNumber,
-                  values: contactImportRows.values,
-                })
-                .from(contactImportRows)
-                .where(
-                  and(
-                    eq(contactImportRows.organizationId, organization),
-                    eq(contactImportRows.importId, id),
-                    gt(contactImportRows.rowNumber, lastRowNumber)
-                  )
-                )
-                .orderBy(asc(contactImportRows.rowNumber))
-                .limit(ESTIMATE_ROW_BATCH_SIZE)
-                .pipe(Effect.orDie);
-
-              if (batch.length === 0) {
-                break;
-              }
-
-              for (const row of batch) {
-                if (
-                  row.disposition !== "subscribed" &&
-                  row.disposition !== "non_subscribed"
-                ) {
-                  continue;
-                }
-
-                const rawEmail = (
-                  decodeStringArray(row.values)[emailColumn] ?? ""
-                ).trim();
-
-                if (rawEmail.length === 0) {
-                  continue;
-                }
-
-                const parsed = decodeContactEmail(rawEmail);
-
-                if (Result.isSuccess(parsed)) {
-                  uniqueLowerEmails.add(parsed.success.toLowerCase());
-                }
-              }
-
-              lastRowNumber = batch.at(-1)?.rowNumber ?? lastRowNumber;
-
-              if (batch.length < ESTIMATE_ROW_BATCH_SIZE) {
-                break;
-              }
-            }
-
-            return [...uniqueLowerEmails];
-          });
-
-          const allUnique = yield* collectUniqueEmails;
-          const totalUniqueCount = allUnique.length;
-
           const parsedSettings =
             integrationRow === undefined
               ? null
@@ -2455,116 +2448,111 @@ export const ContactImportsLive = Layer.effect(
               ? null
               : decodeVerificationVendor(integrationRow.vendor);
 
-          if (
-            integrationRow === undefined ||
-            !integrationRow.enabled ||
-            parsedSettings === null ||
-            !parsedSettings.runOnImports
-          ) {
+          const emailPattern = BROWSER_EMAIL_INPUT_PATTERN.source;
+
+          const isEnabled =
+            integrationRow !== undefined &&
+            integrationRow.enabled &&
+            parsedSettings !== null &&
+            parsedSettings.runOnImports;
+
+          if (!isEnabled) {
+            const { rows } = yield* db
+              .execute<{ readonly total_unique_count: number }>(sql`
+                with trimmed as (
+                  select btrim(
+                    coalesce(r.values ->> ${emailColumn}, ''),
+                    ${EMAIL_TRIM_CHARS}
+                  ) as raw_email
+                  from contact_import_rows r
+                  where r.organization_id = ${organization}
+                    and r.import_id = ${id}
+                    and r.disposition in ('subscribed', 'non_subscribed')
+                )
+                select count(distinct lower(raw_email))::int as total_unique_count
+                from trimmed
+                where char_length(raw_email) between 1 and ${MAX_EMAIL_LENGTH}
+                  and raw_email ~ ${emailPattern}
+              `)
+              .pipe(Effect.orDie);
+
             return yield* decodeVerificationEstimate({
               alreadyMailedCount: 0,
               billableCount: 0,
               cachedCount: 0,
               enabled: false,
               onlyUnmailed: parsedSettings?.onlyUnmailed ?? false,
-              totalUniqueCount,
+              totalUniqueCount: rows[0]?.total_unique_count ?? 0,
               vendor: parsedVendor,
             }).pipe(Effect.orDie);
           }
 
-          const loadExistingStates = Effect.gen(
-            function* fetchExistingContactStates() {
-              const map = new Map<
-                string,
-                {
-                  readonly addressVerifiedAt: DateTime.Utc | null;
-                  readonly bouncedCount: number;
-                  readonly sentCount: number;
-                }
-              >();
-
-              for (const chunk of sliceIntoChunks(
-                allUnique,
-                ESTIMATE_CONTACT_LOOKUP_CHUNK_SIZE
-              )) {
-                const rows = yield* db
-                  .select({
-                    addressVerifiedAt: contacts.addressVerifiedAt,
-                    bouncedCount: contactEngagement.bouncedCount,
-                    lowerEmail: sql<string>`lower(${contacts.email})`,
-                    sentCount: contactEngagement.sentCount,
-                  })
-                  .from(contacts)
-                  .leftJoin(
-                    contactEngagement,
-                    and(
-                      eq(
-                        contactEngagement.organizationId,
-                        contacts.organizationId
-                      ),
-                      eq(contactEngagement.contactId, contacts.id)
-                    )
-                  )
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      inArray(sql`lower(${contacts.email})`, chunk)
-                    )
-                  )
-                  .pipe(Effect.orDie);
-
-                for (const row of rows) {
-                  map.set(row.lowerEmail, {
-                    addressVerifiedAt: optionalDate(row.addressVerifiedAt),
-                    bouncedCount: row.bouncedCount ?? 0,
-                    sentCount: row.sentCount ?? 0,
-                  });
-                }
-              }
-
-              return map;
-            }
+          const freshCutoff = DateTime.toDateUtc(
+            DateTime.subtract(now, { days: ADDRESS_VERIFICATION_CACHE_DAYS })
           );
 
-          const existingByLowerEmail = yield* loadExistingStates;
+          const { onlyUnmailed } = parsedSettings;
 
-          const tallyCounts = () => {
-            let cachedCount = 0;
-            let alreadyMailedCount = 0;
-            let billableCount = 0;
+          const { rows } = yield* db
+            .execute<{
+              readonly already_mailed_count: number;
+              readonly cached_count: number;
+              readonly total_unique_count: number;
+            }>(sql`
+              with trimmed as (
+                select btrim(
+                  coalesce(r.values ->> ${emailColumn}, ''),
+                  ${EMAIL_TRIM_CHARS}
+                ) as raw_email
+                from contact_import_rows r
+                where r.organization_id = ${organization}
+                  and r.import_id = ${id}
+                  and r.disposition in ('subscribed', 'non_subscribed')
+              ),
+              candidate_emails as (
+                select distinct lower(raw_email) as lower_email
+                from trimmed
+                where char_length(raw_email) between 1 and ${MAX_EMAIL_LENGTH}
+                  and raw_email ~ ${emailPattern}
+              )
+              select
+                count(*)::int as total_unique_count,
+                count(*) filter (
+                  where c.address_verified_at is not null
+                    and c.address_verified_at >= ${freshCutoff}
+                )::int as cached_count,
+                count(*) filter (
+                  where (c.address_verified_at is null or c.address_verified_at < ${freshCutoff})
+                    and ${onlyUnmailed}
+                    and coalesce(ce.sent_count, 0) > 0
+                    and coalesce(ce.bounced_count, 0) = 0
+                )::int as already_mailed_count
+              from candidate_emails e
+              left join contacts c
+                on c.organization_id = ${organization}
+                and lower(c.email) = e.lower_email
+              left join contact_engagement ce
+                on ce.organization_id = c.organization_id
+                and ce.contact_id = c.id
+            `)
+            .pipe(Effect.orDie);
 
-            for (const lowerEmail of allUnique) {
-              const existing = existingByLowerEmail.get(lowerEmail);
+          const [counts] = rows;
+          const totalUniqueCount = counts?.total_unique_count ?? 0;
+          const cachedCount = counts?.cached_count ?? 0;
+          const alreadyMailedCount = counts?.already_mailed_count ?? 0;
 
-              if (
-                existing !== undefined &&
-                isVerificationFresh(existing.addressVerifiedAt, now)
-              ) {
-                cachedCount += 1;
-                continue;
-              }
-
-              if (
-                parsedSettings.onlyUnmailed &&
-                existing !== undefined &&
-                isAlreadyMailedWithoutBounces(existing)
-              ) {
-                alreadyMailedCount += 1;
-                continue;
-              }
-
-              billableCount += 1;
-            }
-
-            return { alreadyMailedCount, billableCount, cachedCount };
-          };
-
-          const counts = tallyCounts();
+          const billableCount = Math.max(
+            0,
+            totalUniqueCount - cachedCount - alreadyMailedCount
+          );
 
           return yield* decodeVerificationEstimate({
-            ...counts,
+            alreadyMailedCount,
+            billableCount,
+            cachedCount,
             enabled: true,
-            onlyUnmailed: parsedSettings.onlyUnmailed,
+            onlyUnmailed,
             totalUniqueCount,
             vendor: parsedVendor,
           }).pipe(Effect.orDie);
@@ -2623,6 +2611,7 @@ export const ContactImportsLive = Layer.effect(
                   previous: page.previous,
                   start: page.start,
                   total: page.total,
+                  totalCapped: page.totalCapped,
                 }).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
@@ -2856,6 +2845,14 @@ export const ContactImportsLive = Layer.effect(
 
             let peekedProcessedRows: number | null = null;
 
+            let peekedStagedRows:
+              | readonly {
+                  readonly disposition: string;
+                  readonly rowNumber: number;
+                  readonly values: unknown;
+                }[]
+              | null = null;
+
             let addressOutcomes: ReadonlyMap<
               string,
               ImportEmailEvaluationOutcome
@@ -2894,6 +2891,8 @@ export const ContactImportsLive = Layer.effect(
                 .orderBy(asc(contactImportRows.rowNumber))
                 .limit(batchSize)
                 .pipe(Effect.orDie);
+
+              peekedStagedRows = peekRows;
 
               if (peekRows.length > 0) {
                 const candidateEmails = extractCandidateEmails(
@@ -2950,23 +2949,29 @@ export const ContactImportsLive = Layer.effect(
                     importRow.sourcePlatform
                   );
 
-                  const stagedRows = yield* db
-                    .select({
-                      disposition: contactImportRows.disposition,
-                      rowNumber: contactImportRows.rowNumber,
-                      values: contactImportRows.values,
-                    })
-                    .from(contactImportRows)
-                    .where(
-                      and(
-                        eq(contactImportRows.organizationId, organization),
-                        eq(contactImportRows.importId, id),
-                        gt(contactImportRows.rowNumber, importRow.processedRows)
+                  // WARNING: `contact_import_rows` is immutable once `staged_at IS NOT NULL`, and `skippedBatchOutcome` already verified `importRow.processedRows === peekedProcessedRows` under `FOR NO KEY UPDATE`, so reusing `peekedStagedRows` avoids a duplicate JSONB scan.
+                  const stagedRows =
+                    peekedStagedRows ??
+                    (yield* db
+                      .select({
+                        disposition: contactImportRows.disposition,
+                        rowNumber: contactImportRows.rowNumber,
+                        values: contactImportRows.values,
+                      })
+                      .from(contactImportRows)
+                      .where(
+                        and(
+                          eq(contactImportRows.organizationId, organization),
+                          eq(contactImportRows.importId, id),
+                          gt(
+                            contactImportRows.rowNumber,
+                            importRow.processedRows
+                          )
+                        )
                       )
-                    )
-                    .orderBy(asc(contactImportRows.rowNumber))
-                    .limit(batchSize)
-                    .pipe(Effect.orDie);
+                      .orderBy(asc(contactImportRows.rowNumber))
+                      .limit(batchSize)
+                      .pipe(Effect.orDie));
 
                   if (stagedRows.length === 0) {
                     yield* db
@@ -3227,6 +3232,9 @@ export const ContactImportsLive = Layer.effect(
                   eq(contactImportSkippedRows.importId, id)
                 );
 
+                const pageProbe = PAGE_SIZE + 1;
+                const probeCap = PAGE_TOTAL_CAP + 1;
+
                 const selectRows = (
                   where: ReturnType<typeof and>,
                   order: ReturnType<typeof asc>
@@ -3240,66 +3248,89 @@ export const ContactImportsLive = Layer.effect(
                     .from(contactImportSkippedRows)
                     .where(where)
                     .orderBy(order)
-                    .limit(PAGE_SIZE)
+                    .limit(pageProbe)
                     .pipe(Effect.orDie);
 
-                const inWindow =
-                  filter.before === undefined
-                    ? yield* selectRows(
-                        and(
-                          scope,
-                          filter.after === undefined
-                            ? undefined
-                            : gt(
-                                contactImportSkippedRows.rowNumber,
-                                filter.after
-                              )
-                        ),
-                        asc(contactImportSkippedRows.rowNumber)
-                      )
-                    : (yield* selectRows(
-                        and(
-                          scope,
-                          lt(contactImportSkippedRows.rowNumber, filter.before)
-                        ),
-                        desc(contactImportSkippedRows.rowNumber)
-                      )).toReversed();
+                const hasCursor =
+                  filter.after !== undefined || filter.before !== undefined;
 
-                const cursorPassedEveryMatch =
-                  inWindow.length === 0 &&
-                  (filter.after !== undefined || filter.before !== undefined);
+                const isBackward = filter.before !== undefined;
 
-                const items = cursorPassedEveryMatch
+                const inWindow = isBackward
+                  ? yield* selectRows(
+                      and(
+                        scope,
+                        lt(contactImportSkippedRows.rowNumber, filter.before)
+                      ),
+                      desc(contactImportSkippedRows.rowNumber)
+                    )
+                  : yield* selectRows(
+                      and(
+                        scope,
+                        filter.after === undefined
+                          ? undefined
+                          : gt(contactImportSkippedRows.rowNumber, filter.after)
+                      ),
+                      asc(contactImportSkippedRows.rowNumber)
+                    );
+
+                const fellBack = inWindow.length === 0 && hasCursor;
+                const onFirstPage = !hasCursor || fellBack;
+
+                const rawWindow = fellBack
                   ? yield* selectRows(
                       scope,
                       asc(contactImportSkippedRows.rowNumber)
                     )
                   : inWindow;
 
-                const firstRowNumber = items[0]?.rowNumber ?? 0;
+                const windowOverflow = rawWindow.length > PAGE_SIZE;
 
-                const [counted] = yield* db
-                  .select({
-                    start: sql<number>`(count(*) filter (where ${contactImportSkippedRows.rowNumber} < ${firstRowNumber}))::int`,
-                    total: sql<number>`count(*)::int`,
-                  })
-                  .from(contactImportSkippedRows)
-                  .where(scope)
+                const slicedWindow = windowOverflow
+                  ? rawWindow.slice(0, PAGE_SIZE)
+                  : rawWindow;
+
+                const items =
+                  !onFirstPage && isBackward
+                    ? slicedWindow.toReversed()
+                    : slicedWindow;
+
+                const needStart = items.length > 0 && !onFirstPage;
+                const needHasNextCheck = needStart && isBackward;
+
+                const startSubquery = needStart
+                  ? sql`(select count(*)::int from (select 1 from ${contactImportSkippedRows} where ${and(scope, lt(contactImportSkippedRows.rowNumber, items[0]?.rowNumber ?? 0))} limit ${probeCap}) as _bs)`
+                  : sql`0::int`;
+
+                const hasNextSubquery = needHasNextCheck
+                  ? sql`exists (select 1 from ${contactImportSkippedRows} where ${and(scope, gt(contactImportSkippedRows.rowNumber, items.at(-1)?.rowNumber ?? 0))})`
+                  : sql`false`;
+
+                const { rows: countRows } = yield* db
+                  .execute<{
+                    readonly has_next: boolean;
+                    readonly raw_start: number;
+                    readonly raw_total: number;
+                  }>(sql`
+                    select
+                      (select count(*)::int from (
+                        select 1 from ${contactImportSkippedRows} where ${scope} limit ${probeCap}
+                      ) as _bt) as raw_total,
+                      ${startSubquery} as raw_start,
+                      ${hasNextSubquery} as has_next
+                  `)
                   .pipe(Effect.orDie);
 
-                const start = counted?.start ?? 0;
-                const total = counted?.total ?? 0;
-
-                return yield* decodeSkippedRowPage({
-                  next:
-                    start + items.length < total
-                      ? (items.at(-1)?.rowNumber ?? null)
-                      : null,
-                  previous: start > 0 ? (items[0]?.rowNumber ?? null) : null,
-                  rows: items,
-                  start,
-                  total,
-                }).pipe(Effect.orDie);
+                return yield* decodeSkippedRowPage(
+                  buildSkippedRowPagePayload({
+                    counted: countRows[0],
+                    isBackward,
+                    items,
+                    needHasNextCheck,
+                    onFirstPage,
+                    windowOverflow,
+                  })
+                ).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }
           )

@@ -6,6 +6,23 @@ import { formatCount } from "../audience/format.ts";
 /** The cursor a page step asks for: the rows after the last one shown, or before the first (ADR 0008). */
 export type PageCursor<Id> = { readonly after: Id } | { readonly before: Id };
 
+const formatPagerInfo = (
+  start: number,
+  shown: number,
+  total: number,
+  totalCapped: boolean
+) => {
+  const formattedTotal = totalCapped
+    ? `${formatCount(total)}+`
+    : formatCount(total);
+
+  if (totalCapped && start >= total) {
+    return `Showing ${formatCount(shown)} of ${formattedTotal}`;
+  }
+
+  return `${formatCount(start + 1)}–${formatCount(start + shown)} of ${formattedTotal}`;
+};
+
 /**
  * A table's pager, for an API that pages by cursor: Kumo's `Pagination` with
  * its simple arrows, and the range and total on the left. It knows only
@@ -22,6 +39,7 @@ export const CursorPager = <Id,>({
   shown,
   start,
   total,
+  totalCapped = false,
 }: {
   /** What the pages are of, for the pager's name: "Pages of contacts". */
   label: string;
@@ -34,6 +52,8 @@ export const CursorPager = <Id,>({
   /** How many rows come before this page. */
   start: number;
   total: number;
+  /** True when `total` hit the server's 10,000 cap (ADR 0008). */
+  totalCapped?: boolean | undefined;
 }) => {
   const current = previous === null ? 1 : 2;
   const pager = useRef<HTMLDivElement>(null);
@@ -81,9 +101,7 @@ export const CursorPager = <Id,>({
         }}
       >
         <Pagination.Info className="tabular-nums">
-          {() =>
-            `${formatCount(start + 1)}–${formatCount(start + shown)} of ${formatCount(total)}`
-          }
+          {() => formatPagerInfo(start, shown, total, totalCapped)}
         </Pagination.Info>
         <Pagination.Controls controls="simple" />
       </Pagination>

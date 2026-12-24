@@ -2173,6 +2173,7 @@ export const AutomationsLive = Layer.effect(
                   runs,
                   start: page.start,
                   total: page.total,
+                  totalCapped: page.totalCapped,
                   versions: versionRows.map((row) => ({
                     id: row.id,
                     publishedAt: DateTime.fromDateUnsafe(row.createdAt),

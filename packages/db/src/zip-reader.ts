@@ -1,14 +1,19 @@
-import { crc32, inflateRawSync } from "node:zlib";
+import { crc32, createInflateRaw } from "node:zlib";
+import type { InflateRaw } from "node:zlib";
 
 import { MAX_CSV_IMPORT_BYTES } from "@repo/domain";
+import { Effect, Function as Fn } from "effect";
 
 /** Maximum number of entries allowed in an uploaded ZIP archive. */
 export const MAX_ZIP_ENTRIES = 64;
 
+/** Maximum combined uncompressed bytes allowed across all selected ZIP entries. */
+export const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+
 const MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES = 25 * 1024 * 1024;
-const MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
 const MAX_ZIP_COMPRESSION_RATIO = 100;
 const MIN_RATIO_CHECK_UNCOMPRESSED_BYTES = 64 * 1024;
+const ZIP_STREAM_CHUNK_BYTES = 64 * 1024;
 
 const EOCD_SIGNATURE = 0x06_05_4b_50;
 const CD_SIGNATURE = 0x02_01_4b_50;
@@ -36,15 +41,20 @@ const DRIVE_PREFIX_PATTERN = /^[A-Za-z]:/u;
 const NESTED_ARCHIVE_PATTERN = /\.(?:zip|gz|tgz|tar|rar|7z|bz2|xz)$/iu;
 const UTF8_NAME_DECODER = new TextDecoder("utf-8", { fatal: true });
 
-interface ExtractedZipEntry {
-  readonly data: Uint8Array;
+/** A validated, unselected-or-ready ZIP entry pointing at its zero-copy compressed slice. */
+export interface PreparedZipEntry {
+  readonly compressed: Uint8Array;
+  readonly compressedSize: number;
+  readonly compressionMethod: number;
+  readonly crc32: number;
   readonly name: string;
+  readonly uncompressedSize: number;
 }
 
-/** Result of inspecting and extracting selected files from a ZIP archive. */
-export type ZipExtractionResult =
+/** Result of inspecting a ZIP archive's directory and local headers without decompressing entries. */
+export type ZipInspectionResult =
   | {
-      readonly entries: readonly ExtractedZipEntry[];
+      readonly entries: readonly PreparedZipEntry[];
       readonly ok: true;
     }
   | {
@@ -52,8 +62,21 @@ export type ZipExtractionResult =
       readonly ok: false;
     };
 
-const failZip = (detail: string) =>
-  ({ detail, ok: false }) satisfies ZipExtractionResult;
+type ZipStreamResult =
+  | {
+      readonly bytesRead: number;
+      readonly ok: true;
+    }
+  | {
+      readonly detail: string;
+      readonly ok: false;
+    };
+
+const failInspection = (detail: string) =>
+  ({ detail, ok: false }) satisfies ZipInspectionResult;
+
+const failStream = (detail: string) =>
+  ({ detail, ok: false }) satisfies ZipStreamResult;
 
 /** Checks whether the leading bytes match a PKZIP local-file or empty-archive signature. */
 export const looksLikeZipArchive = (bytes: Uint8Array) =>
@@ -378,82 +401,23 @@ const parseCentralDirectory = (
   return { cdOffset, entries, ok: true as const };
 };
 
-const inflateEntry = (
-  compressed: Uint8Array,
-  entry: ParsedCentralEntry,
-  remainingBudget: number
-) => {
-  if (entry.compressionMethod === METHOD_STORE) {
-    if (entry.compressedSize !== entry.uncompressedSize) {
-      return {
-        detail: "ZIP archive stored entry has mismatched sizes.",
-        ok: false as const,
-      };
-    }
-
-    if (compressed.byteLength > remainingBudget) {
-      return {
-        detail:
-          "The ZIP archive exceeds the maximum total uncompressed size limit.",
-        ok: false as const,
-      };
-    }
-
-    return { data: compressed, ok: true as const };
-  }
-
-  if (entry.compressionMethod !== METHOD_DEFLATE) {
-    return {
-      detail: `Unsupported ZIP compression method (${entry.compressionMethod}).`,
-      ok: false as const,
-    };
-  }
-
-  const maxOutputLength = Math.min(
-    MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
-    remainingBudget
-  );
-
-  try {
-    const inflated = inflateRawSync(compressed, { maxOutputLength });
-
-    return { data: inflated, ok: true as const };
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ERR_BUFFER_TOO_LARGE"
-    ) {
-      return {
-        detail: "The ZIP archive exceeds the maximum uncompressed size limit.",
-        ok: false as const,
-      };
-    }
-
-    return {
-      detail:
-        "Couldn't decompress a file inside the ZIP archive. The archive may be corrupt.",
-      ok: false as const,
-    };
-  }
-};
-
 /**
  * Safely inspects every entry in a ZIP archive for security abuse (path
  * traversal, absolute paths, symlinks, nested archives, entry-count floods,
- * encrypted files, and decompression bombs) and extracts only non-directory
- * entries selected by `shouldExtract`.
+ * encrypted files, and declared decompression bombs) without decompressing any
+ * payload into memory, returning zero-copy references for entries selected by
+ * `shouldExtract`.
  */
-export const extractZipEntries = (
+export const inspectZipArchive = (
   archive: Uint8Array,
   shouldExtract: (fileName: string) => boolean
 ) => {
   if (archive.byteLength > MAX_CSV_IMPORT_BYTES) {
-    return failZip("ZIP archive exceeds the 10 MB upload size limit.");
+    return failInspection("ZIP archive exceeds the 10 MB upload size limit.");
   }
 
   if (archive.byteLength < EOCD_MIN_LENGTH) {
-    return failZip("The uploaded file isn't a valid ZIP archive.");
+    return failInspection("The uploaded file isn't a valid ZIP archive.");
   }
 
   const view = new DataView(
@@ -465,17 +429,16 @@ export const extractZipEntries = (
   const eocdOffset = findEocdOffset(view);
 
   if (eocdOffset < 0) {
-    return failZip("The uploaded file isn't a valid ZIP archive.");
+    return failInspection("The uploaded file isn't a valid ZIP archive.");
   }
 
   const parsed = parseCentralDirectory(archive, view, eocdOffset);
 
   if (!parsed.ok) {
-    return failZip(parsed.detail);
+    return failInspection(parsed.detail);
   }
 
-  const extracted: ExtractedZipEntry[] = [];
-  let remainingBudget = MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES;
+  const selected: PreparedZipEntry[] = [];
 
   for (const entry of parsed.entries) {
     if (
@@ -487,11 +450,27 @@ export const extractZipEntries = (
     }
 
     if (entry.localHeaderOffset + LFH_HEADER_LENGTH > parsed.cdOffset) {
-      return failZip("ZIP archive local file header is out of bounds.");
+      return failInspection("ZIP archive local file header is out of bounds.");
     }
 
     if (view.getUint32(entry.localHeaderOffset, true) !== LFH_SIGNATURE) {
-      return failZip("ZIP archive local file header is corrupt.");
+      return failInspection("ZIP archive local file header is corrupt.");
+    }
+
+    if (
+      entry.compressionMethod !== METHOD_STORE &&
+      entry.compressionMethod !== METHOD_DEFLATE
+    ) {
+      return failInspection(
+        `Unsupported ZIP compression method (${entry.compressionMethod}).`
+      );
+    }
+
+    if (
+      entry.compressionMethod === METHOD_STORE &&
+      entry.compressedSize !== entry.uncompressedSize
+    ) {
+      return failInspection("ZIP archive stored entry has mismatched sizes.");
     }
 
     const lfhNameLen = view.getUint16(entry.localHeaderOffset + 26, true);
@@ -503,39 +482,218 @@ export const extractZipEntries = (
     const dataEnd = dataStart + entry.compressedSize;
 
     if (dataEnd > parsed.cdOffset) {
-      return failZip(
+      return failInspection(
         "ZIP archive entry data extends past the central directory."
       );
     }
 
-    const compressed = archive.subarray(dataStart, dataEnd);
-    const decompressed = inflateEntry(compressed, entry, remainingBudget);
-
-    if (!decompressed.ok) {
-      return failZip(decompressed.detail);
-    }
-
-    const { data } = decompressed;
-
-    if (data.byteLength !== entry.uncompressedSize) {
-      return failZip(
-        "ZIP archive entry size doesn't match its header. The archive may be corrupt or tampered with."
-      );
-    }
-
-    if (exceedsCompressionRatio(entry.compressedSize, data.byteLength)) {
-      return failZip(
-        "The ZIP archive has a suspicious compression ratio and was rejected."
-      );
-    }
-
-    if (crc32(data) !== entry.crc32) {
-      return failZip("ZIP archive entry failed CRC-32 checksum verification.");
-    }
-
-    remainingBudget -= data.byteLength;
-    extracted.push({ data, name: entry.name });
+    selected.push({
+      compressed: archive.subarray(dataStart, dataEnd),
+      compressedSize: entry.compressedSize,
+      compressionMethod: entry.compressionMethod,
+      crc32: entry.crc32,
+      name: entry.name,
+      uncompressedSize: entry.uncompressedSize,
+    });
   }
 
-  return { entries: extracted, ok: true } satisfies ZipExtractionResult;
+  return { entries: selected, ok: true } satisfies ZipInspectionResult;
 };
+
+const startInflateFeed = (inflate: InflateRaw, compressed: Uint8Array) => {
+  let offset = 0;
+
+  const feed = () => {
+    while (offset < compressed.byteLength && !inflate.destroyed) {
+      const end = Math.min(
+        offset + ZIP_STREAM_CHUNK_BYTES,
+        compressed.byteLength
+      );
+
+      const canContinue = inflate.write(compressed.subarray(offset, end));
+      offset = end;
+
+      if (!canContinue) {
+        inflate.once("drain", feed);
+
+        return;
+      }
+    }
+
+    if (!inflate.destroyed) {
+      inflate.end();
+    }
+  };
+
+  feed();
+};
+
+const validateFinalStreamState = (
+  entry: PreparedZipEntry,
+  totalOut: number,
+  runningCrc: number
+) => {
+  if (totalOut !== entry.uncompressedSize) {
+    return failStream(
+      "ZIP archive entry size doesn't match its header. The archive may be corrupt or tampered with."
+    );
+  }
+
+  if (runningCrc !== entry.crc32) {
+    return failStream("ZIP archive entry failed CRC-32 checksum verification.");
+  }
+
+  return { bytesRead: totalOut, ok: true } satisfies ZipStreamResult;
+};
+
+type ZipChunkAction = "continue" | "stop";
+
+const streamStoredEntry = <E, R>(
+  entry: PreparedZipEntry,
+  remainingBudget: number,
+  onChunk: (chunk: Uint8Array) => Effect.Effect<ZipChunkAction, E, R>
+) =>
+  Effect.gen(function* readStoredEntry() {
+    if (entry.compressed.byteLength > remainingBudget) {
+      return failStream(
+        "The ZIP archive exceeds the maximum total uncompressed size limit."
+      );
+    }
+
+    let runningCrc = 0;
+    let totalOut = 0;
+
+    for (
+      let offset = 0;
+      offset < entry.compressed.byteLength;
+      offset += ZIP_STREAM_CHUNK_BYTES
+    ) {
+      const slice = entry.compressed.subarray(
+        offset,
+        Math.min(entry.compressed.byteLength, offset + ZIP_STREAM_CHUNK_BYTES)
+      );
+
+      totalOut += slice.byteLength;
+      runningCrc = crc32(slice, runningCrc);
+
+      const decision = yield* onChunk(slice);
+
+      if (decision === "stop") {
+        return { bytesRead: totalOut, ok: true } satisfies ZipStreamResult;
+      }
+
+      yield* Effect.yieldNow;
+    }
+
+    return validateFinalStreamState(entry, totalOut, runningCrc);
+  });
+
+const DECOMPRESS_ERROR_DETAIL =
+  "Couldn't decompress a file inside the ZIP archive. The archive may be corrupt.";
+
+const readNextInflateChunk = (iterator: AsyncIterator<unknown>) =>
+  Effect.tryPromise({
+    catch: () => DECOMPRESS_ERROR_DETAIL,
+    try: () => iterator.next(),
+  });
+
+const streamDeflatedEntry = <E, R>(
+  entry: PreparedZipEntry,
+  remainingBudget: number,
+  onChunk: (chunk: Uint8Array) => Effect.Effect<ZipChunkAction, E, R>
+) =>
+  Effect.scoped(
+    Effect.gen(function* readDeflatedEntry() {
+      const maxOutputLength = Math.min(
+        MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES,
+        remainingBudget
+      );
+
+      const { iterator } = yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const stream = createInflateRaw({
+            chunkSize: ZIP_STREAM_CHUNK_BYTES,
+          });
+
+          const iter = stream[Symbol.asyncIterator]();
+
+          // WARNING: attach a no-op error listener so destroying the inflate stream early (e.g. on a zip-bomb abort or prefix stop) never triggers an unhandled Node stream error event; stream errors still reject `iter.next()`.
+          stream.on("error", Fn.constVoid);
+          startInflateFeed(stream, entry.compressed);
+
+          return { iterator: iter, stream };
+        }),
+        ({ stream }) =>
+          Effect.sync(() => {
+            if (!stream.destroyed) {
+              stream.destroy();
+            }
+          })
+      );
+
+      let totalOut = 0;
+      let runningCrc = 0;
+
+      for (;;) {
+        const nextResult = yield* Effect.result(readNextInflateChunk(iterator));
+
+        if (nextResult._tag === "Failure") {
+          return failStream(nextResult.failure);
+        }
+
+        const step = nextResult.success;
+
+        if (step.done === true) {
+          break;
+        }
+
+        const raw = step.value;
+        const chunk = raw instanceof Uint8Array ? raw : new Uint8Array(0);
+
+        totalOut += chunk.byteLength;
+
+        if (totalOut > maxOutputLength) {
+          return failStream(
+            "The ZIP archive exceeds the maximum uncompressed size limit."
+          );
+        }
+
+        if (totalOut > entry.uncompressedSize) {
+          return failStream(
+            "The ZIP archive entry size does not match its header."
+          );
+        }
+
+        if (exceedsCompressionRatio(entry.compressedSize, totalOut)) {
+          return failStream(
+            "The ZIP archive has a suspicious compression ratio and was rejected."
+          );
+        }
+
+        runningCrc = crc32(chunk, runningCrc);
+
+        const decision = yield* onChunk(chunk);
+
+        if (decision === "stop") {
+          return { bytesRead: totalOut, ok: true } satisfies ZipStreamResult;
+        }
+      }
+
+      return validateFinalStreamState(entry, totalOut, runningCrc);
+    })
+  );
+
+/**
+ * Streams one validated ZIP entry in bounded 64 KiB chunks through async
+ * inflation with live byte-limit, compression-ratio, and incremental CRC-32
+ * enforcement. Returning `"stop"` from `onChunk` immediately destroys the
+ * inflate stream (used for header-row peeks) without verifying EOF CRC/size.
+ */
+export const streamZipEntry = <E, R>(
+  entry: PreparedZipEntry,
+  remainingBudget: number,
+  onChunk: (chunk: Uint8Array) => Effect.Effect<ZipChunkAction, E, R>
+) =>
+  entry.compressionMethod === METHOD_STORE
+    ? streamStoredEntry(entry, remainingBudget, onChunk)
+    : streamDeflatedEntry(entry, remainingBudget, onChunk);

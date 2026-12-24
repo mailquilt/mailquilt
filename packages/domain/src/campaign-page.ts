@@ -11,6 +11,7 @@ import { CampaignIdSchema } from "./ids.ts";
 export class CampaignPage extends Schema.Class<CampaignPage>("CampaignPage")({
   campaigns: Schema.Array(CampaignSummary),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(CampaignIdSchema),
   next: Schema.NullOr(CampaignIdSchema),

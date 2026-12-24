@@ -703,6 +703,7 @@ export const SendStepTemplatePickerDialog = ({
             shown={page.templates.length}
             start={page.start}
             total={page.total}
+            totalCapped={page.totalCapped}
           />
         ) : null}
       </div>

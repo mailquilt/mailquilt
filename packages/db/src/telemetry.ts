@@ -69,7 +69,20 @@ export const TelemetrySnapshotLive = Layer.effect(
             i.system_mailer_provider as "savedSystemMailerProvider",
             (select count(*)::int from organizations) as "orgCount",
             (select count(*)::int from members) as "memberCount",
-            (select count(*)::int from contacts) as "contactCount",
+            coalesce(
+              (
+                select case
+                  when c.reltuples <= 0 then (
+                    select count(*)::int
+                    from (select 1 from contacts limit 50) bounded
+                  )
+                  else least(2147483647, round(c.reltuples))::int
+                end
+                from pg_class c
+                where c.oid = 'contacts'::regclass
+              ),
+              0
+            ) as "contactCount",
             (select count(*)::int from lists) as "listCount",
             (select count(*)::int from contact_fields) as "customFieldCount",
             (select count(*)::int from templates) as "templateCount",

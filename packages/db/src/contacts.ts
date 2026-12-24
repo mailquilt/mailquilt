@@ -653,11 +653,82 @@ export const loadContactById = (
   });
 
 /**
- * Loads one cursor-paged page of Contacts (ADR 0008, newest first) matching an
- * optional SQL predicate over `"contacts"`, hydrated with Subscriptions, Tags,
- * engagement, Suppression, and custom fields.
+ * Hydrates an ordered list of Contact IDs within `organization` with their
+ * engagement, Suppression, Subscriptions, Tags, and custom fields, preserving
+ * the caller's exact ID order.
  */
-export const loadContactsPageWithWhere = (
+export const hydrateContactsByIds = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  ids: readonly string[]
+) =>
+  Effect.gen(function* readHydratedContacts() {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = yield* db
+      .select(contactPageColumns)
+      .from(contacts)
+      .leftJoin(
+        contactEngagement,
+        and(
+          eq(contactEngagement.organizationId, contacts.organizationId),
+          eq(contactEngagement.contactId, contacts.id)
+        )
+      )
+      .leftJoin(
+        suppressions,
+        and(
+          eq(suppressions.organizationId, contacts.organizationId),
+          sql`lower(${suppressions.email}) = lower(${contacts.email})`
+        )
+      )
+      .where(
+        and(
+          eq(contacts.organizationId, organization),
+          inArray(contacts.id, [...ids])
+        )
+      )
+      .pipe(Effect.orDie);
+
+    const rowById = new Map(rows.map((row) => [row.id, row]));
+
+    const subscriptionsByContact = yield* subscriptionsForContacts(
+      db,
+      organization,
+      ids
+    );
+
+    const tagsByContact = yield* tagsForContacts(db, organization, ids);
+
+    const fieldsByContact = yield* fieldValuesForContacts(
+      db,
+      organization,
+      ids
+    );
+
+    const hydrated: ReturnType<typeof toContact>[] = [];
+
+    for (const id of ids) {
+      const row = rowById.get(id);
+
+      if (row !== undefined) {
+        hydrated.push(
+          toContact(
+            row,
+            subscriptionsByContact.get(id) ?? [],
+            tagsByContact.get(id) ?? [],
+            fieldsByContact.get(id) ?? {}
+          )
+        );
+      }
+    }
+
+    return hydrated;
+  });
+
+const loadContactsPageWithWhere = (
   db: EffectPgDatabase,
   organization: OrganizationId,
   matching: SQL | undefined,
@@ -667,34 +738,35 @@ export const loadContactsPageWithWhere = (
   }
 ) =>
   Effect.gen(function* readContactsPage() {
-    const { items, next, previous, start, total } = yield* newestFirstPage(db, {
-      cursor,
-      id: contacts.id,
-      matching,
-      rows: (where, order, limit) =>
-        db
-          .select(contactPageColumns)
-          .from(contacts)
-          .leftJoin(
-            contactEngagement,
-            and(
-              eq(contactEngagement.organizationId, contacts.organizationId),
-              eq(contactEngagement.contactId, contacts.id)
+    const { items, next, previous, start, total, totalCapped } =
+      yield* newestFirstPage(db, {
+        cursor,
+        id: contacts.id,
+        matching,
+        rows: (where, order, limit) =>
+          db
+            .select(contactPageColumns)
+            .from(contacts)
+            .leftJoin(
+              contactEngagement,
+              and(
+                eq(contactEngagement.organizationId, contacts.organizationId),
+                eq(contactEngagement.contactId, contacts.id)
+              )
             )
-          )
-          .leftJoin(
-            suppressions,
-            and(
-              eq(suppressions.organizationId, contacts.organizationId),
-              sql`lower(${suppressions.email}) = lower(${contacts.email})`
+            .leftJoin(
+              suppressions,
+              and(
+                eq(suppressions.organizationId, contacts.organizationId),
+                sql`lower(${suppressions.email}) = lower(${contacts.email})`
+              )
             )
-          )
-          .where(where)
-          .orderBy(order)
-          .limit(limit),
-      scope: eq(contacts.organizationId, organization),
-      table: contacts,
-    });
+            .where(where)
+            .orderBy(order)
+            .limit(limit),
+        scope: eq(contacts.organizationId, organization),
+        table: contacts,
+      });
 
     const ids = items.map((item) => item.id);
 
@@ -725,6 +797,7 @@ export const loadContactsPageWithWhere = (
       previous,
       start,
       total,
+      totalCapped,
     };
   });
 

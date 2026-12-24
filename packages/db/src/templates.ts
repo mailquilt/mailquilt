@@ -140,7 +140,7 @@ export const TemplatesLive = Layer.effect(
               Effect.gen(function* templatePage() {
                 const organizationId = yield* currentOrganizationId;
 
-                const { items, next, previous, start, total } =
+                const { items, next, previous, start, total, totalCapped } =
                   yield* newestFirstPage(db, {
                     cursor: filter,
                     id: templates.id,
@@ -161,6 +161,7 @@ export const TemplatesLive = Layer.effect(
                   start,
                   templates: items.map((row) => toSummary(row)),
                   total,
+                  totalCapped,
                 }).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }

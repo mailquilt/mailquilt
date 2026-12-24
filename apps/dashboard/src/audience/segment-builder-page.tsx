@@ -1377,7 +1377,9 @@ const MatchingContactsCard = ({
   const countLabel =
     preview.data === undefined ? null : (
       <span className="font-normal text-kumo-subtle tabular-nums">
-        {formatCount(preview.data.total)}
+        {preview.data.totalCapped === true
+          ? `${formatCount(preview.data.total)}+`
+          : formatCount(preview.data.total)}
       </span>
     );
 
@@ -1388,7 +1390,10 @@ const MatchingContactsCard = ({
   } else if (preview.isFetching && preview.data === undefined) {
     subtitle = "Evaluating…";
   } else if (preview.data !== undefined) {
-    subtitle = `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
+    subtitle =
+      preview.data.totalCapped === true
+        ? `${formatCount(preview.data.emailable)}${preview.data.emailable >= preview.data.total ? "+" : ""} emailable in newest ${formatCount(preview.data.total)} (subscribed to at least one list; excludes suppressed and opted-out)`
+        : `${formatCount(preview.data.emailable)} emailable (subscribed to at least one list; excludes suppressed and opted-out)`;
   }
 
   const body = () => {
@@ -1493,6 +1498,7 @@ const MatchingContactsCard = ({
               shown={preview.data.contacts.length}
               start={preview.data.start}
               total={preview.data.total}
+              totalCapped={preview.data.totalCapped}
             />
           </div>
         ) : null}

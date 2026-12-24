@@ -1318,6 +1318,7 @@ const RecentImportsCard = ({
               shown={data.imports.length}
               start={data.start}
               total={data.total}
+              totalCapped={data.totalCapped}
             />
           </div>
         ) : null}
@@ -3035,6 +3036,7 @@ const SkippedRowsCard = ({
               shown={skippedQuery.data.rows.length}
               start={skippedQuery.data.start}
               total={skippedQuery.data.total}
+              totalCapped={skippedQuery.data.totalCapped}
             />
           </div>
         ) : null}

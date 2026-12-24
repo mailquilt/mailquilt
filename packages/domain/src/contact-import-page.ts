@@ -10,6 +10,7 @@ export class ContactImportPage extends Schema.Class<ContactImportPage>(
 )({
   imports: Schema.Array(ContactImportSummary),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(ContactImportIdSchema),
   next: Schema.NullOr(ContactImportIdSchema),

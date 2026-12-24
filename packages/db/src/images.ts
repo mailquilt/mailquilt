@@ -124,7 +124,7 @@ export const ImagesLive = Layer.effect(
               Effect.gen(function* imagePage() {
                 const organizationId = yield* currentOrganizationId;
 
-                const { items, next, previous, start, total } =
+                const { items, next, previous, start, total, totalCapped } =
                   yield* newestFirstPage(db, {
                     cursor: filter,
                     id: images.id,
@@ -159,6 +159,7 @@ export const ImagesLive = Layer.effect(
                   previous: decodedPrevious,
                   start,
                   total,
+                  totalCapped,
                 };
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }

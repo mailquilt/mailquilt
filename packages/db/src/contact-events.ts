@@ -439,6 +439,7 @@ export const ContactEventsLive = Layer.effect(
                   previous: page.previous,
                   start: page.start,
                   total: page.total,
+                  totalCapped: page.totalCapped,
                 }).pipe(Effect.orDie);
               }),
             { accessMode: "read only", isolationLevel: "repeatable read" }

@@ -508,6 +508,7 @@ export const CampaignDeliveryIssues = ({
         shown={page.issues.length}
         start={page.start}
         total={page.total}
+        totalCapped={page.totalCapped}
       />
     );
   }

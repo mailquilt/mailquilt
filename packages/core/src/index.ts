@@ -44,8 +44,6 @@ export {
   disconnectAddressVerificationIntegration,
   getAddressVerificationIntegration,
   Integrations,
-  isAlreadyMailedWithoutBounces,
-  isVerificationFresh,
   updateAddressVerificationIntegration,
 } from "./integrations.ts";
 

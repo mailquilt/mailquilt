@@ -12,6 +12,7 @@ export class ContactImportSkippedRowPage extends Schema.Class<ContactImportSkipp
 )({
   rows: Schema.Array(ContactImportSkippedRow),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(ContactImportRowNumber),
   next: Schema.NullOr(ContactImportRowNumber),

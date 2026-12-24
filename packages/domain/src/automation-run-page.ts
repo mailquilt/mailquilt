@@ -14,5 +14,6 @@ export class AutomationRunPage extends Schema.Class<AutomationRunPage>(
   runs: Schema.Array(AutomationRun),
   start: Count,
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   versions: Schema.Array(AutomationVersionSummary),
 }) {}

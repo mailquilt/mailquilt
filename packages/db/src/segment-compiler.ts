@@ -256,98 +256,165 @@ const compileOptedOutPredicate: PredicateCompiler<"opted_out"> = (
     ? sql`${contactAlias}.opted_out_at is not null`
     : sql`${contactAlias}.opted_out_at is null`;
 
+const compileEngagementCountCondition = (
+  column: SQL,
+  operator: "eq" | "neq" | "gt" | "gte" | "lt" | "lte",
+  value: number
+) => {
+  if (operator === "gt") {
+    return value < 0
+      ? ({ kind: "constant", value: true } as const)
+      : ({ condition: sql`ce.${column} > ${value}`, kind: "exists" } as const);
+  }
+
+  if (operator === "gte") {
+    return value <= 0
+      ? ({ kind: "constant", value: true } as const)
+      : ({
+          condition: sql`ce.${column} >= ${value}`,
+          kind: "exists",
+        } as const);
+  }
+
+  if (operator === "eq") {
+    if (value < 0) {
+      return { kind: "constant", value: false } as const;
+    }
+
+    return value === 0
+      ? ({ condition: sql`ce.${column} > 0`, kind: "not_exists" } as const)
+      : ({ condition: sql`ce.${column} = ${value}`, kind: "exists" } as const);
+  }
+
+  if (operator === "neq") {
+    if (value < 0) {
+      return { kind: "constant", value: true } as const;
+    }
+
+    return value === 0
+      ? ({ condition: sql`ce.${column} > 0`, kind: "exists" } as const)
+      : ({
+          condition: sql`ce.${column} = ${value}`,
+          kind: "not_exists",
+        } as const);
+  }
+
+  if (operator === "lt") {
+    return value <= 0
+      ? ({ kind: "constant", value: false } as const)
+      : ({
+          condition: sql`ce.${column} >= ${value}`,
+          kind: "not_exists",
+        } as const);
+  }
+
+  return value < 0
+    ? ({ kind: "constant", value: false } as const)
+    : ({
+        condition: sql`ce.${column} > ${value}`,
+        kind: "not_exists",
+      } as const);
+};
+
+const compileEngagementTimestampCondition = (
+  predicate: Extract<
+    SegmentPredicate,
+    {
+      readonly kind: "engagement";
+      readonly metric: "last_clicked_at" | "last_opened_at" | "last_sent_at";
+    }
+  >,
+  column: SQL
+) => {
+  if (predicate.operator === "is_set") {
+    return {
+      condition: sql`ce.${column} is not null`,
+      kind: "exists" as const,
+    };
+  }
+
+  if (predicate.operator === "is_empty") {
+    return {
+      condition: sql`ce.${column} is not null`,
+      kind: "not_exists" as const,
+    };
+  }
+
+  if (predicate.operator === "within_last_days") {
+    return {
+      condition: sql`ce.${column} is not null and ce.${column} >= now() - make_interval(days => ${predicate.days})`,
+      kind: "exists" as const,
+    };
+  }
+
+  if (predicate.operator === "more_than_days_ago") {
+    return {
+      condition: sql`ce.${column} is not null and ce.${column} < now() - make_interval(days => ${predicate.days})`,
+      kind: "exists" as const,
+    };
+  }
+
+  if (predicate.operator === "before") {
+    return {
+      condition: sql`ce.${column} is not null and ce.${column} < (${predicate.date}::timestamp at time zone 'UTC')`,
+      kind: "exists" as const,
+    };
+  }
+
+  if (predicate.operator === "after") {
+    return {
+      condition: sql`ce.${column} is not null and ce.${column} >= ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`,
+      kind: "exists" as const,
+    };
+  }
+
+  if (predicate.operator === "on") {
+    return {
+      condition: sql`ce.${column} is not null and ce.${column} >= (${predicate.date}::timestamp at time zone 'UTC') and ce.${column} < ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')`,
+      kind: "exists" as const,
+    };
+  }
+
+  return { kind: "constant" as const, value: false };
+};
+
+const resolveEngagementPlan = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "engagement" }>
+) => {
+  if ("value" in predicate) {
+    return compileEngagementCountCondition(
+      ENGAGEMENT_COUNT_COLUMNS[predicate.metric],
+      predicate.operator,
+      predicate.value
+    );
+  }
+
+  return compileEngagementTimestampCondition(
+    predicate,
+    ENGAGEMENT_TIMESTAMP_COLUMNS[predicate.metric]
+  );
+};
+
 const compileEngagementPredicate: PredicateCompiler<"engagement"> = (
   predicate,
   { contactAlias, organizationId }
 ) => {
-  if (
-    predicate.metric === "sent_count" ||
-    predicate.metric === "opened_count" ||
-    predicate.metric === "clicked_count"
-  ) {
-    const column = ENGAGEMENT_COUNT_COLUMNS[predicate.metric];
-    const op = COMPARISON_SQL[predicate.operator];
+  const plan = resolveEngagementPlan(predicate);
 
-    return sql`coalesce((
-      select ce.${column}
-      from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-    ), 0) ${op} ${predicate.value}`;
+  if (plan.kind === "constant") {
+    return plan.value ? sql`true` : sql`false`;
   }
 
-  const column = ENGAGEMENT_TIMESTAMP_COLUMNS[predicate.metric];
+  const subquery = sql`(
+    select 1 from contact_engagement ce
+    where ce.organization_id = ${organizationId}
+      and ce.contact_id = ${contactAlias}.id
+      and ${plan.condition}
+  )`;
 
-  if (predicate.operator === "is_set") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-    )`;
-  }
-
-  if (predicate.operator === "is_empty") {
-    return sql`not exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-    )`;
-  }
-
-  if (predicate.operator === "within_last_days") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-        and ce.${column} >= now() - make_interval(days => ${predicate.days})
-    )`;
-  }
-
-  if (predicate.operator === "more_than_days_ago") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-        and ce.${column} < now() - make_interval(days => ${predicate.days})
-    )`;
-  }
-
-  if (predicate.operator === "before") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-        and ce.${column} < (${predicate.date}::timestamp at time zone 'UTC')
-    )`;
-  }
-
-  if (predicate.operator === "after") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-        and ce.${column} >= ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')
-    )`;
-  }
-
-  if (predicate.operator === "on") {
-    return sql`exists (
-      select 1 from contact_engagement ce
-      where ce.organization_id = ${organizationId}
-        and ce.contact_id = ${contactAlias}.id
-        and ce.${column} is not null
-        and ce.${column} >= (${predicate.date}::timestamp at time zone 'UTC')
-        and ce.${column} < ((${predicate.date}::date + 1)::timestamp at time zone 'UTC')
-    )`;
-  }
-
-  return sql`false`;
+  return plan.kind === "exists"
+    ? sql`exists ${subquery}`
+    : sql`not exists ${subquery}`;
 };
 
 const compileAddressFlagPredicate: PredicateCompiler<"address_flag"> = (
@@ -369,13 +436,12 @@ const compileAddressFlagPredicate: PredicateCompiler<"address_flag"> = (
   return sql`cardinality(${contactAlias}.address_flags) = 0`;
 };
 
-const compileEventPredicate: PredicateCompiler<"event"> = (
-  predicate,
-  { contactAlias, organizationId }
+const compileEventConditions = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "event" }>,
+  organizationId: OrganizationId
 ) => {
   const conditions: SQL[] = [
     sql`ce.organization_id = ${organizationId}`,
-    sql`ce.contact_id = ${contactAlias}.id`,
     sql`ce.name = ${predicate.eventName}`,
   ];
 
@@ -391,6 +457,18 @@ const compileEventPredicate: PredicateCompiler<"event"> = (
     );
   }
 
+  return conditions;
+};
+
+const compileEventPredicate: PredicateCompiler<"event"> = (
+  predicate,
+  { contactAlias, organizationId }
+) => {
+  const conditions = [
+    ...compileEventConditions(predicate, organizationId),
+    sql`ce.contact_id = ${contactAlias}.id`,
+  ];
+
   const subquery = sql`(
     select 1 from contact_events ce
     where ${sql.join(conditions, sql` and `)}
@@ -399,6 +477,70 @@ const compileEventPredicate: PredicateCompiler<"event"> = (
   return predicate.operator === "occurred"
     ? sql`exists ${subquery}`
     : sql`not exists ${subquery}`;
+};
+
+const compilePositiveContactIdSelect = (
+  predicate: SegmentPredicate,
+  { fieldsByKey, organizationId }: SegmentCompileContext
+) => {
+  if (predicate.kind === "tag" && predicate.operator === "has") {
+    return sql`select ct.contact_id from contact_tags ct where ct.organization_id = ${organizationId} and ct.tag_id = ${predicate.tagId}`;
+  }
+
+  if (
+    predicate.kind === "list_subscription" &&
+    predicate.operator !== "not_in"
+  ) {
+    return sql`select s.contact_id from subscriptions s where s.organization_id = ${organizationId} and s.list_id = ${predicate.listId} and s.status = ${predicate.operator}`;
+  }
+
+  if (predicate.kind === "field") {
+    const field = fieldsByKey.get(predicate.fieldKey);
+
+    if (field === undefined) {
+      return;
+    }
+
+    if (predicate.operator === "is_set") {
+      return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id}`;
+    }
+
+    if (
+      predicate.operator === "is_empty" ||
+      predicate.operator === "neq" ||
+      !("value" in predicate)
+    ) {
+      return;
+    }
+
+    const valueClause = compileFieldComparisonValue(
+      field.type,
+      predicate.operator,
+      predicate.value
+    );
+
+    if (valueClause === undefined) {
+      return;
+    }
+
+    return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id} and ${valueClause}`;
+  }
+
+  if (predicate.kind === "engagement") {
+    const plan = resolveEngagementPlan(predicate);
+
+    if (plan.kind !== "exists") {
+      return;
+    }
+
+    return sql`select ce.contact_id from contact_engagement ce where ce.organization_id = ${organizationId} and ${plan.condition}`;
+  }
+
+  if (predicate.kind === "event" && predicate.operator === "occurred") {
+    const conditions = compileEventConditions(predicate, organizationId);
+
+    return sql`select ce.contact_id from contact_events ce where ${sql.join(conditions, sql` and `)}`;
+  }
 };
 
 const PREDICATE_COMPILERS: PredicateCompilerRegistry = {
@@ -422,6 +564,38 @@ const compileGroup = (
   items: readonly (SegmentPredicate | SegmentRuleGroup)[],
   context: SegmentCompileContext
 ) => {
+  if (match === "any" && items.length >= 2) {
+    const unionBranches: SQL[] = [];
+    const otherBranches: SQL[] = [];
+
+    for (const item of items) {
+      if (item.kind !== "group") {
+        const idSelect = compilePositiveContactIdSelect(item, context);
+
+        if (idSelect !== undefined) {
+          unionBranches.push(idSelect);
+          continue;
+        }
+      }
+
+      otherBranches.push(
+        item.kind === "group"
+          ? compileGroup(item.match, item.rules, context)
+          : compilePredicate(item, context)
+      );
+    }
+
+    if (unionBranches.length >= 2) {
+      const unionClause = sql`${context.contactAlias}.id in (${sql.join(unionBranches, sql` union `)})`;
+
+      if (otherBranches.length === 0) {
+        return unionClause;
+      }
+
+      return sql`(${sql.join([unionClause, ...otherBranches], sql` or `)})`;
+    }
+  }
+
   const compiled: SQL[] = items.map((item) =>
     item.kind === "group"
       ? compileGroup(item.match, item.rules, context)

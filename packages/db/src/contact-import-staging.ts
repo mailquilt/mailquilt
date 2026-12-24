@@ -17,9 +17,13 @@ import {
 } from "@repo/domain";
 import { Effect } from "effect";
 
-import { extractZipEntries } from "./zip-reader.ts";
+import {
+  inspectZipArchive,
+  MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+  streamZipEntry,
+} from "./zip-reader.ts";
+import type { PreparedZipEntry } from "./zip-reader.ts";
 
-const ZIP_DECODE_CHUNK_BYTES = 64 * 1024;
 const MAX_SAMPLE_TAGS = 5;
 
 const INVALID_UTF8_DETAIL =
@@ -119,74 +123,93 @@ export const createPreviewAccumulator = (
   };
 };
 
-const readHeaderRowFromBytes = (bytes: Uint8Array) => {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const parser = createCsvStreamParser();
+const readHeaderRowFromEntry = (zipEntry: PreparedZipEntry) =>
+  Effect.gen(function* peekEntryHeaders() {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const parser = createCsvStreamParser();
+    let foundHeaders: readonly string[] | null = null;
+    let parseError: string | null = null;
 
-  for (
-    let offset = 0;
-    offset < bytes.byteLength;
-    offset += ZIP_DECODE_CHUNK_BYTES
-  ) {
-    const slice = bytes.subarray(
-      offset,
-      Math.min(bytes.byteLength, offset + ZIP_DECODE_CHUNK_BYTES)
+    const streamed = yield* streamZipEntry(
+      zipEntry,
+      MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+      (chunk) =>
+        Effect.sync(() => {
+          let text: string;
+
+          try {
+            text = decoder.decode(chunk, { stream: true });
+          } catch {
+            parseError = INVALID_UTF8_DETAIL;
+
+            return "stop" as const;
+          }
+
+          const parsed = parser.push(text);
+
+          if (!parsed.ok) {
+            parseError = parsed.detail;
+
+            return "stop" as const;
+          }
+
+          if (parsed.rows.length > 0) {
+            foundHeaders = parsed.rows[0] ?? [];
+
+            return "stop" as const;
+          }
+
+          return "continue" as const;
+        })
     );
 
-    let text: string;
+    if (!streamed.ok) {
+      return { detail: streamed.detail, ok: false as const };
+    }
+
+    if (parseError !== null) {
+      return { detail: parseError, ok: false as const };
+    }
+
+    if (foundHeaders !== null) {
+      return { headers: foundHeaders, ok: true as const };
+    }
+
+    let trailing: string;
 
     try {
-      text = decoder.decode(slice, { stream: true });
+      trailing = decoder.decode();
     } catch {
       return { detail: INVALID_UTF8_DETAIL, ok: false as const };
     }
 
-    const parsed = parser.push(text);
+    if (trailing.length > 0) {
+      const parsedTrailing = parser.push(trailing);
 
-    if (!parsed.ok) {
-      return { detail: parsed.detail, ok: false as const };
+      if (!parsedTrailing.ok) {
+        return { detail: parsedTrailing.detail, ok: false as const };
+      }
+
+      if (parsedTrailing.rows.length > 0) {
+        return { headers: parsedTrailing.rows[0] ?? [], ok: true as const };
+      }
     }
 
-    if (parsed.rows.length > 0) {
-      return { headers: parsed.rows[0] ?? [], ok: true as const };
-    }
-  }
+    const finished = parser.finish();
 
-  let trailing: string;
-
-  try {
-    trailing = decoder.decode();
-  } catch {
-    return { detail: INVALID_UTF8_DETAIL, ok: false as const };
-  }
-
-  if (trailing.length > 0) {
-    const parsedTrailing = parser.push(trailing);
-
-    if (!parsedTrailing.ok) {
-      return { detail: parsedTrailing.detail, ok: false as const };
+    if (!finished.ok) {
+      return { detail: finished.detail, ok: false as const };
     }
 
-    if (parsedTrailing.rows.length > 0) {
-      return { headers: parsedTrailing.rows[0] ?? [], ok: true as const };
+    if (finished.rows.length === 0) {
+      return {
+        detail: "CSV file inside ZIP archive is empty.",
+        ok: false as const,
+      };
     }
-  }
 
-  const finished = parser.finish();
-
-  if (!finished.ok) {
-    return { detail: finished.detail, ok: false as const };
-  }
-
-  if (finished.rows.length === 0) {
-    return {
-      detail: "CSV file inside ZIP archive is empty.",
-      ok: false as const,
-    };
-  }
-
-  return { headers: finished.rows[0] ?? [], ok: true as const };
-};
+    return { headers: finished.rows[0] ?? [], ok: true as const };
+  });
 
 const baseFileName = (fileName: string) => {
   const normalized = fileName.replaceAll("\\", "/");
@@ -197,35 +220,35 @@ const baseFileName = (fileName: string) => {
 interface ClassifiedMailchimpEntry {
   readonly baseName: string;
   readonly columnMap: readonly number[];
-  readonly data: Uint8Array;
   readonly disposition: ContactImportRowDisposition;
   readonly name: string;
+  readonly zipEntry: PreparedZipEntry;
 }
 
 const prepareMailchimpEntries = (archiveBytes: Uint8Array) =>
   Effect.gen(function* inspectMailchimpZip() {
-    const extracted = extractZipEntries(
+    const inspected = inspectZipArchive(
       archiveBytes,
       (name) => classifyMailchimpFileName(name) !== null
     );
 
-    if (!extracted.ok) {
-      return yield* new InvalidCsvFile({ detail: extracted.detail });
+    if (!inspected.ok) {
+      return yield* new InvalidCsvFile({ detail: inspected.detail });
     }
 
-    if (extracted.entries.length === 0) {
+    if (inspected.entries.length === 0) {
       return yield* new InvalidCsvFile({
         detail:
           "No Mailchimp member CSV files (subscribed, unsubscribed, cleaned, or nonsubscribed) were found inside this archive. Export your audience from Mailchimp and try again.",
       });
     }
 
-    const sorted = extracted.entries
-      .map((entry) => ({
-        baseName: baseFileName(entry.name),
-        data: entry.data,
-        disposition: classifyMailchimpFileName(entry.name) ?? "subscribed",
-        name: entry.name,
+    const sorted = inspected.entries
+      .map((zipEntry) => ({
+        baseName: baseFileName(zipEntry.name),
+        disposition: classifyMailchimpFileName(zipEntry.name) ?? "subscribed",
+        name: zipEntry.name,
+        zipEntry,
       }))
       .toSorted((left, right) => {
         const orderDiff =
@@ -252,7 +275,7 @@ const prepareMailchimpEntries = (archiveBytes: Uint8Array) =>
     const prepared: ClassifiedMailchimpEntry[] = [];
 
     for (const entry of sorted) {
-      const headerResult = readHeaderRowFromBytes(entry.data);
+      const headerResult = yield* readHeaderRowFromEntry(entry.zipEntry);
 
       if (!headerResult.ok) {
         return yield* new InvalidCsvFile({
@@ -305,7 +328,8 @@ const prepareMailchimpEntries = (archiveBytes: Uint8Array) =>
 
 /**
  * Validates and stages all recognized Mailchimp CSV files inside a ZIP archive
- * in bounded set-based row batches, unifying headers and tracking per-file
+ * in bounded set-based row batches using streaming inflation (never buffering
+ * uncompressed entries in memory), unifying headers and tracking per-file
  * counts and preview summaries.
  */
 export const stageMailchimpZipBuffer = <E1, R1, E2, R2>(
@@ -330,6 +354,7 @@ export const stageMailchimpZipBuffer = <E1, R1, E2, R2>(
     const sourceFiles: ContactImportSourceFile[] = [];
     const sampleRows: (readonly string[])[] = [];
     let totalRows = 0;
+    let remainingBudget = MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES;
     let pendingBatch: StagedImportRow[] = [];
 
     const flushBatch = Effect.suspend(() => {
@@ -400,36 +425,40 @@ export const stageMailchimpZipBuffer = <E1, R1, E2, R2>(
             }
           });
 
-        for (
-          let offset = 0;
-          offset < entry.data.byteLength;
-          offset += ZIP_DECODE_CHUNK_BYTES
-        ) {
-          const slice = entry.data.subarray(
-            offset,
-            Math.min(entry.data.byteLength, offset + ZIP_DECODE_CHUNK_BYTES)
-          );
+        const streamed = yield* streamZipEntry(
+          entry.zipEntry,
+          remainingBudget,
+          (chunk) =>
+            Effect.gen(function* processEntryChunk() {
+              let text: string;
 
-          let text: string;
+              try {
+                text = decoder.decode(chunk, { stream: true });
+              } catch {
+                return yield* new InvalidCsvFile({
+                  detail: `${entry.baseName}: ${INVALID_UTF8_DETAIL}`,
+                });
+              }
 
-          try {
-            text = decoder.decode(slice, { stream: true });
-          } catch {
-            return yield* new InvalidCsvFile({
-              detail: `${entry.baseName}: ${INVALID_UTF8_DETAIL}`,
-            });
-          }
+              const parsed = parser.push(text);
 
-          const parsed = parser.push(text);
+              if (!parsed.ok) {
+                return yield* new InvalidCsvFile({
+                  detail: `${entry.baseName}: ${parsed.detail}`,
+                });
+              }
 
-          if (!parsed.ok) {
-            return yield* new InvalidCsvFile({
-              detail: `${entry.baseName}: ${parsed.detail}`,
-            });
-          }
+              yield* acceptRows(parsed.rows);
 
-          yield* acceptRows(parsed.rows);
+              return "continue" as const;
+            })
+        );
+
+        if (!streamed.ok) {
+          return yield* new InvalidCsvFile({ detail: streamed.detail });
         }
+
+        remainingBudget -= streamed.bytesRead;
 
         let trailing: string;
 

@@ -8,20 +8,23 @@ import type {
 import {
   ListInUseCampaignSchema,
   newSegmentId,
+  PAGE_SIZE,
+  PAGE_TOTAL_CAP,
   Segment,
   SegmentContactPage,
   SegmentDefinitionSchema,
   SegmentInUse,
   SegmentNotFound,
 } from "@repo/domain";
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { loadContactsPageWithWhere } from "./contacts.ts";
+import { hydrateContactsByIds } from "./contacts.ts";
 import { Database } from "./database.ts";
-import { campaigns, campaignSegments, contacts, segments } from "./schema.ts";
+import { campaigns, campaignSegments, segments } from "./schema.ts";
 import {
   compileSegmentDefinition,
   emailableContactCondition,
@@ -41,7 +44,8 @@ const decodeBlockingCampaigns = Schema.decodeUnknownEffect(
   Schema.Array(ListInUseCampaignSchema)
 );
 
-const CONTACTS_TABLE_ALIAS = sql.raw('"contacts"');
+const CONTACTS_CTE_ALIAS = sql.raw("c");
+const BOUNDED_CTE_ALIAS = sql.raw("b");
 
 const segmentColumns = {
   createdAt: segments.createdAt,
@@ -67,6 +71,234 @@ const toSegmentPayload = (row: SegmentRow) => ({
   updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
 });
 
+interface SegmentCteSummaryRow {
+  readonly fallback_ids: readonly string[];
+  readonly min_bounded_id: string | null;
+  readonly raw_emailable: number;
+  readonly raw_total: number;
+  readonly window_ids: readonly string[];
+  readonly window_positions: readonly number[];
+}
+
+interface ResolvedSegmentWindow {
+  readonly hasNext: boolean;
+  readonly hasPrevious: boolean;
+  readonly pageIds: readonly string[];
+  readonly start: number;
+}
+
+const resolveFallbackWindow = (fallbackIds: readonly string[]) => {
+  const hasNext = fallbackIds.length > PAGE_SIZE;
+
+  return {
+    hasNext,
+    hasPrevious: false,
+    pageIds: hasNext ? fallbackIds.slice(0, PAGE_SIZE) : fallbackIds,
+    start: 0,
+  } satisfies ResolvedSegmentWindow;
+};
+
+const loadDeepSegmentCursorWindow = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  predicate: SQL,
+  filter: SegmentContactsFilter,
+  fallbackIds: readonly string[]
+) =>
+  Effect.gen(function* readDeepCursor() {
+    const pageProbe = PAGE_SIZE + 1;
+
+    if (filter.before !== undefined) {
+      const { rows } = yield* db
+        .execute<{ readonly id: string }>(sql`
+          select c.id
+          from contacts c
+          where c.organization_id = ${organizationId}
+            and ${predicate}
+            and c.id > ${filter.before}
+          order by c.id asc
+          limit ${pageProbe}
+        `)
+        .pipe(Effect.orDie);
+
+      if (rows.length === 0) {
+        return resolveFallbackWindow(fallbackIds);
+      }
+
+      const hasPrevious = rows.length > PAGE_SIZE;
+
+      const pageIds = (hasPrevious ? rows.slice(0, PAGE_SIZE) : rows)
+        .map((row) => row.id)
+        .toReversed();
+
+      const lastId = pageIds.at(-1) ?? "";
+
+      const { rows: nextCheck } = yield* db
+        .execute<{ readonly has_next: boolean }>(sql`
+          select exists (
+            select 1
+            from contacts c
+            where c.organization_id = ${organizationId}
+              and ${predicate}
+              and c.id < ${lastId}
+          ) as has_next
+        `)
+        .pipe(Effect.orDie);
+
+      return {
+        hasNext: nextCheck[0]?.has_next ?? false,
+        hasPrevious,
+        pageIds,
+        start: PAGE_TOTAL_CAP,
+      } satisfies ResolvedSegmentWindow;
+    }
+
+    const { rows } = yield* db
+      .execute<{ readonly id: string }>(sql`
+        select c.id
+        from contacts c
+        where c.organization_id = ${organizationId}
+          and ${predicate}
+          and c.id < ${filter.after ?? ""}
+        order by c.id desc
+        limit ${pageProbe}
+      `)
+      .pipe(Effect.orDie);
+
+    if (rows.length === 0) {
+      return resolveFallbackWindow(fallbackIds);
+    }
+
+    const hasNext = rows.length > PAGE_SIZE;
+
+    const pageIds = (hasNext ? rows.slice(0, PAGE_SIZE) : rows).map(
+      (row) => row.id
+    );
+
+    return {
+      hasNext,
+      hasPrevious: true,
+      pageIds,
+      start: PAGE_TOTAL_CAP,
+    } satisfies ResolvedSegmentWindow;
+  });
+
+const resolveSegmentWindow = (
+  db: EffectPgDatabase,
+  organizationId: OrganizationId,
+  predicate: SQL,
+  filter: SegmentContactsFilter,
+  summary: SegmentCteSummaryRow,
+  total: number,
+  totalCapped: boolean
+) => {
+  const { fallback_ids, min_bounded_id, window_ids, window_positions } =
+    summary;
+
+  if (filter.after === undefined && filter.before === undefined) {
+    return Effect.succeed(resolveFallbackWindow(window_ids));
+  }
+
+  if (filter.before !== undefined) {
+    const canServeFromBounded =
+      !totalCapped ||
+      (min_bounded_id !== null && filter.before >= min_bounded_id);
+
+    if (!canServeFromBounded) {
+      return loadDeepSegmentCursorWindow(
+        db,
+        organizationId,
+        predicate,
+        filter,
+        fallback_ids
+      );
+    }
+
+    if (window_ids.length === 0) {
+      return Effect.succeed(resolveFallbackWindow(fallback_ids));
+    }
+
+    const hasPrevious = window_ids.length > PAGE_SIZE;
+
+    const pageIds = (
+      hasPrevious ? window_ids.slice(0, PAGE_SIZE) : window_ids
+    ).toReversed();
+
+    const positions = (
+      hasPrevious ? window_positions.slice(0, PAGE_SIZE) : window_positions
+    ).toReversed();
+
+    const firstPos = positions[0] ?? 0;
+    const start = Math.min(firstPos, PAGE_TOTAL_CAP);
+
+    return Effect.succeed({
+      hasNext: totalCapped ? true : start + pageIds.length < total,
+      hasPrevious,
+      pageIds,
+      start,
+    } satisfies ResolvedSegmentWindow);
+  }
+
+  const canServeFromBounded = !totalCapped || window_ids.length > PAGE_SIZE;
+
+  if (!canServeFromBounded) {
+    return loadDeepSegmentCursorWindow(
+      db,
+      organizationId,
+      predicate,
+      filter,
+      fallback_ids
+    );
+  }
+
+  if (window_ids.length === 0) {
+    return Effect.succeed(resolveFallbackWindow(fallback_ids));
+  }
+
+  const hasNext = window_ids.length > PAGE_SIZE;
+  const pageIds = hasNext ? window_ids.slice(0, PAGE_SIZE) : window_ids;
+  const firstPos = window_positions[0] ?? 0;
+
+  return Effect.succeed({
+    hasNext,
+    hasPrevious: firstPos > 0,
+    pageIds,
+    start: Math.min(firstPos, PAGE_TOTAL_CAP),
+  } satisfies ResolvedSegmentWindow);
+};
+
+const buildSegmentWindowQuery = (
+  filter: SegmentContactsFilter,
+  pageProbe: number
+) => {
+  if (filter.before !== undefined) {
+    return sql`
+      select id, pos
+      from bounded
+      where id > ${filter.before}
+      order by id asc
+      limit ${pageProbe}
+    `;
+  }
+
+  if (filter.after !== undefined) {
+    return sql`
+      select id, pos
+      from bounded
+      where id < ${filter.after}
+      order by id desc
+      limit ${pageProbe}
+    `;
+  }
+
+  return sql`
+    select id, pos
+    from bounded
+    order by id desc
+    limit ${pageProbe}
+  `;
+};
+
 const evaluateSegmentContactsPage = (
   db: EffectPgDatabase,
   organizationId: OrganizationId,
@@ -76,33 +308,109 @@ const evaluateSegmentContactsPage = (
 ) =>
   Effect.gen(function* evaluatePage() {
     const predicate = compileSegmentDefinition(definition, {
-      contactAlias: CONTACTS_TABLE_ALIAS,
+      contactAlias: CONTACTS_CTE_ALIAS,
       fieldsByKey,
       organizationId,
     });
 
-    const page = yield* loadContactsPageWithWhere(
+    const probeCap = PAGE_TOTAL_CAP + 1;
+    const pageProbe = PAGE_SIZE + 1;
+    const windowQuery = buildSegmentWindowQuery(filter, pageProbe);
+
+    const windowAggOrder =
+      filter.before === undefined
+        ? sql`order by id desc`
+        : sql`order by id asc`;
+
+    const { rows } = yield* db
+      .execute<SegmentCteSummaryRow>(sql`
+        with bounded as materialized (
+          select
+            c.id,
+            c.email,
+            c.opted_out_at,
+            (row_number() over (order by c.id desc) - 1)::int as pos
+          from contacts c
+          where c.organization_id = ${organizationId}
+            and ${predicate}
+          order by c.id desc
+          limit ${probeCap}
+        ),
+        counts as (
+          select
+            count(*)::int as raw_total,
+            count(*) filter (
+              where ${emailableContactCondition(organizationId, BOUNDED_CTE_ALIAS)}
+            )::int as raw_emailable,
+            min(b.id) as min_bounded_id
+          from bounded b
+        ),
+        window_rows as (
+          ${windowQuery}
+        ),
+        fallback_rows as (
+          select id
+          from bounded
+          order by id desc
+          limit ${pageProbe}
+        )
+        select
+          counts.raw_total,
+          counts.raw_emailable,
+          counts.min_bounded_id,
+          coalesce(
+            (select array_agg(id ${windowAggOrder}) from window_rows),
+            array[]::text[]
+          ) as window_ids,
+          coalesce(
+            (select array_agg(pos ${windowAggOrder}) from window_rows),
+            array[]::int[]
+          ) as window_positions,
+          coalesce(
+            (select array_agg(id order by id desc) from fallback_rows),
+            array[]::text[]
+          ) as fallback_ids
+        from counts
+      `)
+      .pipe(Effect.orDie);
+
+    const summary: SegmentCteSummaryRow = rows[0] ?? {
+      fallback_ids: [],
+      min_bounded_id: null,
+      raw_emailable: 0,
+      raw_total: 0,
+      window_ids: [],
+      window_positions: [],
+    };
+
+    const totalCapped = summary.raw_total > PAGE_TOTAL_CAP;
+    const total = Math.min(summary.raw_total, PAGE_TOTAL_CAP);
+    const emailable = Math.min(summary.raw_emailable, PAGE_TOTAL_CAP);
+
+    const resolved = yield* resolveSegmentWindow(
       db,
       organizationId,
       predicate,
-      filter
+      filter,
+      summary,
+      total,
+      totalCapped
     );
 
-    const [emailableRow] = yield* db
-      .select({ emailable: count() })
-      .from(contacts)
-      .where(
-        and(
-          eq(contacts.organizationId, organizationId),
-          predicate,
-          emailableContactCondition(organizationId, CONTACTS_TABLE_ALIAS)
-        )
-      )
-      .pipe(Effect.orDie);
+    const hydratedContacts = yield* hydrateContactsByIds(
+      db,
+      organizationId,
+      resolved.pageIds
+    );
 
     return yield* decodeContactPage({
-      ...page,
-      emailable: emailableRow?.emailable ?? 0,
+      contacts: hydratedContacts,
+      emailable,
+      next: resolved.hasNext ? (resolved.pageIds.at(-1) ?? null) : null,
+      previous: resolved.hasPrevious ? (resolved.pageIds[0] ?? null) : null,
+      start: resolved.start,
+      total,
+      totalCapped,
     }).pipe(Effect.orDie);
   });
 
