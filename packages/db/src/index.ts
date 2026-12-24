@@ -1,60 +1,60 @@
 import { Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { AccountSessionsLive } from "./account-sessions.ts";
-import { ApiKeysLive } from "./api-keys.ts";
-import { AutomationsLive } from "./automations.ts";
-import { BillingAccountsLive } from "./billing-accounts.ts";
-import { CampaignsLive } from "./campaigns.ts";
-import { ConfirmationsLive } from "./confirmations.ts";
-import { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
-import { ContactEventsLive } from "./contact-events.ts";
-import { ContactFieldsLive } from "./contact-fields.ts";
-import { ContactImportsLive } from "./contact-imports.ts";
-import { ContactsLive } from "./contacts.ts";
 import { DatabaseHealthLive, DatabaseLive } from "./database.ts";
-import { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
-import { DeliveryFeedbackLive } from "./delivery-feedback.ts";
-import { ImagesLive } from "./images.ts";
-import { IncomingWebhooksLive } from "./incoming-webhooks.ts";
-import { InstanceLive } from "./instance.ts";
-import { IntegrationsLive } from "./integrations.ts";
-import { InvitationsLive } from "./invitations.ts";
-import { ListsLive } from "./lists.ts";
-import { MembersLive } from "./members.ts";
-import { OnboardingEmailsLive } from "./onboarding-emails.ts";
-import { OrganizationsLive } from "./organizations.ts";
-import { PreferencesLive } from "./preferences.ts";
-import { ProviderConnectionsLive } from "./provider-connections.ts";
-import { ProviderSetupSessionsLive } from "./provider-setup-sessions.ts";
-import { RateLimiterLive } from "./rate-limiter.ts";
-import { OperationalRetentionLive } from "./retention.ts";
-import { SecurityEventsLive } from "./security-events.ts";
-import { SegmentsLive } from "./segments.ts";
-import { SendingDomainsLive } from "./sending-domains.ts";
-import { SignupFormsLive } from "./signup-forms.ts";
-import { SmtpBounceMailboxesLive } from "./smtp-bounce-mailboxes.ts";
-import { SuppressionsLive } from "./suppressions.ts";
-import { TagsLive } from "./tags.ts";
-import { TelemetrySnapshotLive } from "./telemetry.ts";
-import { TemplatesLive } from "./templates.ts";
-import { TrackingEventsLive } from "./tracking.ts";
-import { TransactionalMessagesLive } from "./transactional-messages.ts";
-import { UnsubscribesLive } from "./unsubscribes.ts";
+import { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
+import { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
+import { AccountSessionsLive } from "./repositories/account-sessions.ts";
+import { ApiKeysLive } from "./repositories/api-keys.ts";
+import { AutomationsLive } from "./repositories/automations.ts";
+import { BillingAccountsLive } from "./repositories/billing-accounts.ts";
+import { CampaignsLive } from "./repositories/campaigns.ts";
+import { ConfirmationsLive } from "./repositories/confirmations.ts";
+import { ContactEventsLive } from "./repositories/contact-events.ts";
+import { ContactFieldsLive } from "./repositories/contact-fields.ts";
+import { ContactImportsLive } from "./repositories/contact-imports.ts";
+import { ContactsLive } from "./repositories/contacts.ts";
+import { DeliveryFeedbackLive } from "./repositories/delivery-feedback.ts";
+import { ImagesLive } from "./repositories/images.ts";
+import { IncomingWebhooksLive } from "./repositories/incoming-webhooks.ts";
+import { InstanceLive } from "./repositories/instance.ts";
+import { IntegrationsLive } from "./repositories/integrations.ts";
+import { InvitationsLive } from "./repositories/invitations.ts";
+import { ListsLive } from "./repositories/lists.ts";
+import { MembersLive } from "./repositories/members.ts";
+import { OnboardingEmailsLive } from "./repositories/onboarding-emails.ts";
+import { OrganizationsLive } from "./repositories/organizations.ts";
+import { PreferencesLive } from "./repositories/preferences.ts";
+import { ProviderConnectionsLive } from "./repositories/provider-connections.ts";
+import { ProviderSetupSessionsLive } from "./repositories/provider-setup-sessions.ts";
+import { RateLimiterLive } from "./repositories/rate-limiter.ts";
+import { OperationalRetentionLive } from "./repositories/retention.ts";
+import { SecurityEventsLive } from "./repositories/security-events.ts";
+import { SegmentsLive } from "./repositories/segments.ts";
+import { SendingDomainsLive } from "./repositories/sending-domains.ts";
+import { SignupFormsLive } from "./repositories/signup-forms.ts";
+import { SmtpBounceMailboxesLive } from "./repositories/smtp-bounce-mailboxes.ts";
+import { SuppressionsLive } from "./repositories/suppressions.ts";
+import { TagsLive } from "./repositories/tags.ts";
+import { TelemetrySnapshotLive } from "./repositories/telemetry.ts";
+import { TemplatesLive } from "./repositories/templates.ts";
+import { TrackingEventsLive } from "./repositories/tracking.ts";
+import { TransactionalMessagesLive } from "./repositories/transactional-messages.ts";
+import { UnsubscribesLive } from "./repositories/unsubscribes.ts";
 
-export { ApiKeysBatchedLive } from "./api-keys.ts";
+export { ApiKeysBatchedLive } from "./repositories/api-keys.ts";
 
-export { AutomationsBatchedLive } from "./automations.ts";
+export { AutomationsBatchedLive } from "./repositories/automations.ts";
 
-export { BillingAccountsBatchedLive } from "./billing-accounts.ts";
+export { BillingAccountsBatchedLive } from "./repositories/billing-accounts.ts";
 
-export { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
+export { ContactEventPartitionsLive } from "./partitions/contact-event-partitions.ts";
 
 export { DatabaseLive } from "./database.ts";
 
-export { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
+export { DeliveryEventPartitionsLive } from "./partitions/delivery-event-partitions.ts";
 
-export { OperationalRetentionLive } from "./retention.ts";
+export { OperationalRetentionLive } from "./repositories/retention.ts";
 
 /**
  * Every port backed by Postgres. Needs a `PgClient` and the

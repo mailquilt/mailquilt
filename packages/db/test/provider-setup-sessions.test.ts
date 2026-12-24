@@ -8,7 +8,7 @@ import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
 import { migrateDatabase } from "../src/migrate.ts";
-import { ProviderSetupSessionsLive } from "../src/provider-setup-sessions.ts";
+import { ProviderSetupSessionsLive } from "../src/repositories/provider-setup-sessions.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");

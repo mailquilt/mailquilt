@@ -6,9 +6,9 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { InstanceLive } from "../src/instance.ts";
 import { migrateDatabase } from "../src/migrate.ts";
-import { TelemetrySnapshotLive } from "../src/telemetry.ts";
+import { InstanceLive } from "../src/repositories/instance.ts";
+import { TelemetrySnapshotLive } from "../src/repositories/telemetry.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const TEST_ENCRYPTION_KEYS = Redacted.make(

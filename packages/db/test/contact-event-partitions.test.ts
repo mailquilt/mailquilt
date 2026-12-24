@@ -18,13 +18,13 @@ import {
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
+import { DatabaseLive } from "../src/database.ts";
+import { migrateDatabase } from "../src/migrate.ts";
 import {
   contactEventPartitionsLayer,
   ContactEventPartitionsLive,
-} from "../src/contact-event-partitions.ts";
-import { ContactEventsLive } from "../src/contact-events.ts";
-import { DatabaseLive } from "../src/database.ts";
-import { migrateDatabase } from "../src/migrate.ts";
+} from "../src/partitions/contact-event-partitions.ts";
+import { ContactEventsLive } from "../src/repositories/contact-events.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const databaseWithContact = Effect.gen(function* databaseWithContact() {

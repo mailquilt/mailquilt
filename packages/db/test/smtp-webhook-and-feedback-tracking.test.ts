@@ -27,13 +27,13 @@ import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
-import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
-import { DeliveryFeedbackLive } from "../src/delivery-feedback.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { ProviderConnectionsLive } from "../src/provider-connections.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { SmtpBounceMailboxesLive } from "../src/smtp-bounce-mailboxes.ts";
+import { CampaignsLive } from "../src/repositories/campaigns.ts";
+import { DeliveryFeedbackLive } from "../src/repositories/delivery-feedback.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { ProviderConnectionsLive } from "../src/repositories/provider-connections.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
+import { SmtpBounceMailboxesLive } from "../src/repositories/smtp-bounce-mailboxes.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_smtp_webhook_owner");

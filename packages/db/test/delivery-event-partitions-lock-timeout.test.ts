@@ -5,8 +5,8 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { deliveryEventPartitionsLayer } from "../src/delivery-event-partitions.ts";
 import { migrateDatabase } from "../src/migrate.ts";
+import { deliveryEventPartitionsLayer } from "../src/partitions/delivery-event-partitions.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const migratedDatabaseWithSingleConnPool = Effect.gen(

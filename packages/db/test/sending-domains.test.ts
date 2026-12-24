@@ -29,13 +29,13 @@ import { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { MembersLive } from "../src/members.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { MembersLive } from "../src/repositories/members.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import {
   decodeSendingDomainCheckJson,
   SendingDomainsLive,
-} from "../src/sending-domains.ts";
+} from "../src/repositories/sending-domains.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_sdm_owner");

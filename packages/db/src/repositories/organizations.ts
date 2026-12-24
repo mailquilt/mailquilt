@@ -1,0 +1,1187 @@
+import {
+  currentOrganizationId,
+  currentRole,
+  currentUserId,
+  optionalCurrentUserId,
+  Organizations,
+} from "@repo/core";
+import {
+  AddressCheckSettingsSchema,
+  BillingStatusSchema,
+  InstanceOrganization,
+  newMemberId,
+  newOrganizationId,
+  Organization,
+  organizationLimitFor,
+  OrganizationNotFound,
+  PAGE_TOTAL_CAP,
+  PlanSchema,
+  RoleSchema,
+  SidebarCounts,
+  TrackingDomainCheck,
+  TrackingDomainUnavailable,
+} from "@repo/domain";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
+import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { Database } from "../database.ts";
+import { deleteOrganizationRows } from "../helpers/delete-organization-rows.ts";
+import { isUniqueConstraintViolation } from "../helpers/pg-errors.ts";
+import { requireActingRole } from "../helpers/require-acting-role.ts";
+import {
+  automations,
+  billingAccounts,
+  campaigns,
+  contactFields,
+  contacts,
+  lists,
+  members,
+  organizations,
+  providerConnections,
+  segments,
+  sendingDomains,
+  suppressions,
+  tags,
+  templates,
+  users,
+} from "../schema.ts";
+
+const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+const decodeSidebarCounts = Schema.decodeUnknownEffect(SidebarCounts);
+
+interface SidebarCountsRow {
+  readonly automations: number;
+  readonly campaigns_raw: number;
+  readonly contact_fields: number;
+  readonly contacts_raw: number;
+  readonly domains: number;
+  readonly lists: number;
+  readonly providers: number;
+  readonly segments: number;
+  readonly suppressions_raw: number;
+  readonly tags: number;
+  readonly templates_raw: number;
+}
+
+const ZERO_SIDEBAR_COUNTS_ROW: SidebarCountsRow = {
+  automations: 0,
+  campaigns_raw: 0,
+  contact_fields: 0,
+  contacts_raw: 0,
+  domains: 0,
+  lists: 0,
+  providers: 0,
+  segments: 0,
+  suppressions_raw: 0,
+  tags: 0,
+  templates_raw: 0,
+};
+
+const toSidebarCountsPayload = (row: SidebarCountsRow | undefined) => {
+  const counts = row ?? ZERO_SIDEBAR_COUNTS_ROW;
+
+  return {
+    automations: counts.automations,
+    campaigns: Math.min(counts.campaigns_raw, PAGE_TOTAL_CAP),
+    campaignsCapped: counts.campaigns_raw > PAGE_TOTAL_CAP,
+    contactFields: counts.contact_fields,
+    contacts: Math.min(counts.contacts_raw, PAGE_TOTAL_CAP),
+    contactsCapped: counts.contacts_raw > PAGE_TOTAL_CAP,
+    domains: counts.domains,
+    lists: counts.lists,
+    providers: counts.providers,
+    segments: counts.segments,
+    suppressions: Math.min(counts.suppressions_raw, PAGE_TOTAL_CAP),
+    suppressionsCapped: counts.suppressions_raw > PAGE_TOTAL_CAP,
+    tags: counts.tags,
+    templates: Math.min(counts.templates_raw, PAGE_TOTAL_CAP),
+    templatesCapped: counts.templates_raw > PAGE_TOTAL_CAP,
+  };
+};
+
+const TrackingDomainCheckJson = Schema.toCodecJson(TrackingDomainCheck);
+const encodeTrackingDomainCheck = Schema.encodeEffect(TrackingDomainCheckJson);
+
+const decodeTrackingDomainCheck = Schema.decodeUnknownEffect(
+  TrackingDomainCheckJson
+);
+
+const decodeAddressCheckSettings = Schema.decodeUnknownEffect(
+  AddressCheckSettingsSchema
+);
+
+const decodeInstanceOrganization =
+  Schema.decodeUnknownEffect(InstanceOrganization);
+
+const decodeRole = Schema.decodeUnknownEffect(RoleSchema);
+
+const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
+
+const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
+
+const toNullableUtc = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
+const decodeOrganizationRow = (row: {
+  readonly id: string;
+  readonly name: string;
+  readonly onboardingGoal: string | null;
+  readonly ownBillingAccount?: boolean | undefined;
+  readonly postalAddress: string | null;
+  readonly role: string;
+  readonly suspendedAt: Date | null;
+  readonly suspendedReason: string | null;
+  readonly trackingDomain: string | null;
+  readonly trackingDomainLastCheck: unknown;
+  readonly trackingDomainVerifiedAt: Date | null;
+}) =>
+  Effect.gen(function* toOrganization() {
+    const trackingDomainLastCheck =
+      row.trackingDomainLastCheck === null
+        ? null
+        : yield* decodeTrackingDomainCheck(row.trackingDomainLastCheck);
+
+    const payload = {
+      id: row.id,
+      name: row.name,
+      onboardingGoal: row.onboardingGoal,
+      postalAddress: row.postalAddress,
+      role: row.role,
+      suspendedAt: toNullableUtc(row.suspendedAt),
+      suspendedReason: row.suspendedReason,
+      trackingDomain: row.trackingDomain,
+      trackingDomainLastCheck,
+      trackingDomainVerifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+    };
+
+    if (row.ownBillingAccount !== undefined) {
+      return yield* decodeOrganization({
+        ...payload,
+        ownBillingAccount: row.ownBillingAccount,
+      });
+    }
+
+    return yield* decodeOrganization(payload);
+  });
+
+const ORGANIZATION_COLUMNS = {
+  billingAccountId: organizations.billingAccountId,
+  id: organizations.id,
+  name: organizations.name,
+  onboardingGoal: organizations.onboardingGoal,
+  postalAddress: organizations.postalAddress,
+  suspendedAt: organizations.suspendedAt,
+  suspendedReason: organizations.suspendedReason,
+  trackingDomain: organizations.trackingDomain,
+  trackingDomainLastCheck: organizations.trackingDomainLastCheck,
+  trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+} as const;
+
+/**
+ * Organizations and their members in Postgres. A failed query is a defect:
+ * the request fails with a 500 rather than answering with partial data.
+ */
+export const OrganizationsLive = Layer.effect(
+  Organizations,
+  Effect.gen(function* organizationsRepository() {
+    const db = yield* Database;
+    const random = yield* SecureRandom.SecureRandom;
+
+    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    const isOwnBillingAccount = (
+      billingAccountId: string | null,
+      userId: string
+    ) => {
+      if (billingAccountId === null) {
+        return Effect.succeed(false);
+      }
+
+      return db
+        .select({ ownerUserId: billingAccounts.ownerUserId })
+        .from(billingAccounts)
+        .where(eq(billingAccounts.id, billingAccountId))
+        .limit(1)
+        .pipe(
+          Effect.map(([account]) => account?.ownerUserId === userId),
+          Effect.orDie
+        );
+    };
+
+    const optionalOwnBillingAccount = (billingAccountId: string | null) =>
+      Effect.gen(function* readOptionalOwnership() {
+        const userId = yield* optionalCurrentUserId;
+
+        if (Option.isNone(userId)) {
+          return;
+        }
+
+        return yield* isOwnBillingAccount(billingAccountId, userId.value);
+      });
+
+    return {
+      create: (owner, name, onboardingGoal = null) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* createWithOwner() {
+              const id = yield* withRandom(newOrganizationId);
+              const memberId = yield* withRandom(newMemberId);
+
+              yield* db
+                .insert(organizations)
+                .values({ id, name, onboardingGoal });
+              yield* db.insert(members).values({
+                id: memberId,
+                organizationId: id,
+                role: "owner",
+                userId: owner,
+              });
+
+              return yield* decodeOrganization({
+                id,
+                name,
+                onboardingGoal,
+                ownBillingAccount: false,
+                postalAddress: null,
+                role: "owner",
+                suspendedAt: null,
+                suspendedReason: null,
+                trackingDomain: null,
+                trackingDomainLastCheck: null,
+                trackingDomainVerifiedAt: null,
+              });
+            })
+          )
+          .pipe(Effect.orDie),
+
+      current: Effect.gen(function* currentOrganization() {
+        const organizationId = yield* currentOrganizationId;
+        const role = yield* currentRole;
+
+        const [row] = yield* db
+          .select(ORGANIZATION_COLUMNS)
+          .from(organizations)
+          .where(eq(organizations.id, organizationId))
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          return yield* new OrganizationNotFound();
+        }
+
+        const ownBillingAccount = yield* optionalOwnBillingAccount(
+          row.billingAccountId
+        );
+
+        return yield* decodeOrganizationRow({
+          ...row,
+          ownBillingAccount,
+          role,
+        }).pipe(Effect.orDie);
+      }),
+
+      sidebarCounts: Effect.gen(function* currentOrganizationSidebarCounts() {
+        const organizationId = yield* currentOrganizationId;
+        const probeCap = PAGE_TOTAL_CAP + 1;
+
+        const { rows } = yield* db
+          .execute<SidebarCountsRow>(sql`
+            select
+              (select count(*)::int from ${automations} where ${automations.organizationId} = ${organizationId}) as automations,
+              (select count(*)::int from (select 1 from ${campaigns} where ${campaigns.organizationId} = ${organizationId} limit ${probeCap}) as _cmp) as campaigns_raw,
+              (select count(*)::int from ${contactFields} where ${contactFields.organizationId} = ${organizationId}) as contact_fields,
+              (select count(*)::int from (select 1 from ${contacts} where ${contacts.organizationId} = ${organizationId} limit ${probeCap}) as _cnt) as contacts_raw,
+              (select count(*)::int from ${sendingDomains} where ${sendingDomains.organizationId} = ${organizationId}) as domains,
+              (select count(*)::int from ${lists} where ${lists.organizationId} = ${organizationId}) as lists,
+              (select count(*)::int from ${providerConnections} where ${providerConnections.organizationId} = ${organizationId}) as providers,
+              (select count(*)::int from ${segments} where ${segments.organizationId} = ${organizationId}) as segments,
+              (select count(*)::int from (select 1 from ${suppressions} where ${suppressions.organizationId} = ${organizationId} limit ${probeCap}) as _sup) as suppressions_raw,
+              (select count(*)::int from ${tags} where ${tags.organizationId} = ${organizationId}) as tags,
+              (select count(*)::int from (select 1 from ${templates} where ${templates.organizationId} = ${organizationId} limit ${probeCap}) as _tpl) as templates_raw
+          `)
+          .pipe(Effect.orDie);
+
+        return yield* decodeSidebarCounts(toSidebarCountsPayload(rows[0])).pipe(
+          Effect.orDie
+        );
+      }),
+
+      listFor: (user) =>
+        db
+          .select({
+            ...ORGANIZATION_COLUMNS,
+            billingAccountOwnerUserId: billingAccounts.ownerUserId,
+            role: members.role,
+          })
+          .from(members)
+          .innerJoin(
+            organizations,
+            eq(organizations.id, members.organizationId)
+          )
+          .leftJoin(
+            billingAccounts,
+            eq(billingAccounts.id, organizations.billingAccountId)
+          )
+          .where(eq(members.userId, user))
+          .orderBy(asc(members.createdAt), asc(members.id))
+          .pipe(
+            Effect.flatMap(
+              Effect.forEach((row) =>
+                decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount: row.billingAccountOwnerUserId === user,
+                })
+              )
+            ),
+            Effect.orDie
+          ),
+
+      updateName: (name) =>
+        Effect.gen(function* updateOrganizationName() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateNameInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ name, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updateOnboardingGoal: (onboardingGoal) =>
+        Effect.gen(function* updateOrganizationOnboardingGoal() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateGoalInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({ onboardingGoal, updatedAt: sql`now()` })
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      updatePostalAddress: (postalAddress) =>
+        Effect.gen(function* updatePostalAddress() {
+          const organizationId = yield* currentOrganizationId;
+          const role = yield* currentRole;
+
+          const [row] = yield* db
+            .update(organizations)
+            .set({ postalAddress, updatedAt: sql`now()` })
+            .where(eq(organizations.id, organizationId))
+            .returning(ORGANIZATION_COLUMNS)
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new OrganizationNotFound();
+          }
+
+          const ownBillingAccount = yield* optionalOwnBillingAccount(
+            row.billingAccountId
+          );
+
+          return yield* decodeOrganizationRow({
+            ...row,
+            ownBillingAccount,
+            role,
+          }).pipe(Effect.orDie);
+        }),
+
+      updateTrackingDomain: (trackingDomain) =>
+        Effect.gen(function* updateTrackingDomain() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateTrackingDomainInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [existing] = yield* db
+                  .select({ trackingDomain: organizations.trackingDomain })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const changed =
+                  trackingDomain === null ||
+                  existing.trackingDomain !== trackingDomain;
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set(
+                    changed
+                      ? {
+                          trackingDomain,
+                          trackingDomainLastCheck: null,
+                          trackingDomainVerifiedAt: null,
+                          updatedAt: sql`now()`,
+                        }
+                      : { trackingDomain, updatedAt: sql`now()` }
+                  )
+                  .where(eq(organizations.id, organizationId))
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(
+                    Effect.catch((error) =>
+                      isUniqueConstraintViolation(
+                        error,
+                        "organizations_tracking_domain_unique"
+                      )
+                        ? Effect.fail(new TrackingDomainUnavailable())
+                        : Effect.die(error)
+                    )
+                  );
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  row.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...row,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      saveTrackingDomainCheck: (expectedDomain, check) =>
+        Effect.gen(function* saveTrackingDomainCheck() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          const encodedCheck = yield* encodeTrackingDomainCheck(check).pipe(
+            Effect.orDie
+          );
+
+          const checkedAt = DateTime.formatIso(check.checkedAt);
+
+          const verifiedAt =
+            check.status === "verified"
+              ? DateTime.toDate(check.checkedAt)
+              : null;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* saveTrackingCheckInsideTransaction() {
+                const { role } = yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [updated] = yield* db
+                  .update(organizations)
+                  .set({
+                    trackingDomainLastCheck: encodedCheck,
+                    trackingDomainVerifiedAt: verifiedAt,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(organizations.id, organizationId),
+                      eq(organizations.trackingDomain, expectedDomain),
+                      sql`(${organizations.trackingDomainLastCheck} is null or (${organizations.trackingDomainLastCheck}->>'checkedAt')::timestamptz <= ${checkedAt}::timestamptz)`
+                    )
+                  )
+                  .returning(ORGANIZATION_COLUMNS)
+                  .pipe(Effect.orDie);
+
+                if (updated !== undefined) {
+                  const ownBillingAccount = yield* isOwnBillingAccount(
+                    updated.billingAccountId,
+                    actorId
+                  );
+
+                  return yield* decodeOrganizationRow({
+                    ...updated,
+                    ownBillingAccount,
+                    role,
+                  }).pipe(Effect.orDie);
+                }
+
+                const [current] = yield* db
+                  .select(ORGANIZATION_COLUMNS)
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (current === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                const ownBillingAccount = yield* isOwnBillingAccount(
+                  current.billingAccountId,
+                  actorId
+                );
+
+                return yield* decodeOrganizationRow({
+                  ...current,
+                  ownBillingAccount,
+                  role,
+                }).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      isVerifiedTrackingDomainAllowed: (hostname) =>
+        db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(
+            and(
+              eq(organizations.trackingDomain, hostname),
+              isNotNull(organizations.trackingDomainVerifiedAt),
+              isNull(organizations.suspendedAt)
+            )
+          )
+          .limit(1)
+          .pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orDie
+          ),
+
+      listVerifiedTrackingDomains: (limit) =>
+        db
+          .select({ trackingDomain: organizations.trackingDomain })
+          .from(organizations)
+          .where(
+            and(
+              isNotNull(organizations.trackingDomain),
+              isNotNull(organizations.trackingDomainVerifiedAt),
+              isNull(organizations.suspendedAt)
+            )
+          )
+          .limit(limit)
+          .pipe(
+            Effect.map((rows) => {
+              const domains: string[] = [];
+
+              for (const row of rows) {
+                if (row.trackingDomain !== null) {
+                  domains.push(row.trackingDomain);
+                }
+              }
+
+              return domains;
+            }),
+            Effect.orDie
+          ),
+
+      addressCheckSettings: Effect.gen(
+        function* currentOrganizationAddressCheckSettings() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              addressCheckSettings: organizations.addressCheckSettings,
+            })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return yield* new OrganizationNotFound();
+          }
+
+          return yield* decodeAddressCheckSettings(
+            row.addressCheckSettings
+          ).pipe(Effect.orDie);
+        }
+      ),
+
+      updateAddressCheckSettings: (settings) =>
+        Effect.gen(function* updateOrganizationAddressCheckSettings() {
+          const organizationId = yield* currentOrganizationId;
+          const actorId = yield* currentUserId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* updateSettingsInsideTransaction() {
+                // WARNING: take `no key update` directly because the UPDATE below also acquires `no key update`, preventing a `share` -> `no key update` upgrade deadlock.
+                yield* requireActingRole(
+                  db,
+                  organizationId,
+                  actorId,
+                  "admin",
+                  "no key update"
+                );
+
+                const [row] = yield* db
+                  .update(organizations)
+                  .set({
+                    addressCheckSettings: {
+                      disposableImport: settings.disposableImport,
+                      disposableSignup: settings.disposableSignup,
+                      mx: settings.mx,
+                      role: settings.role,
+                    },
+                    updatedAt: sql`now()`,
+                  })
+                  .where(eq(organizations.id, organizationId))
+                  .returning({
+                    addressCheckSettings: organizations.addressCheckSettings,
+                  })
+                  .pipe(Effect.orDie);
+
+                if (row === undefined) {
+                  return yield* new OrganizationNotFound();
+                }
+
+                return yield* decodeAddressCheckSettings(
+                  row.addressCheckSettings
+                ).pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      trackingDomain: Effect.gen(function* currentOrganizationTrackingDomain() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select({
+            trackingDomain: organizations.trackingDomain,
+            trackingDomainVerifiedAt: organizations.trackingDomainVerifiedAt,
+          })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+
+        return row === undefined
+          ? Option.none()
+          : Option.some({
+              domain: row.trackingDomain,
+              verifiedAt: toNullableUtc(row.trackingDomainVerifiedAt),
+            });
+      }).pipe(Effect.orDie),
+
+      isSuspended: Effect.gen(function* currentOrganizationIsSuspended() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [row] = yield* db
+          .select({ suspendedAt: organizations.suspendedAt })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+
+        return row !== undefined && row.suspendedAt !== null;
+      }).pipe(Effect.orDie),
+
+      listAll: db
+        .select({
+          createdAt: organizations.createdAt,
+          id: organizations.id,
+          name: organizations.name,
+          postalAddress: organizations.postalAddress,
+          suspendedAt: organizations.suspendedAt,
+          suspendedReason: organizations.suspendedReason,
+          trackingDomain: organizations.trackingDomain,
+        })
+        .from(organizations)
+        .orderBy(desc(organizations.createdAt), desc(organizations.id))
+        .pipe(
+          Effect.flatMap(
+            Effect.forEach((row) =>
+              decodeInstanceOrganization({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                suspendedAt: toNullableUtc(row.suspendedAt),
+              })
+            )
+          ),
+          Effect.orDie
+        ),
+
+      suspend: (organizationId, reason) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* suspendOrganizationRow() {
+              const [existing] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organizationId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const wasSuspended = existing.suspendedAt !== null;
+
+              const [row] = yield* db
+                .update(organizations)
+                .set({
+                  suspendedAt: sql`now()`,
+                  suspendedReason: reason,
+                  updatedAt: sql`now()`,
+                })
+                .where(eq(organizations.id, organizationId))
+                .returning({
+                  createdAt: organizations.createdAt,
+                  id: organizations.id,
+                  name: organizations.name,
+                  postalAddress: organizations.postalAddress,
+                  suspendedAt: organizations.suspendedAt,
+                  suspendedReason: organizations.suspendedReason,
+                  trackingDomain: organizations.trackingDomain,
+                })
+                .pipe(Effect.orDie);
+
+              if (row === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              yield* db
+                .update(campaigns)
+                .set({
+                  snapshotCursorContactId: sql`case when ${campaigns.status} = 'preparing' then null else ${campaigns.snapshotCursorContactId} end`,
+                  status: sql`case when ${campaigns.status} = 'preparing' then 'cancelled' else 'paused' end`,
+                  updatedAt: sql`now()`,
+                })
+                .where(
+                  and(
+                    eq(campaigns.organizationId, organizationId),
+                    inArray(campaigns.status, ["preparing", "sending"])
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              yield* db
+                .update(automations)
+                .set({ status: "paused", updatedAt: sql`now()` })
+                .where(
+                  and(
+                    eq(automations.organizationId, organizationId),
+                    eq(automations.status, "active")
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              yield* db
+                .execute(sql`
+                  update automation_runs
+                  set status = 'paused', updated_at = now()
+                  where organization_id = ${organizationId}
+                    and status in ('waiting', 'running')
+                `)
+                .pipe(Effect.orDie);
+
+              const organization = yield* decodeInstanceOrganization({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                suspendedAt: toNullableUtc(row.suspendedAt),
+              }).pipe(Effect.orDie);
+
+              return { changed: !wasSuspended, organization };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      unsuspend: (organizationId) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* unsuspendOrganizationRow() {
+              const [existing] = yield* db
+                .select({ suspendedAt: organizations.suspendedAt })
+                .from(organizations)
+                .where(eq(organizations.id, organizationId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const wasSuspended = existing.suspendedAt !== null;
+
+              const [row] = yield* db
+                .update(organizations)
+                .set({
+                  suspendedAt: null,
+                  suspendedReason: null,
+                  updatedAt: sql`now()`,
+                })
+                .where(eq(organizations.id, organizationId))
+                .returning({
+                  createdAt: organizations.createdAt,
+                  id: organizations.id,
+                  name: organizations.name,
+                  postalAddress: organizations.postalAddress,
+                  suspendedAt: organizations.suspendedAt,
+                  suspendedReason: organizations.suspendedReason,
+                  trackingDomain: organizations.trackingDomain,
+                })
+                .pipe(Effect.orDie);
+
+              if (row === undefined) {
+                return yield* new OrganizationNotFound();
+              }
+
+              const organization = yield* decodeInstanceOrganization({
+                ...row,
+                createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                suspendedAt: toNullableUtc(row.suspendedAt),
+              }).pipe(Effect.orDie);
+
+              return { changed: wasSuspended, organization };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      accessOf: (user, organization, options) =>
+        Effect.gen(function* lookupOrganizationAccess() {
+          if (options?.checkBillingReadOnly) {
+            const [row] = yield* db
+              .select({
+                billingExtraOrganizations: billingAccounts.extraOrganizations,
+                billingId: billingAccounts.id,
+                billingPlan: billingAccounts.plan,
+                billingStatus: billingAccounts.status,
+                rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                  select count(*)::int
+                  from organizations as sibling
+                  where sibling.billing_account_id = ${organizations.billingAccountId}
+                    and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+                ) end`,
+                role: members.role,
+                suspendedAt: organizations.suspendedAt,
+              })
+              .from(members)
+              .innerJoin(
+                organizations,
+                eq(organizations.id, members.organizationId)
+              )
+              .leftJoin(
+                billingAccounts,
+                eq(billingAccounts.id, organizations.billingAccountId)
+              )
+              .where(
+                and(
+                  eq(members.userId, user),
+                  eq(members.organizationId, organization)
+                )
+              )
+              .limit(1)
+              .pipe(Effect.orDie);
+
+            if (row === undefined) {
+              return Option.none();
+            }
+
+            const role = yield* decodeRole(row.role).pipe(Effect.orDie);
+            const suspended = row.suspendedAt !== null;
+
+            if (row.billingId === null || row.billingStatus === null) {
+              return Option.some({
+                billingReadOnly: false,
+                role,
+                suspended,
+              });
+            }
+
+            if (row.billingStatus === "read_only") {
+              return Option.some({
+                billingReadOnly: true,
+                role,
+                suspended,
+              });
+            }
+
+            const status = yield* decodeBillingStatus(row.billingStatus).pipe(
+              Effect.orDie
+            );
+
+            if (status === "trialing" || status === "beta") {
+              return Option.some({
+                billingReadOnly: false,
+                role,
+                suspended,
+              });
+            }
+
+            const plan = yield* decodeBillingPlan(row.billingPlan).pipe(
+              Effect.orDie
+            );
+
+            const limit = organizationLimitFor(
+              plan,
+              row.billingExtraOrganizations ?? 0,
+              status
+            );
+
+            return Option.some({
+              billingReadOnly: Number(row.rankIndex) >= limit,
+              role,
+              suspended,
+            });
+          }
+
+          const [row] = yield* db
+            .select({
+              role: members.role,
+              suspendedAt: organizations.suspendedAt,
+            })
+            .from(members)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, members.organizationId)
+            )
+            .where(
+              and(
+                eq(members.userId, user),
+                eq(members.organizationId, organization)
+              )
+            )
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const role = yield* decodeRole(row.role).pipe(Effect.orDie);
+
+          return Option.some({
+            role,
+            suspended: row.suspendedAt !== null,
+          });
+        }),
+
+      roleOf: (user, organization) =>
+        db
+          .select({ role: members.role })
+          .from(members)
+          .where(
+            and(
+              eq(members.userId, user),
+              eq(members.organizationId, organization)
+            )
+          )
+          .pipe(
+            Effect.flatMap(([row]) =>
+              row === undefined
+                ? Effect.succeed(Option.none())
+                : decodeRole(row.role).pipe(Effect.map(Option.some))
+            ),
+            Effect.orDie
+          ),
+
+      ownerEmails: Effect.gen(function* currentOrganizationOwnerEmails() {
+        const organizationId = yield* currentOrganizationId;
+
+        const [organization] = yield* db
+          .select({ name: organizations.name })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId));
+
+        const owners = yield* db
+          .select({ email: users.email })
+          .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
+          .where(
+            and(
+              eq(members.organizationId, organizationId),
+              eq(members.role, "owner")
+            )
+          )
+          .orderBy(asc(members.createdAt), asc(members.id));
+
+        return {
+          organizationName: organization?.name ?? "",
+          ownerEmails: owners.map((row) => row.email),
+        };
+      }).pipe(Effect.orDie),
+
+      ownerAlertTargetsForUser: (user) =>
+        Effect.gen(function* userOrganizationOwnerAlertTargets() {
+          const memberships = yield* db
+            .select({
+              organizationId: organizations.id,
+              organizationName: organizations.name,
+            })
+            .from(members)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, members.organizationId)
+            )
+            .where(eq(members.userId, user))
+            .orderBy(asc(members.createdAt), asc(members.id));
+
+          if (memberships.length === 0) {
+            return [];
+          }
+
+          const organizationIds = memberships.map(
+            (membership) => membership.organizationId
+          );
+
+          const owners = yield* db
+            .select({
+              email: users.email,
+              organizationId: members.organizationId,
+            })
+            .from(members)
+            .innerJoin(users, eq(users.id, members.userId))
+            .where(
+              and(
+                inArray(members.organizationId, organizationIds),
+                eq(members.role, "owner")
+              )
+            )
+            .orderBy(asc(members.createdAt), asc(members.id));
+
+          const emailsByOrg = new Map<string, string[]>();
+
+          for (const owner of owners) {
+            const list = emailsByOrg.get(owner.organizationId);
+
+            if (list === undefined) {
+              emailsByOrg.set(owner.organizationId, [owner.email]);
+            } else {
+              list.push(owner.email);
+            }
+          }
+
+          return memberships.map((membership) => ({
+            organizationName: membership.organizationName,
+            ownerEmails: emailsByOrg.get(membership.organizationId) ?? [],
+          }));
+        }).pipe(Effect.orDie),
+
+      remove: Effect.gen(function* removeOrganization() {
+        const organizationId = yield* currentOrganizationId;
+        const actorId = yield* currentUserId;
+
+        return yield* db
+          .transaction(() =>
+            Effect.gen(function* removeInsideTransaction() {
+              const { organizationName } = yield* requireActingRole(
+                db,
+                organizationId,
+                actorId,
+                "owner",
+                "update"
+              );
+
+              const owners = yield* db
+                .select({ email: users.email })
+                .from(members)
+                .innerJoin(users, eq(users.id, members.userId))
+                .where(
+                  and(
+                    eq(members.organizationId, organizationId),
+                    eq(members.role, "owner")
+                  )
+                )
+                .orderBy(asc(members.createdAt), asc(members.id))
+                .pipe(Effect.orDie);
+
+              // WARNING: delete high-volume child tables in bounded batches inside the locked transaction so each SQL statement stays well under statement_timeout while keeping authorization, image-key capture, and rollback atomic; `members` must remain until `DELETE FROM organizations` so `members_ensure_organization_has_owner` sees the Organization removed.
+              const imageKeys = yield* deleteOrganizationRows(
+                db,
+                organizationId
+              );
+
+              return {
+                imageKeys,
+                organizationName,
+                ownerEmails: owners.map((row) => row.email),
+              };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die));
+      }),
+    };
+  })
+);

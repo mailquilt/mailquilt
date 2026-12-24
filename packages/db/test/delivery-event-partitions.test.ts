@@ -14,9 +14,9 @@ import { Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { DeliveryEventPartitionsLive } from "../src/delivery-event-partitions.ts";
 import { migrateDatabase } from "../src/migrate.ts";
-import { TrackingEventsLive } from "../src/tracking.ts";
+import { DeliveryEventPartitionsLive } from "../src/partitions/delivery-event-partitions.ts";
+import { TrackingEventsLive } from "../src/repositories/tracking.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const databaseWithCampaign = Effect.gen(function* databaseWithCampaign() {

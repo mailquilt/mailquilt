@@ -43,21 +43,21 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { CampaignsLive } from "../src/campaigns.ts";
-import { ContactEventsLive } from "../src/contact-events.ts";
-import { ContactsLive } from "../src/contacts.ts";
 import { Database, DatabaseLive } from "../src/database.ts";
-import { OperationalRetentionLive } from "../src/index.ts";
-import { ListsLive } from "../src/lists.ts";
-import { migrateDatabase } from "../src/migrate.ts";
-import { newestFirstPage } from "../src/newest-first-page.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { contacts } from "../src/schema.ts";
+import { newestFirstPage } from "../src/helpers/newest-first-page.ts";
 import {
   campaignRecipientsSql,
   compileSegmentDefinition,
-} from "../src/segment-compiler.ts";
+} from "../src/helpers/segment-compiler.ts";
+import { OperationalRetentionLive } from "../src/index.ts";
+import { migrateDatabase } from "../src/migrate.ts";
+import { CampaignsLive } from "../src/repositories/campaigns.ts";
+import { ContactEventsLive } from "../src/repositories/contact-events.ts";
+import { ContactsLive } from "../src/repositories/contacts.ts";
+import { ListsLive } from "../src/repositories/lists.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
+import { contacts } from "../src/schema.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn64a");
