@@ -1,0 +1,1654 @@
+import { currentOrganizationId } from "@repo/core";
+import type {
+  ImportEmailEvaluationOutcome,
+  PendingSubscription,
+} from "@repo/core";
+import type {
+  AddressCheckSettings,
+  AddressFlag,
+  ContactImportId,
+  ContactImportMapping,
+  OrganizationId,
+} from "@repo/domain";
+import {
+  ContactIdSchema,
+  ListIdSchema,
+  MAX_TAGS_PER_CONTACT,
+  MAX_TAGS_PER_ORGANIZATION,
+  newContactId,
+  newSubscriptionId,
+  newSuppressionId,
+  newTagId,
+} from "@repo/domain";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { DateTime, Effect } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { toContactFieldValueRow } from "../../helpers/contact-field-values.ts";
+import {
+  contactConsentEvents,
+  contactFields,
+  contactImportRows,
+  contactImports,
+  contacts,
+  contactTags,
+  lists,
+  organizations,
+  tags,
+} from "../../schema.ts";
+import {
+  extractCandidateEmails,
+  mergeBuiltInWithExistingVendorFlags,
+  sameFlags,
+  validateBatchRows,
+} from "./row-validation.ts";
+import {
+  decodeAddressCheckSettings,
+  decodeFieldType,
+  decodeListIds,
+  decodeMapping,
+  decodeSourcePlatform,
+  deleteStagedRowsForImports,
+  emptyBatchOutcome,
+  FIELD_UPSERT_CHUNK_SIZE,
+  importColumns,
+  NO_IMPORTED_LISTS,
+  normalizeStoredMapping,
+  skippedBatchOutcome,
+  sliceIntoChunks,
+  SUBSCRIPTION_INSERT_CHUNK_SIZE,
+  SUPPRESSION_INSERT_CHUNK_SIZE,
+  TAG_ATTACH_CHUNK_SIZE,
+} from "./shared.ts";
+import type {
+  ContactImportDeps,
+  FieldDefinition,
+  MergedImportContact,
+  MergedSuppressionEntry,
+} from "./shared.ts";
+
+export const createBatchProcessingMethods = ({
+  db,
+  random,
+}: ContactImportDeps) => {
+  const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+  const resolveBatchContacts = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+  ) =>
+    Effect.gen(function* upsertContacts() {
+      const lowerEmails = [...mergedByLowerEmail.keys()];
+
+      const existingContacts = yield* db
+        .select({
+          addressFlags: contacts.addressFlags,
+          addressVerificationStatus: contacts.addressVerificationStatus,
+          addressVerifiedAt: contacts.addressVerifiedAt,
+          id: contacts.id,
+          lowerEmail: sql<string>`lower(${contacts.email})`,
+          optedOutAt: contacts.optedOutAt,
+        })
+        .from(contacts)
+        .where(
+          and(
+            eq(contacts.organizationId, organization),
+            inArray(sql`lower(${contacts.email})`, lowerEmails)
+          )
+        )
+        .orderBy(asc(contacts.id))
+        .for("no key update")
+        .pipe(Effect.orDie);
+
+      const existingIdsByFlagKey = new Map<
+        string,
+        { readonly flags: readonly AddressFlag[]; readonly ids: string[] }
+      >();
+
+      const verificationUpdates: {
+        readonly flags: readonly AddressFlag[];
+        readonly id: string;
+        readonly status: string;
+        readonly verifiedAt: Date;
+      }[] = [];
+
+      for (const row of existingContacts) {
+        const entry = mergedByLowerEmail.get(row.lowerEmail);
+
+        if (entry === undefined) {
+          continue;
+        }
+
+        if (entry.verification !== undefined) {
+          const nextVerifiedAt = DateTime.toDateUtc(
+            entry.verification.verifiedAt
+          );
+
+          const verificationChanged =
+            row.addressVerificationStatus !== entry.verification.status ||
+            row.addressVerifiedAt?.getTime() !== nextVerifiedAt.getTime();
+
+          if (
+            verificationChanged ||
+            !sameFlags(row.addressFlags, entry.addressFlags)
+          ) {
+            verificationUpdates.push({
+              flags: entry.addressFlags,
+              id: row.id,
+              status: entry.verification.status,
+              verifiedAt: nextVerifiedAt,
+            });
+          }
+
+          continue;
+        }
+
+        const mergedFlags = mergeBuiltInWithExistingVendorFlags(
+          entry.addressFlags,
+          row.addressFlags
+        );
+
+        if (!sameFlags(row.addressFlags, mergedFlags)) {
+          const key = mergedFlags.join(",");
+          const group = existingIdsByFlagKey.get(key);
+
+          if (group === undefined) {
+            existingIdsByFlagKey.set(key, {
+              flags: mergedFlags,
+              ids: [row.id],
+            });
+          } else {
+            group.ids.push(row.id);
+          }
+        }
+      }
+
+      for (const group of existingIdsByFlagKey.values()) {
+        yield* db
+          .update(contacts)
+          .set({
+            addressFlags: [...group.flags],
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              eq(contacts.organizationId, organization),
+              inArray(contacts.id, group.ids),
+              sql`${contacts.addressFlags} is distinct from ${sql.param([...group.flags])}::text[]`
+            )
+          )
+          .pipe(Effect.orDie);
+      }
+
+      if (verificationUpdates.length > 0) {
+        const ids = verificationUpdates.map((item) => item.id);
+
+        const flagsJson = verificationUpdates.map((item) =>
+          JSON.stringify(item.flags)
+        );
+
+        const statuses = verificationUpdates.map((item) => item.status);
+
+        const verifiedAts = verificationUpdates.map((item) =>
+          item.verifiedAt.toISOString()
+        );
+
+        yield* db
+          .execute(sql`
+            update contacts as c
+            set address_flags = v.flags,
+                address_verification_status = v.status,
+                address_verified_at = v.verified_at,
+                updated_at = now()
+            from (
+              select
+                u.id,
+                array(select jsonb_array_elements_text(u.flags_json)) as flags,
+                u.status,
+                u.verified_at
+              from unnest(
+                ${sql.param(ids)}::text[],
+                ${sql.param(flagsJson)}::jsonb[],
+                ${sql.param(statuses)}::text[],
+                ${sql.param(verifiedAts)}::timestamptz[]
+              ) as u(id, flags_json, status, verified_at)
+            ) as v
+            where c.organization_id = ${organization}
+              and c.id = v.id
+              and (
+                c.address_flags is distinct from v.flags
+                or c.address_verification_status is distinct from v.status
+                or c.address_verified_at is distinct from v.verified_at
+              )
+          `)
+          .pipe(Effect.orDie);
+      }
+
+      const contactByLowerEmail = new Map<
+        string,
+        { readonly id: string; optedOut: boolean }
+      >(
+        existingContacts.map((row) => [
+          row.lowerEmail,
+          { id: row.id, optedOut: row.optedOutAt !== null },
+        ])
+      );
+
+      const toInsert = [...mergedByLowerEmail.values()]
+        .filter((entry) => !contactByLowerEmail.has(entry.lowerEmail))
+        .toSorted((a, b) => {
+          if (a.lowerEmail < b.lowerEmail) {
+            return -1;
+          }
+
+          if (a.lowerEmail > b.lowerEmail) {
+            return 1;
+          }
+
+          return 0;
+        });
+
+      if (toInsert.length === 0) {
+        return { batchCreated: 0, contactByLowerEmail };
+      }
+
+      const newIds = yield* Effect.all(
+        toInsert.map(() => withRandom(newContactId))
+      );
+
+      const insertEmails = toInsert.map((entry) => entry.email);
+
+      const insertFlagsJson = toInsert.map((entry) =>
+        JSON.stringify(entry.addressFlags)
+      );
+
+      const insertStatuses = toInsert.map(
+        (entry) => entry.verification?.status ?? null
+      );
+
+      const insertVerifiedAts = toInsert.map((entry) =>
+        entry.verification === undefined
+          ? null
+          : DateTime.formatIso(entry.verification.verifiedAt)
+      );
+
+      const { rows: inserted } = yield* db
+        .execute<{ readonly id: string; readonly lowerEmail: string }>(sql`
+          insert into contacts (
+            id,
+            organization_id,
+            email,
+            address_flags,
+            address_verification_status,
+            address_verified_at
+          )
+          select
+            u.id,
+            ${organization},
+            u.email,
+            array(select jsonb_array_elements_text(u.flags_json)),
+            u.status,
+            u.verified_at
+          from unnest(
+            ${sql.param(newIds)}::text[],
+            ${sql.param(insertEmails)}::text[],
+            ${sql.param(insertFlagsJson)}::jsonb[],
+            ${sql.param(insertStatuses)}::text[],
+            ${sql.param(insertVerifiedAts)}::timestamptz[]
+          ) as u(id, email, flags_json, status, verified_at)
+          on conflict do nothing
+          returning id, lower(email) as "lowerEmail"
+        `)
+        .pipe(Effect.orDie);
+
+      for (const row of inserted) {
+        contactByLowerEmail.set(row.lowerEmail, {
+          id: row.id,
+          optedOut: false,
+        });
+      }
+
+      if (inserted.length < toInsert.length) {
+        const missingLowerEmails: string[] = [];
+
+        for (const entry of toInsert) {
+          if (!contactByLowerEmail.has(entry.lowerEmail)) {
+            missingLowerEmails.push(entry.lowerEmail);
+          }
+        }
+
+        if (missingLowerEmails.length > 0) {
+          const raced = yield* db
+            .select({
+              id: contacts.id,
+              lowerEmail: sql<string>`lower(${contacts.email})`,
+              optedOutAt: contacts.optedOutAt,
+            })
+            .from(contacts)
+            .where(
+              and(
+                eq(contacts.organizationId, organization),
+                inArray(sql`lower(${contacts.email})`, missingLowerEmails)
+              )
+            )
+            .orderBy(asc(contacts.id))
+            .for("key share")
+            .pipe(Effect.orDie);
+
+          for (const row of raced) {
+            contactByLowerEmail.set(row.lowerEmail, {
+              id: row.id,
+              optedOut: row.optedOutAt !== null,
+            });
+          }
+        }
+      }
+
+      return { batchCreated: inserted.length, contactByLowerEmail };
+    });
+
+  const upsertBatchFieldValues = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: ReadonlyMap<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >,
+    fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>
+  ) =>
+    Effect.gen(function* upsertFields() {
+      const fieldValuesToUpsert: {
+        readonly contactId: string;
+        readonly fieldId: string;
+        readonly organizationId: OrganizationId;
+        readonly valueBoolean: boolean | null;
+        readonly valueDate: string | null;
+        readonly valueNumber: number | null;
+        readonly valueText: string | null;
+      }[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved === undefined || entry.fields.size === 0) {
+          continue;
+        }
+
+        for (const [key, typed] of entry.fields) {
+          const definition = fieldDefinitionsByKey.get(key);
+
+          if (definition === undefined) {
+            continue;
+          }
+
+          fieldValuesToUpsert.push(
+            toContactFieldValueRow(
+              organization,
+              resolved.id,
+              definition.id,
+              typed
+            )
+          );
+        }
+      }
+
+      fieldValuesToUpsert.sort((a, b) => {
+        if (a.contactId !== b.contactId) {
+          return a.contactId < b.contactId ? -1 : 1;
+        }
+
+        if (a.fieldId !== b.fieldId) {
+          return a.fieldId < b.fieldId ? -1 : 1;
+        }
+
+        return 0;
+      });
+
+      for (const chunk of sliceIntoChunks(
+        fieldValuesToUpsert,
+        FIELD_UPSERT_CHUNK_SIZE
+      )) {
+        const contactIds = chunk.map((row) => row.contactId);
+        const fieldIds = chunk.map((row) => row.fieldId);
+        const textValues = chunk.map((row) => row.valueText);
+
+        const numberValues = chunk.map((row) =>
+          row.valueNumber === null ? null : String(row.valueNumber)
+        );
+
+        const dateValues = chunk.map((row) => row.valueDate);
+
+        const booleanValues = chunk.map((row) =>
+          row.valueBoolean === null ? null : String(row.valueBoolean)
+        );
+
+        yield* db
+          .execute(sql`
+            insert into contact_field_values (
+              organization_id,
+              contact_id,
+              field_id,
+              value_text,
+              value_number,
+              value_date,
+              value_boolean
+            )
+            select
+              ${organization},
+              u.contact_id,
+              u.field_id,
+              u.value_text,
+              u.value_number,
+              u.value_date,
+              u.value_boolean
+            from unnest(
+              ${sql.param(contactIds)}::text[],
+              ${sql.param(fieldIds)}::text[],
+              ${sql.param(textValues)}::text[],
+              ${sql.param(numberValues)}::double precision[],
+              ${sql.param(dateValues)}::date[],
+              ${sql.param(booleanValues)}::boolean[]
+            ) as u(contact_id, field_id, value_text, value_number, value_date, value_boolean)
+            on conflict (contact_id, field_id) do update
+              set value_text = excluded.value_text,
+                  value_number = excluded.value_number,
+                  value_date = excluded.value_date,
+                  value_boolean = excluded.value_boolean,
+                  updated_at = now()
+              where contact_field_values.value_text is distinct from excluded.value_text
+                 or contact_field_values.value_number is distinct from excluded.value_number
+                 or contact_field_values.value_date is distinct from excluded.value_date
+                 or contact_field_values.value_boolean is distinct from excluded.value_boolean
+          `)
+          .pipe(Effect.orDie);
+      }
+    });
+
+  const insertBatchSuppressions = (
+    organization: OrganizationId,
+    suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>
+  ) =>
+    Effect.gen(function* insertSuppressions() {
+      if (suppressionsByLowerEmail.size === 0) {
+        return 0;
+      }
+
+      const entries = [...suppressionsByLowerEmail.values()].toSorted(
+        (left, right) => {
+          if (left.lowerEmail < right.lowerEmail) {
+            return -1;
+          }
+
+          if (left.lowerEmail > right.lowerEmail) {
+            return 1;
+          }
+
+          return 0;
+        }
+      );
+
+      let insertedCount = 0;
+
+      for (const chunk of sliceIntoChunks(
+        entries,
+        SUPPRESSION_INSERT_CHUNK_SIZE
+      )) {
+        const ids = yield* Effect.all(
+          chunk.map(() => withRandom(newSuppressionId))
+        );
+
+        const emails = chunk.map((entry) => entry.email);
+        const reasons = chunk.map((entry) => entry.reason);
+
+        const { rows: inserted } = yield* db
+          .execute<{ readonly id: string }>(sql`
+            insert into suppressions (id, organization_id, email, reason)
+            select
+              u.id,
+              ${organization},
+              u.email,
+              u.reason
+            from unnest(
+              ${sql.param(ids)}::text[],
+              ${sql.param(emails)}::text[],
+              ${sql.param(reasons)}::text[]
+            ) as u(id, email, reason)
+            on conflict do nothing
+            returning id
+          `)
+          .pipe(Effect.orDie);
+
+        insertedCount += inserted.length;
+      }
+
+      return insertedCount;
+    });
+
+  const resolveBatchTags = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>
+  ) =>
+    Effect.gen(function* ensureBatchTags() {
+      const neededByLower = new Map<string, string>();
+
+      for (const contact of mergedByLowerEmail.values()) {
+        for (const [lower, displayName] of contact.tags) {
+          if (!neededByLower.has(lower)) {
+            neededByLower.set(lower, displayName);
+          }
+        }
+      }
+
+      const tagIdByLowerName = new Map<string, string>();
+
+      if (neededByLower.size === 0) {
+        return tagIdByLowerName;
+      }
+
+      const existingTags = yield* db
+        .select({ id: tags.id, name: tags.name })
+        .from(tags)
+        .where(eq(tags.organizationId, organization))
+        .pipe(Effect.orDie);
+
+      for (const row of existingTags) {
+        tagIdByLowerName.set(row.name.toLowerCase(), row.id);
+      }
+
+      const hasMissing = [...neededByLower.keys()].some(
+        (lower) => !tagIdByLowerName.has(lower)
+      );
+
+      if (!hasMissing || existingTags.length >= MAX_TAGS_PER_ORGANIZATION) {
+        return tagIdByLowerName;
+      }
+
+      // WARNING: lock the Organization row so concurrent tag creation during imports cannot bypass MAX_TAGS_PER_ORGANIZATION.
+      yield* db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.id, organization))
+        .for("no key update")
+        .pipe(Effect.orDie);
+
+      const refreshedTags = yield* db
+        .select({ id: tags.id, name: tags.name })
+        .from(tags)
+        .where(eq(tags.organizationId, organization))
+        .pipe(Effect.orDie);
+
+      tagIdByLowerName.clear();
+
+      for (const row of refreshedTags) {
+        tagIdByLowerName.set(row.name.toLowerCase(), row.id);
+      }
+
+      const capacity = Math.max(
+        0,
+        MAX_TAGS_PER_ORGANIZATION - refreshedTags.length
+      );
+
+      if (capacity === 0) {
+        return tagIdByLowerName;
+      }
+
+      const toCreate = [...neededByLower.entries()]
+        .filter(([lower]) => !tagIdByLowerName.has(lower))
+        .toSorted(([left], [right]) => {
+          if (left < right) {
+            return -1;
+          }
+
+          if (left > right) {
+            return 1;
+          }
+
+          return 0;
+        })
+        .slice(0, capacity);
+
+      if (toCreate.length === 0) {
+        return tagIdByLowerName;
+      }
+
+      const tagIds = yield* Effect.all(
+        toCreate.map(() => withRandom(newTagId))
+      );
+
+      const created = yield* db
+        .insert(tags)
+        .values(
+          toCreate.map(([, displayName], index) => ({
+            id: tagIds[index] ?? "",
+            name: displayName,
+            organizationId: organization,
+          }))
+        )
+        .onConflictDoNothing()
+        .returning({ id: tags.id, name: tags.name })
+        .pipe(Effect.orDie);
+
+      for (const row of created) {
+        tagIdByLowerName.set(row.name.toLowerCase(), row.id);
+      }
+
+      return tagIdByLowerName;
+    });
+
+  const attachBatchTags = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: ReadonlyMap<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >,
+    tagIdByLowerName: ReadonlyMap<string, string>
+  ) =>
+    Effect.gen(function* insertContactTags() {
+      if (tagIdByLowerName.size === 0) {
+        return 0;
+      }
+
+      const candidateContactIds: string[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        if (entry.tags.size === 0) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved !== undefined) {
+          candidateContactIds.push(resolved.id);
+        }
+      }
+
+      if (candidateContactIds.length === 0) {
+        return 0;
+      }
+
+      const existingLinks = yield* db
+        .select({
+          contactId: contactTags.contactId,
+          tagId: contactTags.tagId,
+        })
+        .from(contactTags)
+        .where(
+          and(
+            eq(contactTags.organizationId, organization),
+            inArray(contactTags.contactId, candidateContactIds)
+          )
+        )
+        .pipe(Effect.orDie);
+
+      const existingByContact = new Map<string, Set<string>>();
+
+      for (const link of existingLinks) {
+        const set = existingByContact.get(link.contactId);
+
+        if (set === undefined) {
+          existingByContact.set(link.contactId, new Set([link.tagId]));
+        } else {
+          set.add(link.tagId);
+        }
+      }
+
+      const pairs: {
+        readonly contactId: string;
+        readonly organizationId: OrganizationId;
+        readonly tagId: string;
+      }[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        if (entry.tags.size === 0) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved === undefined) {
+          continue;
+        }
+
+        const attachedSet = existingByContact.get(resolved.id) ?? new Set();
+        let remaining = Math.max(0, MAX_TAGS_PER_CONTACT - attachedSet.size);
+
+        for (const lowerTag of entry.tags.keys()) {
+          if (remaining <= 0) {
+            break;
+          }
+
+          const tagId = tagIdByLowerName.get(lowerTag);
+
+          if (tagId === undefined || attachedSet.has(tagId)) {
+            continue;
+          }
+
+          attachedSet.add(tagId);
+          remaining -= 1;
+          pairs.push({
+            contactId: resolved.id,
+            organizationId: organization,
+            tagId,
+          });
+        }
+      }
+
+      if (pairs.length === 0) {
+        return 0;
+      }
+
+      pairs.sort((left, right) => {
+        if (left.contactId !== right.contactId) {
+          return left.contactId < right.contactId ? -1 : 1;
+        }
+
+        if (left.tagId !== right.tagId) {
+          return left.tagId < right.tagId ? -1 : 1;
+        }
+
+        return 0;
+      });
+
+      const taggedContactIds = new Set<string>();
+
+      for (const chunk of sliceIntoChunks(pairs, TAG_ATTACH_CHUNK_SIZE)) {
+        const contactIds = chunk.map((pair) => pair.contactId);
+        const tagIds = chunk.map((pair) => pair.tagId);
+
+        const { rows: inserted } = yield* db
+          .execute<{ readonly contactId: string }>(sql`
+            insert into contact_tags (organization_id, contact_id, tag_id)
+            select
+              ${organization},
+              u.contact_id,
+              u.tag_id
+            from unnest(
+              ${sql.param(contactIds)}::text[],
+              ${sql.param(tagIds)}::text[]
+            ) as u(contact_id, tag_id)
+            on conflict (contact_id, tag_id) do nothing
+            returning contact_id as "contactId"
+          `)
+          .pipe(Effect.orDie);
+
+        for (const row of inserted) {
+          taggedContactIds.add(row.contactId);
+        }
+      }
+
+      return taggedContactIds.size;
+    });
+
+  const applyBatchOptOuts = (
+    organization: OrganizationId,
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: Map<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >,
+    optOutUnsubscribed: boolean
+  ) =>
+    Effect.gen(function* optOutBatchContacts() {
+      const optOutIds: string[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        const shouldOptOut =
+          entry.disposition === "opted_out" ||
+          (optOutUnsubscribed && entry.disposition === "unsubscribed");
+
+        if (!shouldOptOut) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved !== undefined && !resolved.optedOut) {
+          optOutIds.push(resolved.id);
+        }
+      }
+
+      if (optOutIds.length === 0) {
+        return 0;
+      }
+
+      optOutIds.sort();
+
+      const updated = yield* db
+        .update(contacts)
+        .set({
+          optedOutAt: sql`now()`,
+          updatedAt: sql`now()`,
+        })
+        .where(
+          and(
+            eq(contacts.organizationId, organization),
+            inArray(contacts.id, optOutIds),
+            isNull(contacts.optedOutAt)
+          )
+        )
+        .returning({ id: contacts.id })
+        .pipe(Effect.orDie);
+
+      if (updated.length > 0) {
+        yield* db
+          .insert(contactConsentEvents)
+          .values(
+            updated.map((row) => ({
+              action: "opted_out",
+              contactId: row.id,
+              ipAddress: null,
+              listId: null,
+              organizationId: organization,
+              source: "import",
+              userAgent: null,
+            }))
+          )
+          .pipe(Effect.orDie);
+
+        const newlyOptedOutSet = new Set(updated.map((row) => row.id));
+
+        for (const state of contactByLowerEmail.values()) {
+          if (newlyOptedOutSet.has(state.id)) {
+            state.optedOut = true;
+          }
+        }
+      }
+
+      return updated.length;
+    });
+
+  const applyBatchUnsubscribes = (
+    organization: OrganizationId,
+    targetLists: readonly {
+      readonly doubleOptIn: boolean;
+      readonly id: string;
+    }[],
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: ReadonlyMap<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >
+  ) =>
+    Effect.gen(function* upsertUnsubscribedSubscriptions() {
+      if (targetLists.length === 0) {
+        return 0;
+      }
+
+      const unsubContactIds: string[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        if (entry.disposition !== "unsubscribed") {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved !== undefined) {
+          unsubContactIds.push(resolved.id);
+        }
+      }
+
+      if (unsubContactIds.length === 0) {
+        return 0;
+      }
+
+      const pairs: { readonly contactId: string; readonly listId: string }[] =
+        [];
+
+      for (const list of targetLists) {
+        for (const contactId of unsubContactIds) {
+          pairs.push({ contactId, listId: list.id });
+        }
+      }
+
+      pairs.sort((left, right) => {
+        if (left.listId !== right.listId) {
+          return left.listId < right.listId ? -1 : 1;
+        }
+
+        if (left.contactId !== right.contactId) {
+          return left.contactId < right.contactId ? -1 : 1;
+        }
+
+        return 0;
+      });
+
+      const unsubscribedContacts = new Set<string>();
+
+      for (const chunk of sliceIntoChunks(
+        pairs,
+        SUBSCRIPTION_INSERT_CHUNK_SIZE
+      )) {
+        const subIds = yield* Effect.all(
+          chunk.map(() => withRandom(newSubscriptionId))
+        );
+
+        const listIds = chunk.map((pair) => pair.listId);
+        const contactIds = chunk.map((pair) => pair.contactId);
+
+        const { rows: changed } = yield* db
+          .execute<{ readonly contactId: string; readonly listId: string }>(
+            sql`
+              insert into subscriptions (
+                id,
+                organization_id,
+                list_id,
+                contact_id,
+                status,
+                consent_source,
+                consented_at
+              )
+              select
+                u.id,
+                ${organization},
+                u.list_id,
+                u.contact_id,
+                'unsubscribed',
+                null,
+                null
+              from unnest(
+                ${sql.param(subIds)}::text[],
+                ${sql.param(listIds)}::text[],
+                ${sql.param(contactIds)}::text[]
+              ) as u(id, list_id, contact_id)
+              on conflict (list_id, contact_id) do update
+                set status = 'unsubscribed',
+                    updated_at = now()
+                where subscriptions.status is distinct from 'unsubscribed'
+              returning contact_id as "contactId", list_id as "listId"
+            `
+          )
+          .pipe(Effect.orDie);
+
+        if (changed.length > 0) {
+          const changedContactIds = changed.map((row) => row.contactId);
+          const changedListIds = changed.map((row) => row.listId);
+
+          yield* db
+            .execute(sql`
+              insert into contact_consent_events (
+                organization_id,
+                contact_id,
+                list_id,
+                action,
+                source,
+                ip_address,
+                user_agent
+              )
+              select
+                ${organization},
+                u.contact_id,
+                u.list_id,
+                'unsubscribed',
+                'import',
+                null,
+                null
+              from unnest(
+                ${sql.param(changedContactIds)}::text[],
+                ${sql.param(changedListIds)}::text[]
+              ) as u(contact_id, list_id)
+            `)
+            .pipe(Effect.orDie);
+
+          for (const row of changed) {
+            unsubscribedContacts.add(row.contactId);
+          }
+        }
+      }
+
+      return unsubscribedContacts.size;
+    });
+
+  const subscribeBatchContacts = (
+    organization: OrganizationId,
+    targetLists: readonly {
+      readonly doubleOptIn: boolean;
+      readonly id: string;
+    }[],
+    mergedByLowerEmail: ReadonlyMap<string, MergedImportContact>,
+    contactByLowerEmail: ReadonlyMap<
+      string,
+      { readonly id: string; optedOut: boolean }
+    >,
+    suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>,
+    onPending: (pending: readonly PendingSubscription[]) => Effect.Effect<void>
+  ) =>
+    Effect.gen(function* insertBatchSubscriptions() {
+      if (targetLists.length === 0) {
+        return 0;
+      }
+
+      // WARNING: Opted-out Contacts, non-subscribed/unsubscribed/suppressed rows are never subscribed by an import; existing Subscriptions (including unsubscribed) are preserved by ON CONFLICT DO NOTHING.
+      const eligibleContactIds: string[] = [];
+
+      for (const entry of mergedByLowerEmail.values()) {
+        if (
+          entry.disposition !== "subscribed" ||
+          suppressionsByLowerEmail.has(entry.lowerEmail)
+        ) {
+          continue;
+        }
+
+        const resolved = contactByLowerEmail.get(entry.lowerEmail);
+
+        if (resolved !== undefined && !resolved.optedOut) {
+          eligibleContactIds.push(resolved.id);
+        }
+      }
+
+      if (eligibleContactIds.length === 0) {
+        return 0;
+      }
+
+      const doubleOptInListIds = new Set<string>();
+
+      for (const list of targetLists) {
+        if (list.doubleOptIn) {
+          doubleOptInListIds.add(list.id);
+        }
+      }
+
+      const subscriptionPairs: {
+        readonly contactId: string;
+        readonly doubleOptIn: boolean;
+        readonly listId: string;
+      }[] = [];
+
+      for (const list of targetLists) {
+        for (const contactId of eligibleContactIds) {
+          subscriptionPairs.push({
+            contactId,
+            doubleOptIn: list.doubleOptIn,
+            listId: list.id,
+          });
+        }
+      }
+
+      subscriptionPairs.sort((a, b) => {
+        if (a.listId !== b.listId) {
+          return a.listId < b.listId ? -1 : 1;
+        }
+
+        if (a.contactId !== b.contactId) {
+          return a.contactId < b.contactId ? -1 : 1;
+        }
+
+        return 0;
+      });
+
+      const pendingToEnqueue: PendingSubscription[] = [];
+
+      for (const chunk of sliceIntoChunks(
+        subscriptionPairs,
+        SUBSCRIPTION_INSERT_CHUNK_SIZE
+      )) {
+        const subIds = yield* Effect.all(
+          chunk.map(() => withRandom(newSubscriptionId))
+        );
+
+        const listIds = chunk.map((pair) => pair.listId);
+        const contactIds = chunk.map((pair) => pair.contactId);
+
+        const statuses = chunk.map((pair) =>
+          pair.doubleOptIn ? "pending" : "subscribed"
+        );
+
+        const consentSources = chunk.map((pair) =>
+          pair.doubleOptIn ? null : "import"
+        );
+
+        const hasConsents = chunk.map((pair) =>
+          pair.doubleOptIn ? "false" : "true"
+        );
+
+        const { rows: insertedSubs } = yield* db
+          .execute<{ readonly contactId: string; readonly listId: string }>(
+            sql`
+              insert into subscriptions (
+                id,
+                organization_id,
+                list_id,
+                contact_id,
+                status,
+                consent_source,
+                consented_at
+              )
+              select
+                u.id,
+                ${organization},
+                u.list_id,
+                u.contact_id,
+                u.status,
+                u.consent_source,
+                case when u.has_consent then now() else null end
+              from unnest(
+                ${sql.param(subIds)}::text[],
+                ${sql.param(listIds)}::text[],
+                ${sql.param(contactIds)}::text[],
+                ${sql.param(statuses)}::text[],
+                ${sql.param(consentSources)}::text[],
+                ${sql.param(hasConsents)}::boolean[]
+              ) as u(id, list_id, contact_id, status, consent_source, has_consent)
+              on conflict (list_id, contact_id) do nothing
+              returning contact_id as "contactId", list_id as "listId"
+            `
+          )
+          .pipe(Effect.orDie);
+
+        if (insertedSubs.length > 0) {
+          const insertedContactIds = insertedSubs.map((row) => row.contactId);
+          const insertedListIds = insertedSubs.map((row) => row.listId);
+
+          yield* db
+            .execute(sql`
+              insert into contact_consent_events (
+                organization_id,
+                contact_id,
+                list_id,
+                action,
+                source,
+                ip_address,
+                user_agent
+              )
+              select
+                ${organization},
+                u.contact_id,
+                u.list_id,
+                'subscribed',
+                'import',
+                null,
+                null
+              from unnest(
+                ${sql.param(insertedContactIds)}::text[],
+                ${sql.param(insertedListIds)}::text[]
+              ) as u(contact_id, list_id)
+            `)
+            .pipe(Effect.orDie);
+        }
+
+        for (const row of insertedSubs) {
+          if (doubleOptInListIds.has(row.listId)) {
+            pendingToEnqueue.push({
+              contactId: ContactIdSchema.make(row.contactId),
+              listId: ListIdSchema.make(row.listId),
+            });
+          }
+        }
+      }
+
+      if (pendingToEnqueue.length > 0) {
+        yield* onPending(pendingToEnqueue);
+      }
+
+      const pendingContactIds = new Set<string>();
+
+      for (const item of pendingToEnqueue) {
+        pendingContactIds.add(item.contactId);
+      }
+
+      return pendingContactIds.size;
+    });
+
+  const loadBatchFieldDefinitions = (
+    organization: OrganizationId,
+    mapping: ContactImportMapping
+  ) =>
+    Effect.gen(function* queryFieldDefinitions() {
+      const mappedKeys = Object.keys(mapping.fields);
+      const loadAllFields = mapping.attributesColumn !== null;
+
+      const fieldRows =
+        !loadAllFields && mappedKeys.length === 0
+          ? []
+          : yield* db
+              .select({
+                id: contactFields.id,
+                key: contactFields.key,
+                type: contactFields.type,
+              })
+              .from(contactFields)
+              .where(
+                and(
+                  eq(contactFields.organizationId, organization),
+                  loadAllFields
+                    ? undefined
+                    : inArray(contactFields.key, mappedKeys)
+                )
+              )
+              .orderBy(asc(contactFields.id))
+              .for("key share")
+              .pipe(Effect.orDie);
+
+      return new Map<string, FieldDefinition>(
+        fieldRows.map((row) => [
+          row.key,
+          {
+            id: row.id,
+            key: row.key,
+            type: decodeFieldType(row.type),
+          },
+        ])
+      );
+    });
+
+  return {
+    processNextBatch: (
+      id: ContactImportId,
+      batchSize: number,
+      evaluateEmails: (
+        emails: readonly string[],
+        settings: AddressCheckSettings,
+        skipAddressVerification: boolean
+      ) => Effect.Effect<ReadonlyMap<string, ImportEmailEvaluationOutcome>>,
+      onPending: (
+        pending: readonly PendingSubscription[]
+      ) => Effect.Effect<void>,
+      onContinue?: () => Effect.Effect<void>
+    ) =>
+      Effect.gen(function* runBatchAndCleanup() {
+        const organization = yield* currentOrganizationId;
+
+        let outcome: {
+          readonly cleanupStagedRows: boolean;
+          readonly hasMore: boolean;
+          readonly importedListIds: readonly string[];
+        };
+
+        for (;;) {
+          // WARNING: evaluate DNS/MX and optional third-party address verification outside the Postgres transaction so slow network calls never hold row locks or hit statement_timeout.
+          const [peekImport] = yield* db
+            .select({
+              addressCheckSettings: organizations.addressCheckSettings,
+              mapping: contactImports.mapping,
+              processedRows: contactImports.processedRows,
+              skipAddressVerification: contactImports.skipAddressVerification,
+              status: contactImports.status,
+            })
+            .from(contactImports)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, contactImports.organizationId)
+            )
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id),
+                isNotNull(contactImports.stagedAt)
+              )
+            )
+            .pipe(Effect.orDie);
+
+          let peekedProcessedRows: number | null = null;
+
+          let peekedStagedRows:
+            | readonly {
+                readonly disposition: string;
+                readonly rowNumber: number;
+                readonly values: unknown;
+              }[]
+            | null = null;
+
+          let addressOutcomes: ReadonlyMap<
+            string,
+            ImportEmailEvaluationOutcome
+          > = new Map();
+
+          if (
+            peekImport !== undefined &&
+            (peekImport.status === "queued" ||
+              peekImport.status === "processing") &&
+            peekImport.mapping !== null
+          ) {
+            peekedProcessedRows = peekImport.processedRows;
+
+            const peekMapping = decodeMapping(
+              normalizeStoredMapping(peekImport)
+            );
+
+            const settings = decodeAddressCheckSettings(
+              peekImport.addressCheckSettings
+            );
+
+            const peekRows = yield* db
+              .select({
+                disposition: contactImportRows.disposition,
+                rowNumber: contactImportRows.rowNumber,
+                values: contactImportRows.values,
+              })
+              .from(contactImportRows)
+              .where(
+                and(
+                  eq(contactImportRows.organizationId, organization),
+                  eq(contactImportRows.importId, id),
+                  gt(contactImportRows.rowNumber, peekImport.processedRows)
+                )
+              )
+              .orderBy(asc(contactImportRows.rowNumber))
+              .limit(batchSize)
+              .pipe(Effect.orDie);
+
+            peekedStagedRows = peekRows;
+
+            if (peekRows.length > 0) {
+              const candidateEmails = extractCandidateEmails(
+                peekRows,
+                peekMapping
+              );
+
+              if (candidateEmails.length > 0) {
+                addressOutcomes = yield* evaluateEmails(
+                  candidateEmails,
+                  settings,
+                  peekImport.skipAddressVerification
+                );
+              }
+            }
+          }
+
+          const attempt = yield* db
+            .transaction(() =>
+              Effect.gen(function* runBatch() {
+                const [importRow] = yield* db
+                  .select(importColumns)
+                  .from(contactImports)
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id),
+                      isNotNull(contactImports.stagedAt)
+                    )
+                  )
+                  .for("no key update")
+                  .pipe(Effect.orDie);
+
+                const earlyOutcome = skippedBatchOutcome(
+                  importRow,
+                  peekedProcessedRows
+                );
+
+                if (earlyOutcome !== null) {
+                  return earlyOutcome;
+                }
+
+                if (importRow === undefined || importRow.mapping === null) {
+                  return emptyBatchOutcome(false);
+                }
+
+                const mapping = decodeMapping(
+                  normalizeStoredMapping(importRow)
+                );
+
+                const listIds = decodeListIds(importRow.listIds);
+
+                const sourcePlatform = decodeSourcePlatform(
+                  importRow.sourcePlatform
+                );
+
+                // WARNING: `contact_import_rows` is immutable once `staged_at IS NOT NULL`, and `skippedBatchOutcome` already verified `importRow.processedRows === peekedProcessedRows` under `FOR NO KEY UPDATE`, so reusing `peekedStagedRows` avoids a duplicate JSONB scan.
+                const stagedRows =
+                  peekedStagedRows ??
+                  (yield* db
+                    .select({
+                      disposition: contactImportRows.disposition,
+                      rowNumber: contactImportRows.rowNumber,
+                      values: contactImportRows.values,
+                    })
+                    .from(contactImportRows)
+                    .where(
+                      and(
+                        eq(contactImportRows.organizationId, organization),
+                        eq(contactImportRows.importId, id),
+                        gt(contactImportRows.rowNumber, importRow.processedRows)
+                      )
+                    )
+                    .orderBy(asc(contactImportRows.rowNumber))
+                    .limit(batchSize)
+                    .pipe(Effect.orDie));
+
+                if (stagedRows.length === 0) {
+                  yield* db
+                    .update(contactImports)
+                    .set({
+                      completedAt: sql`now()`,
+                      status: "completed",
+                      updatedAt: sql`now()`,
+                    })
+                    .where(
+                      and(
+                        eq(contactImports.organizationId, organization),
+                        eq(contactImports.id, id)
+                      )
+                    )
+                    .pipe(Effect.orDie);
+
+                  return {
+                    cleanupStagedRows: true,
+                    hasMore: false,
+                    importedListIds:
+                      importRow.createdCount + importRow.updatedCount > 0
+                        ? listIds
+                        : NO_IMPORTED_LISTS,
+                    retry: false,
+                  };
+                }
+
+                const fieldDefinitionsByKey = yield* loadBatchFieldDefinitions(
+                  organization,
+                  mapping
+                );
+
+                const targetLists =
+                  listIds.length === 0
+                    ? []
+                    : yield* db
+                        .select({
+                          doubleOptIn: lists.doubleOptIn,
+                          id: lists.id,
+                        })
+                        .from(lists)
+                        .where(
+                          and(
+                            eq(lists.organizationId, organization),
+                            inArray(lists.id, [...listIds])
+                          )
+                        )
+                        .orderBy(asc(lists.id))
+                        .for("key share")
+                        .pipe(Effect.orDie);
+
+                const {
+                  mergedByLowerEmail,
+                  skipped,
+                  suppressionsByLowerEmail,
+                } = validateBatchRows(
+                  stagedRows,
+                  mapping,
+                  sourcePlatform,
+                  fieldDefinitionsByKey,
+                  addressOutcomes
+                );
+
+                const batchSuppressed = yield* insertBatchSuppressions(
+                  organization,
+                  suppressionsByLowerEmail
+                );
+
+                let batchCreated = 0;
+                let batchUpdated = 0;
+                let batchTagged = 0;
+                let batchOptedOut = 0;
+                let batchUnsubscribed = 0;
+                let batchPending = 0;
+
+                if (mergedByLowerEmail.size > 0) {
+                  const tagIdByLowerName = yield* resolveBatchTags(
+                    organization,
+                    mergedByLowerEmail
+                  );
+
+                  const { batchCreated: created, contactByLowerEmail } =
+                    yield* resolveBatchContacts(
+                      organization,
+                      mergedByLowerEmail
+                    );
+
+                  batchCreated = created;
+                  batchUpdated = mergedByLowerEmail.size - batchCreated;
+
+                  yield* upsertBatchFieldValues(
+                    organization,
+                    mergedByLowerEmail,
+                    contactByLowerEmail,
+                    fieldDefinitionsByKey
+                  );
+
+                  batchTagged = yield* attachBatchTags(
+                    organization,
+                    mergedByLowerEmail,
+                    contactByLowerEmail,
+                    tagIdByLowerName
+                  );
+
+                  batchOptedOut = yield* applyBatchOptOuts(
+                    organization,
+                    mergedByLowerEmail,
+                    contactByLowerEmail,
+                    importRow.optOutUnsubscribed
+                  );
+
+                  batchUnsubscribed = yield* applyBatchUnsubscribes(
+                    organization,
+                    targetLists,
+                    mergedByLowerEmail,
+                    contactByLowerEmail
+                  );
+
+                  batchPending = yield* subscribeBatchContacts(
+                    organization,
+                    targetLists,
+                    mergedByLowerEmail,
+                    contactByLowerEmail,
+                    suppressionsByLowerEmail,
+                    onPending
+                  );
+                }
+
+                if (skipped.length > 0) {
+                  const skippedRowNumbers = skipped.map(
+                    (entry) => entry.rowNumber
+                  );
+
+                  const skippedEmails = skipped.map((entry) => entry.email);
+                  const skippedReasons = skipped.map((entry) => entry.reason);
+
+                  yield* db
+                    .execute(sql`
+                      insert into contact_import_skipped_rows (
+                        organization_id,
+                        import_id,
+                        row_number,
+                        email,
+                        reason
+                      )
+                      select
+                        ${organization},
+                        ${id},
+                        u.row_number,
+                        u.email,
+                        u.reason
+                      from unnest(
+                        ${sql.param(skippedRowNumbers)}::int[],
+                        ${sql.param(skippedEmails)}::text[],
+                        ${sql.param(skippedReasons)}::text[]
+                      ) as u(row_number, email, reason)
+                      on conflict (import_id, row_number) do nothing
+                    `)
+                    .pipe(Effect.orDie);
+                }
+
+                const lastRowNumber =
+                  stagedRows.at(-1)?.rowNumber ?? importRow.processedRows;
+
+                const isFinalBatch =
+                  stagedRows.length < batchSize ||
+                  lastRowNumber >= importRow.totalRows;
+
+                yield* db
+                  .update(contactImports)
+                  .set({
+                    completedAt: isFinalBatch ? sql`now()` : null,
+                    createdCount: sql`${contactImports.createdCount} + ${batchCreated}`,
+                    optedOutCount: sql`${contactImports.optedOutCount} + ${batchOptedOut}`,
+                    pendingCount: sql`${contactImports.pendingCount} + ${batchPending}`,
+                    processedRows: lastRowNumber,
+                    skippedCount: sql`${contactImports.skippedCount} + ${skipped.length}`,
+                    status: isFinalBatch ? "completed" : "processing",
+                    suppressedCount: sql`${contactImports.suppressedCount} + ${batchSuppressed}`,
+                    taggedCount: sql`${contactImports.taggedCount} + ${batchTagged}`,
+                    unsubscribedCount: sql`${contactImports.unsubscribedCount} + ${batchUnsubscribed}`,
+                    updatedAt: sql`now()`,
+                    updatedCount: sql`${contactImports.updatedCount} + ${batchUpdated}`,
+                  })
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id)
+                    )
+                  )
+                  .pipe(Effect.orDie);
+
+                if (!isFinalBatch && onContinue !== undefined) {
+                  yield* onContinue();
+                }
+
+                const importedCount =
+                  importRow.createdCount +
+                  importRow.updatedCount +
+                  batchCreated +
+                  batchUpdated;
+
+                return {
+                  cleanupStagedRows: isFinalBatch,
+                  hasMore: !isFinalBatch,
+                  importedListIds:
+                    isFinalBatch && importedCount > 0
+                      ? targetLists.map((list) => list.id)
+                      : NO_IMPORTED_LISTS,
+                  retry: false,
+                };
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          if (!attempt.retry) {
+            outcome = attempt;
+            break;
+          }
+        }
+
+        if (outcome.importedListIds.length > 0) {
+          yield* db
+            .update(lists)
+            .set({
+              lastImportedAt: sql`greatest(coalesce(${lists.lastImportedAt}, now()), now())`,
+              updatedAt: sql`now()`,
+            })
+            .where(
+              and(
+                eq(lists.organizationId, organization),
+                inArray(lists.id, [...outcome.importedListIds])
+              )
+            )
+            .pipe(Effect.orDie);
+        }
+
+        // WARNING: delete staged rows outside the batch transaction in bounded batches so a 100,000-row import completion never exceeds the 30s statement_timeout; retries and daily pruning sweep any rows left if cleanup is interrupted after commit.
+        if (outcome.cleanupStagedRows) {
+          yield* deleteStagedRowsForImports(db, [id]);
+        }
+
+        return { hasMore: outcome.hasMore };
+      }),
+  };
+};

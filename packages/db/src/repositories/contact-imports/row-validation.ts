@@ -1,0 +1,390 @@
+import { builtInAddressFlags } from "@repo/core";
+import type {
+  ImportEmailEvaluationOutcome,
+  ImportEmailVerificationResult,
+} from "@repo/core";
+import type {
+  AddressFlag,
+  ContactFieldType,
+  ContactImportMapping,
+  ContactImportRowDisposition,
+  ContactImportSourcePlatform,
+  SuppressionReason,
+  TypedContactFieldValue,
+} from "@repo/domain";
+import {
+  addressBlockedImportReason,
+  mergeRowDisposition,
+  parseListmonkAttributesCell,
+  parsePlatformFieldValue,
+  parsePlatformTagsCell,
+} from "@repo/domain";
+import { Result } from "effect";
+
+import {
+  ALL_FLAG_ORDER,
+  decodeContactEmail,
+  decodeRowDisposition,
+  decodeStringArray,
+  MAX_SKIPPED_EMAIL_LENGTH,
+  VENDOR_FLAG_SET,
+} from "./shared.ts";
+import type {
+  FieldDefinition,
+  MergedImportContact,
+  MergedSuppressionEntry,
+  SkippedRowRecord,
+} from "./shared.ts";
+
+export const extractCandidateEmails = (
+  rows: readonly {
+    readonly disposition: string;
+    readonly rowNumber: number;
+    readonly values: unknown;
+  }[],
+  mapping: ContactImportMapping
+) => {
+  const seen = new Set<string>();
+  const emails: string[] = [];
+
+  for (const row of rows) {
+    // WARNING: never let built-in MX/disposable/role blocks skip recording Suppressions, Opt-outs, or unsubscribes from a platform export.
+    if (
+      row.disposition !== "subscribed" &&
+      row.disposition !== "non_subscribed"
+    ) {
+      continue;
+    }
+
+    const cells = decodeStringArray(row.values);
+    const rawEmail = (cells[mapping.emailColumn] ?? "").trim();
+
+    if (rawEmail.length === 0) {
+      continue;
+    }
+
+    const emailResult = decodeContactEmail(rawEmail);
+
+    if (Result.isFailure(emailResult)) {
+      continue;
+    }
+
+    const lower = emailResult.success.toLowerCase();
+
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      emails.push(emailResult.success);
+    }
+  }
+
+  return emails;
+};
+
+export const sameFlags = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length &&
+  left.every((value, index) => value === right[index]);
+
+const mergeSuppressionReason = (
+  left: SuppressionReason,
+  right: SuppressionReason
+) => (left === "complaint" || right === "complaint" ? "complaint" : left);
+
+export const mergeBuiltInWithExistingVendorFlags = (
+  newBuiltInFlags: readonly AddressFlag[],
+  existingFlags: readonly string[]
+) => {
+  const merged = new Set<string>(builtInAddressFlags(newBuiltInFlags));
+
+  for (const flag of existingFlags) {
+    if (VENDOR_FLAG_SET.has(flag)) {
+      merged.add(flag);
+    }
+  }
+
+  return ALL_FLAG_ORDER.filter((flag) => merged.has(flag));
+};
+
+const parseContactRowFields = (
+  cells: readonly string[],
+  mapping: ContactImportMapping,
+  mappedFields: readonly (readonly [string, number])[],
+  sourcePlatform: ContactImportSourcePlatform,
+  fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>,
+  fieldTypesByKey: ReadonlyMap<string, ContactFieldType>
+) => {
+  const parsedFields = new Map<string, TypedContactFieldValue>();
+
+  if (mapping.attributesColumn !== null) {
+    const rawAttributes = cells[mapping.attributesColumn] ?? "";
+
+    const parsedAttributes = parseListmonkAttributesCell(
+      rawAttributes,
+      fieldTypesByKey
+    );
+
+    if (!parsedAttributes.ok) {
+      return { error: parsedAttributes.detail, ok: false as const };
+    }
+
+    for (const [key, value] of parsedAttributes.fields) {
+      parsedFields.set(key, value);
+    }
+  }
+
+  for (const [key, columnIndex] of mappedFields) {
+    const definition = fieldDefinitionsByKey.get(key);
+
+    if (definition === undefined) {
+      continue;
+    }
+
+    const rawCell = (cells[columnIndex] ?? "").trim();
+
+    if (rawCell.length === 0) {
+      continue;
+    }
+
+    const parsed = parsePlatformFieldValue(
+      definition.type,
+      rawCell,
+      sourcePlatform
+    );
+
+    if (!parsed.ok) {
+      return {
+        error: `Invalid value for field "${key}": ${parsed.detail}`,
+        ok: false as const,
+      };
+    }
+
+    parsedFields.set(key, parsed.value);
+  }
+
+  return { fields: parsedFields, ok: true as const };
+};
+
+const recordSuppressionRow = (
+  email: string,
+  lowerEmail: string,
+  disposition: "complaint" | "hard_bounce",
+  suppressionsByLowerEmail: Map<string, MergedSuppressionEntry>,
+  mergedByLowerEmail: Map<string, MergedImportContact>
+) => {
+  const reason: SuppressionReason =
+    disposition === "complaint" ? "complaint" : "hard-bounce";
+
+  const existingSuppression = suppressionsByLowerEmail.get(lowerEmail);
+
+  if (existingSuppression === undefined) {
+    suppressionsByLowerEmail.set(lowerEmail, { email, lowerEmail, reason });
+  } else {
+    existingSuppression.reason = mergeSuppressionReason(
+      existingSuppression.reason,
+      reason
+    );
+  }
+
+  const existingContact = mergedByLowerEmail.get(lowerEmail);
+
+  if (existingContact !== undefined) {
+    existingContact.disposition = mergeRowDisposition(
+      existingContact.disposition,
+      disposition
+    );
+  }
+};
+
+const mergeValidatedContactRow = (
+  mergedByLowerEmail: Map<string, MergedImportContact>,
+  suppressionsByLowerEmail: ReadonlyMap<string, MergedSuppressionEntry>,
+  entry: {
+    readonly addressFlags: readonly AddressFlag[];
+    readonly disposition: ContactImportRowDisposition;
+    readonly email: string;
+    readonly fields: Map<string, TypedContactFieldValue>;
+    readonly lowerEmail: string;
+    readonly rowTags: readonly string[];
+    readonly verification?: ImportEmailVerificationResult | undefined;
+  }
+) => {
+  const existingSuppression = suppressionsByLowerEmail.get(entry.lowerEmail);
+
+  const effectiveDisposition =
+    existingSuppression === undefined
+      ? entry.disposition
+      : mergeRowDisposition(
+          entry.disposition,
+          existingSuppression.reason === "complaint"
+            ? "complaint"
+            : "hard_bounce"
+        );
+
+  const existing = mergedByLowerEmail.get(entry.lowerEmail);
+
+  if (existing === undefined) {
+    const tagMap = new Map<string, string>();
+
+    for (const tagName of entry.rowTags) {
+      tagMap.set(tagName.toLowerCase(), tagName);
+    }
+
+    mergedByLowerEmail.set(entry.lowerEmail, {
+      addressFlags: entry.addressFlags,
+      disposition: effectiveDisposition,
+      email: entry.email,
+      fields: entry.fields,
+      lowerEmail: entry.lowerEmail,
+      rowCount: 1,
+      tags: tagMap,
+      verification: entry.verification,
+    });
+
+    return;
+  }
+
+  existing.rowCount += 1;
+  existing.disposition = mergeRowDisposition(
+    existing.disposition,
+    effectiveDisposition
+  );
+
+  if (existing.verification === undefined && entry.verification !== undefined) {
+    existing.verification = entry.verification;
+  }
+
+  for (const [key, typedValue] of entry.fields) {
+    existing.fields.set(key, typedValue);
+  }
+
+  for (const tagName of entry.rowTags) {
+    const lowerTag = tagName.toLowerCase();
+
+    if (!existing.tags.has(lowerTag)) {
+      existing.tags.set(lowerTag, tagName);
+    }
+  }
+};
+
+export const validateBatchRows = (
+  rows: readonly {
+    readonly disposition: string;
+    readonly rowNumber: number;
+    readonly values: unknown;
+  }[],
+  mapping: ContactImportMapping,
+  sourcePlatform: ContactImportSourcePlatform,
+  fieldDefinitionsByKey: ReadonlyMap<string, FieldDefinition>,
+  addressOutcomes: ReadonlyMap<string, ImportEmailEvaluationOutcome>
+) => {
+  const mergedByLowerEmail = new Map<string, MergedImportContact>();
+  const suppressionsByLowerEmail = new Map<string, MergedSuppressionEntry>();
+  const skipped: SkippedRowRecord[] = [];
+  const mappedFields = Object.entries(mapping.fields);
+
+  const fieldTypesByKey = new Map<string, ContactFieldType>(
+    [...fieldDefinitionsByKey.entries()].map(([key, def]) => [key, def.type])
+  );
+
+  for (const row of rows) {
+    const disposition = decodeRowDisposition(row.disposition);
+    const cells = decodeStringArray(row.values);
+    const rawEmail = (cells[mapping.emailColumn] ?? "").trim();
+
+    if (rawEmail.length === 0) {
+      skipped.push({
+        email: null,
+        reason: "Missing email address.",
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const emailResult = decodeContactEmail(rawEmail);
+
+    if (Result.isFailure(emailResult)) {
+      skipped.push({
+        email: rawEmail.slice(0, MAX_SKIPPED_EMAIL_LENGTH),
+        reason: "Invalid email address.",
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const email = emailResult.success;
+    const lowerEmail = email.toLowerCase();
+
+    if (disposition === "hard_bounce" || disposition === "complaint") {
+      recordSuppressionRow(
+        email,
+        lowerEmail,
+        disposition,
+        suppressionsByLowerEmail,
+        mergedByLowerEmail
+      );
+      continue;
+    }
+
+    const shouldApplyAddressBlock =
+      disposition === "subscribed" || disposition === "non_subscribed";
+
+    const addressOutcome = shouldApplyAddressBlock
+      ? addressOutcomes.get(lowerEmail)
+      : undefined;
+
+    if (addressOutcome?.status === "blocked") {
+      skipped.push({
+        email,
+        reason: addressBlockedImportReason(addressOutcome.reason),
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const addressFlags =
+      addressOutcome?.status === "allowed" ? addressOutcome.flags : [];
+
+    const verification =
+      addressOutcome?.status === "allowed"
+        ? addressOutcome.verification
+        : undefined;
+
+    const fieldsResult = parseContactRowFields(
+      cells,
+      mapping,
+      mappedFields,
+      sourcePlatform,
+      fieldDefinitionsByKey,
+      fieldTypesByKey
+    );
+
+    if (!fieldsResult.ok) {
+      skipped.push({
+        email,
+        reason: fieldsResult.error,
+        rowNumber: row.rowNumber,
+      });
+      continue;
+    }
+
+    const rowTags =
+      mapping.tagsColumn === null
+        ? []
+        : parsePlatformTagsCell(cells[mapping.tagsColumn] ?? "");
+
+    mergeValidatedContactRow(mergedByLowerEmail, suppressionsByLowerEmail, {
+      addressFlags,
+      disposition,
+      email,
+      fields: fieldsResult.fields,
+      lowerEmail,
+      rowTags,
+      verification,
+    });
+  }
+
+  return {
+    mergedByLowerEmail,
+    skipped,
+    suppressionsByLowerEmail,
+  };
+};
