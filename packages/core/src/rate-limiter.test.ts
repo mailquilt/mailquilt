@@ -1,5 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ConfigProvider, Duration, Effect, Exit, Layer, Scope } from "effect";
+import {
+  Cause,
+  ConfigProvider,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -7,11 +17,18 @@ import {
   makeRateLimiterMemoryLive,
   makeRateLimiterPrunerLive,
   parseRateLimiterBackend,
+  parseRedisUrl,
   pruneExpiredRateLimits,
   RateLimiter,
   RateLimiterConfigFromEnv,
   readRateLimiterBackend,
+  readRedisUrl,
 } from "./rate-limiter.ts";
+
+const readRateLimiterBackendWith = (env: Record<string, string>) =>
+  readRateLimiterBackend.pipe(
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
 
 describe("rate limiter memory backend and config", () => {
   it.effect(
@@ -107,44 +124,122 @@ describe("rate limiter memory backend and config", () => {
   );
 
   it.effect(
-    "validates RATE_LIMITER_BACKEND (defaults to postgres, accepts memory, dies on invalid)",
+    "validates REDIS_URL and RATE_LIMITER_BACKEND precedence without leaking credentials",
     () =>
       Effect.gen(function* testConfig() {
+        assert.isTrue(Option.isNone(yield* parseRedisUrl(undefined)));
+        assert.isTrue(Option.isNone(yield* parseRedisUrl("   ")));
+
+        const plainRedis = yield* parseRedisUrl("redis://localhost:6379/0");
+        assert.isTrue(Option.isSome(plainRedis));
+
+        if (Option.isSome(plainRedis)) {
+          assert.strictEqual(
+            Redacted.value(plainRedis.value),
+            "redis://localhost:6379/0"
+          );
+        }
+
+        const tlsRedis = yield* parseRedisUrl(
+          " rediss://default:secret_pw_123@valkey.internal:6380/2 "
+        );
+
+        assert.isTrue(Option.isSome(tlsRedis));
+
+        if (Option.isSome(tlsRedis)) {
+          assert.strictEqual(
+            Redacted.value(tlsRedis.value),
+            "rediss://default:secret_pw_123@valkey.internal:6380/2"
+          );
+        }
+
+        for (const badUrl of [
+          "http://user:topsecret@localhost:6379",
+          "https://user:topsecret@valkey.internal:6380",
+          "redis://",
+          "redis://:topsecret@",
+          "redis://user:topsecret@host:99999",
+          "redis://localhost:6379/0 extra",
+          "not-a-url-topsecret",
+        ]) {
+          const exit = yield* Effect.exit(parseRedisUrl(badUrl));
+          assert.isTrue(Exit.isFailure(exit), `Expected ${badUrl} to fail`);
+
+          if (Exit.isFailure(exit)) {
+            const rendered = Cause.pretty(exit.cause);
+            assert.include(rendered, "REDIS_URL");
+            assert.notInclude(rendered, "topsecret");
+          }
+        }
+
         assert.strictEqual(
           yield* parseRateLimiterBackend(undefined),
           "postgres"
         );
         assert.strictEqual(yield* parseRateLimiterBackend(""), "postgres");
         assert.strictEqual(
-          yield* parseRateLimiterBackend("POSTGRES"),
+          yield* parseRateLimiterBackend("", { hasRedisUrl: true }),
+          "redis"
+        );
+        assert.strictEqual(
+          yield* parseRateLimiterBackend("POSTGRES", { hasRedisUrl: true }),
           "postgres"
         );
         assert.strictEqual(
-          yield* parseRateLimiterBackend(" memory "),
+          yield* parseRateLimiterBackend(" memory ", { hasRedisUrl: true }),
+          "memory"
+        );
+        assert.strictEqual(
+          yield* parseRateLimiterBackend("REDIS", { hasRedisUrl: true }),
+          "redis"
+        );
+
+        assert.strictEqual(yield* readRateLimiterBackendWith({}), "postgres");
+        assert.strictEqual(
+          yield* readRateLimiterBackendWith({ RATE_LIMITER_BACKEND: "memory" }),
+          "memory"
+        );
+        assert.strictEqual(
+          yield* readRateLimiterBackendWith({
+            REDIS_URL: "redis://127.0.0.1:6379",
+          }),
+          "redis"
+        );
+        assert.strictEqual(
+          yield* readRateLimiterBackendWith({
+            RATE_LIMITER_BACKEND: "redis",
+            REDIS_URL: "rediss://default:pw@valkey.internal:6380",
+          }),
+          "redis"
+        );
+        assert.strictEqual(
+          yield* readRateLimiterBackendWith({
+            RATE_LIMITER_BACKEND: "postgres",
+            REDIS_URL: "redis://127.0.0.1:6379",
+          }),
+          "postgres"
+        );
+        assert.strictEqual(
+          yield* readRateLimiterBackendWith({
+            RATE_LIMITER_BACKEND: "memory",
+            REDIS_URL: "redis://127.0.0.1:6379",
+          }),
           "memory"
         );
 
-        const fromDefault = yield* readRateLimiterBackend.pipe(
-          Effect.provide(
-            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
-          )
-        );
-
-        assert.strictEqual(fromDefault, "postgres");
-
-        const fromMemory = yield* readRateLimiterBackend.pipe(
+        const redisFromEnv = yield* readRedisUrl.pipe(
           Effect.provide(
             ConfigProvider.layer(
               ConfigProvider.fromEnv({
-                env: { RATE_LIMITER_BACKEND: "memory" },
+                env: { REDIS_URL: "redis://127.0.0.1:6379/1" },
               })
             )
           )
         );
 
-        assert.strictEqual(fromMemory, "memory");
+        assert.isTrue(Option.isSome(redisFromEnv));
 
-        const invalid = yield* Effect.exit(
+        const redisWithoutUrl = yield* Effect.exit(
           Effect.void.pipe(
             Effect.provide(RateLimiterConfigFromEnv),
             Effect.provide(
@@ -157,7 +252,76 @@ describe("rate limiter memory backend and config", () => {
           )
         );
 
-        assert.isTrue(Exit.isFailure(invalid));
+        assert.isTrue(Exit.isFailure(redisWithoutUrl));
+
+        if (Exit.isFailure(redisWithoutUrl)) {
+          assert.include(
+            Cause.pretty(redisWithoutUrl.cause),
+            "RATE_LIMITER_BACKEND=redis requires REDIS_URL to be set."
+          );
+        }
+
+        const invalidBackend = yield* Effect.exit(
+          readRateLimiterBackendWith({ RATE_LIMITER_BACKEND: "sqlite" })
+        );
+
+        assert.isTrue(Exit.isFailure(invalidBackend));
+
+        const badRedisWithMemory = yield* Effect.exit(
+          Effect.void.pipe(
+            Effect.provide(RateLimiterConfigFromEnv),
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    RATE_LIMITER_BACKEND: "memory",
+                    REDIS_URL: "http://user:leaked_secret@127.0.0.1:6379",
+                  },
+                })
+              )
+            )
+          )
+        );
+
+        assert.isTrue(Exit.isFailure(badRedisWithMemory));
+
+        if (Exit.isFailure(badRedisWithMemory)) {
+          assert.notInclude(
+            Cause.pretty(badRedisWithMemory.cause),
+            "leaked_secret"
+          );
+        }
+
+        const validDbPaths = [
+          "redis://127.0.0.1:6379",
+          "redis://127.0.0.1:6379/",
+          "redis://127.0.0.1:6379/0",
+          "rediss://default:good%25pw@valkey.internal:6380/12",
+        ];
+
+        for (const validUrl of validDbPaths) {
+          assert.isTrue(Option.isSome(yield* parseRedisUrl(validUrl)));
+        }
+
+        const invalidRedisUrls = [
+          "redis://default:bad%ZZpw@127.0.0.1:6379",
+          "redis://bad%ZZuser:pw@127.0.0.1:6379",
+          "redis://default:pw@127.0.0.1:6379/notadb",
+          "redis://default:pw@127.0.0.1:6379/-1",
+          "redis://default:pw@127.0.0.1:6379/1.5",
+          "redis://default:pw@127.0.0.1:6379/01",
+          "redis://default:pw@127.0.0.1:6379/1/extra",
+        ];
+
+        for (const invalidUrl of invalidRedisUrls) {
+          const invalidExit = yield* Effect.exit(parseRedisUrl(invalidUrl));
+
+          assert.isTrue(Exit.isFailure(invalidExit));
+
+          if (Exit.isFailure(invalidExit)) {
+            assert.notInclude(Cause.pretty(invalidExit.cause), "bad%ZZ");
+          }
+        }
       })
   );
 });

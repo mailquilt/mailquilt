@@ -585,9 +585,14 @@ export {
   RateLimiterConfigFromEnv,
   RateLimiterMemoryLive,
   readRateLimiterBackend,
+  readRedisUrl,
 } from "./rate-limiter.ts";
 
-export type { RateLimitDecision } from "./rate-limiter.ts";
+export type {
+  RateLimitDecision,
+  RateLimiterBackend,
+  RateLimitRule,
+} from "./rate-limiter.ts";
 
 export type { CurrentMembership } from "./current-membership.ts";
 
@@ -783,6 +788,8 @@ export {
   makeImageCache,
 } from "./image-cache.ts";
 
+export type { ImageCacheService } from "./image-cache.ts";
+
 export {
   deleteImage,
   getCachedPublicImage,
@@ -825,6 +832,8 @@ export {
   TrackingDomainCache,
   trackingDomainCacheLayer,
 } from "./tracking-domain-cache.ts";
+
+export type { TrackingDomainCacheService } from "./tracking-domain-cache.ts";
 
 export {
   makeTrackingRecorderBatchedLayer,

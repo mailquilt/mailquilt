@@ -2,6 +2,8 @@ export { AddressVerifierLive } from "./address-verifier.ts";
 
 export { BillingProviderFromEnv } from "./billing.ts";
 
+export { RedisCacheInvalidationLive } from "./cache-invalidation-redis.ts";
+
 export { CloudflareDnsLive } from "./cloudflare-dns.ts";
 
 export { DnsFromEnv } from "./dns.ts";

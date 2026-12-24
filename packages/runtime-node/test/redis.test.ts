@@ -1,0 +1,1283 @@
+import { setTimeout as delay } from "node:timers/promises";
+
+import { PgClient } from "@effect/sql-pg";
+import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
+import {
+  ImageCache,
+  imageCacheLayer,
+  pruneExpiredRateLimits,
+  ProviderConnections,
+  RateLimiter,
+  TrackingDomainCache,
+  trackingDomainCacheLayer,
+} from "@repo/core";
+import type { CurrentOrganization } from "@repo/core";
+import { emptyDatabase, PostgresLive } from "@repo/db/testing";
+import {
+  ImageIdSchema,
+  newImageId,
+  newOrganizationId,
+  newProviderConnectionId,
+  OrganizationIdSchema,
+  ProviderConnectionIdSchema,
+  UserIdSchema,
+} from "@repo/domain";
+import {
+  Cause,
+  ConfigProvider,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Logger,
+  Option,
+  Redacted,
+  Scope,
+} from "effect";
+import { SecureRandom } from "effect/crypto";
+import { SqlClient } from "effect/sql";
+import { createClient } from "redis";
+import type { RedisClientType } from "redis";
+import { GenericContainer, Wait } from "testcontainers";
+
+import {
+  IMAGE_CACHE_EVICT_CHANNEL,
+  makeRedisCacheInvalidationLayer,
+  TRACKING_CACHE_EVICT_CHANNEL,
+} from "../src/cache-invalidation-redis.ts";
+import { migrateOnBoot } from "../src/migrate.ts";
+import { PostgresPortsLive } from "../src/postgres.ts";
+import {
+  makeRateLimiterRedis,
+  RATE_LIMIT_KEY_PREFIX,
+  RateLimiterRedisLive,
+} from "../src/rate-limiter-redis.ts";
+import {
+  makeRedisClientLive,
+  OptionalRedisClient,
+  RedisClientFromEnv,
+  scrubRedisError,
+} from "../src/redis.ts";
+import type { RedisConnection, RedisSubscriberHandle } from "../src/redis.ts";
+import {
+  SEND_SLOT_KEY_PREFIX,
+  wrapProviderConnectionsWithRedisSendSlots,
+} from "../src/send-slots-redis.ts";
+
+const VALKEY_IMAGE = "valkey/valkey:8-alpine";
+const VALKEY_PORT = 6379;
+const TEST_ENCRYPTION_KEYS = "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+
+const ORG_A = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
+const IMG_A = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");
+
+const CONN_A = ProviderConnectionIdSchema.make(
+  "pcn_01h455vb4pex5vsknk084sn02q"
+);
+
+const withRawRedis = <T>(
+  url: string,
+  run: (client: Pick<RedisClientType, "get" | "pTTL" | "set">) => Promise<T>
+) =>
+  Effect.promise(async () => {
+    const client = createClient({ url });
+
+    await client.connect();
+
+    try {
+      return await run(client);
+    } finally {
+      await client.close();
+    }
+  });
+
+const withOrg = (organizationId: typeof ORG_A) =>
+  Context.makeUnsafe<CurrentOrganization>(
+    new Map([["@repo/core/CurrentOrganization", { id: organizationId }]])
+  );
+
+const captureWarnings = () => {
+  const logs: string[] = [];
+
+  const logger = Logger.make((options) => {
+    logs.push(Logger.formatJson.log(options));
+  });
+
+  return {
+    layer: Logger.layer([logger]),
+    logs,
+  };
+};
+
+const sleepRealMs = (ms: number) => Effect.promise(() => delay(ms));
+
+const envFor = (url: string, extraEnv?: Record<string, string>) =>
+  ConfigProvider.layer(
+    ConfigProvider.fromEnv({
+      env: {
+        DATABASE_URL: url,
+        ENCRYPTION_KEYS: TEST_ENCRYPTION_KEYS,
+        ...extraEnv,
+      },
+    })
+  );
+
+const waitUntil = (check: () => Effect.Effect<boolean>, timeoutMs = 3000) =>
+  Effect.gen(function* pollCondition() {
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+      if (yield* check()) {
+        return true;
+      }
+
+      yield* sleepRealMs(15);
+    }
+
+    return yield* check();
+  });
+
+class ValkeyUrl extends Context.Service<ValkeyUrl, string>()(
+  "test/ValkeyUrl"
+) {}
+
+const startValkeyContainer = () =>
+  new GenericContainer(VALKEY_IMAGE)
+    .withExposedPorts(VALKEY_PORT)
+    .withWaitStrategy(Wait.forLogMessage(/Ready to accept connections/u))
+    .start();
+
+const valkeyUrlOf = (container: {
+  readonly getHost: () => string;
+  readonly getMappedPort: (port: number) => number;
+}) => {
+  const host = container.getHost();
+  const safeHost = host === "localhost" ? "127.0.0.1" : host;
+
+  return `redis://${safeHost}:${container.getMappedPort(VALKEY_PORT)}`;
+};
+
+const ValkeyLive = Layer.effect(
+  ValkeyUrl,
+  Effect.acquireRelease(
+    Effect.promise(() => startValkeyContainer()),
+    (container) => Effect.promise(() => container.stop())
+  ).pipe(Effect.map(valkeyUrlOf))
+);
+
+describe("Redis client, rate limiter, send_slots, and cache invalidation unit guards", () => {
+  vitestIt.effect(
+    "scrubs redis(s):// URLs, credentials, tokens, and AggregateError inner causes",
+    () =>
+      Effect.sync(() => {
+        const scrubbedUrl = scrubRedisError(
+          new Error(
+            "connect ECONNREFUSED rediss://default:s3cr3t_pw@valkey.internal:6380/1 for alice@example.com"
+          )
+        );
+
+        assert.include(scrubbedUrl, "[redacted-redis-url]");
+        assert.notInclude(scrubbedUrl, "s3cr3t_pw");
+        assert.notInclude(scrubbedUrl, "valkey.internal");
+        assert.notInclude(scrubbedUrl, "alice@example.com");
+
+        const emptyAggregate = new AggregateError(
+          [
+            new Error("ECONNREFUSED redis://:pw_inner@10.0.0.5:6379"),
+            new Error("ETIMEDOUT"),
+          ],
+          "connect failed"
+        );
+
+        emptyAggregate.message = "";
+
+        const scrubbedAggregate = scrubRedisError(emptyAggregate);
+
+        assert.include(scrubbedAggregate, "ECONNREFUSED");
+        assert.include(scrubbedAggregate, "ETIMEDOUT");
+        assert.notInclude(scrubbedAggregate, "pw_inner");
+      })
+  );
+
+  vitestIt.live(
+    "executes zero Redis code when REDIS_URL is unset and fails fast on unreachable Redis without leaking credentials",
+    () =>
+      Effect.gen(function* testClientLifecycle() {
+        const unsetResult = yield* OptionalRedisClient.pipe(
+          Effect.provide(
+            RedisClientFromEnv.pipe(
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))
+              )
+            )
+          )
+        );
+
+        assert.isTrue(Option.isNone(unsetResult));
+
+        const unreachableExit = yield* Layer.build(
+          makeRedisClientLive(
+            Redacted.make("redis://default:hidden_pw_999@127.0.0.1:1"),
+            {
+              connectTimeoutMs: 250,
+              initialConnectRetries: 0,
+            }
+          )
+        ).pipe(Effect.scoped, Effect.exit);
+
+        assert.isTrue(Exit.isFailure(unreachableExit));
+
+        if (Exit.isFailure(unreachableExit)) {
+          const pretty = Cause.pretty(unreachableExit.cause);
+          assert.include(pretty, "Failed to connect to Redis");
+          assert.notInclude(pretty, "hidden_pw_999");
+        }
+      })
+  );
+
+  vitestIt.live(
+    "RateLimiterRedis fails closed on Redis error, command timeout, and malformed replies with scrubbed warnings",
+    () =>
+      Effect.gen(function* testRateLimiterFailClosed() {
+        const rule = { max: 10, window: Duration.seconds(60) };
+        const captured = captureWarnings();
+
+        const errorConnection: RedisConnection = {
+          eval: () =>
+            Promise.reject(
+              new Error(
+                "Connection lost to rediss://default:secret_rl_pw@valkey.internal:6380"
+              )
+            ),
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const errorLimiter = makeRateLimiterRedis(errorConnection);
+
+        const onError = yield* errorLimiter
+          .consume("ip:1", rule)
+          .pipe(Effect.provide(captured.layer));
+
+        assert.isFalse(onError.allowed);
+        assert.strictEqual(onError.limit, 10);
+        assert.strictEqual(onError.remaining, 0);
+        assert.strictEqual(onError.resetSeconds, 1);
+
+        if (!onError.allowed) {
+          assert.strictEqual(Duration.toMillis(onError.retryAfter), 1000);
+        }
+
+        assert.isAbove(captured.logs.length, 0);
+        assert.notInclude(captured.logs.join("\n"), "secret_rl_pw");
+        assert.include(captured.logs.join("\n"), "[redacted-redis-url]");
+
+        let capturedSignal: AbortSignal | undefined;
+
+        const timeoutConnection: RedisConnection = {
+          eval: async (_script, _options, signal) => {
+            capturedSignal = signal;
+            await delay(5000, undefined, { signal });
+
+            return [1, 1000];
+          },
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const timeoutLimiter = makeRateLimiterRedis(timeoutConnection, {
+          commandTimeoutMs: 40,
+        });
+
+        const onTimeout = yield* timeoutLimiter
+          .consume("ip:2", rule)
+          .pipe(Effect.provide(captured.layer));
+
+        assert.isFalse(onTimeout.allowed);
+        assert.isTrue(capturedSignal?.aborted);
+
+        const badReplyConnection: RedisConnection = {
+          eval: () => Promise.resolve(["not-a-number", 1000]),
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const onBadReply = yield* makeRateLimiterRedis(badReplyConnection)
+          .consume("ip:3", rule)
+          .pipe(Effect.provide(captured.layer));
+
+        assert.isFalse(onBadReply.allowed);
+        assert.strictEqual(
+          yield* pruneExpiredRateLimits.pipe(
+            Effect.provideService(RateLimiter, errorLimiter)
+          ),
+          0
+        );
+      })
+  );
+
+  vitestIt.live(
+    "Redis send_slots falls back to underlying Postgres implementation on Redis error or timeout",
+    () =>
+      Effect.gen(function* testSendSlotsFallback() {
+        const captured = captureWarnings();
+        const baseTime = DateTime.makeUnsafe("2026-12-24T12:00:00.000Z");
+        const fallbackSingle = DateTime.makeUnsafe("2026-12-24T12:00:05.000Z");
+        const fallbackBatch = DateTime.makeUnsafe("2026-12-24T12:00:10.000Z");
+        let singleFallbacks = 0;
+        let batchFallbacks = 0;
+
+        const underlying = {
+          extraMethod: () => "preserved",
+          takeSendSlot: () => {
+            singleFallbacks += 1;
+
+            return Effect.succeed(Option.some(fallbackSingle));
+          },
+          takeSendSlots: (
+            _id: typeof CONN_A,
+            _interval: Duration.Duration,
+            count: number
+          ) => {
+            batchFallbacks += 1;
+
+            return Effect.succeed(
+              Option.some({
+                count: Math.max(1, Math.trunc(count)),
+                firstSlot: fallbackBatch,
+              })
+            );
+          },
+        };
+
+        const failingConnection: RedisConnection = {
+          eval: () =>
+            Promise.reject(
+              new Error(
+                "ECONNRESET redis://default:slot_secret@valkey.internal:6379"
+              )
+            ),
+          openSubscriber: () => Effect.fail(new Error("unused")),
+          publish: () => Promise.reject(new Error("unused")),
+        };
+
+        const wrapped = wrapProviderConnectionsWithRedisSendSlots(
+          underlying,
+          failingConnection
+        );
+
+        assert.strictEqual(wrapped.extraMethod(), "preserved");
+
+        const single = yield* wrapped
+          .takeSendSlot(CONN_A, Duration.millis(100), baseTime)
+          .pipe(Effect.provide(withOrg(ORG_A)), Effect.provide(captured.layer));
+
+        const batch = yield* wrapped
+          .takeSendSlots(CONN_A, Duration.millis(100), 4, baseTime)
+          .pipe(Effect.provide(withOrg(ORG_A)), Effect.provide(captured.layer));
+
+        assert.strictEqual(singleFallbacks, 1);
+        assert.strictEqual(batchFallbacks, 1);
+        assert.isTrue(Option.isSome(single));
+        assert.isTrue(Option.isSome(batch));
+
+        if (Option.isSome(single) && Option.isSome(batch)) {
+          assert.strictEqual(
+            DateTime.toEpochMillis(single.value),
+            DateTime.toEpochMillis(fallbackSingle)
+          );
+          assert.strictEqual(batch.value.count, 4);
+          assert.strictEqual(
+            DateTime.toEpochMillis(batch.value.firstSlot),
+            DateTime.toEpochMillis(fallbackBatch)
+          );
+        }
+
+        assert.notInclude(captured.logs.join("\n"), "slot_secret");
+        assert.include(captured.logs.join("\n"), "[redacted-redis-url]");
+      })
+  );
+
+  vitestIt.live(
+    "Redis cache invalidation passes through when unset, fails open on subscribe/publish errors, and filters own echoes",
+    () =>
+      Effect.gen(function* testCacheInvalidationGuards() {
+        const captured = captureWarnings();
+
+        const passthrough = yield* Effect.gen(function* checkPassthrough() {
+          const images = yield* ImageCache;
+          const tracking = yield* TrackingDomainCache;
+
+          images.evict(ORG_A, IMG_A);
+          tracking.invalidateOrganization(ORG_A);
+          tracking.invalidateHost("track.example.com");
+          tracking.clear();
+
+          return true;
+        }).pipe(
+          Effect.provide(
+            makeRedisCacheInvalidationLayer().pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  imageCacheLayer(),
+                  trackingDomainCacheLayer(),
+                  Layer.succeed(OptionalRedisClient, Option.none())
+                )
+              )
+            )
+          )
+        );
+
+        assert.isTrue(passthrough);
+
+        const listeners = new Map<
+          string,
+          (message: string, ch: string) => void
+        >();
+
+        const subscriberHandle: RedisSubscriberHandle = {
+          close: () => Promise.resolve(),
+          subscribe: (channel, listener) => {
+            listeners.set(channel, listener);
+
+            return Promise.resolve();
+          },
+        };
+
+        const failingPublishConnection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          openSubscriber: () => Effect.succeed(subscriberHandle),
+          publish: () =>
+            Promise.reject(
+              new Error(
+                "ClientOfflineError redis://default:pubsub_secret@valkey:6379"
+              )
+            ),
+        };
+
+        const scope = yield* Scope.make();
+
+        const context = yield* Layer.build(
+          makeRedisCacheInvalidationLayer({ originId: "origin-local" }).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                imageCacheLayer(),
+                trackingDomainCacheLayer(),
+                Layer.succeed(
+                  OptionalRedisClient,
+                  Option.some(failingPublishConnection)
+                )
+              )
+            ),
+            Layer.provide(captured.layer)
+          )
+        ).pipe(Scope.provide(scope));
+
+        const imageCache = Context.get(context, ImageCache);
+        const trackingCache = Context.get(context, TrackingDomainCache);
+
+        let imageLoads = 0;
+
+        yield* imageCache.getOrLoad(ORG_A, IMG_A, () => {
+          imageLoads += 1;
+
+          return Effect.succeed({
+            image: {
+              body: new Uint8Array([1, 2, 3]),
+              byteSize: 3,
+              contentType: "image/png" as const,
+              filename: "logo.png",
+            },
+            kind: "buffered" as const,
+          });
+        });
+
+        assert.strictEqual(imageLoads, 1);
+
+        const imageListener = listeners.get(IMAGE_CACHE_EVICT_CHANNEL);
+        const trackingListener = listeners.get(TRACKING_CACHE_EVICT_CHANNEL);
+        assert.isDefined(imageListener);
+        assert.isDefined(trackingListener);
+
+        imageListener?.("not valid json {{{", IMAGE_CACHE_EVICT_CHANNEL);
+        imageListener?.(
+          JSON.stringify({ imageId: "bad", orgId: "bad", originId: "other" }),
+          IMAGE_CACHE_EVICT_CHANNEL
+        );
+        imageListener?.(
+          JSON.stringify({
+            imageId: IMG_A,
+            orgId: ORG_A,
+            originId: "origin-local",
+          }),
+          IMAGE_CACHE_EVICT_CHANNEL
+        );
+
+        assert.isDefined(yield* imageCache.get(ORG_A, IMG_A));
+
+        imageCache.evict(ORG_A, IMG_A);
+        assert.isUndefined(yield* imageCache.get(ORG_A, IMG_A));
+
+        const loggedPublishFailure = yield* waitUntil(() =>
+          Effect.sync(() =>
+            captured.logs.some((line) =>
+              line.includes("Redis cache invalidation publish failed")
+            )
+          )
+        );
+
+        assert.isTrue(loggedPublishFailure);
+        assert.notInclude(captured.logs.join("\n"), "pubsub_secret");
+
+        trackingCache.invalidateOrganization(ORG_A);
+        trackingListener?.("invalid-json", TRACKING_CACHE_EVICT_CHANNEL);
+
+        yield* Scope.close(scope, Exit.void);
+
+        const failingSubscribeConnection: RedisConnection = {
+          eval: () => Promise.reject(new Error("unused")),
+          openSubscriber: () =>
+            Effect.fail(
+              new Error("ECONNREFUSED redis://default:sub_secret@valkey:6379")
+            ),
+          publish: () => Promise.resolve(0),
+        };
+
+        const openSubCaptured = captureWarnings();
+
+        yield* Effect.gen(function* verifyFailOpenSubscriber() {
+          const images = yield* ImageCache;
+          images.evict(ORG_A, IMG_A);
+        }).pipe(
+          Effect.provide(
+            makeRedisCacheInvalidationLayer().pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  imageCacheLayer(),
+                  trackingDomainCacheLayer(),
+                  Layer.succeed(
+                    OptionalRedisClient,
+                    Option.some(failingSubscribeConnection)
+                  )
+                )
+              )
+            )
+          ),
+          Effect.provide(openSubCaptured.layer)
+        );
+
+        assert.isAbove(openSubCaptured.logs.length, 0);
+        assert.notInclude(openSubCaptured.logs.join("\n"), "sub_secret");
+      })
+  );
+});
+
+const IntegrationDepsLive = Layer.mergeAll(PostgresLive, ValkeyLive);
+
+layer(IntegrationDepsLive, { timeout: "2 minutes" })(
+  "Redis backend integration against real Valkey and Postgres",
+  (it) => {
+    it.effect(
+      "enforces atomic fixed-window rate limits, concurrent bursts, window resets, and immortal-key TTL healing",
+      () =>
+        Effect.gen(function* testRealRateLimiter() {
+          const redisUrl = yield* ValkeyUrl;
+
+          const rateLimiterLayer = RateLimiterRedisLive.pipe(
+            Layer.provide(makeRedisClientLive(Redacted.make(redisUrl)))
+          );
+
+          yield* Effect.gen(function* runRateLimiterChecks() {
+            const limiter = yield* RateLimiter;
+            const rule = { max: 2, window: Duration.seconds(60) };
+            const key = `basic:${Date.now()}`;
+
+            const first = yield* limiter.consume(key, rule);
+            assert.isTrue(first.allowed);
+            assert.strictEqual(first.limit, 2);
+            assert.strictEqual(first.remaining, 1);
+            assert.isAbove(first.resetSeconds, 0);
+            assert.isAtMost(first.resetSeconds, 60);
+
+            const second = yield* limiter.consume(key, rule);
+            assert.isTrue(second.allowed);
+            assert.strictEqual(second.remaining, 0);
+
+            const third = yield* limiter.consume(key, rule);
+            assert.isFalse(third.allowed);
+
+            if (!third.allowed) {
+              assert.strictEqual(third.remaining, 0);
+              assert.isAbove(third.resetSeconds, 0);
+              assert.isAtMost(third.resetSeconds, 60);
+              assert.isAbove(Duration.toMillis(third.retryAfter), 0);
+              assert.isAtMost(Duration.toMillis(third.retryAfter), 60_000);
+            }
+
+            const burstKey = `burst:${Date.now()}`;
+            const burstRule = { max: 5, window: Duration.seconds(60) };
+
+            const burstResults = yield* Effect.all(
+              Array.from({ length: 20 }, () =>
+                limiter.consume(burstKey, burstRule)
+              ),
+              { concurrency: "unbounded" }
+            );
+
+            const allowedCount = burstResults.filter(
+              (result) => result.allowed
+            ).length;
+
+            assert.strictEqual(allowedCount, 5);
+
+            const resetKey = `reset:${Date.now()}`;
+            const shortRule = { max: 1, window: Duration.millis(250) };
+
+            assert.isTrue(
+              (yield* limiter.consume(resetKey, shortRule)).allowed
+            );
+            assert.isFalse(
+              (yield* limiter.consume(resetKey, shortRule)).allowed
+            );
+
+            yield* sleepRealMs(320);
+
+            const afterReset = yield* limiter.consume(resetKey, shortRule);
+            assert.isTrue(afterReset.allowed);
+            assert.strictEqual(afterReset.remaining, 0);
+
+            const immortalKey = `immortal:${Date.now()}`;
+
+            const beforeTtl = yield* withRawRedis(redisUrl, async (raw) => {
+              await raw.set(`${RATE_LIMIT_KEY_PREFIX}${immortalKey}`, "1");
+
+              return raw.pTTL(`${RATE_LIMIT_KEY_PREFIX}${immortalKey}`);
+            });
+
+            assert.strictEqual(beforeTtl, -1);
+
+            const healed = yield* limiter.consume(immortalKey, {
+              max: 5,
+              window: Duration.seconds(30),
+            });
+
+            assert.isTrue(healed.allowed);
+            assert.strictEqual(healed.remaining, 3);
+
+            const healedTtl = yield* withRawRedis(redisUrl, (raw) =>
+              raw.pTTL(`${RATE_LIMIT_KEY_PREFIX}${immortalKey}`)
+            );
+
+            assert.isAbove(healedTtl, 0);
+            assert.isAtMost(healedTtl, 30_000);
+
+            assert.strictEqual(yield* pruneExpiredRateLimits, 0);
+          }).pipe(Effect.provide(rateLimiterLayer));
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- exercises real Valkey container including 250ms fixed-window expiry.
+      30_000
+    );
+
+    it.effect(
+      "paces concurrent send_slots with exact Postgres math parity, sets bounded PX TTLs, and honors RATE_LIMITER_BACKEND overrides in PostgresPortsLive",
+      () =>
+        Effect.gen(function* testSendSlotsAndPostgresPorts() {
+          const pgUrl = yield* emptyDatabase;
+          const redisUrl = yield* ValkeyUrl;
+
+          yield* migrateOnBoot.pipe(Effect.provide(envFor(pgUrl)));
+
+          const seeded = yield* Effect.gen(function* seedOrgAndConnection() {
+            const sql = yield* SqlClient.SqlClient;
+            const orgId = yield* newOrganizationId;
+            const connId = yield* newProviderConnectionId;
+            const userId = UserIdSchema.make("usr_redis_send_slots_test");
+
+            yield* sql`
+              insert into users (id, name, email, email_verified)
+              values (${userId}, 'Ada', 'ada@example.com', true)
+            `;
+            yield* sql`
+              insert into organizations (id, name)
+              values (${orgId}, 'Acme')
+            `;
+            yield* sql`
+              insert into provider_connections (
+                id, organization_id, name, provider, from_email, settings, emails_per_minute
+              )
+              values (
+                ${connId}, ${orgId}, 'SMTP', 'smtp', 'news@example.com',
+                '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                600
+              )
+            `;
+
+            return { connId, orgId };
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                PgClient.layer({ url: Redacted.make(pgUrl) }),
+                SecureRandom.layerWebCrypto
+              )
+            )
+          );
+
+          const baseTime = DateTime.makeUnsafe("2026-12-24T10:00:00.000Z");
+
+          const autoRedisResult = yield* Effect.gen(
+            function* verifyAutoRedisPorts() {
+              const limiter = yield* RateLimiter;
+              const connections = yield* ProviderConnections;
+              const sql = yield* SqlClient.SqlClient;
+
+              const rl1 = yield* limiter.consume("auto:rl", {
+                max: 1,
+                window: Duration.seconds(60),
+              });
+
+              const rl2 = yield* limiter.consume("auto:rl", {
+                max: 1,
+                window: Duration.seconds(60),
+              });
+
+              const concurrentSlots = yield* Effect.all(
+                Array.from({ length: 10 }, () =>
+                  connections.takeSendSlot(
+                    seeded.connId,
+                    Duration.millis(100),
+                    baseTime
+                  )
+                ),
+                { concurrency: "unbounded" }
+              ).pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const connBatchId = yield* newProviderConnectionId.pipe(
+                Effect.provide(SecureRandom.layerWebCrypto)
+              );
+
+              const lease1 = yield* connections
+                .takeSendSlots(connBatchId, Duration.millis(100), 4, baseTime)
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const lease2 = yield* connections
+                .takeSendSlots(connBatchId, Duration.millis(100), 3, baseTime)
+                .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+              const fractionalConnId = yield* newProviderConnectionId.pipe(
+                Effect.provide(SecureRandom.layerWebCrypto)
+              );
+
+              const fractionalStep = Duration.millis(60_000 / 700);
+              const fractionalSlots: number[] = [];
+
+              for (let idx = 0; idx < 7; idx += 1) {
+                const slot = yield* connections
+                  .takeSendSlot(fractionalConnId, fractionalStep, baseTime)
+                  .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+                if (Option.isSome(slot)) {
+                  fractionalSlots.push(
+                    DateTime.toEpochMillis(slot.value) -
+                      DateTime.toEpochMillis(baseTime)
+                  );
+                }
+              }
+
+              const [rlRow] = yield* sql<{ readonly count: number }>`
+                select count(*)::int as count from rate_limits
+              `;
+
+              const [slotRow] = yield* sql<{ readonly count: number }>`
+                select count(*)::int as count from send_slots
+              `;
+
+              return {
+                connBatchId,
+                concurrentSlots,
+                fractionalSlots,
+                lease1,
+                lease2,
+                pgRateLimitRows: rlRow?.count ?? -1,
+                pgSendSlotRows: slotRow?.count ?? -1,
+                rl1Allowed: rl1.allowed,
+                rl2Allowed: rl2.allowed,
+              };
+            }
+          ).pipe(
+            Effect.provide(
+              PostgresPortsLive.pipe(
+                Layer.provide(envFor(pgUrl, { REDIS_URL: redisUrl }))
+              )
+            )
+          );
+
+          assert.isTrue(autoRedisResult.rl1Allowed);
+          assert.isFalse(autoRedisResult.rl2Allowed);
+          assert.strictEqual(autoRedisResult.pgRateLimitRows, 0);
+          assert.strictEqual(autoRedisResult.pgSendSlotRows, 0);
+
+          const sortedOffsets = autoRedisResult.concurrentSlots
+            .flatMap((slot) =>
+              Option.isSome(slot)
+                ? [
+                    DateTime.toEpochMillis(slot.value) -
+                      DateTime.toEpochMillis(baseTime),
+                  ]
+                : []
+            )
+            .toSorted((left, right) => left - right);
+
+          assert.deepStrictEqual(
+            sortedOffsets,
+            [0, 100, 200, 300, 400, 500, 600, 700, 800, 900]
+          );
+
+          assert.isTrue(Option.isSome(autoRedisResult.lease1));
+          assert.isTrue(Option.isSome(autoRedisResult.lease2));
+
+          if (
+            Option.isSome(autoRedisResult.lease1) &&
+            Option.isSome(autoRedisResult.lease2)
+          ) {
+            assert.strictEqual(autoRedisResult.lease1.value.count, 4);
+            assert.strictEqual(
+              DateTime.toEpochMillis(autoRedisResult.lease1.value.firstSlot),
+              DateTime.toEpochMillis(baseTime)
+            );
+            assert.strictEqual(autoRedisResult.lease2.value.count, 3);
+            assert.strictEqual(
+              DateTime.toEpochMillis(autoRedisResult.lease2.value.firstSlot),
+              DateTime.toEpochMillis(baseTime) + 400
+            );
+          }
+
+          assert.strictEqual(autoRedisResult.fractionalSlots.length, 7);
+          assert.strictEqual(autoRedisResult.fractionalSlots[0], 0);
+          assert.strictEqual(
+            autoRedisResult.fractionalSlots[6],
+            Math.floor((60_000 / 700) * 6)
+          );
+
+          const ttl = yield* withRawRedis(redisUrl, (raw) =>
+            raw.pTTL(`${SEND_SLOT_KEY_PREFIX}${autoRedisResult.connBatchId}`)
+          );
+
+          assert.isAbove(ttl, 55_000);
+          assert.isAtMost(ttl, 65_000);
+
+          const explicitPostgresRows = yield* Effect.gen(
+            function* checkExplicitPostgresRateLimiter() {
+              const limiter = yield* RateLimiter;
+              const sql = yield* SqlClient.SqlClient;
+
+              yield* limiter.consume("explicit:pg", {
+                max: 5,
+                window: Duration.seconds(60),
+              });
+
+              const [row] = yield* sql<{ readonly count: number }>`
+                select count(*)::int as count from rate_limits where key = 'explicit:pg'
+              `;
+
+              return row?.count ?? 0;
+            }
+          ).pipe(
+            Effect.provide(
+              PostgresPortsLive.pipe(
+                Layer.provide(
+                  envFor(pgUrl, {
+                    RATE_LIMITER_BACKEND: "postgres",
+                    REDIS_URL: redisUrl,
+                  })
+                )
+              )
+            )
+          );
+
+          assert.strictEqual(explicitPostgresRows, 1);
+
+          const explicitMemoryCheck = yield* Effect.gen(
+            function* checkExplicitMemoryRateLimiter() {
+              const limiter = yield* RateLimiter;
+              const sql = yield* SqlClient.SqlClient;
+
+              yield* limiter.consume("explicit:mem", {
+                max: 1,
+                window: Duration.seconds(60),
+              });
+
+              const denied = yield* limiter.consume("explicit:mem", {
+                max: 1,
+                window: Duration.seconds(60),
+              });
+
+              const [row] = yield* sql<{ readonly count: number }>`
+                select count(*)::int as count from rate_limits where key = 'explicit:mem'
+              `;
+
+              return { denied: !denied.allowed, pgRows: row?.count ?? -1 };
+            }
+          ).pipe(
+            Effect.provide(
+              PostgresPortsLive.pipe(
+                Layer.provide(
+                  envFor(pgUrl, {
+                    RATE_LIMITER_BACKEND: "memory",
+                    REDIS_URL: redisUrl,
+                  })
+                )
+              )
+            )
+          );
+
+          assert.isTrue(explicitMemoryCheck.denied);
+          assert.strictEqual(explicitMemoryCheck.pgRows, 0);
+
+          const memRedisVal = yield* withRawRedis(redisUrl, (raw) =>
+            raw.get(`${RATE_LIMIT_KEY_PREFIX}explicit:mem`)
+          );
+
+          assert.isNull(memRedisVal);
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- runs Postgres migrations and concurrent Valkey integration assertions.
+      30_000
+    );
+
+    it.effect(
+      "broadcasts ImageCache and TrackingDomainCache invalidations across independent replicas over Redis Pub/Sub",
+      () =>
+        Effect.gen(function* testCrossReplicaPubSub() {
+          const redisUrl = yield* ValkeyUrl;
+          const scopeA = yield* Scope.make();
+          const scopeB = yield* Scope.make();
+
+          const buildReplica = (originId: string) =>
+            makeRedisCacheInvalidationLayer({ originId }).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  imageCacheLayer(),
+                  trackingDomainCacheLayer(),
+                  makeRedisClientLive(Redacted.make(redisUrl))
+                )
+              )
+            );
+
+          try {
+            const replicaA = yield* Layer.build(buildReplica("replica-a")).pipe(
+              Scope.provide(scopeA)
+            );
+
+            const replicaB = yield* Layer.build(buildReplica("replica-b")).pipe(
+              Scope.provide(scopeB)
+            );
+
+            const imageA = Context.get(replicaA, ImageCache);
+            const imageB = Context.get(replicaB, ImageCache);
+            const trackingA = Context.get(replicaA, TrackingDomainCache);
+            const trackingB = Context.get(replicaB, TrackingDomainCache);
+
+            const orgId = yield* newOrganizationId.pipe(
+              Effect.provide(SecureRandom.layerWebCrypto)
+            );
+
+            const imageId = yield* newImageId.pipe(
+              Effect.provide(SecureRandom.layerWebCrypto)
+            );
+
+            const sampleImage = {
+              image: {
+                body: new Uint8Array([9, 8, 7]),
+                byteSize: 3,
+                contentType: "image/png" as const,
+                filename: "banner.png",
+              },
+              kind: "buffered" as const,
+            };
+
+            yield* imageA.getOrLoad(orgId, imageId, () =>
+              Effect.succeed(sampleImage)
+            );
+            yield* imageB.getOrLoad(orgId, imageId, () =>
+              Effect.succeed(sampleImage)
+            );
+
+            assert.isDefined(yield* imageA.get(orgId, imageId));
+            assert.isDefined(yield* imageB.get(orgId, imageId));
+
+            imageA.evict(orgId, imageId);
+            assert.isUndefined(yield* imageA.get(orgId, imageId));
+
+            yield* imageA.getOrLoad(orgId, imageId, () =>
+              Effect.succeed(sampleImage)
+            );
+
+            const evictedOnB = yield* waitUntil(() =>
+              imageB
+                .get(orgId, imageId)
+                .pipe(Effect.map((v) => v === undefined))
+            );
+
+            assert.isTrue(evictedOnB);
+            assert.isDefined(yield* imageA.get(orgId, imageId));
+
+            let orgBLoads = 0;
+            let host1BLoads = 0;
+            let host2BLoads = 0;
+
+            const loadOrgB = () =>
+              trackingB.getOrLoadOrgTrackingDomain(orgId, () =>
+                Effect.sync(() => {
+                  orgBLoads += 1;
+
+                  return Option.some({
+                    domain: "track.replica.example",
+                    verifiedAt: DateTime.makeUnsafe("2026-12-24T00:00:00.000Z"),
+                  });
+                })
+              );
+
+            const loadHost1B = () =>
+              trackingB.getOrLoadTlsAllowed("host1.replica.example", () =>
+                Effect.sync(() => {
+                  host1BLoads += 1;
+
+                  return true;
+                })
+              );
+
+            const loadHost2B = () =>
+              trackingB.getOrLoadTlsAllowed("host2.replica.example", () =>
+                Effect.sync(() => {
+                  host2BLoads += 1;
+
+                  return true;
+                })
+              );
+
+            yield* loadOrgB();
+            yield* loadHost1B();
+            yield* loadHost2B();
+            assert.strictEqual(orgBLoads, 1);
+            assert.strictEqual(host1BLoads, 1);
+            assert.strictEqual(host2BLoads, 1);
+
+            trackingA.invalidateHost("host1.replica.example");
+
+            const host1EvictedOnB = yield* waitUntil(() =>
+              Effect.gen(function* probeHost1() {
+                const before = host1BLoads;
+                yield* loadHost1B();
+
+                return host1BLoads > before;
+              })
+            );
+
+            assert.isTrue(host1EvictedOnB);
+
+            const host2BeforeCheck = host2BLoads;
+            yield* loadHost2B();
+            assert.strictEqual(host2BLoads, host2BeforeCheck);
+
+            trackingA.invalidateOrganization(orgId);
+
+            const orgEvictedOnB = yield* waitUntil(() =>
+              Effect.gen(function* probeOrg() {
+                const before = orgBLoads;
+                yield* loadOrgB();
+
+                return orgBLoads > before;
+              })
+            );
+
+            assert.isTrue(orgEvictedOnB);
+
+            const host2BeforeClear = host2BLoads;
+            yield* loadHost2B();
+            assert.isAbove(host2BLoads, host2BeforeClear);
+
+            yield* loadOrgB();
+            const orgCountBeforeClear = orgBLoads;
+            trackingA.clear();
+
+            const clearedOnB = yield* waitUntil(() =>
+              Effect.gen(function* probeClear() {
+                yield* loadOrgB();
+
+                return orgBLoads > orgCountBeforeClear;
+              })
+            );
+
+            assert.isTrue(clearedOnB);
+          } finally {
+            yield* Scope.close(scopeA, Exit.void);
+            yield* Scope.close(scopeB, Exit.void);
+          }
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- exercises two independent Pub/Sub replica connections against Valkey.
+      30_000
+    );
+
+    it.effect(
+      "fails closed on rate limits, falls back to Postgres send_slots, and shuts down cleanly during a live Valkey outage",
+      () =>
+        Effect.gen(function* testLiveOutage() {
+          const pgUrl = yield* emptyDatabase;
+
+          yield* migrateOnBoot.pipe(Effect.provide(envFor(pgUrl)));
+
+          const seeded = yield* Effect.gen(function* seedConnection() {
+            const sql = yield* SqlClient.SqlClient;
+            const orgId = yield* newOrganizationId;
+            const connId = yield* newProviderConnectionId;
+
+            yield* sql`
+              insert into organizations (id, name)
+              values (${orgId}, 'Outage Org')
+            `;
+            yield* sql`
+              insert into provider_connections (
+                id, organization_id, name, provider, from_email, settings, emails_per_minute
+              )
+              values (
+                ${connId}, ${orgId}, 'SMTP', 'smtp', 'ops@example.com',
+                '{"host":"smtp.example.com","port":587,"security":"starttls"}'::jsonb,
+                600
+              )
+            `;
+
+            return { connId, orgId };
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                PgClient.layer({ url: Redacted.make(pgUrl) }),
+                SecureRandom.layerWebCrypto
+              )
+            )
+          );
+
+          const ephemeralValkey = yield* Effect.promise(() =>
+            startValkeyContainer()
+          );
+
+          const ephemeralUrl = valkeyUrlOf(ephemeralValkey);
+          const scope = yield* Scope.make();
+          let stopped = false;
+
+          try {
+            const context = yield* Layer.build(
+              PostgresPortsLive.pipe(
+                Layer.provide(envFor(pgUrl, { REDIS_URL: ephemeralUrl }))
+              )
+            ).pipe(Scope.provide(scope));
+
+            const limiter = Context.get(context, RateLimiter);
+            const connections = Context.get(context, ProviderConnections);
+            const sql = Context.get(context, SqlClient.SqlClient);
+
+            const healthyDecision = yield* limiter.consume("outage:key", {
+              max: 5,
+              window: Duration.seconds(60),
+            });
+
+            assert.isTrue(healthyDecision.allowed);
+
+            yield* Effect.promise(() => ephemeralValkey.stop());
+            stopped = true;
+
+            const outageDecision = yield* limiter.consume("outage:key", {
+              max: 5,
+              window: Duration.seconds(60),
+            });
+
+            assert.isFalse(outageDecision.allowed);
+
+            if (!outageDecision.allowed) {
+              assert.strictEqual(
+                Duration.toMillis(outageDecision.retryAfter),
+                1000
+              );
+            }
+
+            const now = DateTime.makeUnsafe("2026-12-24T12:30:00.000Z");
+
+            const fallbackSlot = yield* connections
+              .takeSendSlot(seeded.connId, Duration.millis(100), now)
+              .pipe(Effect.provide(withOrg(seeded.orgId)));
+
+            assert.isTrue(Option.isSome(fallbackSlot));
+
+            if (Option.isSome(fallbackSlot)) {
+              assert.strictEqual(
+                DateTime.toEpochMillis(fallbackSlot.value),
+                DateTime.toEpochMillis(now)
+              );
+            }
+
+            const [pgSlotRow] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count from send_slots
+            `;
+
+            assert.strictEqual(pgSlotRow?.count, 1);
+
+            const closeStart = Date.now();
+            yield* Scope.close(scope, Exit.void);
+            assert.isBelow(Date.now() - closeStart, 5000);
+          } finally {
+            yield* Scope.close(scope, Exit.void).pipe(Effect.ignore);
+
+            if (!stopped) {
+              yield* Effect.promise(() => ephemeralValkey.stop()).pipe(
+                Effect.ignore
+              );
+            }
+          }
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- starts and stops a dedicated Valkey container mid-test to verify live outage behavior.
+      45_000
+    );
+
+    it.effect(
+      "keeps the main Redis command client alive across idle windows longer than socketTimeout via pingInterval",
+      () =>
+        Effect.gen(function* testIdleKeepalive() {
+          const redisUrl = yield* ValkeyUrl;
+          const captured = captureWarnings();
+
+          const decision = yield* Effect.gen(function* runIdleCheck() {
+            const limiter = yield* RateLimiter;
+
+            const first = yield* limiter.consume("idle:keepalive", {
+              max: 5,
+              window: Duration.seconds(60),
+            });
+
+            assert.isTrue(first.allowed);
+
+            yield* Effect.promise(() => delay(550));
+
+            return yield* limiter.consume("idle:keepalive", {
+              max: 5,
+              window: Duration.seconds(60),
+            });
+          }).pipe(
+            Effect.provide(
+              RateLimiterRedisLive.pipe(
+                Layer.provide(
+                  makeRedisClientLive(Redacted.make(redisUrl), {
+                    socketTimeoutMs: 200,
+                  })
+                )
+              )
+            ),
+            Effect.provide(captured.layer)
+          );
+
+          assert.isTrue(decision.allowed);
+          assert.strictEqual(decision.remaining, 3);
+          assert.deepStrictEqual(captured.logs, []);
+        })
+    );
+  }
+);

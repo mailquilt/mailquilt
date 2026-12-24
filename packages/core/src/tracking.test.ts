@@ -37,7 +37,10 @@ import { PublicUrl } from "./public-url.ts";
 import { Queue } from "./queue.ts";
 import { SecurityEvents } from "./security-events.ts";
 import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
-import { trackingDomainCacheLayer } from "./tracking-domain-cache.ts";
+import {
+  TrackingDomainCache,
+  trackingDomainCacheLayer,
+} from "./tracking-domain-cache.ts";
 import { TrackingDomainConfig } from "./tracking-domain-config.ts";
 import { isTlsDomainAllowed } from "./tracking-domain.ts";
 import {
@@ -552,7 +555,7 @@ describe("HTML link rewriting and open pixel injection", () => {
   });
 });
 
-describe("TrackingDomainCache", () => {
+describe(TrackingDomainCache, () => {
   it.effect(
     "caches Organization tracking domain and TLS-allow positive/negative lookups with TTL expiration and invalidation",
     () =>
@@ -659,6 +662,27 @@ describe("TrackingDomainCache", () => {
             yield* isTrackingHostAllowed(TARGET, "links.acme.example")
           );
           assert.strictEqual(orgLookups, 3);
+
+          const cache = yield* TrackingDomainCache;
+
+          tlsAllowed = true;
+          assert.isTrue(yield* isTlsDomainAllowed("host-a.acme.example"));
+          assert.isTrue(yield* isTlsDomainAllowed("host-b.acme.example"));
+          const lookupsBeforeHostEvict = tlsLookups;
+
+          cache.invalidateHost("host-a.acme.example");
+          assert.isTrue(yield* isTlsDomainAllowed("host-b.acme.example"));
+          assert.strictEqual(tlsLookups, lookupsBeforeHostEvict);
+          assert.isTrue(yield* isTlsDomainAllowed("host-a.acme.example"));
+          assert.strictEqual(tlsLookups, lookupsBeforeHostEvict + 1);
+
+          cache.clear();
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "links.acme.example")
+          );
+          assert.strictEqual(orgLookups, 4);
+          assert.isTrue(yield* isTlsDomainAllowed("host-b.acme.example"));
+          assert.strictEqual(tlsLookups, lookupsBeforeHostEvict + 2);
         }).pipe(Effect.provide(env));
       })
   );

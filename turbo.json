@@ -69,6 +69,7 @@
         "QUEUE_LISTEN_NOTIFY",
         "QUEUE_POOL_MAX",
         "RATE_LIMITER_BACKEND",
+        "REDIS_URL",
         "S3_*",
         "SES_CFN_*",
         "SYSTEM_MAILER_*",

@@ -1,0 +1,153 @@
+import { RateLimiter } from "@repo/core";
+import type { RateLimitDecision, RateLimitRule } from "@repo/core";
+import { Duration, Effect, Layer, Option, Schema } from "effect";
+
+import {
+  OptionalRedisClient,
+  REDIS_COMMAND_TIMEOUT_MS,
+  scrubRedisError,
+} from "./redis.ts";
+import type { RedisConnection, RedisEvalReply } from "./redis.ts";
+
+export const RATE_LIMIT_KEY_PREFIX = "mailquilt:rl:";
+
+const RATE_LIMIT_LUA = `
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('PTTL', KEYS[1])
+if count == 1 or ttl <= 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  ttl = tonumber(ARGV[1])
+end
+return {count, ttl}
+`;
+
+const NumericReplySchema = Schema.Union([
+  Schema.Finite,
+  Schema.FiniteFromString,
+]);
+
+const RateLimitReplySchema = Schema.Tuple([
+  NumericReplySchema,
+  NumericReplySchema,
+]);
+
+const decodeRateLimitReply = Schema.decodeUnknownOption(RateLimitReplySchema);
+
+const failClosedDecision = (rule: RateLimitRule) =>
+  ({
+    allowed: false,
+    limit: rule.max,
+    remaining: 0,
+    resetSeconds: 1,
+    retryAfter: Duration.seconds(1),
+  }) satisfies RateLimitDecision;
+
+const parseRateLimitReply = (reply: RedisEvalReply) => {
+  const decoded = decodeRateLimitReply(reply);
+
+  if (Option.isNone(decoded)) {
+    return null;
+  }
+
+  const [count, pttlMs] = decoded.value;
+
+  if (count < 1) {
+    return null;
+  }
+
+  return { count, pttlMs };
+};
+
+/**
+ * Creates an atomic, fail-closed fixed-window `RateLimiter` backed by a single
+ * Redis Lua script (`INCR` + conditional `PEXPIRE` when `count == 1` or
+ * `PTTL <= 0`). On any Redis error or command timeout, logs a scrubbed warning
+ * and fails closed (`allowed: false`, `retryAfter: 1s`).
+ */
+export const makeRateLimiterRedis = (
+  connection: RedisConnection,
+  options?: { readonly commandTimeoutMs?: number }
+) => {
+  const commandTimeoutMs =
+    options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+  const consume = (key: string, rule: RateLimitRule) => {
+    const windowMs = Math.max(1, Math.ceil(Duration.toMillis(rule.window)));
+
+    return Effect.tryPromise({
+      catch: (cause) => cause,
+      try: (signal) =>
+        connection.eval(
+          RATE_LIMIT_LUA,
+          {
+            arguments: [String(windowMs)],
+            keys: [`${RATE_LIMIT_KEY_PREFIX}${key}`],
+          },
+          signal
+        ),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(commandTimeoutMs),
+        orElse: () =>
+          Effect.fail(new Error("Redis rate limiter command timed out")),
+      }),
+      Effect.flatMap((reply) => {
+        const parsed = parseRateLimitReply(reply);
+
+        if (parsed === null) {
+          return Effect.fail(new Error("Unexpected Redis rate limiter reply"));
+        }
+
+        const remainingMs = Math.max(0, parsed.pttlMs);
+        const resetSeconds = Math.ceil(remainingMs / 1000);
+
+        if (parsed.count <= rule.max) {
+          return Effect.succeed<RateLimitDecision>({
+            allowed: true,
+            limit: rule.max,
+            remaining: Math.max(0, rule.max - parsed.count),
+            resetSeconds,
+          });
+        }
+
+        return Effect.succeed<RateLimitDecision>({
+          allowed: false,
+          limit: rule.max,
+          remaining: 0,
+          resetSeconds,
+          retryAfter: Duration.millis(remainingMs),
+        });
+      }),
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Effect.logWarning(
+            "Redis rate limiter failed; failing closed for this request"
+          ).pipe(
+            Effect.annotateLogs({ reason: scrubRedisError(error) }),
+            Effect.as<RateLimitDecision>(failClosedDecision(rule))
+          ),
+        onSuccess: (decision) => Effect.succeed(decision),
+      })
+    );
+  };
+
+  return {
+    consume,
+  };
+};
+
+/** Layer providing the atomic fail-closed Redis `RateLimiter` from `OptionalRedisClient`. */
+export const RateLimiterRedisLive = Layer.effect(
+  RateLimiter,
+  Effect.gen(function* buildRateLimiterRedis() {
+    const maybeRedis = yield* OptionalRedisClient;
+
+    if (Option.isNone(maybeRedis)) {
+      return yield* Effect.die(
+        new Error("RATE_LIMITER_BACKEND=redis requires REDIS_URL to be set.")
+      );
+    }
+
+    return makeRateLimiterRedis(maybeRedis.value);
+  })
+);

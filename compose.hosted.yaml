@@ -99,9 +99,19 @@
 #   QUEUE_LISTEN_NOTIFY     enables Postgres LISTEN/NOTIFY wakeups for active
 #                           delivery queues (true by default; set false behind
 #                           transaction-mode PgBouncer).
-#   RATE_LIMITER_BACKEND    rate limiter storage backend: postgres (default) or
-#                           memory (opt-in bounded single-replica in-memory
-#                           counters with zero database writes).
+#   RATE_LIMITER_BACKEND    rate limiter storage backend: postgres (default when
+#                           REDIS_URL is unset), memory (opt-in bounded
+#                           single-replica in-memory counters with zero database
+#                           writes), or redis (default automatically when
+#                           REDIS_URL is set; fails fast if REDIS_URL is unset).
+#   REDIS_URL               optional redis:// or rediss:// URL for multi-replica
+#                           deployments (Valkey/Redis). When unset, Mailquilt
+#                           runs 100% Postgres-only with zero Redis code. When
+#                           set, enables atomic fail-closed Redis rate limiting
+#                           (unless RATE_LIMITER_BACKEND overrides it), atomic
+#                           Redis send_slots pacing with Postgres fallback, and
+#                           best-effort cross-replica Pub/Sub cache invalidation
+#                           for public images and Tracking Domains.
 #   IMAGE_CACHE_MAX_BYTES   maximum in-memory public image cache size in bytes
 #                           (0 to 536870912; 33554432 = 32 MiB by default; 0
 #                           disables caching).
@@ -180,6 +190,7 @@ services:
       QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
       QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
       RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
+      REDIS_URL: ${REDIS_URL:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
