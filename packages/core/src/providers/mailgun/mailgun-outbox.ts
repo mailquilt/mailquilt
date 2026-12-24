@@ -16,9 +16,8 @@ import { Hex } from "effect/encoding";
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import { encodeUtf8 } from "../../shared/utf8.ts";
 import type { OutgoingEmail } from "../provider-port.ts";
-import type { SendDeferred } from "../send-deferred.ts";
-import { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
-import { MailgunProvider } from "./mailgun-provider.ts";
+import type { SendDeferred } from "../send-errors.ts";
+import { InvalidMailgunWebhook, MailgunProvider } from "./mailgun-provider.ts";
 import type {
   MailgunConfiguredWebhooks,
   MailgunConfigureWebhooksInput,

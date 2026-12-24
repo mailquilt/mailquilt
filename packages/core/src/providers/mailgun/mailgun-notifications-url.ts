@@ -1,7 +1,7 @@
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
 import { Effect } from "effect";
 
-import { PublicUrl } from "../../instance/public-url.ts";
+import { PublicUrl } from "../../instance/instance-config.ts";
 import { SignedTokens } from "../../security/signed-tokens.ts";
 
 /** Builds the permanent signed Mailgun webhook URL for `(organizationId, providerConnectionId)`. */

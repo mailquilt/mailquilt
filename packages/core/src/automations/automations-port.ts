@@ -45,7 +45,7 @@ import { Context } from "effect";
 import type { DateTime, Effect, Option } from "effect";
 
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
-import type { SyncBounceKind } from "../providers/send-bounced.ts";
+import type { SyncBounceKind } from "../providers/send-errors.ts";
 
 /** Event payload emitted to evaluate active Automation Triggers for one Contact. */
 export type AutomationTriggerSignal =

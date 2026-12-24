@@ -3,7 +3,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { BillingAccounts } from "../billing/billing.ts";
 import type { BillingPlanStatus } from "../billing/billing.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 
 /**
  * Campaign dispatch queue lane (ADR 0027):

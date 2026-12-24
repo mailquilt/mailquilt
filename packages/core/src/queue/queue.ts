@@ -1,13 +1,17 @@
 import { Context, Effect, Schema } from "effect";
 
 import { AdvanceAutomationRun } from "../automations/advance-automation-run.ts";
-import { EvaluateCampaignSample } from "../campaigns/evaluate-campaign-sample.ts";
-import { PrepareCampaignSnapshot } from "../campaigns/prepare-campaign-snapshot.ts";
-import { SendCampaignBatch } from "../campaigns/send-campaign-batch.ts";
-import { StartScheduledCampaign } from "../campaigns/start-scheduled-campaign.ts";
+import {
+  EvaluateCampaignSample,
+  PrepareCampaignSnapshot,
+  SendCampaignBatch,
+  StartScheduledCampaign,
+} from "../campaigns/campaign-jobs.ts";
 import { ProcessContactImport } from "../contacts/process-contact-import.ts";
-import { SendConfirmationEmail } from "../lists/send-confirmation-email.ts";
-import { VerifySignupAddress } from "../lists/verify-signup-address.ts";
+import {
+  SendConfirmationEmail,
+  VerifySignupAddress,
+} from "../lists/list-jobs.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import { PollSmtpBounceMailbox } from "../providers/smtp/poll-smtp-bounce-mailbox.ts";
 import { SendTransactionalMessage } from "../transactional/send-transactional-message.ts";

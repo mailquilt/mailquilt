@@ -6,7 +6,7 @@ import type {
 import { Context, DateTime, Effect, Layer, Option, Ref } from "effect";
 
 import type { OutgoingEmail } from "../provider-port.ts";
-import type { SendDeferred } from "../send-deferred.ts";
+import type { SendDeferred } from "../send-errors.ts";
 import { SesProvider } from "./ses-provider.ts";
 import type { SesSettings } from "./ses-provider.ts";
 

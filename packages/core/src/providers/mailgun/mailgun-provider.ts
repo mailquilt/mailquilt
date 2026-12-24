@@ -6,12 +6,22 @@ import type {
   MailgunTarget,
   SendFailed,
 } from "@repo/domain";
-import { Context } from "effect";
+import { Context, Data } from "effect";
 import type { DateTime, Effect, Option, Redacted } from "effect";
 
 import type { ProviderFeedback } from "../../delivery/delivery-feedback.ts";
 import type { Provider } from "../provider-port.ts";
-import type { InvalidMailgunWebhook } from "./invalid-mailgun-webhook.ts";
+
+/**
+ * A request that isn't a valid Mailgun webhook signed with this connection's
+ * HTTP webhook signing key: malformed JSON, missing or expired timestamp, or
+ * mismatched HMAC-SHA256 signature. `detail` says which, for the log.
+ */
+export class InvalidMailgunWebhook extends Data.TaggedError(
+  "InvalidMailgunWebhook"
+)<{
+  readonly detail: string;
+}> {}
 
 /** Which Mailgun target a send uses, and its API key. */
 export interface MailgunSettings {

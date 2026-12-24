@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import {
   DEFAULT_IMAGE_CACHE_MAX_BYTES,
@@ -41,8 +41,7 @@ import {
   serveImageStream,
   uploadImage,
 } from "./images.ts";
-import { StorageError } from "./storage-error.ts";
-import { Storage } from "./storage.ts";
+import { StorageError, Storage } from "./storage.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 const IMAGE_ID = ImageIdSchema.make("img_01h455vb4pex5vsknk084sn02q");

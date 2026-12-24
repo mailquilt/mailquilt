@@ -1,7 +1,11 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 import type { Option, Stream } from "effect";
 
-import { StorageError } from "./storage-error.ts";
+/** Failure reading, writing, or deleting an object in `Storage`. */
+export class StorageError extends Data.TaggedError("StorageError")<{
+  readonly reason: "unconfigured" | "unavailable" | "failed";
+  readonly detail: string;
+}> {}
 
 /** An object retrieved from `Storage`. */
 export interface StoredObject {

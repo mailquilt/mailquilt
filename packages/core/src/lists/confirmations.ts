@@ -24,8 +24,8 @@ import {
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
-import { BatchDeferred } from "../campaigns/batch-deferred.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { BatchDeferred } from "../campaigns/campaign-errors.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { ProviderConnections } from "../providers/provider-connections.ts";
@@ -35,17 +35,16 @@ import {
   sendingRateOf,
   sendThrough,
 } from "../providers/provider.ts";
-import type { SyncBounceKind } from "../providers/send-bounced.ts";
+import type { SyncBounceKind } from "../providers/send-errors.ts";
 import {
   signSmtpFeedbackToken,
   SMTP_FEEDBACK_HEADER,
 } from "../providers/smtp/smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "../providers/smtp/smtp-verp.ts";
 import { asQueuedFor, QUEUE_RETRIES } from "../queue/queue.ts";
-import { InvalidToken } from "../security/invalid-token.ts";
-import { SignedTokens } from "../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
+import type { SendConfirmationEmail } from "./list-jobs.ts";
 import { preferencesPath } from "./preferences-link.ts";
-import type { SendConfirmationEmail } from "./send-confirmation-email.ts";
 
 /** How many days a signed double opt-in confirmation link stays valid. */
 export const CONFIRMATION_TOKEN_LIFETIME_DAYS = 7;

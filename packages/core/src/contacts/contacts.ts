@@ -24,8 +24,8 @@ import { Context, Effect, Option, Stream } from "effect";
 import { checkRecentSignIn } from "../account/recent-sign-in.ts";
 import { checkContactEmail } from "../address-checks/address-checks.ts";
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
+import { SendConfirmationEmail } from "../lists/list-jobs.ts";
 import { Lists } from "../lists/lists.ts";
-import { SendConfirmationEmail } from "../lists/send-confirmation-email.ts";
 import {
   bucketCount,
   captureTelemetry,

@@ -17,11 +17,10 @@ import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
 } from "../../delivery/delivery-feedback.ts";
-import { PublicUrl } from "../../instance/public-url.ts";
+import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
 import { verifyHmacSha256 } from "../../security/hmac-sha256.ts";
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { SignedTokens } from "../../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
 import { InvalidSmtpWebhook } from "./invalid-smtp-webhook.ts";
 import { verifySmtpFeedbackToken } from "./smtp-feedback-token.ts";

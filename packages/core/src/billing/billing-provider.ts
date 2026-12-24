@@ -10,8 +10,10 @@ import type {
 import { BillingNotConfigured } from "@repo/domain";
 import { Context, Effect, Layer } from "effect";
 
-import type { InvalidBillingWebhookPayload } from "./invalid-billing-webhook-payload.ts";
-import type { InvalidBillingWebhookSignature } from "./invalid-billing-webhook-signature.ts";
+import type {
+  InvalidBillingWebhookPayload,
+  InvalidBillingWebhookSignature,
+} from "./billing-errors.ts";
 
 /** Parameters for creating a hosted Plan checkout session with the Merchant of Record. */
 export interface CreateCheckoutSessionRequest {

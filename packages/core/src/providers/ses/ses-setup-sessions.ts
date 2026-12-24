@@ -14,7 +14,7 @@ import {
 import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
 
 import { CurrentUser } from "../../account/current-user.ts";
-import { PublicUrl } from "../../instance/public-url.ts";
+import { PublicUrl } from "../../instance/instance-config.ts";
 import { captureTelemetry } from "../../observability/telemetry-port.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
 import { consumeRateLimit } from "../../security/rate-limiter.ts";

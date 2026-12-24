@@ -1,9 +1,32 @@
-import { Array as Arr, Context, Effect, Layer, Option, Result } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  Result,
+} from "effect";
 import { Dns, Host, IpNetwork, NetAddress } from "effect/net";
 
-import { HostLookupFailed } from "./host-lookup-failed.ts";
-import { HostNotFound } from "./host-not-found.ts";
-import { OutboundBlocked } from "./outbound-blocked.ts";
+/**
+ * Looking the host up failed, such as a DNS timeout or a server failure, so
+ * whether it has an address is unknown. `detail` is the resolver's reason.
+ */
+export class HostLookupFailed extends Data.TaggedError("HostLookupFailed")<{
+  readonly host: string;
+  readonly detail: string;
+}> {}
+
+/** The host has no address, or isn't a valid host name. */
+export class HostNotFound extends Data.TaggedError("HostNotFound")<{
+  readonly host: string;
+}> {}
+
+/** The host resolves to an address this deployment doesn't connect to. */
+export class OutboundBlocked extends Data.TaggedError("OutboundBlocked")<{
+  readonly host: string;
+}> {}
 
 /**
  * What kind of network an address belongs to, as the outbound guard sees it.

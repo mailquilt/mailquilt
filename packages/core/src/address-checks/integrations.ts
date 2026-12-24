@@ -21,10 +21,10 @@ import type { Redacted } from "effect";
 
 import type { CurrentUser } from "../account/current-user.ts";
 import { currentUserId } from "../account/current-user.ts";
-import type { VerifySignupAddress } from "../lists/verify-signup-address.ts";
+import type { VerifySignupAddress } from "../lists/list-jobs.ts";
 import type { CurrentOrganization } from "../organizations/current-organization.ts";
 import { asQueuedFor } from "../queue/queue.ts";
-import type { CredentialsUnreadable } from "../security/credentials-unreadable.ts";
+import type { CredentialsUnreadable } from "../security/credential-cipher.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
 import {
   AddressVerifier,

@@ -40,7 +40,7 @@ import {
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "../billing/billing.ts";
-import { BatchDeferred } from "../campaigns/batch-deferred.ts";
+import { BatchDeferred } from "../campaigns/campaign-errors.ts";
 import {
   compileAutomationStepTemplate,
   renderCompiledAutomationEmail,
@@ -49,7 +49,7 @@ import {
   unsubscribeHeaders,
   unsubscribeUrl,
 } from "../campaigns/unsubscribe.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { preferencesUrl } from "../lists/preferences-link.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
 import { currentOrganizationId } from "../organizations/current-organization.ts";

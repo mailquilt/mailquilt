@@ -19,13 +19,13 @@ import { TestClock } from "effect/testing";
 import { CurrentUser } from "../account/current-user.ts";
 import { MailgunProvider } from "../providers/mailgun/mailgun-provider.ts";
 import { PostmarkProvider } from "../providers/postmark/postmark-provider.ts";
-import { SendDeferred } from "../providers/send-deferred.ts";
+import { SendDeferred } from "../providers/send-errors.ts";
 import { SendGridProvider } from "../providers/sendgrid/sendgrid-provider.ts";
 import { SesProvider } from "../providers/ses/ses-provider.ts";
 import { SmtpProvider } from "../providers/smtp/smtp-provider.ts";
 import { RateLimiter } from "../security/rate-limiter.ts";
+import { PublicUrl } from "./instance-config.ts";
 import { Instance } from "./instance.ts";
-import { PublicUrl } from "./public-url.ts";
 import { SystemMailerConfig } from "./system-mailer-config.ts";
 import type { SystemMailerTarget } from "./system-mailer-config.ts";
 import {

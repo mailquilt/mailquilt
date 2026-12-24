@@ -11,15 +11,16 @@ import type { UserId } from "@repo/domain";
 import { Cause, Context, DateTime, Effect, Option, Schema } from "effect";
 
 import { unsubscribeHeaders } from "../campaigns/unsubscribe.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
-import { OperatorPostalAddress } from "../instance/operator-postal-address.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import {
+  DeploymentMode,
+  OperatorPostalAddress,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { SystemMailer } from "../instance/system-mailer.ts";
 import { scrubLogText } from "../observability/log-scrub.ts";
 import { captureTelemetry } from "../observability/telemetry-port.ts";
-import { InvalidToken } from "../security/invalid-token.ts";
-import { SignedTokens } from "../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";
 import { CurrentUser } from "./current-user.ts";
 

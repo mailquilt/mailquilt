@@ -1,10 +1,20 @@
-import { Context, DateTime, Effect, Layer, Redacted, Result } from "effect";
+import {
+  Context,
+  Data,
+  DateTime,
+  Effect,
+  Layer,
+  Redacted,
+  Result,
+} from "effect";
 import { Kdf, Mac, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 
 import { decodeUtf8, encodeUtf8 } from "../shared/utf8.ts";
 import { parseEncryptionKeys } from "./encryption-keys.ts";
-import { InvalidToken } from "./invalid-token.ts";
+
+/** A token that wasn't signed by this install for this purpose, was changed, or has expired. */
+export class InvalidToken extends Data.TaggedError("InvalidToken") {}
 
 const VERSION = /^[1-9]\d{0,8}$/u;
 

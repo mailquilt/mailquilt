@@ -3,8 +3,11 @@ import { DateTime, Effect, Exit, Redacted } from "effect";
 import { Base64 } from "effect/encoding";
 import { TestClock } from "effect/testing";
 
-import { InvalidToken } from "./invalid-token.ts";
-import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+import {
+  InvalidToken,
+  SignedTokens,
+  signedTokensLayer,
+} from "./signed-tokens.ts";
 import type { TokenPurpose } from "./signed-tokens.ts";
 
 const ALL_PURPOSE_MAP = {

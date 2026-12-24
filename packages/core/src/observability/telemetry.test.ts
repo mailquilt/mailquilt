@@ -18,7 +18,7 @@ import {
 import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { deploymentModeLayer } from "../instance/deployment-mode.ts";
+import { deploymentModeLayer } from "../instance/instance-config.ts";
 import { Instance } from "../instance/instance.ts";
 import { fakeHttpClient, fakeHttpResponse } from "../shared/test-http.ts";
 import { decodeUtf8 } from "../shared/utf8.ts";

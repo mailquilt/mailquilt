@@ -4,7 +4,7 @@ import type { BillingStatus, Plan } from "@repo/domain";
 import { Effect, Layer, Option } from "effect";
 
 import { BillingAccounts } from "../billing/billing.ts";
-import { deploymentModeLayer } from "../instance/deployment-mode.ts";
+import { deploymentModeLayer } from "../instance/instance-config.ts";
 import {
   BillingCampaignDispatchLaneLive,
   campaignDispatchLaneForBilling,

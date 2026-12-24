@@ -12,7 +12,7 @@ import {
 import type { HttpClientRequest } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { deploymentModeLayer } from "../instance/deployment-mode.ts";
+import { deploymentModeLayer } from "../instance/instance-config.ts";
 import {
   decodeRequestBody,
   fakeHttpClient,

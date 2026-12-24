@@ -20,14 +20,15 @@ import type { DateTime } from "effect";
 import { Url } from "effect/http";
 
 import { emitAutomationTrigger } from "../automations/automation-triggers.ts";
-import { DeploymentMode } from "../instance/deployment-mode.ts";
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
-import { PublicUrl } from "../instance/public-url.ts";
+import {
+  DeploymentMode,
+  PublicPagesUrl,
+  PublicUrl,
+} from "../instance/instance-config.ts";
 import { CurrentOrganization } from "../organizations/current-organization.ts";
 import type { CurrentOrganization as CurrentOrganizationTag } from "../organizations/current-organization.ts";
 import { Organizations } from "../organizations/organizations.ts";
-import { InvalidToken } from "../security/invalid-token.ts";
-import { SignedTokens } from "../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../security/signed-tokens.ts";
 import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 
 /** Maximum length of a trackable destination URL (in characters). */

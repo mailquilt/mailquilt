@@ -14,8 +14,8 @@ import {
 import { Digest, SecureRandom } from "effect/crypto";
 import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 
-import { DeploymentMode } from "../instance/deployment-mode.ts";
 import { parseOptionalBooleanFlag } from "../instance/env-flags.ts";
+import { DeploymentMode } from "../instance/instance-config.ts";
 import { Instance } from "../instance/instance.ts";
 import { parseReleaseVersion } from "../instance/update-check.ts";
 import { catchNonInterruptCause } from "../shared/catch-non-interrupt.ts";

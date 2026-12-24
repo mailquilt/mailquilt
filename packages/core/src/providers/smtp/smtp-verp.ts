@@ -8,8 +8,7 @@ import {
 import type { OrganizationId, SmtpConnection } from "@repo/domain";
 import { Effect, Schema } from "effect";
 
-import { InvalidToken } from "../../security/invalid-token.ts";
-import { SignedTokens } from "../../security/signed-tokens.ts";
+import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { decodeUtf8, encodeUtf8 } from "../../shared/utf8.ts";
 import type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
 

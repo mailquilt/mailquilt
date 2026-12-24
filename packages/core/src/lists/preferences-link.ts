@@ -1,7 +1,7 @@
 import type { ContactId, OrganizationId } from "@repo/domain";
 import { Effect } from "effect";
 
-import { PublicPagesUrl } from "../instance/public-pages-url.ts";
+import { PublicPagesUrl } from "../instance/instance-config.ts";
 import { SignedTokens } from "../security/signed-tokens.ts";
 
 /** Whose preferences a link opens: one Contact, in one Organization. */
