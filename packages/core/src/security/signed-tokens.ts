@@ -47,7 +47,8 @@ export type TokenPurpose =
 
 const COMPACT_BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
 
-const COMPACT_TAG_BYTES = 10;
+/** Byte length of a compact base32 HMAC tag prefix. */
+export const COMPACT_TAG_BYTES = 10;
 
 const COMPACT_TAG_LENGTH = 16;
 
@@ -55,7 +56,8 @@ const COMPACT_TAG_PATTERN = /^[0-9a-hjkmnp-tv-z]{16}$/u;
 
 const COMPACT_BASE32_RADIX = 32n;
 
-const encodeCompactTag = (bytes: Uint8Array) => {
+/** Encodes the first `COMPACT_TAG_BYTES` bytes of a digest as a 16-char Crockford base32 tag. */
+export const encodeCompactTag = (bytes: Uint8Array) => {
   let value = 0n;
 
   for (let index = 0; index < COMPACT_TAG_BYTES; index += 1) {
@@ -75,7 +77,8 @@ const encodeCompactTag = (bytes: Uint8Array) => {
   return encoded;
 };
 
-const decodeCompactTag = (text: string) => {
+/** Decodes a 16-char Crockford base32 compact tag back into `COMPACT_TAG_BYTES` bytes, or `null`. */
+export const decodeCompactTag = (text: string) => {
   if (!COMPACT_TAG_PATTERN.test(text)) {
     return null;
   }
