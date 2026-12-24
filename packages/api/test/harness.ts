@@ -5,7 +5,9 @@ import {
   BillingAccounts,
   BillingCampaignDispatchLaneLive,
   BillingProviderUnconfigured,
+  CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
   Campaigns,
+  CampaignSnapshotConfig,
   ContactEventPartitions,
   ContactEvents,
   ContactImports,
@@ -148,6 +150,7 @@ type DatabasePorts =
   | PgClient.PgClient
   | SqlClient.SqlClient
   | AbuseContact
+  | CampaignSnapshotConfig
   | MetricsConfig
   | OperatorPostalAddress
   | PublicPagesUrl
@@ -296,6 +299,8 @@ interface TestAppOptions {
   readonly captcha?: Layer.Layer<Captcha>;
   /** Override for the `CampaignDispatchLaneResolver` port (defaults to `BillingCampaignDispatchLaneLive`). */
   readonly campaignDispatchLane?: Layer.Layer<CampaignDispatchLaneResolver>;
+  /** Override for the Campaign snapshot inline threshold and chunk size (defaults to 20,000). */
+  readonly campaignSnapshotChunkSize?: number;
   /** Whether the test install runs in hosted mode (defaults to `false`). */
   readonly hosted?: boolean;
   /** Optional separate public-pages origin (`PUBLIC_PAGES_URL`); defaults to `APP_URL`. */
@@ -505,6 +510,12 @@ const trackingRecorderLayerFor = (mode: TestAppOptions["trackingRecorder"]) =>
     ? TrackingRecorderBatchedLive
     : TrackingRecorderImmediateLive;
 
+const campaignSnapshotConfigLayer = (options: TestAppOptions) =>
+  Layer.succeed(CampaignSnapshotConfig, {
+    chunkSize:
+      options.campaignSnapshotChunkSize ?? CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
+  });
+
 /**
  * The whole API assembled as the entry apps assemble it, with a migrated,
  * real Postgres from Testcontainers, the System Mailer outbox (or the real
@@ -610,6 +621,7 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
               email: Option.fromNullishOr(options.abuseEmail),
             })
           ),
+          Layer.provideMerge(campaignSnapshotConfigLayer(options)),
           Layer.provideMerge(
             Layer.succeed(OperatorPostalAddress, {
               address: Option.fromNullishOr(options.operatorPostalAddress),

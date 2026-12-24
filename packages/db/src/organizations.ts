@@ -824,11 +824,15 @@ export const OrganizationsLive = Layer.effect(
 
               yield* db
                 .update(campaigns)
-                .set({ status: "paused", updatedAt: sql`now()` })
+                .set({
+                  snapshotCursorContactId: sql`case when ${campaigns.status} = 'preparing' then null else ${campaigns.snapshotCursorContactId} end`,
+                  status: sql`case when ${campaigns.status} = 'preparing' then 'cancelled' else 'paused' end`,
+                  updatedAt: sql`now()`,
+                })
                 .where(
                   and(
                     eq(campaigns.organizationId, organizationId),
-                    eq(campaigns.status, "sending")
+                    inArray(campaigns.status, ["preparing", "sending"])
                   )
                 )
                 .pipe(Effect.orDie);

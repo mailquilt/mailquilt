@@ -17,6 +17,10 @@ const contacts = (count: number) =>
   `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
 
 const consequence = (campaign: Campaign) => {
+  if (campaign.status === "preparing") {
+    return "Preparation will stop before any emails are sent, and this campaign can’t be resumed.";
+  }
+
   const { sent } = campaign.recipients;
 
   let kept = `The ${formatCount(sent)} who were sent it keep it.`;
@@ -63,8 +67,9 @@ export const CancelCampaignDialog = ({
 }) => {
   const cancel = useCancelCampaign(organization.id, campaign.id);
   const formId = useId();
+  const preparing = campaign.status === "preparing";
   const paused = campaign.status === "paused";
-  const underway = campaign.status === "sending" || paused;
+  const underway = preparing || campaign.status === "sending" || paused;
   const { isPending, isSuccess } = cancel;
 
   // WARNING: the page asks again every couple of seconds; once the Campaign has finished, or someone else cancelled it, this dialog would offer to cancel what can't be, so it closes, and the page's status line says what happened.
@@ -89,7 +94,21 @@ export const CancelCampaignDialog = ({
     });
   };
 
-  const stillWhat = paused ? "It’s still paused." : "It’s still sending.";
+  let stillWhat = "It’s still sending.";
+
+  if (preparing) {
+    stillWhat = "It’s still preparing.";
+  } else if (paused) {
+    stillWhat = "It’s still paused.";
+  }
+
+  let dismissLabel = "Keep sending";
+
+  if (preparing) {
+    dismissLabel = "Keep preparing";
+  } else if (paused) {
+    dismissLabel = "Keep it paused";
+  }
 
   const problem =
     cancel.error === null || movedOn(cancel.error)
@@ -108,7 +127,7 @@ export const CancelCampaignDialog = ({
       busy={cancel.isPending}
       description={consequence(campaign)}
       destructive
-      dismissLabel={paused ? "Keep it paused" : "Keep sending"}
+      dismissLabel={dismissLabel}
       finalFocus={finalFocus}
       formId={formId}
       onExited={onExited}

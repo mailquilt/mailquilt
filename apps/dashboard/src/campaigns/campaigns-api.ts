@@ -84,7 +84,8 @@ export const useCampaignPage = (
       }
 
       return query.state.data?.campaigns.some(
-        (campaign) => campaign.status === "sending"
+        (campaign) =>
+          campaign.status === "preparing" || campaign.status === "sending"
       ) === true
         ? SENDING_POLL_MS
         : false;
@@ -120,7 +121,11 @@ const SCHEDULED_START_GRACE_MS = 15 * 60 * 1000;
 // WARNING: a timer can't wait longer than about 24 days, so a schedule further ahead is asked for again within the hour, and the wait shortens as its time comes.
 // WARNING: a paused Campaign is asked for too: an email being handed to the Provider when it paused still finishes and can leave it sent, and another member can resume or cancel it.
 const nextAsk = (campaign: Campaign | null | undefined) => {
-  if (campaign?.status === "sending" || campaign?.status === "paused") {
+  if (
+    campaign?.status === "preparing" ||
+    campaign?.status === "sending" ||
+    campaign?.status === "paused"
+  ) {
     return SENDING_POLL_MS;
   }
 

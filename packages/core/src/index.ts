@@ -100,6 +100,11 @@ export {
 export { CampaignChanged } from "./campaign-changed.ts";
 
 export {
+  CAMPAIGN_SNAPSHOT_CHUNK_SIZE,
+  CampaignSnapshotConfig,
+} from "./campaign-snapshot-config.ts";
+
+export {
   BillingCampaignDispatchLaneLive,
   CampaignDispatchLaneResolver,
 } from "./campaign-dispatch-lane.ts";
@@ -210,6 +215,8 @@ export type { QueueMessage } from "./queue.ts";
 export { ProcessContactImport } from "./process-contact-import.ts";
 
 export { PollSmtpBounceMailbox } from "./poll-smtp-bounce-mailbox.ts";
+
+export { PrepareCampaignSnapshot } from "./prepare-campaign-snapshot.ts";
 
 export { SendCampaignBatch } from "./send-campaign-batch.ts";
 

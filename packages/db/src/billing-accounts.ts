@@ -1204,11 +1204,15 @@ export const makeBillingAccountsLive = (options?: {
 
           yield* db
             .update(campaigns)
-            .set({ status: "paused", updatedAt: nowDate })
+            .set({
+              snapshotCursorContactId: sql`case when ${campaigns.status} = 'preparing' then null else ${campaigns.snapshotCursorContactId} end`,
+              status: sql`case when ${campaigns.status} = 'preparing' then 'cancelled' else 'paused' end`,
+              updatedAt: nowDate,
+            })
             .where(
               and(
                 inArray(campaigns.organizationId, orgIds),
-                eq(campaigns.status, "sending")
+                inArray(campaigns.status, ["preparing", "sending"])
               )
             )
             .pipe(Effect.orDie);

@@ -3,6 +3,7 @@ import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
   CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE,
   CampaignDispatchLaneResolver,
+  PrepareCampaignSnapshot,
   QUEUE_RETRIES,
   SEND_BATCH_SIZE,
   SendDeferred,
@@ -997,6 +998,203 @@ layer(ScaleLaneApp, { timeout: "2 minutes" })(
 
           assert.lengthOf(scaleResumed, CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE);
           assert.isTrue(scaleResumed.every((msg) => msg.lane === "scale"));
+        })
+    );
+  }
+);
+
+const AsyncPreparingApp = makeTestApp({ campaignSnapshotChunkSize: 10 });
+
+layer(AsyncPreparingApp, { timeout: "2 minutes" })(
+  "Async preparing Campaign snapshotting",
+  (test) => {
+    test.effect(
+      "returns preparing for >chunkSize Campaigns, snapshots in chunks via PrepareCampaignSnapshot, protects lists/segments, and delivers every recipient",
+      () =>
+        Effect.gen(function* asyncPreparingFlow() {
+          const setup = yield* setupSmtpOrganization("Async Prep Org");
+
+          const segment = yield* setup.client.segments.create({
+            params: setup.params,
+            payload: {
+              definition: {
+                match: "all",
+                rules: [
+                  {
+                    kind: "list_subscription",
+                    listId: setup.list.id,
+                    operator: "subscribed",
+                  },
+                ],
+              },
+              name: "Subscribed Segment",
+            },
+          });
+
+          yield* seedSubscribedContacts(
+            setup.params.organizationId,
+            setup.list.id,
+            "prep",
+            25
+          );
+
+          const draft = yield* setup.client.campaigns.create({
+            params: setup.params,
+            payload: {
+              from: { email: "hello@acme.example", name: "Acme" },
+              html: "<p>Hello async world</p>",
+              listIds: [setup.list.id],
+              providerConnectionId: setup.connection.id,
+              segmentIds: [segment.id],
+              subject: "Async Launch",
+            },
+          });
+
+          const sent = yield* setup.client.campaigns.send({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(sent.status, "preparing");
+          assert.strictEqual(sent.recipients.total, 0);
+
+          const listDeleteErr = yield* Effect.flip(
+            setup.client.lists.remove({
+              params: { ...setup.params, listId: setup.list.id },
+            })
+          );
+
+          assert.strictEqual(listDeleteErr._tag, "ListInUse");
+
+          if (listDeleteErr._tag === "ListInUse") {
+            assert.strictEqual(listDeleteErr.campaigns[0]?.status, "preparing");
+          }
+
+          const segmentDeleteErr = yield* Effect.flip(
+            setup.client.segments.remove({
+              params: { ...setup.params, segmentId: segment.id },
+            })
+          );
+
+          assert.strictEqual(segmentDeleteErr._tag, "SegmentInUse");
+
+          if (segmentDeleteErr._tag === "SegmentInUse") {
+            assert.strictEqual(
+              segmentDeleteErr.campaigns[0]?.status,
+              "preparing"
+            );
+          }
+
+          const pauseErr = yield* Effect.flip(
+            setup.client.campaigns.pause({
+              params: { ...setup.params, campaignId: draft.id },
+            })
+          );
+
+          assert.strictEqual(pauseErr._tag, "CampaignNotSending");
+
+          const resumeErr = yield* Effect.flip(
+            setup.client.campaigns.resume({
+              params: { ...setup.params, campaignId: draft.id },
+            })
+          );
+
+          assert.strictEqual(resumeErr._tag, "CampaignNotSending");
+
+          const deleteErr = yield* Effect.flip(
+            setup.client.campaigns.delete({
+              params: { ...setup.params, campaignId: draft.id },
+            })
+          );
+
+          assert.strictEqual(deleteErr._tag, "CampaignNotDraft");
+
+          const copy = yield* setup.client.campaigns.duplicate({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(copy.status, "draft");
+
+          const inbox = yield* QueueInbox;
+          const worker = yield* QueueWorker;
+
+          const firstQueued = yield* inbox.takeAll;
+
+          assert.lengthOf(firstQueued, 1);
+          assert.isTrue(firstQueued[0] instanceof PrepareCampaignSnapshot);
+
+          yield* worker.deliver(firstQueued[0] ?? assert.fail());
+
+          const afterChunk1 = yield* setup.client.campaigns.get({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(afterChunk1.status, "preparing");
+          assert.strictEqual(afterChunk1.recipients.total, 10);
+
+          yield* worker.deliverAll;
+
+          const finished = yield* setup.client.campaigns.get({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(finished.status, "sent");
+          assert.strictEqual(finished.recipients.total, 25);
+          assert.strictEqual(finished.recipients.sent, 25);
+
+          const outbox = yield* SmtpOutbox;
+          const delivered = yield* outbox.sent;
+
+          assert.lengthOf(delivered, 25);
+        })
+    );
+
+    test.effect(
+      "cancels a preparing Campaign via API before any emails are sent",
+      () =>
+        Effect.gen(function* cancelPreparingViaApi() {
+          const setup = yield* setupSmtpOrganization("Cancel Prep Org");
+
+          yield* seedSubscribedContacts(
+            setup.params.organizationId,
+            setup.list.id,
+            "cancelprep",
+            15
+          );
+
+          const draft = yield* setup.client.campaigns.create({
+            params: setup.params,
+            payload: {
+              from: { email: "hello@acme.example", name: "Acme" },
+              html: "<p>Should not send</p>",
+              listIds: [setup.list.id],
+              providerConnectionId: setup.connection.id,
+              subject: "Cancel Before Send",
+            },
+          });
+
+          const preparing = yield* setup.client.campaigns.send({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(preparing.status, "preparing");
+
+          const cancelled = yield* setup.client.campaigns.cancel({
+            params: { ...setup.params, campaignId: draft.id },
+          });
+
+          assert.strictEqual(cancelled.status, "cancelled");
+
+          const worker = yield* QueueWorker;
+
+          yield* worker.deliverAll;
+
+          const outbox = yield* SmtpOutbox;
+
+          const delivered = (yield* outbox.sent).filter((entry) =>
+            entry.email.to.startsWith("cancelprep-")
+          );
+
+          assert.lengthOf(delivered, 0);
         })
     );
   }

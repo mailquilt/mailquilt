@@ -49,6 +49,7 @@ const BLOCKING_AUTOMATION_STATUS_COPY: Record<
 
 const BLOCKING_STATUS_COPY: Record<BlockingCampaignStatus, string> = {
   paused: "Paused",
+  preparing: "Preparing to send",
   scheduled: "Scheduled",
   sending: "Sending now",
 };

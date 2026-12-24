@@ -25,6 +25,7 @@ import {
   Organizations,
   PollSmtpBounceMailbox,
   PostmarkProvider,
+  PrepareCampaignSnapshot,
   ProcessContactImport,
   ProviderConnections,
   ProviderSetupSessions,
@@ -456,6 +457,15 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 campaignId,
                 organizationId: standardOrgId,
               }),
+              new PrepareCampaignSnapshot({
+                campaignId,
+                lane: "scale",
+                organizationId: scaleOrgId,
+              }),
+              new PrepareCampaignSnapshot({
+                campaignId,
+                organizationId: standardOrgId,
+              }),
             ])
           );
 
@@ -485,10 +495,22 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
               tag: "AdvanceAutomationRun",
             },
             {
+              batch: undefined,
+              groupId: standardOrgId,
+              name: CAMPAIGN_QUEUE,
+              tag: "PrepareCampaignSnapshot",
+            },
+            {
               batch: 2,
               groupId: standardOrgId,
               name: CAMPAIGN_QUEUE,
               tag: "SendCampaignBatch",
+            },
+            {
+              batch: undefined,
+              groupId: scaleOrgId,
+              name: CAMPAIGN_SCALE_QUEUE,
+              tag: "PrepareCampaignSnapshot",
             },
             {
               batch: 0,

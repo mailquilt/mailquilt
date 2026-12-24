@@ -1,0 +1,117 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "9bd031ba-cec2-48c1-8e1f-3f7229757bef",
+  "prevIds": ["2159c6a4-7e5b-4ada-ac98-897e722bb210"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "snapshot_cursor_contact_id"
+      ],
+      "writes": [
+        "s|col|public.campaigns.snapshot_cursor_contact_id",
+        "n|col|public.campaigns.snapshot_cursor_contact_id",
+        "e|col|public.campaigns.snapshot_cursor_contact_id"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "snapshot_next_batch"
+      ],
+      "writes": [
+        "s|col|public.campaigns.snapshot_next_batch",
+        "n|col|public.campaigns.snapshot_next_batch",
+        "e|col|public.campaigns.snapshot_next_batch"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_snapshot_next_batch_check",
+        "n|ck|public.campaigns.campaigns_snapshot_next_batch_check",
+        "e|ck|public.campaigns.campaigns_snapshot_next_batch_check",
+        "n|con|public.campaigns.campaigns_snapshot_next_batch_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.snapshot_next_batch"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": ["s|ck|public.campaigns.campaigns_status_check"],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.status",
+        "e|col|public.campaigns.status"
+      ],
+      "sqlHash": "088d5db874512327"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "snapshot_cursor_contact_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "snapshot_next_batch",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_snapshot_next_batch_check",
+        "value": "\"snapshot_next_batch\" >= 0",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"campaigns\",\"campaigns_status_check\"]",
+      "set": {
+        "value": "\"status\" in ('draft', 'scheduled', 'preparing', 'sending', 'paused', 'sent', 'cancelled')"
+      }
+    }
+  ]
+}

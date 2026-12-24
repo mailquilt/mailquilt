@@ -182,7 +182,10 @@ const dateOf = (campaign: CampaignSummary) => {
     };
   }
 
-  if (startedButNotSent(campaign) && campaign.sendingStartedAt !== null) {
+  if (
+    (campaign.status === "preparing" || startedButNotSent(campaign)) &&
+    campaign.sendingStartedAt !== null
+  ) {
     const since = formatSince(campaign.sendingStartedAt);
 
     return {
@@ -234,6 +237,19 @@ const COLUMNS = helper.columns([
     cell: ({ getValue }) => {
       const campaign = getValue();
 
+      if (campaign.status === "preparing") {
+        return campaign.recipients.total > 0 ? (
+          <span>
+            <span className="font-medium text-kumo-strong">
+              {formatCount(campaign.recipients.total)}
+            </span>
+            <span className="text-kumo-subtle"> prepared</span>
+          </span>
+        ) : (
+          <span className="text-kumo-subtle">Preparing…</span>
+        );
+      }
+
       if (campaign.status === "sent") {
         return (
           <span className="font-medium text-kumo-strong">
@@ -277,12 +293,20 @@ const COLUMNS = helper.columns([
       const { campaign } = row.original;
       const date = dateOf(campaign);
 
+      let lead = listSummary(row.original.listNames);
+
+      if (campaign.status === "preparing") {
+        lead =
+          campaign.recipients.total > 0
+            ? `${formatCount(campaign.recipients.total)} prepared`
+            : "Preparing recipients";
+      } else if (startedButNotSent(campaign)) {
+        lead = `${sentOfTotal(campaign)} sent`;
+      }
+
       return (
         <span className="line-clamp-2 text-sm text-kumo-subtle">
-          {startedButNotSent(campaign)
-            ? `${sentOfTotal(campaign)} sent`
-            : listSummary(row.original.listNames)}
-          ,{" "}
+          {lead},{" "}
           <span className={`${date.tone} whitespace-nowrap`}>{date.line}</span>
         </span>
       );

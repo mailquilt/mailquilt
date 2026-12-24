@@ -3,6 +3,7 @@ import type { CampaignStatus } from "@repo/domain";
 const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
   draft: "Draft",
   scheduled: "Scheduled",
+  preparing: "Preparing",
   sending: "Sending",
   paused: "Paused",
   sent: "Sent",
@@ -55,6 +56,8 @@ const Placed = () => (
   </InSlot>
 );
 
+const Preparing = () => <InSlot strokeClassName="stroke-(--mq-accent)" />;
+
 const SetDown = () => (
   <InSlot>
     <rect
@@ -85,14 +88,15 @@ const LAYER =
 /**
  * A Campaign's status in the logo's language: the dashed slot is a draft,
  * not sent yet; an ink block set in the slot is scheduled, waiting in place;
+ * an orange dashed slot is preparing recipients before dispatch begins;
  * the orange envelope block is going out, the quilt's orange
  * column, and paused it is set back in its slot to wait; the ink block is
  * sent, as a done step, and a cancelled Campaign's slot is half set in ink:
  * part sent, then stopped. Decorative: the status is
  * always written beside it. With `live`, they are stacked and crossfade
- * as the status moves on, and the orange block pulses gently while it sends
- * (opacity only, and not with reduced motion), for the one Campaign whose
- * page is open.
+ * as the status moves on, and the orange block pulses gently while it
+ * prepares or sends (opacity only, and not with reduced motion), for the one
+ * Campaign whose page is open.
  */
 export const CampaignBlock = ({
   live = false,
@@ -108,6 +112,10 @@ export const CampaignBlock = ({
 
     if (status === "scheduled") {
       return <Placed />;
+    }
+
+    if (status === "preparing") {
+      return <Preparing />;
     }
 
     if (status === "paused") {
@@ -136,6 +144,11 @@ export const CampaignBlock = ({
       </span>
       <span className={`${LAYER} ${shown("scheduled")}`}>
         <Placed />
+      </span>
+      <span className={`${LAYER} ${shown("preparing")}`}>
+        <span className="mq-pulse block size-3">
+          <Preparing />
+        </span>
       </span>
       <span className={`${LAYER} ${shown("sending")}`}>
         <span className={`${BLOCK} mq-pulse bg-(--mq-accent)`} />

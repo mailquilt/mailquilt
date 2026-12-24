@@ -11,6 +11,7 @@ import { SegmentName } from "./segment.ts";
 
 const BlockingCampaignStatusSchema = Schema.Literals([
   "scheduled",
+  "preparing",
   "sending",
   "paused",
 ]);
@@ -51,8 +52,9 @@ export const ListInUseAutomationSchema = Schema.Struct({
 export type ListInUseAutomation = typeof ListInUseAutomationSchema.Type;
 
 /**
- * The List cannot be deleted because active Campaigns (`scheduled`, `sending`,
- * or `paused`), saved Segments, or active/paused Automations still depend on it.
+ * The List cannot be deleted because active Campaigns (`scheduled`,
+ * `preparing`, `sending`, or `paused`), saved Segments, or active/paused
+ * Automations still depend on it.
  */
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory, not an Error constructor.
 export class ListInUse extends Schema.TaggedError<ListInUse>()("ListInUse", {
