@@ -2,7 +2,10 @@ import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 
 import {
   AbuseContact,
+  COMPACT_TAG_BYTES,
+  decodeCompactTag,
   DeploymentMode,
+  encodeCompactTag,
   InvalidToken,
   normalizeDnsHostname,
   OperatorPostalAddress,
@@ -34,63 +37,6 @@ const EXPIRY = /^(?<expires>\d*):/u;
 const KEY_BYTES = 32;
 
 const NO_SALT = new Uint8Array(KEY_BYTES);
-
-const COMPACT_BASE32 = "0123456789abcdefghjkmnpqrstvwxyz";
-
-const COMPACT_TAG_BYTES = 10;
-
-const COMPACT_TAG_LENGTH = 16;
-
-const COMPACT_TAG_PATTERN = /^[0-9a-hjkmnp-tv-z]{16}$/u;
-
-const COMPACT_BASE32_RADIX = 32n;
-
-const encodeCompactTag = (bytes: Uint8Array) => {
-  let value = 0n;
-
-  for (let index = 0; index < COMPACT_TAG_BYTES; index += 1) {
-    value = value * 256n + BigInt(bytes[index] ?? 0);
-  }
-
-  let encoded = "";
-
-  for (let index = COMPACT_TAG_LENGTH - 1; index >= 0; index -= 1) {
-    const digit = Number(
-      (value / COMPACT_BASE32_RADIX ** BigInt(index)) % COMPACT_BASE32_RADIX
-    );
-
-    encoded += COMPACT_BASE32[digit] ?? "";
-  }
-
-  return encoded;
-};
-
-const decodeCompactTag = (text: string) => {
-  if (!COMPACT_TAG_PATTERN.test(text)) {
-    return null;
-  }
-
-  let value = 0n;
-
-  for (const char of text) {
-    const digit = COMPACT_BASE32.indexOf(char);
-
-    if (digit === -1) {
-      return null;
-    }
-
-    value = value * COMPACT_BASE32_RADIX + BigInt(digit);
-  }
-
-  const out = Buffer.allocUnsafe(COMPACT_TAG_BYTES);
-
-  for (let index = COMPACT_TAG_BYTES - 1; index >= 0; index -= 1) {
-    out[index] = Number(value % 256n);
-    value /= 256n;
-  }
-
-  return out;
-};
 
 /**
  * Fast synchronous `node:crypto` implementation of `SignedTokens`, 100%

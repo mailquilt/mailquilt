@@ -88,7 +88,8 @@ const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
   return String.fromCodePoint(codePoint);
 };
 
-const decodeHtmlEntities = (text: string) =>
+/** Decodes common named and numeric HTML entities in attribute values. */
+export const decodeHtmlEntities = (text: string) =>
   text.replaceAll(
     HTML_ENTITY,
     (
@@ -622,7 +623,8 @@ export const recordVerifiedClick = (target: ClickTrackingTarget) =>
     }
   });
 
-const isInternalMailquiltLink = (
+/** Whether `href` points to one of Mailquilt's own endpoints on `internalOrigins`. */
+export const isInternalMailquiltLink = (
   href: string,
   internalOrigins: ReadonlySet<string>
 ) => {

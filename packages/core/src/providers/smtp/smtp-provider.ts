@@ -1,9 +1,19 @@
 import type { SendFailed, SmtpCredentials, SmtpServer } from "@repo/domain";
-import { Context } from "effect";
+import { Context, Data } from "effect";
 import type { Effect, Option } from "effect";
 
 import type { Provider } from "../provider-port.ts";
 import type { SendBounced } from "../send-errors.ts";
+
+/**
+ * A request that isn't a valid SMTP feedback webhook signed with this
+ * connection's signing secret: malformed JSON, missing or expired timestamp,
+ * mismatched HMAC-SHA-256 signature, or missing webhook configuration.
+ * `detail` says which, for the log.
+ */
+export class InvalidSmtpWebhook extends Data.TaggedError("InvalidSmtpWebhook")<{
+  readonly detail: string;
+}> {}
 
 /** Where an SMTP Provider Connection sends, and what it signs in with, if anything. */
 export interface SmtpSettings {

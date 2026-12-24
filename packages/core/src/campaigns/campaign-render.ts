@@ -26,12 +26,13 @@ import {
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
-import { Effect, Result, Schema } from "effect";
-import { Url } from "effect/http";
+import { Effect, Schema } from "effect";
 
 import {
   clickTrackingUrl,
+  decodeHtmlEntities,
   injectOpenPixel,
+  isInternalMailquiltLink,
   openTrackingUrl,
   parseTrackableUrl,
   rewriteLinksForTracking,
@@ -43,25 +44,6 @@ import type {
 } from "../delivery/tracking.ts";
 import { PublicPagesUrl, PublicUrl } from "../instance/instance-config.ts";
 import { plainTextOf } from "../shared/plain-text.ts";
-
-const INTERNAL_PATHS = new Set([
-  "/unsubscribe",
-  "/preferences",
-  "/confirm",
-  "/t/o",
-  "/t/c",
-]);
-
-const HTML_ENTITY =
-  /&(?:#(?<dec>\d+)|#x(?<hex>[0-9a-f]+)|(?<named>amp|quot|lt|gt|apos));/giu;
-
-const HTML_ENTITY_MAP = new Map([
-  ["amp", "&"],
-  ["apos", "'"],
-  ["gt", ">"],
-  ["lt", "<"],
-  ["quot", '"'],
-]);
 
 const PLACEHOLDER_START = "\uE000";
 
@@ -84,71 +66,6 @@ const TAG_NAME_DELIMITER = /[\s/]/u;
 const LEADING_HORIZONTAL_SPACE = /^[ \t]+/u;
 
 const CLOSING_BODY_TAG_LENGTH = 7;
-
-const decodeCodePoint = (raw: string, radix: number, fallback: string) => {
-  const codePoint = Number.parseInt(raw, radix);
-
-  if (
-    !Number.isSafeInteger(codePoint) ||
-    codePoint < 0 ||
-    codePoint > 0x10_ff_ff ||
-    (codePoint >= 0xd8_00 && codePoint <= 0xdf_ff)
-  ) {
-    return fallback;
-  }
-
-  return String.fromCodePoint(codePoint);
-};
-
-const decodeHtmlEntities = (text: string) =>
-  text.replaceAll(
-    HTML_ENTITY,
-    (
-      match,
-      dec: string | undefined,
-      hex: string | undefined,
-      named: string | undefined
-    ) => {
-      if (named !== undefined) {
-        return HTML_ENTITY_MAP.get(named.toLowerCase()) ?? match;
-      }
-
-      if (dec !== undefined) {
-        return decodeCodePoint(dec, 10, match);
-      }
-
-      if (hex !== undefined) {
-        return decodeCodePoint(hex, 16, match);
-      }
-
-      return match;
-    }
-  );
-
-const isInternalMailquiltLink = (
-  href: string,
-  internalOrigins: ReadonlySet<string>
-) => {
-  const parsed = Url.fromString(href);
-
-  if (Result.isFailure(parsed)) {
-    return false;
-  }
-
-  const { origin, pathname } = parsed.success;
-
-  if (!internalOrigins.has(origin)) {
-    return false;
-  }
-
-  for (const internalPath of INTERNAL_PATHS) {
-    if (pathname === internalPath || pathname.startsWith(`${internalPath}/`)) {
-      return true;
-    }
-  }
-
-  return false;
-};
 
 interface PrescannedLink {
   readonly end: number;

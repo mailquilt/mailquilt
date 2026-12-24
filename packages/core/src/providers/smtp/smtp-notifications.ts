@@ -17,13 +17,13 @@ import type {
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
 } from "../../delivery/delivery-feedback.ts";
-import { PublicUrl } from "../../instance/instance-config.ts";
 import { CurrentOrganization } from "../../organizations/current-organization.ts";
 import { verifyHmacSha256 } from "../../security/hmac-sha256.ts";
 import { InvalidToken, SignedTokens } from "../../security/signed-tokens.ts";
 import { ProviderConnections } from "../provider-connections.ts";
-import { InvalidSmtpWebhook } from "./invalid-smtp-webhook.ts";
+import { buildProviderWebhookUrl } from "../provider-webhook-url.ts";
 import { verifySmtpFeedbackToken } from "./smtp-feedback-token.ts";
+import { InvalidSmtpWebhook } from "./smtp-provider.ts";
 import { verifySmtpVerpToken } from "./smtp-verp.ts";
 
 /** Request header carrying the Unix timestamp (seconds) signed with an SMTP webhook body. */
@@ -143,17 +143,12 @@ export const buildSmtpNotificationsUrl = (
   organizationId: OrganizationId,
   providerConnectionId: ProviderConnectionId
 ) =>
-  Effect.gen(function* buildUrl() {
-    const tokens = yield* SignedTokens;
-    const { origin } = yield* PublicUrl;
-
-    const token = yield* tokens.sign(
-      "smtp-notifications",
-      [organizationId, providerConnectionId].join(".")
-    );
-
-    return `${origin}/api/webhooks/smtp?token=${token}`;
-  });
+  buildProviderWebhookUrl(
+    "smtp-notifications",
+    "smtp",
+    organizationId,
+    providerConnectionId
+  );
 
 /**
  * Verifies an SMTP notifications webhook token and decodes the Organization
