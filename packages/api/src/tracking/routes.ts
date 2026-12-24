@@ -1,12 +1,13 @@
 import {
   isTrackingHostAllowed,
-  recordVerifiedClick,
-  recordVerifiedOpen,
+  makeTrackingDomainCache,
   scrubLogText,
+  TrackingDomainCache,
+  TrackingRecorder,
   verifyClickToken,
   verifyOpenToken,
 } from "@repo/core";
-import { Cause, Effect, Layer } from "effect";
+import { Cause, DateTime, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { tokenParam } from "../public-pages/responses.ts";
@@ -79,20 +80,25 @@ const trackOpen = Effect.gen(function* handleTrackOpen() {
             return Effect.succeed(openNotFound());
           }
 
-          const userAgent = request.headers["user-agent"] ?? null;
+          return Effect.gen(function* recordOpenEvent() {
+            const recorder = yield* TrackingRecorder;
+            const receivedAt = yield* DateTime.now;
+            const userAgent = request.headers["user-agent"] ?? null;
 
-          return recordVerifiedOpen(target, { userAgent }).pipe(
-            Effect.catchDefect((defect) =>
-              logTrackingFailure("open", Cause.die(defect))
-            ),
-            Effect.as(
-              HttpServerResponse.uint8Array(TRANSPARENT_GIF, {
-                contentType: "image/gif",
-                headers: PIXEL_HEADERS,
-                status: 200,
-              })
-            )
-          );
+            yield* recorder
+              .recordOpen(target, { receivedAt, userAgent })
+              .pipe(
+                Effect.catchDefect((defect) =>
+                  logTrackingFailure("open", Cause.die(defect))
+                )
+              );
+
+            return HttpServerResponse.uint8Array(TRANSPARENT_GIF, {
+              contentType: "image/gif",
+              headers: PIXEL_HEADERS,
+              status: 200,
+            });
+          });
         })
       )
     ),
@@ -113,23 +119,50 @@ const trackClick = Effect.gen(function* handleTrackClick() {
             return Effect.succeed(clickNotFound());
           }
 
-          return recordVerifiedClick(target).pipe(
-            Effect.catchDefect((defect) =>
-              logTrackingFailure("click", Cause.die(defect))
-            ),
-            Effect.as(
-              HttpServerResponse.redirect(target.url, {
-                headers: REDIRECT_HEADERS,
-                status: 302,
-              })
-            )
-          );
+          return Effect.gen(function* recordClickEvent() {
+            const recorder = yield* TrackingRecorder;
+            const receivedAt = yield* DateTime.now;
+
+            yield* recorder
+              .recordClick(target, { receivedAt })
+              .pipe(
+                Effect.catchDefect((defect) =>
+                  logTrackingFailure("click", Cause.die(defect))
+                )
+              );
+
+            return HttpServerResponse.redirect(target.url, {
+              headers: REDIRECT_HEADERS,
+              status: 302,
+            });
+          });
         })
       )
     ),
     Effect.catchTag("InvalidToken", () => Effect.succeed(clickNotFound()))
   );
 });
+
+/**
+ * Route-scoped middleware that provides a shared bounded `TrackingDomainCache`
+ * per router instance unless a caller already supplied one in request context.
+ */
+export const DefaultTrackingDomainCacheMiddleware = HttpRouter.middleware(
+  Effect.sync(() => {
+    const cache = makeTrackingDomainCache();
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.serviceOption(TrackingDomainCache).pipe(
+        Effect.flatMap((existing) =>
+          Option.isSome(existing)
+            ? httpEffect
+            : httpEffect.pipe(Effect.provideService(TrackingDomainCache, cache))
+        )
+      );
+  })
+).layer;
 
 /**
  * Public open-tracking pixel (`GET /t/o`) and click-tracking redirect

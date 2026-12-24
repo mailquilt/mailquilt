@@ -36,6 +36,8 @@ import { checkRecentSignIn } from "./recent-sign-in.ts";
 import { Storage } from "./storage.ts";
 import { sendSecurityAlertEmail } from "./system-mailer.ts";
 import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
+import { TrackingDomainCache } from "./tracking-domain-cache.ts";
+import type { OrganizationTrackingDomainState } from "./tracking-domain-cache.ts";
 import { TrackingDomainConfig } from "./tracking-domain-config.ts";
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
@@ -47,12 +49,6 @@ export interface OrganizationOwnerAlertTarget {
 /** Information returned atomically when an Organization is deleted. */
 export interface RemovedOrganization extends OrganizationOwnerAlertTarget {
   readonly imageKeys: readonly string[];
-}
-
-/** An Organization's Tracking Domain hostname and verification timestamp. */
-export interface OrganizationTrackingDomainState {
-  readonly domain: string | null;
-  readonly verifiedAt: DateTime.Utc | null;
 }
 
 /** Port: Organizations and who belongs to them. */
@@ -467,6 +463,11 @@ export const updateTrackingDomain = (trackingDomain: string | null) =>
     const organizations = yield* Organizations;
     const organizationId = yield* currentOrganizationId;
     const updated = yield* organizations.updateTrackingDomain(normalized);
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
 
     yield* captureTelemetry({
       event: "organization_tracking_domain_set",
@@ -512,6 +513,12 @@ export const deleteOrganization = Effect.gen(
 
     const { imageKeys, organizationName, ownerEmails } =
       yield* organizations.remove;
+
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
 
     yield* captureTelemetry({
       event: "organization_deleted",

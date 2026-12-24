@@ -1,9 +1,10 @@
 import type { OrganizationId } from "@repo/domain";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import { Organizations } from "./organizations.ts";
 import { SecurityEvents } from "./security-events.ts";
+import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 
 /** Lists every Organization on the install, for instance-admin oversight. */
 export const listAllOrganizations = Effect.gen(function* listAllOrgs() {
@@ -25,9 +26,9 @@ export const suspendOrganization = (
     const organizations = yield* Organizations;
     const securityEvents = yield* SecurityEvents;
 
-    return yield* securityEvents.withTransaction(
+    const organization = yield* securityEvents.withTransaction(
       Effect.gen(function* suspendAndRecord() {
-        const { changed, organization } = yield* organizations.suspend(
+        const { changed, organization: updated } = yield* organizations.suspend(
           organizationId,
           reason
         );
@@ -46,9 +47,17 @@ export const suspendOrganization = (
             );
         }
 
-        return organization;
+        return updated;
       })
     );
+
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
+
+    return organization;
   });
 
 /**
@@ -61,9 +70,9 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
     const organizations = yield* Organizations;
     const securityEvents = yield* SecurityEvents;
 
-    return yield* securityEvents.withTransaction(
+    const organization = yield* securityEvents.withTransaction(
       Effect.gen(function* unsuspendAndRecord() {
-        const { changed, organization } =
+        const { changed, organization: updated } =
           yield* organizations.unsuspend(organizationId);
 
         if (changed) {
@@ -80,7 +89,15 @@ export const unsuspendOrganization = (organizationId: OrganizationId) =>
             );
         }
 
-        return organization;
+        return updated;
       })
     );
+
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organizationId);
+    }
+
+    return organization;
   });

@@ -26,6 +26,8 @@ import {
   SystemMailerLive,
   TelemetryFromEnv,
   TelemetryRuntimeInfo,
+  trackingDomainCacheLayer,
+  TrackingRecorderBatchedLive,
   UpdateCheckerFromEnv,
 } from "@repo/core";
 import {
@@ -200,7 +202,9 @@ const TelemetryLive = TelemetryFromEnv.pipe(
 const RuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
-  TelemetryLive
+  TelemetryLive,
+  trackingDomainCacheLayer(),
+  TrackingRecorderBatchedLive
 ).pipe(Layer.provideMerge(PostgresPortsLive));
 
 type RequestPorts =

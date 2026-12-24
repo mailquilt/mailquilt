@@ -786,7 +786,25 @@ export {
   verifyOpenToken,
 } from "./tracking.ts";
 
-export type { OpenTrackingContext, RecordedOpenResult } from "./tracking.ts";
+export type {
+  OpenTrackingContext,
+  RecordedOpenResult,
+  RecordedTrackingEvent,
+  TrackingEventInput,
+} from "./tracking.ts";
+
+export {
+  makeTrackingDomainCache,
+  TrackingDomainCache,
+  trackingDomainCacheLayer,
+} from "./tracking-domain-cache.ts";
+
+export {
+  makeTrackingRecorderBatchedLayer,
+  TrackingRecorder,
+  TrackingRecorderBatchedLive,
+  TrackingRecorderImmediateLive,
+} from "./tracking-recorder.ts";
 
 export { Telemetry } from "./telemetry-port.ts";
 

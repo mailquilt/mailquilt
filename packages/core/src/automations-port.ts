@@ -294,6 +294,19 @@ export class Automations extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Returns the subset of `kinds` that currently have at least one active
+     * Automation in the Organization, using a lightweight unlocked read so
+     * high-frequency callers (such as batched tracking flushes) can skip
+     * per-event trigger evaluation when no matching Automation is active.
+     */
+    readonly activeTriggerKinds?: (
+      kinds: readonly AutomationTrigger["kind"][]
+    ) => Effect.Effect<
+      ReadonlySet<AutomationTrigger["kind"]>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Evaluates all active Automations matching `signal` under per-Contact
      * advisory locks, enforces re-entry policies (`once`, `when_not_active`,
      * `always` max 10 concurrent) and `hop_depth` (<= 5, excluding

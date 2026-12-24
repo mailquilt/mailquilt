@@ -56,7 +56,10 @@ import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
 import { TagsHandlers } from "./tags.ts";
 import { TemplatesHandlers } from "./templates.ts";
-import { TrackingRoutes } from "./tracking/routes.ts";
+import {
+  DefaultTrackingDomainCacheMiddleware,
+  TrackingRoutes,
+} from "./tracking/routes.ts";
 import { TlsAllowRoutes } from "./tracking/tls-allow.ts";
 import { TransactionalHandlers } from "./transactional.ts";
 import { UnsubscribeRoutes } from "./unsubscribe/routes.ts";
@@ -328,6 +331,7 @@ export const ApiLive = Layer.mergeAll(
     UnsubscribeRoutes
   ).pipe(
     Layer.provide(DefaultImageCacheMiddleware),
+    Layer.provide(DefaultTrackingDomainCacheMiddleware),
     Layer.provide(OriginIsolationRouteMiddleware)
   ),
   HttpMetricsMiddleware,

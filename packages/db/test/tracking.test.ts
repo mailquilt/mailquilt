@@ -4,14 +4,19 @@ import {
   asMemberOf,
   asSignedIn,
   Campaigns,
+  makeTrackingRecorderBatchedLayer,
   recordVerifiedClick,
   recordVerifiedOpen,
   Sessions,
+  TrackingEvents,
+  TrackingRecorder,
 } from "@repo/core";
 import {
+  AutomationRunIdSchema,
   CampaignIdSchema,
   ContactIdSchema,
   OrganizationIdSchema,
+  StepIdSchema,
   UserIdSchema,
 } from "@repo/domain";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
@@ -281,6 +286,536 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               report.links.map((item) => ({ ...item })),
               [{ totalClicks: 2, uniqueClicks: 1, url: link }]
             );
+          }).pipe(Effect.provide(env));
+        })
+    );
+
+    test.effect(
+      "coalesces concurrent micro-batched opens and clicks idempotently, preserves receivedAt for machine-open detection, enforces org isolation, and drains on scope shutdown",
+      () =>
+        Effect.gen(function* batchedTrackingPostgres() {
+          const env = yield* setupTrackingDatabase;
+
+          yield* Effect.gen(function* runBatchedFlow() {
+            const sql = yield* SqlClient.SqlClient;
+            const sentAt = new Date("2026-12-20T12:00:00.000Z");
+
+            yield* sql`
+              update campaign_recipients
+              set processed_at = ${sentAt}
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${CAMPAIGN_ID}
+            `;
+
+            const trackingEvents = yield* TrackingEvents;
+
+            const linkA = "https://example.com/batch-alpha";
+            const linkB = "https://example.com/batch-beta";
+
+            const subTwoSeconds = DateTime.makeUnsafe(
+              "2026-12-20T12:00:01.000Z"
+            );
+
+            const afterFiveSeconds = DateTime.makeUnsafe(
+              "2026-12-20T12:00:05.000Z"
+            );
+
+            const recorderLayer = makeTrackingRecorderBatchedLayer({
+              batchSize: 5,
+              flushInterval: "10 seconds",
+            }).pipe(
+              Layer.provide(Layer.succeed(TrackingEvents, trackingEvents))
+            );
+
+            yield* Effect.scoped(
+              Effect.gen(function* enqueueBatchedEvents() {
+                const context = yield* Layer.build(recorderLayer);
+
+                const recorder = yield* Effect.provide(
+                  TrackingRecorder,
+                  context
+                );
+
+                yield* Effect.all(
+                  [
+                    recorder.recordOpen(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_1,
+                        organizationId: ORG_ID,
+                      },
+                      {
+                        receivedAt: subTwoSeconds,
+                        userAgent: "Mozilla/5.0 Chrome/124",
+                      }
+                    ),
+                    recorder.recordOpen(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_1,
+                        organizationId: ORG_ID,
+                      },
+                      {
+                        receivedAt: afterFiveSeconds,
+                        userAgent: "Mozilla/5.0 Chrome/124",
+                      }
+                    ),
+                    recorder.recordOpen(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_2,
+                        organizationId: ORG_ID,
+                      },
+                      {
+                        receivedAt: afterFiveSeconds,
+                        userAgent: "GoogleImageProxy",
+                      }
+                    ),
+                    recorder.recordClick(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_1,
+                        organizationId: ORG_ID,
+                        url: linkA,
+                      },
+                      { receivedAt: afterFiveSeconds }
+                    ),
+                    recorder.recordClick(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_1,
+                        organizationId: ORG_ID,
+                        url: linkA,
+                      },
+                      { receivedAt: afterFiveSeconds }
+                    ),
+                    recorder.recordClick(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_2,
+                        organizationId: ORG_ID,
+                        url: linkA,
+                      },
+                      { receivedAt: afterFiveSeconds }
+                    ),
+                    recorder.recordClick(
+                      {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_3,
+                        organizationId: ORG_ID,
+                        url: linkB,
+                      },
+                      { receivedAt: afterFiveSeconds }
+                    ),
+                  ],
+                  { concurrency: "unbounded" }
+                );
+              })
+            );
+
+            const report = yield* readReport(ORG_ID, CAMPAIGN_ID);
+
+            assert.strictEqual(report.opened, 2);
+            assert.strictEqual(report.clicked, 3);
+            assert.deepStrictEqual(
+              report.links.map((link) => ({ ...link })),
+              [
+                { totalClicks: 3, uniqueClicks: 2, url: linkA },
+                { totalClicks: 1, uniqueClicks: 1, url: linkB },
+              ]
+            );
+
+            const openMachineFlags = yield* sql<{
+              readonly contact_id: string;
+              readonly likely_machine_open: boolean;
+            }>`
+              select contact_id, likely_machine_open
+              from delivery_events
+              where organization_id = ${ORG_ID}
+                and campaign_id = ${CAMPAIGN_ID}
+                and kind = 'opened'
+              order by contact_id asc, likely_machine_open asc
+            `;
+
+            assert.deepStrictEqual(openMachineFlags, [
+              { contact_id: CONTACT_1, likely_machine_open: false },
+              { contact_id: CONTACT_1, likely_machine_open: true },
+              { contact_id: CONTACT_2, likely_machine_open: true },
+            ]);
+
+            const engagement = yield* sql<{
+              readonly contact_id: string;
+              readonly opened_count: number;
+              readonly clicked_count: number;
+            }>`
+              select contact_id, opened_count, clicked_count
+              from contact_engagement
+              where organization_id = ${ORG_ID}
+              order by contact_id asc
+            `;
+
+            assert.deepStrictEqual(engagement, [
+              { clicked_count: 1, contact_id: CONTACT_1, opened_count: 1 },
+              { clicked_count: 1, contact_id: CONTACT_2, opened_count: 1 },
+              { clicked_count: 1, contact_id: CONTACT_3, opened_count: 0 },
+            ]);
+
+            const ignoredCrossOrg = yield* Effect.gen(
+              function* tryCrossOrgBatch() {
+                return yield* (
+                  trackingEvents.recordBatch?.([
+                    {
+                      kind: "click",
+                      receivedAt: afterFiveSeconds,
+                      target: {
+                        campaignId: CAMPAIGN_ID,
+                        contactId: CONTACT_1,
+                        organizationId: ORG_ID,
+                        url: "https://example.com/cross-org",
+                      },
+                    },
+                  ]) ?? Effect.succeed([])
+                );
+              }
+            ).pipe(asMemberOf(OTHER_ORG_ID, "owner"), asSignedIn());
+
+            assert.strictEqual(ignoredCrossOrg.length, 0);
+
+            const reportAfterCrossOrg = yield* readReport(ORG_ID, CAMPAIGN_ID);
+
+            assert.strictEqual(reportAfterCrossOrg.links.length, 2);
+
+            const runId = AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn02q"
+            );
+
+            const stepId = StepIdSchema.make("step_send_1");
+
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values (
+                'aut_01h455vb4pex5vsknk084sn02q',
+                ${ORG_ID},
+                'Batch Auto',
+                'draft',
+                '{"entryStepId":"step_send_1","steps":[{"id":"step_send_1","kind":"exit"}],"trigger":{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}}'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                'auv_01h455vb4pex5vsknk084sn02q',
+                ${ORG_ID},
+                'aut_01h455vb4pex5vsknk084sn02q',
+                1,
+                '{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}'::jsonb,
+                ${stepId},
+                '[{"id":"step_send_1","kind":"exit"}]'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status)
+              values (
+                ${runId},
+                ${ORG_ID},
+                'aut_01h455vb4pex5vsknk084sn02q',
+                'auv_01h455vb4pex5vsknk084sn02q',
+                ${CONTACT_3},
+                'running'
+              )
+            `;
+            yield* sql`
+              insert into automation_deliveries (organization_id, run_id, step_id, contact_id, email, provider_message_id, sent_at)
+              values (${ORG_ID}, ${runId}, ${stepId}, ${CONTACT_3}, 'grace@example.com', 'auto-msg-1', ${sentAt})
+            `;
+
+            const autoRecorded = yield* Effect.gen(function* recordAutoBatch() {
+              if (trackingEvents.recordBatch === undefined) {
+                return [];
+              }
+
+              return yield* trackingEvents.recordBatch([
+                {
+                  kind: "open",
+                  receivedAt: subTwoSeconds,
+                  target: {
+                    automationRunId: runId,
+                    automationStepId: stepId,
+                    contactId: CONTACT_3,
+                    organizationId: ORG_ID,
+                  },
+                  userAgent: "Mozilla/5.0 Chrome/124",
+                },
+                {
+                  kind: "open",
+                  receivedAt: afterFiveSeconds,
+                  target: {
+                    automationRunId: runId,
+                    automationStepId: stepId,
+                    contactId: CONTACT_3,
+                    organizationId: ORG_ID,
+                  },
+                  userAgent: "Mozilla/5.0 Chrome/124",
+                },
+                {
+                  kind: "click",
+                  receivedAt: afterFiveSeconds,
+                  target: {
+                    automationRunId: runId,
+                    automationStepId: stepId,
+                    contactId: CONTACT_3,
+                    organizationId: ORG_ID,
+                    url: "https://example.com/auto-link",
+                  },
+                },
+              ]);
+            }).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+            assert.strictEqual(autoRecorded.length, 3);
+            assert.deepStrictEqual(autoRecorded[0], {
+              contactId: CONTACT_3,
+              kind: "open",
+              likelyMachineOpen: true,
+            });
+            assert.deepStrictEqual(autoRecorded[1], {
+              contactId: CONTACT_3,
+              kind: "open",
+              likelyMachineOpen: false,
+            });
+
+            const [autoDelivery] = yield* sql<{
+              readonly clicked_at: Date | null;
+              readonly opened_at: Date | null;
+            }>`
+              select opened_at, clicked_at
+              from automation_deliveries
+              where organization_id = ${ORG_ID}
+                and run_id = ${runId}
+                and step_id = ${stepId}
+            `;
+
+            assert.isNotNull(autoDelivery?.opened_at);
+            assert.isNotNull(autoDelivery?.clicked_at);
+
+            const [contact3Engagement] = yield* sql<{
+              readonly clicked_count: number;
+              readonly opened_count: number;
+            }>`
+              select opened_count, clicked_count
+              from contact_engagement
+              where organization_id = ${ORG_ID}
+                and contact_id = ${CONTACT_3}
+            `;
+
+            assert.strictEqual(contact3Engagement?.opened_count, 1);
+            assert.strictEqual(contact3Engagement?.clicked_count, 2);
+          }).pipe(Effect.provide(env));
+        })
+    );
+
+    test.effect(
+      "recordBatch avoids AB-BA deadlocks under concurrent overlapping open and click flushes",
+      () =>
+        Effect.gen(function* testConcurrentBatches() {
+          const env = yield* setupTrackingDatabase;
+
+          yield* Effect.gen(function* runConcurrentCheck() {
+            const sql = yield* SqlClient.SqlClient;
+            const trackingEvents = yield* TrackingEvents;
+
+            const sentAt = new Date("2026-12-20T12:00:00.000Z");
+            const receivedAt = DateTime.makeUnsafe("2026-12-20T12:00:10.000Z");
+            const rounds = 10;
+
+            for (let round = 0; round < rounds; round += 1) {
+              yield* sql`
+                update campaign_recipients
+                set opened_at = null, clicked_at = null
+                where organization_id = ${ORG_ID}
+                  and campaign_id = ${CAMPAIGN_ID}
+                  and contact_id in (${CONTACT_1}, ${CONTACT_2})
+              `;
+
+              const flushA = (
+                trackingEvents.recordBatch?.([
+                  {
+                    kind: "open",
+                    receivedAt,
+                    target: {
+                      campaignId: CAMPAIGN_ID,
+                      contactId: CONTACT_2,
+                      organizationId: ORG_ID,
+                    },
+                    userAgent: "Mozilla/5.0 Chrome/124",
+                  },
+                  {
+                    kind: "click",
+                    receivedAt,
+                    target: {
+                      campaignId: CAMPAIGN_ID,
+                      contactId: CONTACT_1,
+                      organizationId: ORG_ID,
+                      url: `https://example.com/a/${round}`,
+                    },
+                  },
+                ]) ?? Effect.succeed([])
+              ).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+              const flushB = (
+                trackingEvents.recordBatch?.([
+                  {
+                    kind: "open",
+                    receivedAt,
+                    target: {
+                      campaignId: CAMPAIGN_ID,
+                      contactId: CONTACT_1,
+                      organizationId: ORG_ID,
+                    },
+                    userAgent: "Mozilla/5.0 Chrome/124",
+                  },
+                  {
+                    kind: "click",
+                    receivedAt,
+                    target: {
+                      campaignId: CAMPAIGN_ID,
+                      contactId: CONTACT_2,
+                      organizationId: ORG_ID,
+                      url: `https://example.com/b/${round}`,
+                    },
+                  },
+                ]) ?? Effect.succeed([])
+              ).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+              yield* Effect.all([flushA, flushB], {
+                concurrency: "unbounded",
+              });
+            }
+
+            const report = yield* readReport(ORG_ID, CAMPAIGN_ID);
+
+            assert.strictEqual(report.opened, rounds * 2);
+            assert.strictEqual(report.clicked, rounds * 2);
+
+            const runA = AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn03a"
+            );
+
+            const runB = AutomationRunIdSchema.make(
+              "aur_01h455vb4pex5vsknk084sn03b"
+            );
+
+            const stepId = StepIdSchema.make("step_send_1");
+
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values (
+                'aut_01h455vb4pex5vsknk084sn03a',
+                ${ORG_ID},
+                'Concurrent Auto',
+                'draft',
+                '{"entryStepId":"step_send_1","steps":[{"id":"step_send_1","kind":"exit"}],"trigger":{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}}'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                'auv_01h455vb4pex5vsknk084sn03a',
+                ${ORG_ID},
+                'aut_01h455vb4pex5vsknk084sn03a',
+                1,
+                '{"excludeMachineOpens":false,"kind":"email_opened","reEntry":"once"}'::jsonb,
+                ${stepId},
+                '[{"id":"step_send_1","kind":"exit"}]'::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status)
+              values
+                (${runA}, ${ORG_ID}, 'aut_01h455vb4pex5vsknk084sn03a', 'auv_01h455vb4pex5vsknk084sn03a', ${CONTACT_1}, 'running'),
+                (${runB}, ${ORG_ID}, 'aut_01h455vb4pex5vsknk084sn03a', 'auv_01h455vb4pex5vsknk084sn03a', ${CONTACT_2}, 'running')
+            `;
+            yield* sql`
+              insert into automation_deliveries (organization_id, run_id, step_id, contact_id, email, provider_message_id, sent_at)
+              values
+                (${ORG_ID}, ${runA}, ${stepId}, ${CONTACT_1}, 'ada@example.com', 'auto-msg-a', ${sentAt}),
+                (${ORG_ID}, ${runB}, ${stepId}, ${CONTACT_2}, 'linus@example.com', 'auto-msg-b', ${sentAt})
+            `;
+
+            const autoFlushA = (
+              trackingEvents.recordBatch?.([
+                {
+                  kind: "open",
+                  receivedAt,
+                  target: {
+                    automationRunId: runB,
+                    automationStepId: stepId,
+                    contactId: CONTACT_2,
+                    organizationId: ORG_ID,
+                  },
+                  userAgent: "Mozilla/5.0 Chrome/124",
+                },
+                {
+                  kind: "click",
+                  receivedAt,
+                  target: {
+                    automationRunId: runA,
+                    automationStepId: stepId,
+                    contactId: CONTACT_1,
+                    organizationId: ORG_ID,
+                    url: "https://example.com/auto-a",
+                  },
+                },
+              ]) ?? Effect.succeed([])
+            ).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+            const autoFlushB = (
+              trackingEvents.recordBatch?.([
+                {
+                  kind: "open",
+                  receivedAt,
+                  target: {
+                    automationRunId: runA,
+                    automationStepId: stepId,
+                    contactId: CONTACT_1,
+                    organizationId: ORG_ID,
+                  },
+                  userAgent: "Mozilla/5.0 Chrome/124",
+                },
+                {
+                  kind: "click",
+                  receivedAt,
+                  target: {
+                    automationRunId: runB,
+                    automationStepId: stepId,
+                    contactId: CONTACT_2,
+                    organizationId: ORG_ID,
+                    url: "https://example.com/auto-b",
+                  },
+                },
+              ]) ?? Effect.succeed([])
+            ).pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
+
+            yield* Effect.all([autoFlushA, autoFlushB], {
+              concurrency: "unbounded",
+            });
+
+            const autoRows = yield* sql<{
+              readonly clicked_at: Date | null;
+              readonly opened_at: Date | null;
+              readonly run_id: string;
+            }>`
+              select run_id, opened_at, clicked_at
+              from automation_deliveries
+              where organization_id = ${ORG_ID}
+                and run_id in (${runA}, ${runB})
+              order by run_id asc
+            `;
+
+            assert.strictEqual(autoRows.length, 2);
+            assert.isNotNull(autoRows[0]?.opened_at);
+            assert.isNotNull(autoRows[0]?.clicked_at);
+            assert.isNotNull(autoRows[1]?.opened_at);
+            assert.isNotNull(autoRows[1]?.clicked_at);
           }).pipe(Effect.provide(env));
         })
     );
