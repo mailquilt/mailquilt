@@ -1,6 +1,7 @@
 import {
   asApiKeyOf,
   asMemberOf,
+  asWritableOrganizationMemberOf,
   requireBillingAccountWritable,
 } from "@repo/core";
 import type { RequiredApiKeyScope } from "@repo/core";
@@ -133,16 +134,7 @@ export const authorizeOrganization =
  * when `MAILQUILT_HOSTED=true` and the Organization's Billing Account is in
  * `read_only`. Completely inert on self-hosted installs.
  */
-export const asWritableMemberOf =
-  <MinRole extends Role>(
-    organizationId: OrganizationId,
-    minimumRole: MinRole
-  ) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    requireBillingAccountWritable.pipe(
-      Effect.andThen(effect),
-      asMemberOf(organizationId, minimumRole)
-    );
+export { asWritableOrganizationMemberOf as asWritableMemberOf } from "@repo/core";
 
 /**
  * Same as `authorizeOrganization`, plus refuses writes with
@@ -160,7 +152,18 @@ export const authorizeOrganizationWrite =
     }
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    requireBillingAccountWritable.pipe(
-      Effect.andThen(effect),
-      authorizeOrganization(organizationId, required)
-    );
+    Effect.gen(function* authorizeOrganizationWriteRequest() {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+
+      if (request.headers.authorization === undefined) {
+        return yield* effect.pipe(
+          asWritableOrganizationMemberOf(organizationId, required.role),
+          signedIn
+        );
+      }
+
+      return yield* requireBillingAccountWritable.pipe(
+        Effect.andThen(effect),
+        authorizeOrganization(organizationId, required)
+      );
+    });

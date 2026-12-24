@@ -1659,6 +1659,21 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             table.relname
           );
         }
+
+        const [rateLimitsPersistence] = yield* Effect.gen(
+          function* checkRateLimitsUnlogged() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{ readonly relpersistence: string }>`
+              select relpersistence
+              from pg_class
+              where relnamespace = 'public'::regnamespace
+                and relname = 'rate_limits'
+            `;
+          }
+        ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.strictEqual(rateLimitsPersistence?.relpersistence, "u");
       })
   );
 });

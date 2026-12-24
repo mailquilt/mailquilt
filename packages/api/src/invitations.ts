@@ -24,7 +24,7 @@ import {
 import { HttpApiBuilder } from "effect/http-api";
 
 import { asWritableMemberOf } from "./auth/authorize.ts";
-import { CLIENT_IP_HEADER, makeAuth } from "./auth/better-auth.ts";
+import { CLIENT_IP_HEADER, resolveBetterAuth } from "./auth/better-auth.ts";
 import { AuthConfig } from "./auth/config.ts";
 import { attachRateLimitHeaders } from "./auth/rate-limit-headers.ts";
 import { signedIn } from "./auth/signed-in.ts";
@@ -155,15 +155,13 @@ export const InvitationsHandlers = HttpApiBuilder.group(
                 passwordHash,
               });
 
-              const auth = yield* makeAuth;
+              const auth = yield* resolveBetterAuth;
 
-              const setCookieHeaders = yield* Effect.promise(() =>
-                auth.issueSessionCookies({
-                  email: accepted.email,
-                  headers: sessionHeadersForRequest(request, clientIp),
-                  password,
-                })
-              );
+              const setCookieHeaders = yield* auth.issueSessionCookiesEffect({
+                email: accepted.email,
+                headers: sessionHeadersForRequest(request, clientIp),
+                password,
+              });
 
               const cookies = Cookies.fromSetCookie(setCookieHeaders);
 

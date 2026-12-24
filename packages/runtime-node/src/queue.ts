@@ -53,6 +53,7 @@ import {
   pruneAbandonedContactImports,
   pruneExpiredContactEventIdempotencyKeys,
   pruneExpiredIncomingWebhookSamples,
+  pruneExpiredRateLimits,
   pruneExpiredSecurityEvents,
   pruneExpiredSetupSessions,
   pruneExpiredSnsMessages,
@@ -61,6 +62,7 @@ import {
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
+  RateLimiter,
   recordQueueJobMetrics,
   scrubLogText,
   QueueMessageSchema,
@@ -1467,6 +1469,18 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredSnsMessages
     );
 
+    const rateLimiter = yield* Effect.serviceOption(RateLimiter);
+
+    const rateLimitsFailure = Option.isSome(rateLimiter)
+      ? yield* runMaintenanceTask(
+          "pruneExpiredRateLimits",
+          jobId,
+          pruneExpiredRateLimits.pipe(
+            Effect.provideService(RateLimiter, rateLimiter.value)
+          )
+        )
+      : Option.none();
+
     const billingLifecycleFailure = yield* runMaintenanceTask(
       "maintainBillingLifecycle",
       jobId,
@@ -1523,6 +1537,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(snsMessagesFailure)) {
       return yield* Effect.failCause(snsMessagesFailure.value);
+    }
+
+    if (Option.isSome(rateLimitsFailure)) {
+      return yield* Effect.failCause(rateLimitsFailure.value);
     }
 
     if (Option.isSome(billingLifecycleFailure)) {
@@ -1606,6 +1624,12 @@ export const makeQueueWorkersLive = (options?: {
           CampaignDispatchLaneResolver,
           laneResolver.value
         );
+      }
+
+      const rateLimiter = yield* Effect.serviceOption(RateLimiter);
+
+      if (Option.isSome(rateLimiter)) {
+        ports = Context.add(ports, RateLimiter, rateLimiter.value);
       }
 
       const run = Effect.runPromiseWith(ports);

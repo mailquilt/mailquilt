@@ -1,11 +1,12 @@
-import { asSignedIn, Sessions } from "@repo/core";
+import { AccountSessions, asSignedIn, Sessions } from "@repo/core";
 import { UserIdSchema } from "@repo/domain";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { HttpServerRequest } from "effect/http";
 
-import { makeAuth } from "./better-auth.ts";
+import { resolveBetterAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
 import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
+import { verifySignedSessionCookie } from "./session-cookie.ts";
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD"]);
 
@@ -31,9 +32,10 @@ const BetterAuthSessionsLive = Layer.effect(
   Effect.gen(function* betterAuthSessions() {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const config = yield* AuthConfig;
+    const accountSessions = yield* Effect.serviceOption(AccountSessions);
 
     const authContext =
-      yield* Effect.context<Effect.Services<typeof makeAuth>>();
+      yield* Effect.context<Effect.Services<typeof resolveBetterAuth>>();
 
     return {
       currentUser: Effect.gen(function* resolveSessionUser() {
@@ -52,14 +54,42 @@ const BetterAuthSessionsLive = Layer.effect(
           return Option.none();
         }
 
-        const auth = yield* makeAuth.pipe(Effect.provide(authContext));
-
-        const session = yield* Effect.promise(() =>
-          auth.api.getSession({
-            headers: new Headers(Object.entries(request.headers)),
-            query: { disableRefresh: true },
-          })
+        const verifiedToken = verifySignedSessionCookie(
+          request.headers.cookie,
+          Redacted.value(config.secret)
         );
+
+        if (Option.isNone(verifiedToken)) {
+          return Option.none();
+        }
+
+        const findActiveByToken = Option.isSome(accountSessions)
+          ? accountSessions.value.findActiveByToken
+          : undefined;
+
+        if (findActiveByToken !== undefined) {
+          const active = yield* findActiveByToken(verifiedToken.value);
+
+          if (Option.isNone(active)) {
+            return Option.none();
+          }
+
+          return Option.some({
+            email: active.value.email,
+            id: active.value.userId,
+            instanceAdmin: active.value.instanceAdmin,
+            ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+            sessionId: active.value.sessionId,
+            signedInAt: active.value.createdAt,
+          });
+        }
+
+        const auth = yield* resolveBetterAuth.pipe(Effect.provide(authContext));
+
+        const session = yield* auth.getSessionEffect({
+          headers: new Headers(Object.entries(request.headers)),
+          query: { disableRefresh: true },
+        });
 
         if (session === null) {
           return Option.none();
@@ -68,6 +98,7 @@ const BetterAuthSessionsLive = Layer.effect(
         return Option.some({
           email: session.user.email,
           id: UserIdSchema.make(session.user.id),
+          instanceAdmin: session.user.instanceAdmin,
           ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
           sessionId: session.session.id,
           signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),

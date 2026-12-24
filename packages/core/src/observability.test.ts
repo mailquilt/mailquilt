@@ -28,9 +28,11 @@ import {
   recordQueueJobMetrics,
 } from "./metrics.ts";
 import {
+  isQuietObservabilityPath,
   ObservabilityFromEnv,
   parseOtlpEndpoint,
   parseOtlpHeaders,
+  parseOtlpTracesSampler,
 } from "./observability.ts";
 import {
   decodeRequestBody,
@@ -54,20 +56,45 @@ const LogLineSchema = Schema.fromJsonString(
 
 const decodeLogLine = Schema.decodeUnknownSync(LogLineSchema);
 
+const decompressRequestBody = (request: HttpClientRequest.HttpClientRequest) =>
+  request.headers["content-encoding"] === "gzip"
+    ? HttpMiddleware.decompression()(
+        HttpServerRequest.HttpServerRequest.pipe(
+          Effect.flatMap((req) => req.text),
+          Effect.map((text) => HttpServerResponse.text(text))
+        )
+      ).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromClientRequest(request)
+        ),
+        Effect.map((response) =>
+          response.body._tag === "Uint8Array"
+            ? Array.from(response.body.body, (byte) =>
+                String.fromCodePoint(byte)
+              ).join("")
+            : ""
+        ),
+        Effect.orDie
+      )
+    : Effect.succeed(decodeRequestBody(request));
+
 const makeRecordingHttpClient = () => {
   const requests: RecordedRequest[] = [];
 
   const client = HttpClient.make(
     (request: HttpClientRequest.HttpClientRequest) =>
-      Effect.sync(() => {
-        requests.push({
-          body: decodeRequestBody(request),
-          headers: { ...request.headers },
-          url: request.url,
-        });
+      decompressRequestBody(request).pipe(
+        Effect.map((body) => {
+          requests.push({
+            body,
+            headers: { ...request.headers },
+            url: request.url,
+          });
 
-        return fakeJsonResponse(request, 200, {});
-      })
+          return fakeJsonResponse(request, 200, {});
+        })
+      )
   );
 
   return { client, requests };
@@ -519,4 +546,189 @@ describe("observability", () => {
     );
     assert.strictEqual(classifyHttpRouteGroup("/public-pages.css"), "static");
   });
+
+  it.effect(
+    "parses OTEL_TRACES_SAMPLER / OTEL_TRACES_SAMPLER_ARG and rejects invalid values",
+    () =>
+      Effect.gen(function* testSamplerConfig() {
+        assert.isUndefined(yield* parseOtlpTracesSampler(undefined, undefined));
+        assert.deepStrictEqual(
+          yield* parseOtlpTracesSampler("always_off", undefined),
+          { parentBased: false, ratio: 0 }
+        );
+        assert.deepStrictEqual(
+          yield* parseOtlpTracesSampler("parentbased_traceidratio", "0.25"),
+          { parentBased: true, ratio: 0.25 }
+        );
+        assert.deepStrictEqual(
+          yield* parseOtlpTracesSampler("traceidratio", undefined),
+          { parentBased: false, ratio: 1 }
+        );
+
+        const badSampler = yield* parseOtlpTracesSampler(
+          "jaeger_remote",
+          undefined
+        ).pipe(Effect.flip);
+
+        assert.include(badSampler.message, "OTEL_TRACES_SAMPLER");
+
+        const badArg = yield* parseOtlpTracesSampler(
+          "traceidratio",
+          "1.5"
+        ).pipe(Effect.flip);
+
+        assert.include(badArg.message, "OTEL_TRACES_SAMPLER_ARG");
+      })
+  );
+
+  it.effect(
+    "suppresses OTLP trace export when OTEL_TRACES_SAMPLER=always_off and excludes /health and /assets/* spans",
+    () =>
+      Effect.gen(function* testSamplerAndQuietPaths() {
+        assert.isTrue(isQuietObservabilityPath("/health"));
+        assert.isTrue(isQuietObservabilityPath("/health?check=1"));
+        assert.isTrue(isQuietObservabilityPath("/assets/index-abc123.js"));
+        assert.isTrue(
+          isQuietObservabilityPath("https://app.example.test/assets/app.css")
+        );
+        assert.isFalse(isQuietObservabilityPath("/api/organizations"));
+        assert.isFalse(isQuietObservabilityPath("/healthz"));
+
+        const { client: offClient, requests: offRequests } =
+          makeRecordingHttpClient();
+
+        yield* Effect.logInfo("Dropped span").pipe(
+          Effect.withSpan("http.dropped"),
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, offClient)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+                      OTEL_TRACES_SAMPLER: "always_off",
+                    },
+                  })
+                )
+              )
+            )
+          ),
+          Effect.provide(TestConsole.layer)
+        );
+
+        assert.strictEqual(
+          offRequests.filter((request) => request.url.endsWith("/v1/traces"))
+            .length,
+          0
+        );
+
+        const { client: quietClient, requests: quietRequests } =
+          makeRecordingHttpClient();
+
+        yield* Effect.all([
+          runTracedGet("https://app.example.test/health"),
+          runTracedGet("https://app.example.test/assets/main-abc.js"),
+          runTracedGet("https://app.example.test/api/ping"),
+        ]).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              HttpRouter.add(
+                "GET",
+                "/health",
+                Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+              ),
+              HttpRouter.add(
+                "GET",
+                "/assets/*",
+                Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+              ),
+              HttpRouter.add(
+                "GET",
+                "/api/ping",
+                Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+              )
+            ).pipe(Layer.provideMerge(HttpRouter.layer))
+          ),
+          Effect.provide(
+            ObservabilityFromEnv.pipe(
+              Layer.provide(Layer.succeed(HttpClient.HttpClient, quietClient)),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+                    },
+                  })
+                )
+              )
+            )
+          )
+        );
+
+        const traceBodies = quietRequests
+          .filter((request) => request.url.endsWith("/v1/traces"))
+          .map((request) => request.body)
+          .join("\n");
+
+        assert.include(traceBodies, "/api/ping");
+        assert.notInclude(traceBodies, "/health");
+        assert.notInclude(traceBodies, "/assets/main-abc.js");
+
+        assert.isTrue(isQuietObservabilityPath("/health"));
+        assert.isTrue(isQuietObservabilityPath("/health?check=1"));
+        assert.isTrue(isQuietObservabilityPath("/assets/app-123.js"));
+        assert.isFalse(isQuietObservabilityPath("/assets/"));
+        assert.isFalse(isQuietObservabilityPath("/assets/../api/contacts"));
+        assert.isFalse(
+          isQuietObservabilityPath("/assets/%2e%2e/api/auth/sign-in/email")
+        );
+        assert.isFalse(isQuietObservabilityPath("/assets/..\\api\\contacts"));
+        assert.isFalse(isQuietObservabilityPath("/health;../etc/passwd"));
+        assert.isFalse(isQuietObservabilityPath("/health#frag"));
+      })
+  );
+
+  it.effect("gzip-compresses OTLP export payloads larger than 1 KiB", () =>
+    Effect.gen(function* testGzipExport() {
+      const { client, requests } = makeRecordingHttpClient();
+
+      yield* Effect.forEach(Array.from({ length: 12 }), (_, index) =>
+        Effect.void.pipe(
+          Effect.withSpan(`batch.span.${index}`, {
+            attributes: {
+              detail: "x".repeat(120),
+            },
+          })
+        )
+      ).pipe(
+        Effect.provide(
+          ObservabilityFromEnv.pipe(
+            Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    OTEL_EXPORTER_OTLP_ENDPOINT: "https://otlp.example.test",
+                  },
+                })
+              )
+            )
+          )
+        ),
+        Effect.provide(TestConsole.layer)
+      );
+
+      const traceRequests = requests.filter((request) =>
+        request.url.endsWith("/v1/traces")
+      );
+
+      assert.isAtLeast(traceRequests.length, 1);
+      assert.isTrue(
+        traceRequests.some(
+          (request) => request.headers["content-encoding"] === "gzip"
+        )
+      );
+    })
+  );
 });

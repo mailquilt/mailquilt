@@ -933,6 +933,18 @@ layer(TestApp, { timeout: "2 minutes" })(
 
           const apiKeyClient = yield* clientWithApiKey(created.token);
 
+          const missingScopeBeforeUse = yield* Effect.flip(
+            apiKeyClient.contacts.create({
+              params,
+              payload: { email: "blocked-before-use@example.com" },
+            })
+          );
+
+          assert.strictEqual(missingScopeBeforeUse._tag, "InsufficientScope");
+
+          const afterUnauthorized = yield* owner.apiKeys.list({ params });
+          assert.isNull(afterUnauthorized[0]?.lastUsedAt);
+
           const contactsPage = yield* apiKeyClient.contacts.list({
             params,
             query: {},

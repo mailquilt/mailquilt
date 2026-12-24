@@ -55,7 +55,7 @@ export type {
   ContactVerificationTarget,
 } from "./integrations.ts";
 
-export { scrubLogText, scrubUrl } from "./log-scrub.ts";
+export { scrubErrorOnce, scrubLogText, scrubUrl } from "./log-scrub.ts";
 
 export { parseOptionalBooleanFlag } from "./env-flags.ts";
 
@@ -265,7 +265,11 @@ export {
 
 export { checkHealth, DatabaseHealth } from "./health.ts";
 
-export { JsonLoggingLive, ObservabilityFromEnv } from "./observability.ts";
+export {
+  isQuietObservabilityPath,
+  JsonLoggingLive,
+  ObservabilityFromEnv,
+} from "./observability.ts";
 
 export {
   classifyHttpRouteGroup,
@@ -335,6 +339,7 @@ export type {
 
 export {
   asMemberOf,
+  asWritableMemberOf as asWritableOrganizationMemberOf,
   createOrganization,
   deleteOrganization,
   getAddressCheckSettings,
@@ -568,7 +573,14 @@ export {
 
 export type { StoredSetupSession } from "./ses-setup-sessions.ts";
 
-export { RateLimiter } from "./rate-limiter.ts";
+export {
+  makeRateLimiterPrunerLive,
+  pruneExpiredRateLimits,
+  RateLimiter,
+  RateLimiterConfigFromEnv,
+  RateLimiterMemoryLive,
+  readRateLimiterBackend,
+} from "./rate-limiter.ts";
 
 export type { RateLimitDecision } from "./rate-limiter.ts";
 

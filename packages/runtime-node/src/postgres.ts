@@ -1,6 +1,8 @@
 import { PgClient } from "@effect/sql-pg";
-import { DatabasePortsLive } from "@repo/db";
+import { RateLimiterMemoryLive, readRateLimiterBackend } from "@repo/core";
+import { ApiKeysBatchedLive, DatabaseLive, DatabasePortsLive } from "@repo/db";
 import { Config, Duration, Effect, Layer, Option } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
 import { PgBossLive } from "./queue.ts";
@@ -123,13 +125,31 @@ const PostgresLive = Layer.unwrap(
   )
 );
 
+const RateLimiterBackendOverrideLive = Layer.unwrap(
+  readRateLimiterBackend.pipe(
+    Effect.map((backend) =>
+      backend === "memory" ? RateLimiterMemoryLive : Layer.empty
+    )
+  )
+);
+
+const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
+  Layer.provide(DatabaseLive),
+  Layer.provide(SecureRandom.layerWebCrypto)
+);
+
 /**
  * The Postgres ports, the Queue on pg-boss, and the `SqlClient` Better Auth
  * queries through, sharing one connection pool for the whole process.
- * pg-boss keeps a pool of its own for consuming and scheduling.
+ * pg-boss keeps a pool of its own for consuming and scheduling. API-key
+ * `last_used_at` updates are coalesced in memory and flushed in batches every
+ * 60 seconds and on shutdown, and `RATE_LIMITER_BACKEND=memory` opts into the
+ * bounded single-replica in-memory rate limiter.
  */
 export const PostgresPortsLive = Layer.mergeAll(
   DatabasePortsLive,
+  BatchedApiKeysOverrideLive,
+  RateLimiterBackendOverrideLive,
   PgBossLive
 ).pipe(
   Layer.provideMerge(PostgresLive),

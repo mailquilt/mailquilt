@@ -11,7 +11,10 @@ import { Context, Effect } from "effect";
  */
 export class CurrentOrganization extends Context.Service<
   CurrentOrganization,
-  { readonly id: OrganizationId }
+  {
+    readonly id: OrganizationId;
+    readonly suspended?: boolean | undefined;
+  }
 >()("@repo/core/CurrentOrganization") {}
 
 /** The `CurrentOrganization`'s ID, which repositories scope their queries by. */

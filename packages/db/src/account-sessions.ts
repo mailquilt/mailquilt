@@ -1,13 +1,15 @@
 import { AccountSessions } from "@repo/core";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { UserIdSchema } from "@repo/domain";
+import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { DateTime, Effect, Layer, Option } from "effect";
 
 import { Database } from "./database.ts";
-import { accounts, sessions } from "./schema.ts";
+import { accounts, sessions, users } from "./schema.ts";
 
 /**
- * Postgres repository for step-up re-authentication checks and refreshing
- * active Better Auth sessions' `created_at` timestamps.
+ * Postgres repository for active Better Auth session lookup, step-up
+ * re-authentication checks, and refreshing active sessions' `created_at`
+ * timestamps.
  */
 export const AccountSessionsLive = Layer.effect(
   AccountSessions,
@@ -15,6 +17,42 @@ export const AccountSessionsLive = Layer.effect(
     const db = yield* Database;
 
     return {
+      findActiveByToken: (token) =>
+        db
+          .select({
+            createdAt: sessions.createdAt,
+            email: users.email,
+            expiresAt: sessions.expiresAt,
+            instanceAdmin: users.instanceAdmin,
+            ipAddress: sessions.ipAddress,
+            sessionId: sessions.id,
+            token: sessions.token,
+            userId: users.id,
+          })
+          .from(sessions)
+          .innerJoin(users, eq(users.id, sessions.userId))
+          .where(
+            and(eq(sessions.token, token), gt(sessions.expiresAt, sql`now()`))
+          )
+          .limit(1)
+          .pipe(
+            Effect.map(([row]) =>
+              row === undefined
+                ? Option.none()
+                : Option.some({
+                    createdAt: DateTime.fromDateUnsafe(row.createdAt),
+                    email: row.email,
+                    expiresAt: DateTime.fromDateUnsafe(row.expiresAt),
+                    instanceAdmin: row.instanceAdmin,
+                    ipAddress: row.ipAddress,
+                    sessionId: row.sessionId,
+                    token: row.token,
+                    userId: UserIdSchema.make(row.userId),
+                  })
+            ),
+            Effect.orDie
+          ),
+
       findCredentialPasswordHash: (userId) =>
         db
           .select({ password: accounts.password })

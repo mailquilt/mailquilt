@@ -65,6 +65,7 @@
         "PUBLIC_PAGES_URL",
         "QUEUE_LISTEN_NOTIFY",
         "QUEUE_POOL_MAX",
+        "RATE_LIMITER_BACKEND",
         "S3_*",
         "SES_CFN_*",
         "SYSTEM_MAILER_*",

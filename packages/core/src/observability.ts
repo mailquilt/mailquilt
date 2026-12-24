@@ -9,7 +9,12 @@ import {
   Predicate,
   Tracer,
 } from "effect";
-import { HttpClientRequest, HttpServerError, UrlParams } from "effect/http";
+import {
+  HttpClientRequest,
+  HttpMiddleware,
+  HttpServerError,
+  UrlParams,
+} from "effect/http";
 import {
   OtlpExporter,
   OtlpLogger,
@@ -19,7 +24,12 @@ import {
 } from "effect/observability";
 
 import { parseOptionalBooleanFlag } from "./env-flags.ts";
-import { scrubLogText, scrubUrl } from "./log-scrub.ts";
+import {
+  isScrubbedError,
+  scrubErrorOnce,
+  scrubLogText,
+  scrubUrl,
+} from "./log-scrub.ts";
 import { parseReleaseVersion } from "./update-check.ts";
 
 const DEFAULT_OTEL_SERVICE_NAME = "mailquilt";
@@ -30,6 +40,180 @@ const RedactedUrlParamsLive = Layer.succeed(
   UrlParams.CurrentRedactedNames,
   ALL_URL_PARAM_NAMES
 );
+
+const UNSAFE_QUIET_PATH_PATTERN = /[;#\\]|%2f|%5c|%00|\0/iu;
+
+const ENCODED_DOT_PATTERN = /%2e/giu;
+
+const extractQuietCandidatePathname = (rawUrl: string) => {
+  let path = rawUrl;
+
+  if (!path.startsWith("/")) {
+    const schemeIndex = path.indexOf("://");
+
+    if (schemeIndex === -1) {
+      return null;
+    }
+
+    const pathStart = path.indexOf("/", schemeIndex + 3);
+
+    if (pathStart === -1) {
+      return null;
+    }
+
+    path = path.slice(pathStart);
+  }
+
+  const queryIndex = path.indexOf("?");
+
+  return queryIndex === -1 ? path : path.slice(0, queryIndex);
+};
+
+const hasDotSegment = (pathname: string) => {
+  const normalizedDots = pathname.replace(ENCODED_DOT_PATTERN, ".");
+
+  for (const segment of normalizedDots.split("/")) {
+    if (segment === "." || segment === "..") {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Returns `true` for normalized, non-traversal health probes (`/health`) and
+ * immutable static dashboard assets (`/assets/*`) that should be excluded from
+ * noisy access logs and OTLP trace spans while keeping metrics and security
+ * headers intact.
+ */
+export const isQuietObservabilityPath = (urlOrPath: string) => {
+  const pathname = extractQuietCandidatePathname(urlOrPath);
+
+  if (
+    pathname === null ||
+    UNSAFE_QUIET_PATH_PATTERN.test(pathname) ||
+    hasDotSegment(pathname)
+  ) {
+    return false;
+  }
+
+  return (
+    pathname === "/health" ||
+    (pathname.startsWith("/assets/") && pathname.length > "/assets/".length)
+  );
+};
+
+const QuietHttpTracerLive = Layer.succeed(
+  HttpMiddleware.TracerDisabledWhen,
+  (request) =>
+    (request.method === "GET" || request.method === "HEAD") &&
+    isQuietObservabilityPath(request.url)
+);
+
+const SAFE_SPAN_ATTRIBUTE_KEYS = new Set([
+  "db.operation.name",
+  "db.system",
+  "db.system.name",
+  "http.request.method",
+  "http.response.status_code",
+  "http.route",
+  "network.protocol.name",
+  "network.protocol.version",
+  "service.name",
+  "service.version",
+  "telemetry.sdk.language",
+  "telemetry.sdk.name",
+  "telemetry.sdk.version",
+  "url.scheme",
+]);
+
+const VALID_OTEL_TRACES_SAMPLERS = new Set([
+  "always_on",
+  "always_off",
+  "traceidratio",
+  "parentbased_always_on",
+  "parentbased_always_off",
+  "parentbased_traceidratio",
+]);
+
+/** Parsed OpenTelemetry trace sampler configuration for `OtlpTracer`. */
+export interface OtlpTracesSamplerConfig {
+  readonly ratio: number;
+  readonly parentBased: boolean;
+}
+
+/**
+ * Parses and validates `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`.
+ * Leaving `OTEL_TRACES_SAMPLER` unset keeps the default (100% of sampled spans
+ * exported). Invalid sampler names or out-of-range ratios (`[0, 1]`) fail fast
+ * so typos are never silently ignored.
+ */
+export const parseOtlpTracesSampler = (
+  rawSampler: string | undefined,
+  rawArg: string | undefined
+) => {
+  const samplerName = rawSampler?.trim().toLowerCase() ?? "";
+  const argText = rawArg?.trim() ?? "";
+
+  if (samplerName === "") {
+    if (argText !== "") {
+      const parsedArg = Number(argText);
+
+      if (!Number.isFinite(parsedArg) || parsedArg < 0 || parsedArg > 1) {
+        return Effect.fail(
+          new Error("OTEL_TRACES_SAMPLER_ARG must be a number between 0 and 1.")
+        );
+      }
+    }
+
+    return Effect.succeed<OtlpTracesSamplerConfig | undefined>(undefined);
+  }
+
+  if (!VALID_OTEL_TRACES_SAMPLERS.has(samplerName)) {
+    return Effect.fail(
+      new Error(
+        `OTEL_TRACES_SAMPLER must be one of: ${[...VALID_OTEL_TRACES_SAMPLERS].join(", ")}.`
+      )
+    );
+  }
+
+  const parentBased = samplerName.startsWith("parentbased_");
+
+  if (samplerName.endsWith("always_on")) {
+    return Effect.succeed<OtlpTracesSamplerConfig>({
+      parentBased,
+      ratio: 1,
+    });
+  }
+
+  if (samplerName.endsWith("always_off")) {
+    return Effect.succeed<OtlpTracesSamplerConfig>({
+      parentBased,
+      ratio: 0,
+    });
+  }
+
+  if (argText === "") {
+    return Effect.succeed<OtlpTracesSamplerConfig>({
+      parentBased,
+      ratio: 1,
+    });
+  }
+
+  const ratio = Number(argText);
+
+  if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+    return Effect.fail(
+      new Error("OTEL_TRACES_SAMPLER_ARG must be a number between 0 and 1.")
+    );
+  }
+
+  return Effect.succeed<OtlpTracesSamplerConfig>({
+    parentBased,
+    ratio,
+  });
+};
 
 /**
  * Structured JSON logging on stdout/console, keeping `Logger.tracerLogger` so
@@ -130,7 +314,7 @@ const signalUrl = (baseUrl: string, signal: "logs" | "metrics" | "traces") =>
     .url;
 
 const scrubSpanAttributeValue = <T>(key: string, value: T) => {
-  if (!Predicate.isString(value) || key === "http.route") {
+  if (!Predicate.isString(value) || SAFE_SPAN_ATTRIBUTE_KEYS.has(key)) {
     return value;
   }
 
@@ -219,19 +403,25 @@ const sanitizeHttpServerError = (error: HttpServerError.HttpServerError) => {
   }
 };
 
-const scrubError = (error: Error) => {
-  const scrubbed = new Error(scrubLogText(error.message));
-
-  scrubbed.name = scrubLogText(error.name);
-  scrubbed.stack = scrubLogText(
-    error.stack ?? `${scrubbed.name}: ${scrubbed.message}`
-  );
-
-  return scrubbed;
-};
-
 const scrubSpanExit = (exit: Exit.Exit<unknown, unknown>) => {
   if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
+    return exit;
+  }
+
+  let alreadyScrubbed = true;
+
+  for (const reason of exit.cause.reasons) {
+    if (Cause.isInterruptReason(reason)) {
+      continue;
+    }
+
+    if (reason._tag !== "Die" || !isScrubbedError(reason.defect)) {
+      alreadyScrubbed = false;
+      break;
+    }
+  }
+
+  if (alreadyScrubbed) {
     return exit;
   }
 
@@ -261,7 +451,7 @@ const scrubSpanExit = (exit: Exit.Exit<unknown, unknown>) => {
 
   const scrubbedReasons = Cause.prettyErrors(Cause.fromReasons(errorReasons), {
     includeCauseInStack: true,
-  }).map((error) => Cause.makeDieReason(scrubError(error)));
+  }).map((error) => Cause.makeDieReason(scrubErrorOnce(error)));
 
   return Exit.failCause(
     Cause.fromReasons([...scrubbedReasons, ...interruptReasons])
@@ -272,7 +462,7 @@ const wrapSpan = (span: Tracer.Span) =>
   ({
     _tag: "Span",
     addLinks: (links) => {
-      if (span.status._tag === "Ended") {
+      if (span.status._tag === "Ended" || !span.sampled) {
         return;
       }
 
@@ -282,7 +472,11 @@ const wrapSpan = (span: Tracer.Span) =>
       return span.annotations;
     },
     attribute: (key, value) => {
-      if (span.status._tag === "Ended" || key === "url.query") {
+      if (
+        span.status._tag === "Ended" ||
+        key === "url.query" ||
+        !span.sampled
+      ) {
         return;
       }
 
@@ -296,10 +490,10 @@ const wrapSpan = (span: Tracer.Span) =>
         return;
       }
 
-      span.end(endTime, scrubSpanExit(exit));
+      span.end(endTime, span.sampled ? scrubSpanExit(exit) : exit);
     },
     event: (name, startTime, attributes) => {
-      if (span.status._tag === "Ended") {
+      if (span.status._tag === "Ended" || !span.sampled) {
         return;
       }
 
@@ -348,18 +542,26 @@ const scrubTracer = (tracer: Tracer.Tracer) =>
       ),
   });
 
+const BaseObservabilityLive = Layer.mergeAll(
+  JsonLoggingLive,
+  RedactedUrlParamsLive,
+  QuietHttpTracerLive
+);
+
 /**
  * Configures Mailquilt's observability from the environment:
  *
  * - Always installs structured JSON console logging (`Logger.consoleJson`).
- * - Redacts all URL query parameter values (`UrlParams.CurrentRedactedNames`)
- *   and wraps the OTLP tracer so `url.full`, `url.path`, `url.query`, span
- *   events, and 5xx `ResponseError` / failure causes strip query, hash, and
- *   semicolon parameters and pass through `scrubLogText` before export.
- * - Exports OpenTelemetry traces (`/v1/traces`), logs (`/v1/logs`), and
- *   metrics (`/v1/metrics`) over OTLP/HTTP JSON **only** when
- *   `OTEL_EXPORTER_OTLP_ENDPOINT` is set and `OTEL_SDK_DISABLED` is not
- *   `"true"`.
+ * - Redacts all URL query parameter values (`UrlParams.CurrentRedactedNames`),
+ *   disables noisy HTTP tracing on `/health` and `/assets/*`, and wraps the
+ *   OTLP tracer so `url.full`, `url.path`, `url.query`, span events, and 5xx
+ *   `ResponseError` / failure causes strip query, hash, and semicolon
+ *   parameters and pass through `scrubLogText` before export.
+ * - Exports gzip-compressed OpenTelemetry traces (`/v1/traces`), logs
+ *   (`/v1/logs`), and metrics (`/v1/metrics`) over OTLP/HTTP JSON **only**
+ *   when `OTEL_EXPORTER_OTLP_ENDPOINT` is set and `OTEL_SDK_DISABLED` is not
+ *   `"true"`. Supports optional `OTEL_TRACES_SAMPLER` and
+ *   `OTEL_TRACES_SAMPLER_ARG` head-based sampling.
  */
 export const ObservabilityFromEnv = Layer.unwrap(
   Effect.gen(function* observabilityFromEnv() {
@@ -377,15 +579,28 @@ export const ObservabilityFromEnv = Layer.unwrap(
     );
 
     if (disabled) {
-      return Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive);
+      return BaseObservabilityLive;
     }
 
     const endpoint = yield* parseOtlpEndpoint(
       Option.getOrUndefined(rawEndpoint)
     ).pipe(Effect.orDie);
 
+    const rawSampler = yield* Config.option(
+      Config.String("OTEL_TRACES_SAMPLER")
+    ).pipe(Effect.orDie);
+
+    const rawSamplerArg = yield* Config.option(
+      Config.String("OTEL_TRACES_SAMPLER_ARG")
+    ).pipe(Effect.orDie);
+
+    const sampler = yield* parseOtlpTracesSampler(
+      Option.getOrUndefined(rawSampler),
+      Option.getOrUndefined(rawSamplerArg)
+    ).pipe(Effect.orDie);
+
     if (Option.isNone(endpoint)) {
-      return Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive);
+      return BaseObservabilityLive;
     }
 
     const rawHeaders = yield* Config.option(
@@ -413,8 +628,10 @@ export const ObservabilityFromEnv = Layer.unwrap(
     const resource = { serviceName, serviceVersion };
 
     const otlpTracerLayer = OtlpTracer.make({
+      compression: "gzip",
       headers,
       resource,
+      sampler,
       url: signalUrl(endpoint.value, "traces"),
     }).pipe(
       Effect.map(scrubTracer),
@@ -425,20 +642,20 @@ export const ObservabilityFromEnv = Layer.unwrap(
     const otlpLayer = Layer.mergeAll(
       otlpTracerLayer,
       OtlpLogger.layer({
+        compression: "gzip",
         headers,
         mergeWithExisting: true,
         resource,
         url: signalUrl(endpoint.value, "logs"),
       }),
       OtlpMetrics.layer({
+        compression: "gzip",
         headers,
         resource,
         url: signalUrl(endpoint.value, "metrics"),
       })
     ).pipe(Layer.provide(OtlpSerialization.layerJson));
 
-    return otlpLayer.pipe(
-      Layer.provideMerge(Layer.mergeAll(JsonLoggingLive, RedactedUrlParamsLive))
-    );
+    return otlpLayer.pipe(Layer.provideMerge(BaseObservabilityLive));
   })
 );

@@ -41,6 +41,8 @@ import { TrackingEventsLive } from "./tracking.ts";
 import { TransactionalMessagesLive } from "./transactional-messages.ts";
 import { UnsubscribesLive } from "./unsubscribes.ts";
 
+export { ApiKeysBatchedLive } from "./api-keys.ts";
+
 export { DatabaseLive } from "./database.ts";
 
 /**

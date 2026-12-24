@@ -128,7 +128,12 @@ const makeRecordingObservability = () => {
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
       if (request.body._tag === "Uint8Array") {
-        const body = textDecoder.decode(request.body.body);
+        const rawBytes =
+          request.headers["content-encoding"] === "gzip"
+            ? gunzipSync(request.body.body)
+            : request.body.body;
+
+        const body = textDecoder.decode(rawBytes);
 
         if (request.url.endsWith("/v1/traces")) {
           tracePayloads.push(body);
@@ -321,6 +326,60 @@ describe(scrubbedHttpLogger, () => {
 
       assert.include(lines[0] ?? "", "Sent HTTP response");
       assert.include(lines[1] ?? "", "HTTP request failed");
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("omits noisy access logs for healthy /health and /assets/* requests while preserving security headers and logging 5xx failures", async () => {
+    const { layer: loggerLayer, lines } = recordingJsonLogger();
+
+    const app = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        HttpRouter.add(
+          "GET",
+          "/health",
+          respondOrForce500(HttpServerResponse.text("ok", { status: 200 }))
+        ),
+        HttpRouter.add(
+          "GET",
+          "/assets/*",
+          HttpServerResponse.text("console.log(1)", { status: 200 })
+        ),
+        SecurityHeadersMiddleware,
+        loggerLayer
+      ).pipe(Layer.provide(HttpServer.layerServices)),
+      { disableLogger: true, middleware: scrubbedHttpLogger }
+    );
+
+    try {
+      const healthOk = await app.handler(
+        new Request("https://mail.example.com/health")
+      );
+
+      assert.strictEqual(healthOk.status, 200);
+      assert.strictEqual(healthOk.headers.get("x-frame-options"), "DENY");
+
+      const assetOk = await app.handler(
+        new Request("https://mail.example.com/assets/app-1234.js")
+      );
+
+      assert.strictEqual(assetOk.status, 200);
+      assert.strictEqual(
+        assetOk.headers.get("x-content-type-options"),
+        "nosniff"
+      );
+      assert.strictEqual(lines.length, 0);
+
+      const healthFail = await app.handler(
+        new Request("https://mail.example.com/health", {
+          headers: { "x-force-500": "1" },
+        })
+      );
+
+      assert.strictEqual(healthFail.status, 500);
+      assert.strictEqual(lines.length, 1);
+      assert.include(lines[0] ?? "", "/health");
     } finally {
       await app.dispose();
     }

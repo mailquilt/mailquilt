@@ -9,7 +9,7 @@ import {
 import { clientIpFromHeaderOrPeer } from "../client-ip.ts";
 import { hasUnsafeRequest } from "../security-headers.ts";
 import { AUTH_BASE_PATH, isAllowedAuthEndpoint } from "./allow-list.ts";
-import { CLIENT_IP_HEADER, makeAuth } from "./better-auth.ts";
+import { CLIENT_IP_HEADER, resolveBetterAuth } from "./better-auth.ts";
 import { AuthConfig } from "./config.ts";
 
 const AUTH_RESPONSE_HEADERS = {
@@ -40,6 +40,7 @@ const forwardedHeaders = (
 };
 
 interface AuthHandler {
+  readonly handleRequest?: (request: Request) => Effect.Effect<Response>;
   readonly handler: (request: Request) => Promise<Response>;
 }
 
@@ -92,18 +93,19 @@ const makeAuthRequestHandler = <R>(
 
     const auth = yield* getAuth;
 
-    const response = yield* Effect.promise(() =>
-      auth.handler(
-        new Request(url.href, {
-          body,
-          headers: forwardedHeaders(
-            request,
-            clientIpFromHeaderOrPeer(request, config.clientIpHeader)
-          ),
-          method: request.method,
-        })
-      )
-    );
+    const webRequest = new Request(url.href, {
+      body,
+      headers: forwardedHeaders(
+        request,
+        clientIpFromHeaderOrPeer(request, config.clientIpHeader)
+      ),
+      method: request.method,
+    });
+
+    const response =
+      auth.handleRequest === undefined
+        ? yield* Effect.promise(() => auth.handler(webRequest))
+        : yield* auth.handleRequest(webRequest);
 
     return HttpServerResponse.setHeaders(
       HttpServerResponse.fromWeb(response),
@@ -123,4 +125,4 @@ export const makeAuthRoutes = <R>(
  * Better Auth under `/api/auth`, behind our allow list. A request for any
  * other Better Auth endpoint gets 404 here and never reaches Better Auth.
  */
-export const AuthRoutes = makeAuthRoutes(makeAuth);
+export const AuthRoutes = makeAuthRoutes(resolveBetterAuth);

@@ -305,7 +305,12 @@ export const asInstanceAdmin = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     const user = yield* CurrentUser;
     const instance = yield* Instance;
 
-    if (!(yield* instance.isAdmin(user.id))) {
+    const isAdmin =
+      user.instanceAdmin === undefined
+        ? yield* instance.isAdmin(user.id)
+        : user.instanceAdmin;
+
+    if (!isAdmin) {
       return yield* new InstanceAdminRequired();
     }
 

@@ -1,20 +1,18 @@
 import { RateLimiter } from "@repo/core";
-import { inArray, lt, sql } from "drizzle-orm";
+import { inArray, lte, sql } from "drizzle-orm";
 import { Clock, Duration, Effect, Layer } from "effect";
 
 import { Database } from "./database.ts";
 import { rateLimits } from "./schema.ts";
 
-const EXPIRED_ROWS_DELETED_PER_REQUEST = 100;
+const EXPIRED_ROWS_DELETED_PER_SWEEP = 5000;
 
 /**
- * Fixed windows in Postgres. One upsert counts the request, starting a new
- * window when the old one has ended, and returns the count to decide on, so
- * the check and the increment are atomic. Each request first deletes a few
- * counters whose window has ended, skipping any another request holds, so
- * the table doesn't grow with every IP address and account ever seen. A
- * failed query is a defect: the request fails rather than going through
- * unlimited.
+ * Fixed windows in Postgres on the `UNLOGGED` `rate_limits` table. One atomic
+ * upsert counts the request, resetting expired windows in place without any
+ * per-request `DELETE`. Expired rows are pruned periodically in the background
+ * via `pruneExpired`. A failed query is a defect: the request fails rather
+ * than going through unlimited.
  */
 export const RateLimiterLive = Layer.effect(
   RateLimiter,
@@ -26,18 +24,6 @@ export const RateLimiterLive = Layer.effect(
         Effect.gen(function* consume() {
           const now = yield* Clock.currentTimeMillis;
           const nextReset = new Date(now + Duration.toMillis(rule.window));
-          yield* db.delete(rateLimits).where(
-            inArray(
-              rateLimits.key,
-              db
-                .select({ key: rateLimits.key })
-                .from(rateLimits)
-                .where(lt(rateLimits.resetAt, new Date(now)))
-                .limit(EXPIRED_ROWS_DELETED_PER_REQUEST)
-                .for("update", { skipLocked: true })
-            )
-          );
-
           const windowEnded = sql`${rateLimits.resetAt} <= ${new Date(now).toISOString()}::timestamptz`;
 
           const [counted] = yield* db
@@ -80,6 +66,27 @@ export const RateLimiterLive = Layer.effect(
             retryAfter: Duration.millis(remainingMs),
           } as const;
         }).pipe(Effect.orDie),
+
+      pruneExpired: Effect.gen(function* pruneExpiredRateLimitRows() {
+        const now = yield* Clock.currentTimeMillis;
+
+        const deleted = yield* db
+          .delete(rateLimits)
+          .where(
+            inArray(
+              rateLimits.key,
+              db
+                .select({ key: rateLimits.key })
+                .from(rateLimits)
+                .where(lte(rateLimits.resetAt, new Date(now)))
+                .limit(EXPIRED_ROWS_DELETED_PER_SWEEP)
+                .for("update", { skipLocked: true })
+            )
+          )
+          .returning({ key: rateLimits.key });
+
+        return deleted.length;
+      }).pipe(Effect.orDie),
     };
   })
 );

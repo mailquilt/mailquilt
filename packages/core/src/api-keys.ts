@@ -16,7 +16,16 @@ import {
   OrganizationNotFound,
   SignInRequired,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option, Predicate } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url, Hex } from "effect/encoding";
 
@@ -100,21 +109,85 @@ export class ApiKeys extends Context.Service<
   }
 >()("@repo/core/ApiKeys") {}
 
+interface BunSha256Hasher {
+  readonly update: (input: string) => BunSha256Hasher;
+  readonly digest: (encoding: "hex") => string;
+}
+
+type BunCryptoHasherConstructor = new (algorithm: "sha256") => BunSha256Hasher;
+
+const BunRuntimeHost = Schema.Struct({
+  Bun: Schema.Struct({
+    CryptoHasher: Schema.Unknown,
+  }),
+});
+
+const decodeBunRuntimeHost = Schema.decodeUnknownOption(BunRuntimeHost);
+
+const isBunCryptoHasherConstructor = (
+  value: unknown
+): value is BunCryptoHasherConstructor => typeof value === "function";
+
+const resolveBunCryptoHasher = () => {
+  const host = decodeBunRuntimeHost(globalThis);
+
+  if (Option.isNone(host)) {
+    return;
+  }
+
+  const candidate = host.value.Bun.CryptoHasher;
+
+  return isBunCryptoHasherConstructor(candidate) ? candidate : undefined;
+};
+
+const bunCryptoHasher = resolveBunCryptoHasher();
+
+let cachedSecureRandom: SecureRandom.SecureRandom["Service"] | undefined;
+let cachedDigest: Digest.Digest["Service"] | undefined;
+
+const getSecureRandomService = () => {
+  if (cachedSecureRandom === undefined) {
+    const context = Effect.runSync(
+      Effect.scoped(Layer.build(SecureRandom.layerWebCrypto))
+    );
+
+    cachedSecureRandom = Context.get(context, SecureRandom.SecureRandom);
+  }
+
+  return cachedSecureRandom;
+};
+
+const getDigestService = () => {
+  if (cachedDigest === undefined) {
+    const context = Effect.runSync(
+      Effect.scoped(Layer.build(Digest.layerWebCrypto))
+    );
+
+    cachedDigest = Context.get(context, Digest.Digest);
+  }
+
+  return cachedDigest;
+};
+
 const generateApiKeyToken = Effect.gen(function* generateToken() {
-  const random = yield* SecureRandom.SecureRandom;
+  const random = getSecureRandomService();
   const bytes = yield* random.randomBytes(API_KEY_SECRET_BYTES);
 
   return `${API_KEY_TOKEN_PREFIX}${Base64Url.encode(bytes)}`;
-}).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+});
 
 /** Computes the lowercase hex SHA-256 digest of an API key token. */
-export const hashApiKeyToken = (token: string) =>
-  Effect.gen(function* hashToken() {
-    const digest = yield* Digest.Digest;
-    const hash = yield* digest.digest(Digest.sha256, encodeUtf8(token));
+export const hashApiKeyToken = (token: string) => {
+  if (bunCryptoHasher !== undefined) {
+    return Effect.sync(() =>
+      new bunCryptoHasher("sha256").update(token).digest("hex")
+    );
+  }
 
-    return Hex.encode(hash);
-  }).pipe(Effect.provide(Digest.layerWebCrypto), Effect.orDie);
+  return getDigestService()
+    .digest(Digest.sha256, encodeUtf8(token))
+    .pipe(Effect.map(Hex.encode), Effect.orDie);
+};
 
 /** Lists all API keys for the current Organization, newest first. */
 export const listApiKeys = Effect.gen(function* listOrganizationApiKeys() {
@@ -234,9 +307,6 @@ export const asApiKeyOf =
         onRateLimit
       );
 
-      const now = yield* DateTime.now;
-      yield* apiKeys.touchLastUsed(key.id, now);
-
       if (key.organizationId !== organizationId) {
         return yield* new OrganizationNotFound();
       }
@@ -254,6 +324,9 @@ export const asApiKeyOf =
           });
         }
       }
+
+      const now = yield* DateTime.now;
+      yield* apiKeys.touchLastUsed(key.id, now);
 
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, { id: organizationId }),
