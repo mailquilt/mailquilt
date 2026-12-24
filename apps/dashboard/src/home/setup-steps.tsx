@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useContactPage, useLists } from "../audience/audience-api.ts";
 import type { ContactSearch } from "../audience/contact-search.ts";
-import { formatCount } from "../audience/format.ts";
+import { formatCappedCount, formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";
 import { useCampaignOverview } from "../campaigns/campaigns-api.ts";
@@ -366,12 +366,14 @@ const DomainAction = ({
 const Step4Done = ({
   apiKeyCount,
   contactCount,
+  contactCountCapped,
   hasSignupForm,
   state,
   track,
 }: {
   readonly apiKeyCount?: number;
   readonly contactCount?: number;
+  readonly contactCountCapped?: boolean;
   readonly hasSignupForm: boolean;
   readonly state: StepState;
   readonly track: SetupTrack;
@@ -409,8 +411,8 @@ const Step4Done = ({
     return (
       <p className="mt-1 text-base text-kumo-default">
         <span className="font-medium text-kumo-strong">
-          {formatCount(contactCount)}{" "}
-          {contactCount === 1 ? "contact" : "contacts"}
+          {formatCappedCount(contactCount, contactCountCapped)}{" "}
+          {contactCount === 1 && !contactCountCapped ? "contact" : "contacts"}
         </span>{" "}
         in your audience.{" "}
         <Link className={INLINE_LINK} to="/contacts">
@@ -689,6 +691,7 @@ const StepDoneDetail = ({
   canManage,
   connectedProvider,
   contactCount,
+  contactCountCapped,
   hasSignupForm,
   index,
   onGoalChange,
@@ -701,6 +704,7 @@ const StepDoneDetail = ({
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
+  contactCountCapped?: boolean;
   hasSignupForm: boolean;
   index: number;
   onGoalChange: (goal: OnboardingGoal | null) => void;
@@ -741,6 +745,7 @@ const StepDoneDetail = ({
       <Step4Done
         apiKeyCount={apiKeyCount}
         contactCount={contactCount}
+        contactCountCapped={contactCountCapped}
         hasSignupForm={hasSignupForm}
         state={state}
         track={track}
@@ -873,6 +878,7 @@ const StepRow = ({
   canManage,
   connectedProvider,
   contactCount,
+  contactCountCapped,
   domainSecondary,
   hasOrganization,
   hasSignupForm,
@@ -897,6 +903,7 @@ const StepRow = ({
   canManage: boolean;
   connectedProvider?: string;
   contactCount?: number;
+  contactCountCapped?: boolean;
   domainSecondary: boolean;
   hasOrganization: boolean;
   hasSignupForm: boolean;
@@ -966,6 +973,7 @@ const StepRow = ({
           canManage={canManage}
           connectedProvider={connectedProvider}
           contactCount={contactCount}
+          contactCountCapped={contactCountCapped}
           hasSignupForm={hasSignupForm}
           index={index}
           onGoalChange={onGoalChange}
@@ -1042,6 +1050,7 @@ interface SetupProgress {
   readonly apiKeyCount?: number;
   readonly connectedProvider?: string;
   readonly contactCount?: number;
+  readonly contactCountCapped?: boolean;
   readonly doneCount: number;
   readonly failed?: {
     readonly retry: () => void;
@@ -1057,12 +1066,13 @@ interface SetupProgress {
 const resolveAudienceProgress = ({
   audienceQueries,
   connectedProvider,
+  contactsTotal,
+  contactsTotalCapped,
+  hasActiveCampaign,
   hasAudienceData,
   hasSignupForm,
   isMature,
   readyDomain,
-  contactsTotal,
-  hasActiveCampaign,
 }: {
   readonly audienceQueries: readonly {
     readonly isError: boolean;
@@ -1071,6 +1081,7 @@ const resolveAudienceProgress = ({
   }[];
   readonly connectedProvider: string;
   readonly contactsTotal: number;
+  readonly contactsTotalCapped: boolean;
   readonly hasActiveCampaign: boolean;
   readonly hasAudienceData: boolean;
   readonly hasSignupForm: boolean;
@@ -1110,6 +1121,7 @@ const resolveAudienceProgress = ({
   return {
     connectedProvider,
     contactCount: contactsTotal,
+    contactCountCapped: contactsTotalCapped,
     doneCount: hasActiveCampaign ? 5 : 4,
     hasSignupForm,
     isMature,
@@ -1120,7 +1132,10 @@ const resolveAudienceProgress = ({
 
 const audienceStatusOf = (
   contacts: {
-    readonly data: { readonly total: number } | null | undefined;
+    readonly data:
+      | { readonly total: number; readonly totalCapped?: boolean | undefined }
+      | null
+      | undefined;
     readonly errorUpdatedAt: number;
     readonly isError: boolean;
     readonly isPending: boolean;
@@ -1153,6 +1168,7 @@ const audienceStatusOf = (
   if (!(contactsReady && campaignOverviewReady)) {
     return {
       contactsTotal: 0,
+      contactsTotalCapped: false,
       hasActiveCampaign,
       hasAudienceData: false,
       isMature: hasActiveCampaign,
@@ -1161,6 +1177,7 @@ const audienceStatusOf = (
 
   return {
     contactsTotal: contacts.data.total,
+    contactsTotalCapped: contacts.data.totalCapped === true,
     hasActiveCampaign,
     hasAudienceData: true,
     isMature:
@@ -1424,7 +1441,13 @@ const resolveCampaignSetupState = ({
     readonly refetch: () => Promise<object>;
   };
   readonly contacts: {
-    readonly data: { readonly total: number } | null | undefined;
+    readonly data:
+      | {
+          readonly total: number;
+          readonly totalCapped?: boolean | undefined;
+        }
+      | null
+      | undefined;
     readonly errorUpdatedAt: number;
     readonly isError: boolean;
     readonly isFetching: boolean;
@@ -1446,8 +1469,13 @@ const resolveCampaignSetupState = ({
   const setupQueries = [connections, domains] as const;
   const audienceQueries = [contacts, campaignOverview] as const;
 
-  const { contactsTotal, hasActiveCampaign, hasAudienceData, isMature } =
-    audienceStatusOf(contacts, campaignOverview);
+  const {
+    contactsTotal,
+    contactsTotalCapped,
+    hasActiveCampaign,
+    hasAudienceData,
+    isMature,
+  } = audienceStatusOf(contacts, campaignOverview);
 
   if (
     setupQueries.some(loadingFirstTime) ||
@@ -1474,6 +1502,7 @@ const resolveCampaignSetupState = ({
 
   const earlyStep4 = {
     contactCount: hasAudienceData ? contactsTotal : undefined,
+    contactCountCapped: hasAudienceData ? contactsTotalCapped : undefined,
     hasSignupForm,
     step4Done: (hasAudienceData && contactsTotal > 0) || hasSignupForm,
   };
@@ -1518,6 +1547,7 @@ const resolveCampaignSetupState = ({
     audienceQueries,
     connectedProvider: first.name,
     contactsTotal,
+    contactsTotalCapped,
     hasActiveCampaign,
     hasAudienceData,
     hasSignupForm,
@@ -1756,6 +1786,7 @@ export const SetupSteps = ({
     apiKeyCount,
     connectedProvider,
     contactCount,
+    contactCountCapped,
     doneCount,
     failed,
     hasSignupForm = false,
@@ -1816,6 +1847,7 @@ export const SetupSteps = ({
               canManage={canManage}
               connectedProvider={connectedProvider}
               contactCount={contactCount}
+              contactCountCapped={contactCountCapped}
               domainSecondary={index === 2 && step4TakesPrimary}
               hasOrganization={hasOrganization}
               hasSignupForm={hasSignupForm}

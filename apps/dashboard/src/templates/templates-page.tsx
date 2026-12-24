@@ -16,7 +16,7 @@ import { matchApiError } from "../api-errors.ts";
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { DataTable } from "../audience/data-table.tsx";
 import type { StackedArea } from "../audience/data-table.tsx";
-import { formatCount, formatDay } from "../audience/format.ts";
+import { formatCappedCount, formatDay } from "../audience/format.ts";
 import { SquareChip } from "../brand/quilt-block.tsx";
 import {
   CopyIcon,
@@ -350,6 +350,7 @@ export const TemplatesPage = ({
   }));
 
   const count = failed ? undefined : page.data?.total;
+  const totalCapped = !failed && page.data?.totalCapped === true;
 
   const browseStartersButton = (
     <Button
@@ -440,7 +441,9 @@ export const TemplatesPage = ({
         description={DESCRIPTION}
         title="Templates"
         titleDetail={
-          count === undefined || count === 0 ? undefined : formatCount(count)
+          count === undefined || count === 0
+            ? undefined
+            : formatCappedCount(count, totalCapped)
         }
       />
       {body}

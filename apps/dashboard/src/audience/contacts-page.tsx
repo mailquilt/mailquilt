@@ -61,7 +61,7 @@ import {
   FieldFilterDialog,
   formatFieldFilterChip,
 } from "./field-filter-dialog.tsx";
-import { formatCount, formatDay } from "./format.ts";
+import { formatCappedCount, formatCount, formatDay } from "./format.ts";
 import { LabeledSelect } from "./labeled-select.tsx";
 import {
   ContactStatusBadges,
@@ -335,11 +335,13 @@ const ListFilter = ({
   lists,
   onChange,
   totalContacts,
+  totalContactsCapped,
 }: {
   list: List | undefined;
   lists: readonly List[];
   onChange: (listId: string) => void;
   totalContacts: number | undefined;
+  totalContactsCapped?: boolean | undefined;
 }) => {
   const options = useMemo<readonly SearchablePickerOption[]>(
     () =>
@@ -357,7 +359,9 @@ const ListFilter = ({
       align="start"
       clearOption={{
         detail:
-          totalContacts === undefined ? undefined : formatCount(totalContacts),
+          totalContacts === undefined
+            ? undefined
+            : formatCappedCount(totalContacts, totalContactsCapped),
         label: "All contacts",
       }}
       emptyMessage={lists.length === 0 ? "No lists yet" : "No matching lists"}
@@ -624,6 +628,7 @@ const ContactsTable = ({
   tagButton,
   tags,
   totalContacts,
+  totalContactsCapped,
   untagButton,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
@@ -654,6 +659,7 @@ const ContactsTable = ({
   tagButton: React.RefObject<HTMLButtonElement | null>;
   tags: readonly Tag[];
   totalContacts: number | undefined;
+  totalContactsCapped?: boolean | undefined;
   untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -737,6 +743,7 @@ const ContactsTable = ({
         list={list}
         lists={lists}
         totalContacts={totalContacts}
+        totalContactsCapped={totalContactsCapped}
         onChange={(value) => {
           const { listId: _l, status: _s, ...rest } = withoutCursors(search);
 
@@ -973,15 +980,15 @@ const countOf = (
     shownSearch.fieldKey !== undefined ||
     shownSearch.tagId !== undefined;
 
-  const count =
-    shownList === undefined || filtered ? page.total : totalOf(shownList);
+  const usesPageTotal = shownList === undefined || filtered;
+  const count = usesPageTotal ? page.total : totalOf(shownList);
 
   if (count === 0) {
     return;
   }
 
-  return shownList === undefined || filtered
-    ? formatCount(count)
+  return usesPageTotal
+    ? formatCappedCount(count, page.totalCapped)
     : `${formatCount(count)} on this list`;
 };
 
@@ -1086,6 +1093,7 @@ const ContactsBody = ({
   tagButton,
   tags,
   totalContacts,
+  totalContactsCapped,
   untagButton,
 }: {
   addContactButton: React.RefObject<HTMLButtonElement | null>;
@@ -1118,6 +1126,7 @@ const ContactsBody = ({
   tagButton: React.RefObject<HTMLButtonElement | null>;
   tags: readonly Tag[] | undefined;
   totalContacts: number | undefined;
+  totalContactsCapped?: boolean | undefined;
   untagButton: React.RefObject<HTMLButtonElement | null>;
 }) => {
   if (
@@ -1197,6 +1206,7 @@ const ContactsBody = ({
       tagButton={tagButton}
       tags={tags}
       totalContacts={totalContacts}
+      totalContactsCapped={totalContactsCapped}
       untagButton={untagButton}
     />
   );
@@ -1433,6 +1443,7 @@ export const ContactsPage = ({
         tagButton={tagButton}
         tags={tags}
         totalContacts={everyone.data?.total}
+        totalContactsCapped={everyone.data?.totalCapped}
         untagButton={untagButton}
       />
       <AddContactDialog
@@ -1521,6 +1532,7 @@ export const ContactsPage = ({
         search={shownSearch}
         stale={page.isPlaceholderData}
         tag={shownTag}
+        totalCapped={loadedPage?.totalCapped}
       />
       <EditContactDialog
         contact={liveEditingContact}

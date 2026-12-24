@@ -13,7 +13,7 @@ import { RecentSignInErrorBanner } from "../auth/recent-sign-in-notice.tsx";
 import { ActionDialog } from "../layout/action-dialog.tsx";
 import { useConfirmationToast } from "../layout/toast.tsx";
 import type { ContactSearch } from "./contact-search.ts";
-import { formatCount } from "./format.ts";
+import { formatCappedCount } from "./format.ts";
 import { STATUS_LABELS } from "./subscription-status.tsx";
 
 const FILENAME_PATTERN = /filename="?(?<filename>[^";\n]+)"?/iu;
@@ -217,6 +217,7 @@ export const ExportContactsDialog = ({
   search,
   stale = false,
   tag,
+  totalCapped = false,
 }: {
   count: number;
   customFields: readonly ContactField[];
@@ -229,6 +230,7 @@ export const ExportContactsDialog = ({
   search: ContactSearch;
   stale?: boolean;
   tag?: Tag;
+  totalCapped?: boolean | undefined;
 }) => {
   const formId = useId();
   const toasts = useConfirmationToast();
@@ -248,12 +250,19 @@ export const ExportContactsDialog = ({
   }, []);
 
   const filterSummary = describeFilters({ customFields, list, search, tag });
-  const countText = `${formatCount(count)} ${count === 1 ? "contact" : "contacts"}`;
+  const formattedCount = formatCappedCount(count, totalCapped);
 
-  const description =
-    filterSummary.length === 0
-      ? `Exports all ${countText} in ${organization.name} in a spreadsheet-safe CSV.`
-      : `Exports the ${countText} matching your current filters (${filterSummary.join(", ")}) in a spreadsheet-safe CSV.`;
+  const countText = `${formattedCount} ${count === 1 && !totalCapped ? "contact" : "contacts"}`;
+
+  let description: string;
+
+  if (filterSummary.length === 0) {
+    description = `Exports all ${countText} in ${organization.name} in a spreadsheet-safe CSV.`;
+  } else if (totalCapped) {
+    description = `Exports all ${formattedCount} matching contacts (${filterSummary.join(", ")}) in a spreadsheet-safe CSV.`;
+  } else {
+    description = `Exports the ${countText} matching your current filters (${filterSummary.join(", ")}) in a spreadsheet-safe CSV.`;
+  }
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();

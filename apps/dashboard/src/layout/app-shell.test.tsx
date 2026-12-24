@@ -121,12 +121,13 @@ const quietOrganization = [
   ),
 ];
 
-const contactsPage = (total: number) => ({
+const contactsPage = (total: number, totalCapped = false) => ({
   contacts: [ADA],
   next: ADA.id,
   previous: null,
   start: 0,
   total,
+  totalCapped,
 });
 
 const renderShell = (options?: {
@@ -230,6 +231,39 @@ describe("app shell", () => {
       providers: true,
       tags: "/tags",
     });
+  });
+
+  it("renders capped sidebar counts with a trailing plus sign when totalCapped is true", async () => {
+    server.use(
+      ...signedIn,
+      http.get(`${ORGANIZATION}/contacts`, () =>
+        HttpResponse.json(contactsPage(10_000, true))
+      ),
+      http.get(`${ORGANIZATION}/suppressions`, () =>
+        HttpResponse.json({
+          next: null,
+          previous: null,
+          start: 0,
+          suppressions: [],
+          total: 10_000,
+          totalCapped: true,
+        })
+      ),
+      ...quietOrganization
+    );
+
+    renderShell();
+
+    await expect(
+      screen.findByRole(
+        "button",
+        { name: "Contacts, 10,000+" },
+        { timeout: 3000 }
+      )
+    ).resolves.toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Suppressions, 10,000+" })
+    ).toBeDefined();
   });
 
   it("links to Templates in the navigation alongside Home", async () => {

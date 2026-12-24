@@ -4,27 +4,37 @@ import {
   asMemberOf,
   asSignedIn,
   Campaigns,
+  Contacts,
   Segments,
   Sessions,
 } from "@repo/core";
 import {
   CampaignIdSchema,
+  ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
   PAGE_SIZE,
   ProviderConnectionIdSchema,
   SAMPLE_FIRST_MAX_SIZE,
+  SegmentIdSchema,
   TagIdSchema,
   UserIdSchema,
 } from "@repo/domain";
-import type { SegmentDefinition } from "@repo/domain";
+import type { ContactFieldValue, SegmentDefinition } from "@repo/domain";
 import { eq, sql } from "drizzle-orm";
+import { EffectLogger } from "drizzle-orm/effect-core";
+import * as PgDrizzle from "drizzle-orm/effect-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Layer, Option, Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { CampaignsLive } from "../src/campaigns.ts";
+import {
+  ContactsLive,
+  hydrateContactsByIds,
+  loadContactById,
+} from "../src/contacts.ts";
 import { Database, DatabaseLive } from "../src/database.ts";
 import { migrateDatabase } from "../src/migrate.ts";
 import { newestFirstPage } from "../src/newest-first-page.ts";
@@ -89,6 +99,17 @@ const runAsOrgOwner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(asMemberOf(ORG_ID, "owner"), asSignedIn());
 
 const pgDialect = new PgDialect();
+
+const hasNoStandaloneChildQueries = (queries: readonly string[]) =>
+  queries.every((query) => {
+    const normalized = query.toLowerCase();
+
+    return (
+      !normalized.startsWith('select "consent_source"') &&
+      !normalized.startsWith('select "contact_tags"') &&
+      !normalized.startsWith('select "contact_field_values"')
+    );
+  });
 
 layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
   "capped pagination, optimized segment SQL, and chunked campaign snapshots",
@@ -410,6 +431,326 @@ layer(DbOptimizationTestLive, { timeout: "2 minutes" })(
           );
           assert.strictEqual(stats?.max_sample_batch, 9);
           assert.strictEqual(stats?.min_remainder_batch, 10);
+        })
+    );
+
+    test.effect(
+      "hydrates Contact subscriptions, tags, and typed fields in a single SQL query across get, page, hydrateContactsByIds, and segment contacts",
+      () =>
+        Effect.gen(function* verifySingleQueryContactHydration() {
+          const pgSql = yield* SqlClient.SqlClient;
+          const loggedQueries: string[] = [];
+
+          const countingDb = yield* PgDrizzle.make().pipe(
+            Effect.provide(
+              EffectLogger.layerFromDrizzle({
+                logQuery: (query) => {
+                  loggedQueries.push(query);
+                },
+              })
+            )
+          );
+
+          const countingDbLayer = Layer.succeed(Database, countingDb);
+
+          const hydOrg = OrganizationIdSchema.make(
+            "org_01h455vb4pex5vsknk084sn02s"
+          );
+
+          const hydUser = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02s");
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn02s"
+          );
+
+          const segmentId = SegmentIdSchema.make(
+            "seg_01h455vb4pex5vsknk084sn02s"
+          );
+
+          const listA = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02a");
+          const listB = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02b");
+          const listC = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn02c");
+
+          const tagAlpha = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02a");
+          const tagBeta = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02b");
+          const tagZeta = TagIdSchema.make("tag_01h455vb4pex5vsknk084sn02z");
+
+          const hydSessions = Layer.succeed(Sessions, {
+            currentUser: Effect.succeed(
+              Option.some({
+                email: "hydration@example.com",
+                id: hydUser,
+                ipAddress: Option.none(),
+                signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+              })
+            ),
+          });
+
+          const countingRepos = Layer.mergeAll(
+            Layer.fresh(ContactsLive),
+            Layer.fresh(OrganizationsLive),
+            Layer.fresh(SegmentsLive),
+            hydSessions
+          ).pipe(
+            Layer.provide(countingDbLayer),
+            Layer.provide(SecureRandom.layerWebCrypto)
+          );
+
+          yield* pgSql`
+            insert into users (id, name, email)
+            values (${hydUser}, 'Hydration Owner', 'hydration@example.com')
+          `;
+          yield* pgSql`
+            insert into organizations (id, name)
+            values (${hydOrg}, 'Hydration Org')
+          `;
+          yield* pgSql`
+            insert into members (id, organization_id, user_id, role)
+            values ('mem_01h455vb4pex5vsknk084sn02s', ${hydOrg}, ${hydUser}, 'owner')
+          `;
+          yield* pgSql`
+            insert into lists (id, organization_id, name)
+            values
+              (${listA}, ${hydOrg}, 'Earlier List'),
+              (${listB}, ${hydOrg}, 'Tiebreak First'),
+              (${listC}, ${hydOrg}, 'Tiebreak Second')
+          `;
+          yield* pgSql`
+            insert into tags (id, organization_id, name)
+            values
+              (${tagZeta}, ${hydOrg}, 'zeta'),
+              (${tagBeta}, ${hydOrg}, 'Beta'),
+              (${tagAlpha}, ${hydOrg}, 'alpha')
+          `;
+          yield* pgSql`
+            insert into contact_fields (id, organization_id, key, name, type)
+            values
+              ('fld_01h455vb4pex5vsknk084sn021', ${hydOrg}, 'company', 'Company', 'text'),
+              ('fld_01h455vb4pex5vsknk084sn022', ${hydOrg}, 'seats', 'Seats', 'number'),
+              ('fld_01h455vb4pex5vsknk084sn023', ${hydOrg}, 'renewal_on', 'Renewal On', 'date'),
+              ('fld_01h455vb4pex5vsknk084sn024', ${hydOrg}, 'vip', 'VIP', 'boolean')
+          `;
+          yield* pgSql`
+            insert into contacts (id, organization_id, email)
+            values (${contactId}, ${hydOrg}, 'hydrated@example.com')
+          `;
+          yield* pgSql`
+            insert into subscriptions (
+              id, organization_id, list_id, contact_id, status,
+              consent_source, consented_at, created_at, updated_at
+            )
+            values
+              (
+                'sub_01h455vb4pex5vsknk084sn022', ${hydOrg}, ${listC}, ${contactId}, 'pending',
+                null, null, '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z'
+              ),
+              (
+                'sub_01h455vb4pex5vsknk084sn021', ${hydOrg}, ${listB}, ${contactId}, 'subscribed',
+                'member', '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z'
+              ),
+              (
+                'sub_01h455vb4pex5vsknk084sn020', ${hydOrg}, ${listA}, ${contactId}, 'subscribed',
+                'import', '2026-12-01T09:00:00Z', '2026-12-01T09:00:00Z', '2026-12-01T09:00:00Z'
+              )
+          `;
+          yield* pgSql`
+            insert into contact_tags (organization_id, contact_id, tag_id)
+            values
+              (${hydOrg}, ${contactId}, ${tagZeta}),
+              (${hydOrg}, ${contactId}, ${tagBeta}),
+              (${hydOrg}, ${contactId}, ${tagAlpha})
+          `;
+          yield* pgSql`
+            insert into contact_field_values (
+              organization_id, contact_id, field_id,
+              value_text, value_number, value_date, value_boolean
+            )
+            values
+              (${hydOrg}, ${contactId}, 'fld_01h455vb4pex5vsknk084sn021', 'Acme Co', null, null, null),
+              (${hydOrg}, ${contactId}, 'fld_01h455vb4pex5vsknk084sn022', null, 42.5, null, null),
+              (${hydOrg}, ${contactId}, 'fld_01h455vb4pex5vsknk084sn023', null, null, '2026-05-15', null),
+              (${hydOrg}, ${contactId}, 'fld_01h455vb4pex5vsknk084sn024', null, null, null, true)
+          `;
+          yield* pgSql`
+            insert into segments (id, organization_id, name, definition)
+            values (
+              ${segmentId},
+              ${hydOrg},
+              'Hydrated Segment',
+              ${JSON.stringify({
+                match: "all",
+                rules: [{ kind: "tag", operator: "has", tagId: tagAlpha }],
+              })}::jsonb
+            )
+          `;
+
+          const assertHydratedContact = (contact: {
+            readonly fields: Readonly<Record<string, ContactFieldValue>>;
+            readonly subscriptions: readonly {
+              readonly consentSource: string | null;
+              readonly consentedAt: DateTime.Utc | null;
+              readonly listId: string;
+              readonly listName: string;
+              readonly status: string;
+            }[];
+            readonly tags: readonly {
+              readonly id: string;
+              readonly name: string;
+            }[];
+          }) => {
+            assert.deepStrictEqual(
+              contact.subscriptions.map((sub) => ({
+                consentSource: sub.consentSource,
+                hasConsentedAt: sub.consentedAt !== null,
+                listId: sub.listId,
+                listName: sub.listName,
+                status: sub.status,
+              })),
+              [
+                {
+                  consentSource: "import",
+                  hasConsentedAt: true,
+                  listId: listA,
+                  listName: "Earlier List",
+                  status: "subscribed",
+                },
+                {
+                  consentSource: "member",
+                  hasConsentedAt: true,
+                  listId: listB,
+                  listName: "Tiebreak First",
+                  status: "subscribed",
+                },
+                {
+                  consentSource: null,
+                  hasConsentedAt: false,
+                  listId: listC,
+                  listName: "Tiebreak Second",
+                  status: "pending",
+                },
+              ]
+            );
+            assert.deepStrictEqual(
+              contact.tags.map((tag) => tag.name),
+              ["alpha", "Beta", "zeta"]
+            );
+            assert.deepStrictEqual(contact.fields, {
+              company: "Acme Co",
+              renewal_on: "2026-05-15",
+              seats: 42.5,
+              vip: true,
+            });
+          };
+
+          loggedQueries.length = 0;
+
+          const directLoaded = yield* loadContactById(
+            countingDb,
+            hydOrg,
+            contactId
+          );
+
+          assert.strictEqual(loggedQueries.length, 1);
+          assertHydratedContact(directLoaded);
+
+          loggedQueries.length = 0;
+
+          const batchHydrated = yield* hydrateContactsByIds(
+            countingDb,
+            hydOrg,
+            [contactId]
+          );
+
+          assert.strictEqual(loggedQueries.length, 1);
+          assert.strictEqual(batchHydrated.length, 1);
+
+          const [firstHydrated] = batchHydrated;
+
+          assert.isDefined(firstHydrated);
+
+          if (firstHydrated !== undefined) {
+            assertHydratedContact(firstHydrated);
+          }
+
+          const runAsHydOrg = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              asMemberOf(hydOrg, "owner"),
+              asSignedIn(),
+              Effect.provide(countingRepos)
+            );
+
+          loggedQueries.length = 0;
+
+          const viaGet = yield* runAsHydOrg(
+            Effect.gen(function* getViaRepo() {
+              const repo = yield* Contacts;
+
+              return yield* repo.get(contactId);
+            })
+          );
+
+          assert.isTrue(hasNoStandaloneChildQueries(loggedQueries));
+          assert.strictEqual(
+            loggedQueries.filter((query) =>
+              query.toLowerCase().includes("jsonb_agg")
+            ).length,
+            1
+          );
+          assertHydratedContact(viaGet);
+
+          loggedQueries.length = 0;
+
+          const viaPage = yield* runAsHydOrg(
+            Effect.gen(function* pageViaRepo() {
+              const repo = yield* Contacts;
+
+              return yield* repo.page({});
+            })
+          );
+
+          assert.isTrue(hasNoStandaloneChildQueries(loggedQueries));
+          assert.strictEqual(
+            loggedQueries.filter((query) =>
+              query.toLowerCase().includes("jsonb_agg")
+            ).length,
+            1
+          );
+          assert.strictEqual(viaPage.contacts.length, 1);
+
+          const [firstPageContact] = viaPage.contacts;
+
+          assert.isDefined(firstPageContact);
+
+          if (firstPageContact !== undefined) {
+            assertHydratedContact(firstPageContact);
+          }
+
+          loggedQueries.length = 0;
+
+          const viaSegment = yield* runAsHydOrg(
+            Effect.gen(function* segmentContactsViaRepo() {
+              const repo = yield* Segments;
+
+              return yield* repo.contacts(segmentId, {});
+            })
+          );
+
+          assert.isTrue(hasNoStandaloneChildQueries(loggedQueries));
+          assert.strictEqual(
+            loggedQueries.filter((query) =>
+              query.toLowerCase().includes("jsonb_agg")
+            ).length,
+            1
+          );
+          assert.strictEqual(viaSegment.contacts.length, 1);
+
+          const [firstSegmentContact] = viaSegment.contacts;
+
+          assert.isDefined(firstSegmentContact);
+
+          if (firstSegmentContact !== undefined) {
+            assertHydratedContact(firstSegmentContact);
+          }
         })
     );
   }

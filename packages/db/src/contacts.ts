@@ -38,6 +38,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import {
+  extractContactFieldValue,
   groupContactFieldValuesByContact,
   toContactFieldValueRow,
 } from "./contact-field-values.ts";
@@ -82,15 +83,45 @@ const LIKE_SPECIAL_CHARACTERS = /[\\%_]/gu;
 const escapeLikePattern = (value: string) =>
   value.replaceAll(LIKE_SPECIAL_CHARACTERS, "\\$&");
 
-interface SubscriptionRow {
-  readonly contactId: string;
+interface ContactSubscriptionInput {
   readonly listId: string;
   readonly listName: string;
   readonly status: string;
   readonly consentSource: string | null;
+  readonly consentedAt: Date | string | null;
+  readonly createdAt: Date | string;
+  readonly updatedAt: Date | string;
+}
+
+interface SubscriptionRow extends ContactSubscriptionInput {
+  readonly contactId: string;
   readonly consentedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+interface HydratedSubscriptionJson {
+  readonly consentSource: string | null;
+  readonly consentedAt: string | null;
+  readonly createdAt: string;
+  readonly listId: string;
+  readonly listName: string;
+  readonly status: string;
+  readonly updatedAt: string;
+}
+
+interface HydratedTagJson {
+  readonly id: string;
+  readonly name: string;
+}
+
+interface HydratedFieldValueJson {
+  readonly key: string;
+  readonly type: string;
+  readonly valueBoolean: boolean | null;
+  readonly valueDate: string | null;
+  readonly valueNumber: number | null;
+  readonly valueText: string | null;
 }
 
 interface EngagementRow {
@@ -162,11 +193,82 @@ const contactColumns = {
   optedOutAt: contacts.optedOutAt,
 };
 
-const contactPageColumns = {
+const hydratedSubscriptionsSql = (organization: OrganizationId) =>
+  sql<readonly HydratedSubscriptionJson[]>`coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'listId', s.list_id,
+          'listName', l.name,
+          'status', s.status,
+          'consentSource', s.consent_source,
+          'consentedAt', s.consented_at,
+          'createdAt', s.created_at,
+          'updatedAt', s.updated_at
+        )
+        order by s.created_at asc, s.id asc
+      )
+      from ${subscriptions} as s
+      inner join ${lists} as l
+        on l.organization_id = s.organization_id
+       and l.id = s.list_id
+      where s.organization_id = ${organization}
+        and s.contact_id = ${contacts.id}
+    ),
+    '[]'::jsonb
+  )`;
+
+const hydratedTagsSql = (organization: OrganizationId) =>
+  sql<readonly HydratedTagJson[]>`coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', t.id,
+          'name', t.name
+        )
+        order by lower(t.name) asc, t.id asc
+      )
+      from ${contactTags} as ct
+      inner join ${tags} as t
+        on t.organization_id = ct.organization_id
+       and t.id = ct.tag_id
+      where ct.organization_id = ${organization}
+        and ct.contact_id = ${contacts.id}
+    ),
+    '[]'::jsonb
+  )`;
+
+const hydratedFieldValuesSql = (organization: OrganizationId) =>
+  sql<readonly HydratedFieldValueJson[]>`coalesce(
+    (
+      select jsonb_agg(
+        jsonb_build_object(
+          'key', cf.key,
+          'type', cf.type,
+          'valueText', cfv.value_text,
+          'valueNumber', cfv.value_number,
+          'valueDate', cfv.value_date,
+          'valueBoolean', cfv.value_boolean
+        )
+      )
+      from ${contactFieldValues} as cfv
+      inner join ${contactFields} as cf
+        on cf.organization_id = cfv.organization_id
+       and cf.id = cfv.field_id
+      where cfv.organization_id = ${organization}
+        and cfv.contact_id = ${contacts.id}
+    ),
+    '[]'::jsonb
+  )`;
+
+const contactPageColumns = (organization: OrganizationId) => ({
   ...contactColumns,
   bouncedCount: contactEngagement.bouncedCount,
   clickedCount: contactEngagement.clickedCount,
   complainedCount: contactEngagement.complainedCount,
+  hydratedFieldValues: hydratedFieldValuesSql(organization),
+  hydratedSubscriptions: hydratedSubscriptionsSql(organization),
+  hydratedTags: hydratedTagsSql(organization),
   lastClickedAt: contactEngagement.lastClickedAt,
   lastOpenedAt: contactEngagement.lastOpenedAt,
   lastSentAt: contactEngagement.lastSentAt,
@@ -176,7 +278,29 @@ const contactPageColumns = {
   suppressionId: suppressions.id,
   suppressionReason: suppressions.reason,
   unsubscribedCount: contactEngagement.unsubscribedCount,
-};
+});
+
+const selectHydratedContacts = (
+  db: EffectPgDatabase,
+  organization: OrganizationId
+) =>
+  db
+    .select(contactPageColumns(organization))
+    .from(contacts)
+    .leftJoin(
+      contactEngagement,
+      and(
+        eq(contactEngagement.organizationId, contacts.organizationId),
+        eq(contactEngagement.contactId, contacts.id)
+      )
+    )
+    .leftJoin(
+      suppressions,
+      and(
+        eq(suppressions.organizationId, contacts.organizationId),
+        sql`lower(${suppressions.email}) = lower(${contacts.email})`
+      )
+    );
 
 const subscriptionColumns = {
   consentSource: subscriptions.consentSource,
@@ -199,25 +323,30 @@ const fieldValueColumns = {
   valueText: contactFieldValues.valueText,
 };
 
-interface ContactTagRow {
-  readonly contactId: string;
-  readonly id: string;
-  readonly name: string;
-}
-
-const tagColumns = {
-  contactId: contactTags.contactId,
-  id: tags.id,
-  name: tags.name,
-};
+const toDateTime = (value: Date | string) =>
+  DateTime.fromDateUnsafe(value instanceof Date ? value : new Date(value));
 
 const optionalDate = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
 
+const decodeHydratedFields = (rows: readonly HydratedFieldValueJson[]) => {
+  const fields: Record<string, ContactFieldValue> = {};
+
+  for (const row of rows) {
+    const value = extractContactFieldValue(row);
+
+    if (value !== null) {
+      fields[row.key] = value;
+    }
+  }
+
+  return fields;
+};
+
 const toContact = (
   row: ContactRow & EngagementRow & SuppressionColumnsRow,
-  subscriptionRows: readonly SubscriptionRow[],
-  tagRows: readonly ContactTagRow[],
+  subscriptionRows: readonly ContactSubscriptionInput[],
+  tagRows: readonly HydratedTagJson[],
   fields: Record<string, ContactFieldValue>
 ) => ({
   addressFlags: row.addressFlags,
@@ -244,12 +373,12 @@ const toContact = (
     consentedAt:
       subscription.consentedAt === null
         ? null
-        : DateTime.fromDateUnsafe(subscription.consentedAt),
-    createdAt: DateTime.fromDateUnsafe(subscription.createdAt),
+        : toDateTime(subscription.consentedAt),
+    createdAt: toDateTime(subscription.createdAt),
     listId: subscription.listId,
     listName: subscription.listName,
     status: subscription.status,
-    updatedAt: DateTime.fromDateUnsafe(subscription.updatedAt),
+    updatedAt: toDateTime(subscription.updatedAt),
   })),
   suppression:
     row.suppressionId !== null &&
@@ -266,6 +395,22 @@ const toContact = (
     name: tag.name,
   })),
 });
+
+const toHydratedContact = (
+  row: ContactRow &
+    EngagementRow &
+    SuppressionColumnsRow & {
+      readonly hydratedFieldValues: readonly HydratedFieldValueJson[];
+      readonly hydratedSubscriptions: readonly HydratedSubscriptionJson[];
+      readonly hydratedTags: readonly HydratedTagJson[];
+    }
+) =>
+  toContact(
+    row,
+    row.hydratedSubscriptions,
+    row.hydratedTags,
+    decodeHydratedFields(row.hydratedFieldValues)
+  );
 
 const comparisonOperator = (operator: ContactFieldFilterOperator) => {
   if (operator === "gt") {
@@ -425,45 +570,6 @@ const fieldValuesForContacts = (
         )
         .pipe(Effect.orDie, Effect.map(groupContactFieldValuesByContact));
 
-const tagsForContacts = (
-  db: EffectPgDatabase,
-  organization: OrganizationId,
-  ids: readonly string[]
-) =>
-  ids.length === 0
-    ? Effect.succeed(new Map<string, ContactTagRow[]>())
-    : db
-        .select(tagColumns)
-        .from(contactTags)
-        .innerJoin(
-          tags,
-          and(
-            eq(tags.organizationId, contactTags.organizationId),
-            eq(tags.id, contactTags.tagId)
-          )
-        )
-        .where(
-          and(
-            eq(contactTags.organizationId, organization),
-            inArray(contactTags.contactId, [...ids])
-          )
-        )
-        .orderBy(asc(sql`lower(${tags.name})`), asc(tags.id))
-        .pipe(
-          Effect.orDie,
-          Effect.map((rows) => {
-            const byContact = new Map<string, ContactTagRow[]>();
-
-            for (const row of rows) {
-              const forContact = byContact.get(row.contactId) ?? [];
-              forContact.push(row);
-              byContact.set(row.contactId, forContact);
-            }
-
-            return byContact;
-          })
-        );
-
 const loadConsentEventsForContact = (
   db: EffectPgDatabase,
   organization: OrganizationId,
@@ -604,23 +710,7 @@ export const loadContactById = (
   id: string
 ) =>
   Effect.gen(function* readContactById() {
-    const [row] = yield* db
-      .select(contactPageColumns)
-      .from(contacts)
-      .leftJoin(
-        contactEngagement,
-        and(
-          eq(contactEngagement.organizationId, contacts.organizationId),
-          eq(contactEngagement.contactId, contacts.id)
-        )
-      )
-      .leftJoin(
-        suppressions,
-        and(
-          eq(suppressions.organizationId, contacts.organizationId),
-          sql`lower(${suppressions.email}) = lower(${contacts.email})`
-        )
-      )
+    const [row] = yield* selectHydratedContacts(db, organization)
       .where(
         and(eq(contacts.organizationId, organization), eq(contacts.id, id))
       )
@@ -630,26 +720,7 @@ export const loadContactById = (
       return yield* new ContactNotFound();
     }
 
-    const subscriptionsByContact = yield* subscriptionsForContacts(
-      db,
-      organization,
-      [id]
-    );
-
-    const tagsByContact = yield* tagsForContacts(db, organization, [id]);
-
-    const fieldsByContact = yield* fieldValuesForContacts(db, organization, [
-      id,
-    ]);
-
-    return yield* decodeContact(
-      toContact(
-        row,
-        subscriptionsByContact.get(id) ?? [],
-        tagsByContact.get(id) ?? [],
-        fieldsByContact.get(id) ?? {}
-      )
-    ).pipe(Effect.orDie);
+    return yield* decodeContact(toHydratedContact(row)).pipe(Effect.orDie);
   });
 
 /**
@@ -667,23 +738,7 @@ export const hydrateContactsByIds = (
       return [];
     }
 
-    const rows = yield* db
-      .select(contactPageColumns)
-      .from(contacts)
-      .leftJoin(
-        contactEngagement,
-        and(
-          eq(contactEngagement.organizationId, contacts.organizationId),
-          eq(contactEngagement.contactId, contacts.id)
-        )
-      )
-      .leftJoin(
-        suppressions,
-        and(
-          eq(suppressions.organizationId, contacts.organizationId),
-          sql`lower(${suppressions.email}) = lower(${contacts.email})`
-        )
-      )
+    const rows = yield* selectHydratedContacts(db, organization)
       .where(
         and(
           eq(contacts.organizationId, organization),
@@ -693,35 +748,13 @@ export const hydrateContactsByIds = (
       .pipe(Effect.orDie);
 
     const rowById = new Map(rows.map((row) => [row.id, row]));
-
-    const subscriptionsByContact = yield* subscriptionsForContacts(
-      db,
-      organization,
-      ids
-    );
-
-    const tagsByContact = yield* tagsForContacts(db, organization, ids);
-
-    const fieldsByContact = yield* fieldValuesForContacts(
-      db,
-      organization,
-      ids
-    );
-
     const hydrated: ReturnType<typeof toContact>[] = [];
 
     for (const id of ids) {
       const row = rowById.get(id);
 
       if (row !== undefined) {
-        hydrated.push(
-          toContact(
-            row,
-            subscriptionsByContact.get(id) ?? [],
-            tagsByContact.get(id) ?? [],
-            fieldsByContact.get(id) ?? {}
-          )
-        );
+        hydrated.push(toHydratedContact(row));
       }
     }
 
@@ -744,23 +777,7 @@ const loadContactsPageWithWhere = (
         id: contacts.id,
         matching,
         rows: (where, order, limit) =>
-          db
-            .select(contactPageColumns)
-            .from(contacts)
-            .leftJoin(
-              contactEngagement,
-              and(
-                eq(contactEngagement.organizationId, contacts.organizationId),
-                eq(contactEngagement.contactId, contacts.id)
-              )
-            )
-            .leftJoin(
-              suppressions,
-              and(
-                eq(suppressions.organizationId, contacts.organizationId),
-                sql`lower(${suppressions.email}) = lower(${contacts.email})`
-              )
-            )
+          selectHydratedContacts(db, organization)
             .where(where)
             .orderBy(order)
             .limit(limit),
@@ -768,31 +785,8 @@ const loadContactsPageWithWhere = (
         table: contacts,
       });
 
-    const ids = items.map((item) => item.id);
-
-    const subscriptionsByContact = yield* subscriptionsForContacts(
-      db,
-      organization,
-      ids
-    );
-
-    const tagsByContact = yield* tagsForContacts(db, organization, ids);
-
-    const fieldsByContact = yield* fieldValuesForContacts(
-      db,
-      organization,
-      ids
-    );
-
     return {
-      contacts: items.map((item) =>
-        toContact(
-          item,
-          subscriptionsByContact.get(item.id) ?? [],
-          tagsByContact.get(item.id) ?? [],
-          fieldsByContact.get(item.id) ?? {}
-        )
-      ),
+      contacts: items.map(toHydratedContact),
       next,
       previous,
       start,

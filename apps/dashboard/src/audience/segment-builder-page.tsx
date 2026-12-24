@@ -61,7 +61,7 @@ import {
   useUpdateSegment,
 } from "./audience-api.ts";
 import { DeleteSegmentDialog } from "./delete-segment-dialog.tsx";
-import { formatCount, formatDay } from "./format.ts";
+import { formatCappedCount, formatCount, formatDay } from "./format.ts";
 import {
   buildAttributeOptions,
   compileDraftDefinition,
@@ -1377,9 +1377,7 @@ const MatchingContactsCard = ({
   const countLabel =
     preview.data === undefined ? null : (
       <span className="font-normal text-kumo-subtle tabular-nums">
-        {preview.data.totalCapped === true
-          ? `${formatCount(preview.data.total)}+`
-          : formatCount(preview.data.total)}
+        {formatCappedCount(preview.data.total, preview.data.totalCapped)}
       </span>
     );
 

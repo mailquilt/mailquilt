@@ -1,0 +1,70 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "74f2e2c9-6838-4107-b021-a7dfb9f03f6b",
+  "prevIds": ["82f332a8-3f2f-4939-9cea-193172d60f6f"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sns_messages",
+        "sns_messages_expires_at_org_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.sns_messages_expires_at_org_message_idx",
+        "n|idx|public.sns_messages_expires_at_org_message_idx",
+        "e|idx|public.sns_messages_expires_at_org_message_idx",
+        "n|rel|public.sns_messages_expires_at_org_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.sns_messages",
+        "n|sch|public",
+        "n|col|public.sns_messages.expires_at",
+        "n|col|public.sns_messages.organization_id",
+        "n|col|public.sns_messages.message_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sns_messages",
+        "name": "sns_messages_expires_at_org_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

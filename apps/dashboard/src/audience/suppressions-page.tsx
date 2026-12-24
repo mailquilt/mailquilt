@@ -36,7 +36,7 @@ import { downloadCsvFile } from "./csv-download.ts";
 import { DataTable } from "./data-table.tsx";
 import type { StackedArea } from "./data-table.tsx";
 import { EmailSearchInput } from "./email-search-input.tsx";
-import { formatCount, formatDay } from "./format.ts";
+import { formatCappedCount, formatCount, formatDay } from "./format.ts";
 import { ImportSuppressionsDialog } from "./import-suppressions-dialog.tsx";
 import { LabeledSelect } from "./labeled-select.tsx";
 import { RemoveSuppressionDialog } from "./remove-suppression-dialog.tsx";
@@ -548,6 +548,7 @@ export const SuppressionsPage = ({
 
   const failed = failedWithoutRealData(page);
   const total = failed ? 0 : (page.data?.total ?? 0);
+  const totalCapped = !failed && page.data?.totalCapped === true;
   const filtered = hasActiveFilter(shownSearch);
   const completelyEmpty = !failed && total === 0 && !filtered;
 
@@ -717,7 +718,9 @@ export const SuppressionsPage = ({
       }
       description={`Addresses no campaign from ${organization.name} will reach, whatever lists they’re on and whether or not they’re a contact.`}
       title="Suppressions"
-      titleDetail={total === 0 ? undefined : formatCount(total)}
+      titleDetail={
+        total === 0 ? undefined : formatCappedCount(total, totalCapped)
+      }
     >
       {lastRemoved === undefined ? null : (
         <p

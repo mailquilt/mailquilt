@@ -140,4 +140,52 @@ describe(ExportContactsDialog, () => {
     expect(init?.signal?.aborted).toBeTruthy();
     fetchSpy.mockRestore();
   });
+
+  it("explains that all matching contacts are exported when totalCapped is true", async () => {
+    const unfiltered = render(
+      <Toasty>
+        <ExportContactsDialog
+          count={10_000}
+          customFields={[]}
+          finalFocus={{ current: null }}
+          list={undefined}
+          onOpenChange={() => {}}
+          open
+          organization={ORG}
+          search={{}}
+          totalCapped
+        />
+      </Toasty>
+    );
+
+    await expect(
+      screen.findByText(
+        "Exports all 10,000+ contacts in Acme Newsletter in a spreadsheet-safe CSV."
+      )
+    ).resolves.toBeDefined();
+
+    unfiltered.unmount();
+
+    render(
+      <Toasty>
+        <ExportContactsDialog
+          count={10_000}
+          customFields={[]}
+          finalFocus={{ current: null }}
+          list={undefined}
+          onOpenChange={() => {}}
+          open
+          organization={ORG}
+          search={{ search: "ada" }}
+          totalCapped
+        />
+      </Toasty>
+    );
+
+    await expect(
+      screen.findByText(
+        "Exports all 10,000+ matching contacts (Email contains “ada”) in a spreadsheet-safe CSV."
+      )
+    ).resolves.toBeDefined();
+  });
 });

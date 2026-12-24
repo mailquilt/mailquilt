@@ -1776,6 +1776,11 @@ export const snsMessages = pgTable(
       table.organizationId,
       table.expiresAt
     ),
+    index("sns_messages_expires_at_org_message_idx").on(
+      table.expiresAt,
+      table.organizationId,
+      table.messageId
+    ),
   ]
 );
 

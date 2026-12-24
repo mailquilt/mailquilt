@@ -1674,6 +1674,63 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
         assert.strictEqual(rateLimitsPersistence?.relpersistence, "u");
+
+        interface ExplainNode {
+          readonly "Index Name"?: string;
+          readonly "Node Type": string;
+          readonly Plans?: readonly ExplainNode[];
+        }
+
+        const hasIndex = (root: ExplainNode, name: string) => {
+          const stack: ExplainNode[] = [root];
+
+          for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+            if (node["Index Name"] === name) {
+              return true;
+            }
+
+            for (const child of node.Plans ?? []) {
+              stack.push(child);
+            }
+          }
+
+          return false;
+        };
+
+        const snsPruneUsesIndex = yield* Effect.gen(
+          function* explainSnsPrune() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql.withTransaction(
+              Effect.gen(function* runExplain() {
+                yield* sql`set local enable_seqscan = off`;
+
+                const [explained] = yield* sql<{
+                  readonly "QUERY PLAN": readonly {
+                    readonly Plan: ExplainNode;
+                  }[];
+                }>`
+                  explain (format json)
+                  select organization_id, message_id
+                  from sns_messages
+                  where expires_at <= now()
+                  order by expires_at asc, organization_id asc, message_id asc
+                  limit 5000
+                  for update skip locked
+                `;
+
+                const root = explained?.["QUERY PLAN"][0]?.Plan;
+
+                return (
+                  root !== undefined &&
+                  hasIndex(root, "sns_messages_expires_at_org_message_idx")
+                );
+              })
+            );
+          }
+        ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.isTrue(snsPruneUsesIndex);
       })
   );
 });
