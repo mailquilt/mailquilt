@@ -19,6 +19,7 @@ import type {
   Integrations,
   MailgunProvider,
   OnboardingEmails,
+  OperationalRetention,
   OperatorPostalAddress,
   Organizations,
   PostmarkProvider,
@@ -59,6 +60,7 @@ import {
   pruneExpiredSetupSessions,
   pruneExpiredSnsMessages,
   pruneExpiredTransactionalIdempotencyKeys,
+  pruneOperationalRetention,
   pruneOverflowIncomingWebhookDeliveries,
   Queue,
   QUEUE_RETRIES,
@@ -91,17 +93,28 @@ import {
   pipe,
   Redacted,
   Schema,
+  Scope,
 } from "effect";
 import type { Dns } from "effect/net";
 import { SqlClient } from "effect/sql";
 import { fromBunSql, PgBoss } from "pg-boss";
-import type { BamEvent, BamStatusSummary, Warning, WorkOptions } from "pg-boss";
+import type {
+  BamEvent,
+  BamStatusSummary,
+  ConstructorOptions,
+  Job as BossJob,
+  JobResult,
+  Warning,
+  WorkOptions,
+} from "pg-boss";
 
 import {
   readDatabaseDirectUrl,
   readDatabasePrepare,
   resolveDirectDatabaseUrl,
 } from "./database-config.ts";
+
+type BossDatabase = NonNullable<ConstructorOptions["db"]>;
 
 export const TRANSACTIONAL_QUEUE = "send-transactional";
 
@@ -133,9 +146,27 @@ export const CAMPAIGN_SCALE_QUEUE_CONCURRENCY = 8;
 
 export const CAMPAIGN_QUEUE_CONCURRENCY = 4;
 
+export const TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY = 4;
+
+export const AUTOMATION_QUEUE_GROUP_CONCURRENCY = 4;
+
 export const CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY = 4;
 
 export const CAMPAIGN_QUEUE_GROUP_CONCURRENCY = 2;
+
+export const MIN_QUEUE_CONCURRENCY = 1;
+
+export const MAX_QUEUE_CONCURRENCY = 64;
+
+export const QUEUE_WORKER_BATCH_SIZE = 10;
+
+export const QUEUE_INSERT_CHUNK_SIZE = 500;
+
+export const BULK_CONFIRMATION_PRIORITY = -10;
+
+export const COMPLETED_JOB_DELETE_AFTER_SECONDS = 300;
+
+export const QUEUE_MAINTENANCE_INTERVAL_SECONDS = 300;
 
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
@@ -181,6 +212,7 @@ const EVERY_TWO_MINUTES = "*/2 * * * *";
 const EVERY_FIFTEEN_MINUTES = "*/15 * * * *";
 
 export const TRANSACTIONAL_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
@@ -190,6 +222,7 @@ export const TRANSACTIONAL_QUEUE_OPTIONS = {
 };
 
 export const AUTOMATION_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
@@ -199,6 +232,7 @@ export const AUTOMATION_QUEUE_OPTIONS = {
 };
 
 export const CAMPAIGN_SCALE_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
@@ -208,6 +242,7 @@ export const CAMPAIGN_SCALE_QUEUE_OPTIONS = {
 };
 
 export const CAMPAIGN_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   expireInSeconds: BATCH_EXPIRES_IN_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
@@ -217,6 +252,7 @@ export const CAMPAIGN_QUEUE_OPTIONS = {
 };
 
 export const MAINTENANCE_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -225,6 +261,7 @@ export const MAINTENANCE_QUEUE_OPTIONS = {
 };
 
 export const POLL_SMTP_BOUNCES_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   policy: "stately" as const,
   retryBackoff: true,
@@ -234,6 +271,7 @@ export const POLL_SMTP_BOUNCES_QUEUE_OPTIONS = {
 };
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -242,6 +280,7 @@ export const SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS = {
 };
 
 export const PRUNE_SNS_MESSAGES_QUEUE_OPTIONS = {
+  deleteAfterSeconds: COMPLETED_JOB_DELETE_AFTER_SECONDS,
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -422,6 +461,12 @@ export const logBossWarning = (warning: BossWarningEvent) => {
 export const BOSS_STOP_TIMEOUT_MS = 20_000;
 
 /**
+ * Bounded shutdown timeout for enqueue-only `api` replicas that run no active
+ * queue workers, LISTEN connections, or maintenance timers.
+ */
+export const ENQUEUE_ONLY_BOSS_STOP_TIMEOUT_MS = 2000;
+
+/**
  * Session statements applied to every connection opened by the short-lived
  * `pg-boss` migration pool so schema creation, upgrades, and BAM
  * `CREATE INDEX CONCURRENTLY` builds are never aborted by the role's 30s
@@ -444,17 +489,23 @@ const BAM_DRAIN_POLL_INTERVAL_MS = 100;
 
 const SQL_CLOSE_TIMEOUT_SECONDS = 5;
 
-const parseQueuePoolMax = (raw: string | undefined) => {
-  const trimmed = raw?.trim() ?? "";
+const parseQueueInteger = (options: {
+  readonly defaultValue: number;
+  readonly max: number;
+  readonly min: number;
+  readonly name: string;
+  readonly raw: string | undefined;
+}) => {
+  const trimmed = options.raw?.trim() ?? "";
 
   if (trimmed === "") {
-    return Effect.succeed(DEFAULT_QUEUE_POOL_MAX);
+    return Effect.succeed(options.defaultValue);
   }
 
   if (!WHOLE_NUMBER.test(trimmed)) {
     return Effect.die(
       new Error(
-        `QUEUE_POOL_MAX must be a whole number from ${MIN_QUEUE_POOL_MAX} to ${MAX_QUEUE_POOL_MAX}.`
+        `${options.name} must be a whole number from ${options.min} to ${options.max}.`
       )
     );
   }
@@ -463,12 +514,12 @@ const parseQueuePoolMax = (raw: string | undefined) => {
 
   if (
     !Number.isSafeInteger(value) ||
-    value < MIN_QUEUE_POOL_MAX ||
-    value > MAX_QUEUE_POOL_MAX
+    value < options.min ||
+    value > options.max
   ) {
     return Effect.die(
       new Error(
-        `QUEUE_POOL_MAX must be a whole number from ${MIN_QUEUE_POOL_MAX} to ${MAX_QUEUE_POOL_MAX}.`
+        `${options.name} must be a whole number from ${options.min} to ${options.max}.`
       )
     );
   }
@@ -493,8 +544,11 @@ const parseQueueListenNotify = (raw: string | undefined) => {
 };
 
 /**
- * Reads and validates `QUEUE_POOL_MAX` (default 5, range 2..50) and
- * `QUEUE_LISTEN_NOTIFY` (default `true`) from the environment.
+ * Reads and validates `QUEUE_POOL_MAX` (default 5, range 2..50),
+ * `QUEUE_LISTEN_NOTIFY` (default `true`), and per-queue worker concurrencies
+ * (`QUEUE_CONCURRENCY_TRANSACTIONAL`, `QUEUE_CONCURRENCY_AUTOMATION`,
+ * `QUEUE_CONCURRENCY_CAMPAIGN_SCALE`, `QUEUE_CONCURRENCY_CAMPAIGN`, range
+ * 1..64) from the environment.
  */
 export const readQueueConfig = Effect.gen(function* queueConfig() {
   const rawPoolMax = yield* Config.option(Config.String("QUEUE_POOL_MAX")).pipe(
@@ -505,23 +559,88 @@ export const readQueueConfig = Effect.gen(function* queueConfig() {
     Config.String("QUEUE_LISTEN_NOTIFY")
   ).pipe(Effect.orDie);
 
-  const poolMax = yield* parseQueuePoolMax(Option.getOrUndefined(rawPoolMax));
+  const rawTransactionalConcurrency = yield* Config.option(
+    Config.String("QUEUE_CONCURRENCY_TRANSACTIONAL")
+  ).pipe(Effect.orDie);
+
+  const rawAutomationConcurrency = yield* Config.option(
+    Config.String("QUEUE_CONCURRENCY_AUTOMATION")
+  ).pipe(Effect.orDie);
+
+  const rawCampaignScaleConcurrency = yield* Config.option(
+    Config.String("QUEUE_CONCURRENCY_CAMPAIGN_SCALE")
+  ).pipe(Effect.orDie);
+
+  const rawCampaignConcurrency = yield* Config.option(
+    Config.String("QUEUE_CONCURRENCY_CAMPAIGN")
+  ).pipe(Effect.orDie);
+
+  const poolMax = yield* parseQueueInteger({
+    defaultValue: DEFAULT_QUEUE_POOL_MAX,
+    max: MAX_QUEUE_POOL_MAX,
+    min: MIN_QUEUE_POOL_MAX,
+    name: "QUEUE_POOL_MAX",
+    raw: Option.getOrUndefined(rawPoolMax),
+  });
 
   const listenNotify = yield* parseQueueListenNotify(
     Option.getOrUndefined(rawListenNotify)
   );
 
-  return { listenNotify, poolMax };
+  const transactional = yield* parseQueueInteger({
+    defaultValue: TRANSACTIONAL_QUEUE_CONCURRENCY,
+    max: MAX_QUEUE_CONCURRENCY,
+    min: MIN_QUEUE_CONCURRENCY,
+    name: "QUEUE_CONCURRENCY_TRANSACTIONAL",
+    raw: Option.getOrUndefined(rawTransactionalConcurrency),
+  });
+
+  const automation = yield* parseQueueInteger({
+    defaultValue: AUTOMATION_QUEUE_CONCURRENCY,
+    max: MAX_QUEUE_CONCURRENCY,
+    min: MIN_QUEUE_CONCURRENCY,
+    name: "QUEUE_CONCURRENCY_AUTOMATION",
+    raw: Option.getOrUndefined(rawAutomationConcurrency),
+  });
+
+  const campaignScale = yield* parseQueueInteger({
+    defaultValue: CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
+    max: MAX_QUEUE_CONCURRENCY,
+    min: MIN_QUEUE_CONCURRENCY,
+    name: "QUEUE_CONCURRENCY_CAMPAIGN_SCALE",
+    raw: Option.getOrUndefined(rawCampaignScaleConcurrency),
+  });
+
+  const campaign = yield* parseQueueInteger({
+    defaultValue: CAMPAIGN_QUEUE_CONCURRENCY,
+    max: MAX_QUEUE_CONCURRENCY,
+    min: MIN_QUEUE_CONCURRENCY,
+    name: "QUEUE_CONCURRENCY_CAMPAIGN",
+    raw: Option.getOrUndefined(rawCampaignConcurrency),
+  });
+
+  return {
+    concurrency: {
+      automation,
+      campaign,
+      campaignScale,
+      transactional,
+    },
+    listenNotify,
+    poolMax,
+  };
 });
 
 /**
- * Startup validation layer that fails fast on invalid `QUEUE_POOL_MAX` or
- * `QUEUE_LISTEN_NOTIFY` values before boot migrations run.
+ * Startup validation layer that fails fast on invalid `QUEUE_POOL_MAX`,
+ * `QUEUE_LISTEN_NOTIFY`, or `QUEUE_CONCURRENCY_*` values before boot
+ * migrations run.
  */
 export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
 
 /** Optional overrides for `createRuntimeBossOptions` (e.g. enqueue-only `api` mode). */
 export interface RuntimeBossOptions {
+  readonly maintenanceIntervalSeconds?: number;
   readonly registerInstance?: boolean;
   readonly schedule?: boolean;
   readonly supervise?: boolean;
@@ -529,7 +648,8 @@ export interface RuntimeBossOptions {
 }
 
 interface RuntimeBossConstructorOptions {
-  readonly db: ReturnType<typeof fromBunSql>;
+  readonly db: BossDatabase;
+  readonly maintenanceIntervalSeconds: number;
   readonly migrate: false;
   registerInstance?: boolean;
   readonly reindex: false;
@@ -546,14 +666,17 @@ interface RuntimeBossConstructorOptions {
  * runtime pool therefore sets `migrate: false` (verifying the schema version
  * without running DDL) and `reindex: false` (keeping `index_bloat` detection
  * warnings while preventing unbounded `REINDEX INDEX CONCURRENTLY` under the
- * role's 30s `statement_timeout`).
+ * role's 30s `statement_timeout`), and runs completed-job deletion maintenance
+ * every 5 minutes (`maintenanceIntervalSeconds: 300`).
  */
 export const createRuntimeBossOptions = (
-  db: ReturnType<typeof fromBunSql>,
+  db: BossDatabase,
   options?: RuntimeBossOptions
 ) => {
   const resolved: RuntimeBossConstructorOptions = {
     db,
+    maintenanceIntervalSeconds:
+      options?.maintenanceIntervalSeconds ?? QUEUE_MAINTENANCE_INTERVAL_SECONDS,
     migrate: false,
     reindex: false,
     useListenNotify: options?.useListenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY,
@@ -767,6 +890,7 @@ const toUpdateQueueOptions = (
 ) =>
   "policy" in options
     ? {
+        deleteAfterSeconds: options.deleteAfterSeconds,
         heartbeatSeconds: options.heartbeatSeconds,
         retryBackoff: options.retryBackoff,
         retryDelay: options.retryDelay,
@@ -805,7 +929,12 @@ export const acquireBoss = <T extends BossLifecycle>(
       }),
       (instance) =>
         Effect.promise(() =>
-          instance.stop({ graceful: true, timeout: BOSS_STOP_TIMEOUT_MS })
+          instance.stop({
+            graceful: true,
+            timeout: enqueueOnly
+              ? ENQUEUE_ONLY_BOSS_STOP_TIMEOUT_MS
+              : BOSS_STOP_TIMEOUT_MS,
+          })
         )
     );
 
@@ -871,6 +1000,121 @@ export const createBossSqlOptions = (options: {
   ),
 });
 
+const splitSqlStatements = (script: string) => {
+  const statements: string[] = [];
+  let start = 0;
+  let inSingleQuote = false;
+  let inDollarQuote = false;
+
+  for (let index = 0; index < script.length; index += 1) {
+    const ch = script[index];
+
+    if (inDollarQuote) {
+      if (ch === "$" && script[index + 1] === "$") {
+        inDollarQuote = false;
+        index += 1;
+      }
+
+      continue;
+    }
+
+    if (inSingleQuote) {
+      if (ch === "'") {
+        if (script[index + 1] === "'") {
+          index += 1;
+        } else {
+          inSingleQuote = false;
+        }
+      }
+
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+
+    if (ch === "$" && script[index + 1] === "$") {
+      inDollarQuote = true;
+      index += 1;
+      continue;
+    }
+
+    if (ch === ";") {
+      const stmt = script.slice(start, index).trim();
+
+      if (stmt.length > 0) {
+        statements.push(stmt);
+      }
+
+      start = index + 1;
+    }
+  }
+
+  const tail = script.slice(start).trim();
+
+  if (tail.length > 0) {
+    statements.push(tail);
+  }
+
+  return statements;
+};
+
+const runUnpreparedStatements = (
+  sql: SqlClient.SqlClient,
+  statements: readonly string[]
+) =>
+  Effect.gen(function* executeSequentialStatements() {
+    const allRows: unknown[] = [];
+
+    for (const statement of statements) {
+      const rows = yield* sql.unsafe(statement).unprepared;
+
+      for (const row of rows) {
+        allRows.push(row);
+      }
+    }
+
+    return allRows;
+  });
+
+const createSqlClientBossDb = (
+  sql: SqlClient.SqlClient,
+  context: Context.Context<never>
+) =>
+  ({
+    executeSql: (text: string, values?: unknown[]) => {
+      const hasValues = values !== undefined && values.length > 0;
+
+      if (!hasValues) {
+        const statements = splitSqlStatements(text);
+
+        if (statements.length > 1) {
+          const first = statements[0]?.toUpperCase();
+          const last = statements.at(-1)?.toUpperCase();
+
+          const operation =
+            first === "BEGIN" && last === "COMMIT"
+              ? sql.withTransaction(
+                  runUnpreparedStatements(sql, statements.slice(1, -1))
+                )
+              : runUnpreparedStatements(sql, statements);
+
+          return Effect.runPromiseWith(context)(operation).then((rows) => ({
+            rows,
+          }));
+        }
+      }
+
+      return Effect.runPromiseWith(context)(sql.unsafe(text, values)).then(
+        (rows) => ({
+          rows: [...rows],
+        })
+      );
+    },
+  }) satisfies BossDatabase;
+
 const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
   const enqueueOnly = options?.enqueueOnly ?? false;
 
@@ -878,36 +1122,51 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
     Boss,
     Effect.gen(function* startBoss() {
       const { listenNotify, poolMax } = yield* readQueueConfig;
-      const directUrl = yield* readDatabaseDirectUrl;
-      const prepare = yield* readDatabasePrepare;
 
-      const url = Option.isSome(directUrl)
-        ? directUrl.value
-        : yield* Config.Redacted("DATABASE_URL");
+      let db: BossDatabase;
 
-      const sqlOptions = createBossSqlOptions({
-        directUrl,
-        poolMax,
-        prepare,
-        url,
-      });
+      if (enqueueOnly) {
+        const sql = yield* SqlClient.SqlClient;
 
-      const sql = yield* Effect.acquireRelease(
-        Effect.sync(() => new SQL(sqlOptions)),
-        (client) =>
-          Effect.promise(() =>
-            client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
-          ).pipe(Effect.ignore)
-      );
+        const baseContext = Context.omit(Scope.Scope)(
+          yield* Effect.context<never>()
+        );
+
+        db = createSqlClientBossDb(sql, baseContext);
+      } else {
+        const directUrl = yield* readDatabaseDirectUrl;
+        const prepare = yield* readDatabasePrepare;
+
+        const url = Option.isSome(directUrl)
+          ? directUrl.value
+          : yield* Config.Redacted("DATABASE_URL");
+
+        const sqlOptions = createBossSqlOptions({
+          directUrl,
+          poolMax,
+          prepare,
+          url,
+        });
+
+        const sql = yield* Effect.acquireRelease(
+          Effect.sync(() => new SQL(sqlOptions)),
+          (client) =>
+            Effect.promise(() =>
+              client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
+            ).pipe(Effect.ignore)
+        );
+
+        db = fromBunSql(sql);
+      }
 
       const runtimeOptions = enqueueOnly
-        ? createRuntimeBossOptions(fromBunSql(sql), {
+        ? createRuntimeBossOptions(db, {
             registerInstance: false,
             schedule: false,
             supervise: false,
             useListenNotify: false,
           })
-        : createRuntimeBossOptions(fromBunSql(sql), {
+        : createRuntimeBossOptions(db, {
             useListenNotify: listenNotify,
           });
 
@@ -939,6 +1198,7 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
 interface QueueJobPayload {
   readonly data: typeof QueueMessageSchema.Encoded;
   group?: { readonly id: string };
+  priority?: number;
   singletonKey?: string;
   startAfter?: Date;
 }
@@ -995,7 +1255,7 @@ interface Job {
   readonly startAfter?: Date;
 }
 
-const PgBossQueueLive = Layer.effectContext(
+export const PgBossQueueLive = Layer.effectContext(
   Effect.gen(function* pgBossQueue() {
     const boss = yield* Boss;
     const sql = yield* SqlClient.SqlClient;
@@ -1033,8 +1293,20 @@ const PgBossQueueLive = Layer.effectContext(
 
               const payload: QueueJobPayload = { data };
 
-              if (message._tag === "SendCampaignBatch") {
+              if (
+                message._tag === "SendCampaignBatch" ||
+                message._tag === "SendTransactionalMessage" ||
+                message._tag === "SendConfirmationEmail" ||
+                message._tag === "AdvanceAutomationRun"
+              ) {
                 payload.group = { id: message.organizationId };
+              }
+
+              if (
+                message._tag === "SendConfirmationEmail" &&
+                message.bulk === true
+              ) {
+                payload.priority = BULK_CONFIRMATION_PRIORITY;
               }
 
               if (message._tag === "PollSmtpBounceMailbox") {
@@ -1076,10 +1348,17 @@ const PgBossQueueLive = Layer.effectContext(
             .filter((entry) => entry.queue === queueName)
             .map((entry) => entry.payload);
 
-          if (payloads.length > 0) {
-            yield* Effect.promise(() =>
-              boss.insert(queueName, payloads, { db })
+          for (
+            let offset = 0;
+            offset < payloads.length;
+            offset += QUEUE_INSERT_CHUNK_SIZE
+          ) {
+            const chunk = payloads.slice(
+              offset,
+              offset + QUEUE_INSERT_CHUNK_SIZE
             );
+
+            yield* Effect.promise(() => boss.insert(queueName, chunk, { db }));
           }
         }
       }).pipe(Effect.orDie);
@@ -1090,6 +1369,13 @@ const PgBossQueueLive = Layer.effectContext(
       Context.add(Scheduler, {
         schedule: (message, at) =>
           insert([{ message, startAfter: DateTime.toDateUtc(at) }]),
+        scheduleMany: (entries) =>
+          insert(
+            entries.map(({ at, message }) => ({
+              message,
+              startAfter: DateTime.toDateUtc(at),
+            }))
+          ),
       })
     );
   })
@@ -1129,6 +1415,7 @@ type WorkerPorts =
   | Integrations
   | MailgunProvider
   | OnboardingEmails
+  | OperationalRetention
   | OperatorPostalAddress
   | Organizations
   | PostmarkProvider
@@ -1523,6 +1810,12 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredCampaignRecipients
     );
 
+    const operationalRetentionFailure = yield* runMaintenanceTask(
+      "pruneOperationalRetention",
+      jobId,
+      pruneOperationalRetention()
+    );
+
     const idempotencyKeysFailure = yield* runMaintenanceTask(
       "pruneExpiredContactEventIdempotencyKeys",
       jobId,
@@ -1613,6 +1906,10 @@ export const runMaintenanceJob = (jobId: string) =>
       return yield* Effect.failCause(campaignRecipientsFailure.value);
     }
 
+    if (Option.isSome(operationalRetentionFailure)) {
+      return yield* Effect.failCause(operationalRetentionFailure.value);
+    }
+
     if (Option.isSome(idempotencyKeysFailure)) {
       return yield* Effect.failCause(idempotencyKeysFailure.value);
     }
@@ -1659,14 +1956,20 @@ export const runMaintenanceJob = (jobId: string) =>
   });
 
 const workOptionsFor = (options: {
+  readonly batchSize?: number | undefined;
   readonly burstWhenBatchFull?: boolean | undefined;
   readonly localConcurrency: number;
   readonly localGroupConcurrency?: number | undefined;
+  readonly perJobResults?: boolean | undefined;
   readonly pollingIntervalSeconds?: number | undefined;
 }) => {
   const resolved: WorkOptions = {
     localConcurrency: options.localConcurrency,
   };
+
+  if (options.batchSize !== undefined) {
+    resolved.batchSize = options.batchSize;
+  }
 
   if (options.burstWhenBatchFull !== undefined) {
     resolved.burstWhenBatchFull = options.burstWhenBatchFull;
@@ -1674,6 +1977,10 @@ const workOptionsFor = (options: {
 
   if (options.localGroupConcurrency !== undefined) {
     resolved.localGroupConcurrency = options.localGroupConcurrency;
+  }
+
+  if (options.perJobResults !== undefined) {
+    resolved.perJobResults = options.perJobResults;
   }
 
   if (options.pollingIntervalSeconds !== undefined) {
@@ -1695,6 +2002,7 @@ export const makeQueueWorkersLive = (options?: {
   Layer.effectDiscard(
     Effect.gen(function* queueWorkers() {
       const boss = yield* Boss;
+      const { concurrency } = yield* readQueueConfig;
       let ports = Context.add(yield* Effect.context<WorkerPorts>(), Boss, boss);
 
       const telemetry = yield* Effect.serviceOption(Telemetry);
@@ -1743,12 +2051,39 @@ export const makeQueueWorkersLive = (options?: {
       yield* createDeliveryEventPartitions;
       yield* createContactEventPartitions;
 
+      const runPerJobBatch = (
+        jobs: readonly BossJob<unknown>[],
+        queueName: string
+      ) =>
+        Promise.all(
+          jobs.map(async (job) => {
+            try {
+              await run(consumeQueueJobs([job], queueName), {
+                signal: job.signal,
+              });
+
+              return {
+                id: job.id,
+                status: "completed" as const,
+              } satisfies JobResult;
+            } catch (error) {
+              return {
+                id: job.id,
+                output: { reason: failureReason(Cause.fail(error)) },
+                status: "failed" as const,
+              } satisfies JobResult;
+            }
+          })
+        );
+
       const registerMessageWorker = (
         queueName: string,
         workerOptions: {
+          readonly batchSize?: number;
           readonly burstWhenBatchFull?: boolean;
           readonly localConcurrency: number;
           readonly localGroupConcurrency?: number;
+          readonly perJobResults?: boolean;
         }
       ) =>
         Effect.acquireRelease(
@@ -1760,6 +2095,10 @@ export const makeQueueWorkersLive = (options?: {
                 pollingIntervalSeconds: options?.pollingIntervalSeconds,
               }),
               async (jobs) => {
+                if (workerOptions.perJobResults) {
+                  return runPerJobBatch(jobs, queueName);
+                }
+
                 await Promise.all(
                   jobs.map((job) =>
                     run(consumeQueueJobs([job], queueName), {
@@ -1777,22 +2116,40 @@ export const makeQueueWorkersLive = (options?: {
         );
 
       yield* registerMessageWorker(TRANSACTIONAL_QUEUE, {
+        batchSize: QUEUE_WORKER_BATCH_SIZE,
         burstWhenBatchFull: true,
-        localConcurrency: TRANSACTIONAL_QUEUE_CONCURRENCY,
+        localConcurrency: concurrency.transactional,
+        localGroupConcurrency: Math.min(
+          TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY,
+          concurrency.transactional
+        ),
+        perJobResults: true,
       });
       yield* registerMessageWorker(AUTOMATION_QUEUE, {
+        batchSize: QUEUE_WORKER_BATCH_SIZE,
         burstWhenBatchFull: true,
-        localConcurrency: AUTOMATION_QUEUE_CONCURRENCY,
+        localConcurrency: concurrency.automation,
+        localGroupConcurrency: Math.min(
+          AUTOMATION_QUEUE_GROUP_CONCURRENCY,
+          concurrency.automation
+        ),
+        perJobResults: true,
       });
       yield* registerMessageWorker(CAMPAIGN_SCALE_QUEUE, {
         burstWhenBatchFull: true,
-        localConcurrency: CAMPAIGN_SCALE_QUEUE_CONCURRENCY,
-        localGroupConcurrency: CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
+        localConcurrency: concurrency.campaignScale,
+        localGroupConcurrency: Math.min(
+          CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
+          concurrency.campaignScale
+        ),
       });
       yield* registerMessageWorker(CAMPAIGN_QUEUE, {
         burstWhenBatchFull: true,
-        localConcurrency: CAMPAIGN_QUEUE_CONCURRENCY,
-        localGroupConcurrency: CAMPAIGN_QUEUE_GROUP_CONCURRENCY,
+        localConcurrency: concurrency.campaign,
+        localGroupConcurrency: Math.min(
+          CAMPAIGN_QUEUE_GROUP_CONCURRENCY,
+          concurrency.campaign
+        ),
       });
       yield* registerMessageWorker(POLL_SMTP_BOUNCES_QUEUE, {
         burstWhenBatchFull: true,

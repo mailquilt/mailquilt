@@ -327,6 +327,8 @@ export class BillingAccounts extends Context.Service<
     readonly purgeExpiredOrganizations: (
       now: DateTime.Utc
     ) => Effect.Effect<readonly PurgedBillingOrganization[]>;
+    /** Drains any buffered `billing_usage_periods` deltas to Postgres. No-op when unbatched. */
+    readonly flushUsage?: Effect.Effect<void>;
   }
 >()("@repo/core/BillingAccounts") {}
 
@@ -389,6 +391,12 @@ export const isOrganizationBillingReadOnly = Effect.gen(
           "BillingAccounts service is required when MAILQUILT_HOSTED=true"
         )
       );
+    }
+
+    const currentOrg = yield* CurrentOrganization;
+
+    if (currentOrg.billingReadOnly !== undefined) {
+      return currentOrg.billingReadOnly;
     }
 
     return yield* billingAccounts.value.isCurrentOrganizationReadOnly;

@@ -13,7 +13,7 @@ import {
   renderMergeTagsSubject,
   TRANSACTIONAL_IDEMPOTENCY_TTL_HOURS,
 } from "@repo/domain";
-import { DateTime, Effect, Option } from "effect";
+import { DateTime, Effect, Option, Result } from "effect";
 
 import { requireSoftBufferVolumeAvailable } from "./billing.ts";
 import { currentOrganizationId } from "./current-organization.ts";
@@ -73,10 +73,11 @@ export const sendTransactionalMessageRequest = (
     yield* requireSoftBufferVolumeAvailable;
 
     const connections = yield* ProviderConnections;
+    const templates = yield* Templates;
 
-    const connection =
+    const loadConnection =
       input.providerConnectionId === undefined
-        ? yield* connections.defaultForTransactional.pipe(
+        ? connections.defaultForTransactional.pipe(
             Effect.flatMap(
               Option.match({
                 onNone: () => Effect.fail(new ProviderConnectionNotFound()),
@@ -84,7 +85,27 @@ export const sendTransactionalMessageRequest = (
               })
             )
           )
-        : yield* connections.get(input.providerConnectionId);
+        : connections.get(input.providerConnectionId);
+
+    const loadTemplate =
+      input.templateId === undefined
+        ? Effect.succeed(null)
+        : templates.get(input.templateId);
+
+    const { connectionResult, suppression, templateResult } = yield* Effect.all(
+      {
+        connectionResult: Effect.result(loadConnection),
+        suppression: messages.findBlockingSuppression(input.to),
+        templateResult: Effect.result(loadTemplate),
+      },
+      { concurrency: "unbounded" }
+    );
+
+    if (Result.isFailure(connectionResult)) {
+      return yield* connectionResult.failure;
+    }
+
+    const connection = connectionResult.success;
 
     const fromEmail = input.fromEmail ?? connection.from.email;
 
@@ -103,8 +124,18 @@ export const sendTransactionalMessageRequest = (
       rawSubject = input.subject;
       rawHtml = input.html;
     } else {
-      const templates = yield* Templates;
-      const template = yield* templates.get(input.templateId);
+      if (Result.isFailure(templateResult)) {
+        return yield* templateResult.failure;
+      }
+
+      const template = templateResult.success;
+
+      if (template === null) {
+        return yield* Effect.die(
+          new Error("Expected template lookup result for templateId")
+        );
+      }
+
       const chosenSubject = input.subject ?? template.subject;
 
       if (chosenSubject === null) {
@@ -134,8 +165,6 @@ export const sendTransactionalMessageRequest = (
 
     const html = renderMergeTagsHtml(rawHtml, mergeContext);
     const text = plainTextOf(html);
-
-    const suppression = yield* messages.findBlockingSuppression(input.to);
 
     if (Option.isSome(suppression)) {
       return yield* new RecipientSuppressed({ reason: suppression.value });

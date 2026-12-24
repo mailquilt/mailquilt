@@ -68,6 +68,7 @@
         "PORT",
         "POSTHOG_*",
         "PUBLIC_PAGES_URL",
+        "QUEUE_CONCURRENCY_*",
         "QUEUE_LISTEN_NOTIFY",
         "QUEUE_POOL_MAX",
         "RATE_LIMITER_BACKEND",

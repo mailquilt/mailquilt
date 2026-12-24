@@ -40,6 +40,7 @@ import {
 import type { DatabaseHealth, MetricsConfig } from "@repo/core";
 import {
   AddressVerifierLive,
+  BillingAccountsBatchedOverrideLive,
   BillingProviderFromEnv,
   CloudflareDnsLive,
   DatabasePoolConfigFromEnv,
@@ -49,7 +50,6 @@ import {
   MailgunProviderLive,
   makePostgresPortsLive,
   migrateOnBoot,
-  PostgresPortsLive,
   PostmarkProviderLive,
   QueueConfigFromEnv,
   QueueWorkersLive,
@@ -59,6 +59,7 @@ import {
   SesProviderLive,
   SmtpProviderLive,
   StorageFromEnv,
+  warnIfDirectUrlMissingForPooledMode,
 } from "@repo/runtime-node";
 import { Config, Context, Effect, Layer, Option, Scope } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
@@ -222,41 +223,65 @@ const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
   )
 );
 
+const AsyncSystemMailerLive = SystemMailerAfterResponding.pipe(
+  Layer.provide(SystemMailerLive)
+);
+
 const AllRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
   SynchronizedCachesLive,
-  SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
-  TelemetryLive,
-  TrackingRecorderBatchedLive
-).pipe(Layer.provideMerge(PostgresPortsLive));
-
-const ApiRuntimePortsLive = Layer.mergeAll(
-  BillingCampaignDispatchLaneLive,
-  SynchronizedCachesLive,
-  SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive,
   TrackingRecorderBatchedLive
 ).pipe(
   Layer.provideMerge(
-    makePostgresPortsLive({
-      batchedApiKeys: true,
-      queueEnqueueOnly: true,
-    })
+    BillingAccountsBatchedOverrideLive.pipe(
+      Layer.provideMerge(AsyncSystemMailerLive),
+      Layer.provideMerge(
+        makePostgresPortsLive({
+          batchedBillingAccounts: false,
+        })
+      )
+    )
+  )
+);
+
+const ApiRuntimePortsLive = Layer.mergeAll(
+  BillingCampaignDispatchLaneLive,
+  SynchronizedCachesLive,
+  TelemetryLive,
+  TrackingRecorderBatchedLive
+).pipe(
+  Layer.provideMerge(
+    BillingAccountsBatchedOverrideLive.pipe(
+      Layer.provideMerge(AsyncSystemMailerLive),
+      Layer.provideMerge(
+        makePostgresPortsLive({
+          batchedApiKeys: true,
+          batchedBillingAccounts: false,
+          queueEnqueueOnly: true,
+        })
+      )
+    )
   )
 );
 
 const WorkerRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
   makeRateLimiterPrunerLive(),
-  SystemMailerLive,
   TelemetryLive
 ).pipe(
   Layer.provideMerge(
-    makePostgresPortsLive({
-      batchedApiKeys: false,
-      queueEnqueueOnly: false,
-    })
+    BillingAccountsBatchedOverrideLive.pipe(
+      Layer.provideMerge(SystemMailerLive),
+      Layer.provideMerge(
+        makePostgresPortsLive({
+          batchedApiKeys: false,
+          batchedBillingAccounts: false,
+          queueEnqueueOnly: false,
+        })
+      )
+    )
   )
 );
 
@@ -310,6 +335,8 @@ const WorkerProbeServerLive = HttpRouter.serve(
 
 const boot = Effect.gen(function* bootServer() {
   const mode = yield* readRuntimeMode;
+
+  yield* warnIfDirectUrlMissingForPooledMode(mode);
 
   if (mode === "api") {
     return yield* runBootSequence({

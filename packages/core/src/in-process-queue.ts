@@ -50,6 +50,13 @@ export const InProcessQueueLive = Layer.effectContext(
       Context.add(Scheduler, {
         schedule: (message, at) =>
           hold([{ dueAtMillis: DateTime.toEpochMillis(at), message }]),
+        scheduleMany: (entries) =>
+          hold(
+            entries.map(({ at, message }) => ({
+              dueAtMillis: DateTime.toEpochMillis(at),
+              message,
+            }))
+          ),
       }),
       Context.add(QueueInbox, { takeAll })
     );

@@ -2,10 +2,15 @@ import { PgClient } from "@effect/sql-pg";
 import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
 import {
   ApiKeys,
+  asMemberOf,
+  asSignedIn,
+  BillingAccounts,
   ContactEventPartitions,
   DeliveryEventPartitions,
   pruneExpiredRateLimits,
   RateLimiter,
+  Sessions,
+  SystemMailer,
 } from "@repo/core";
 import { emptyDatabase, PostgresLive } from "@repo/db/testing";
 import { newApiKeyId, newOrganizationId, UserIdSchema } from "@repo/domain";
@@ -18,6 +23,7 @@ import {
   Effect,
   Exit,
   Layer,
+  Logger,
   Option,
   Redacted,
 } from "effect";
@@ -34,9 +40,14 @@ import {
   MIN_DATABASE_POOL_MIN,
   readDatabasePoolConfig,
   resolveDirectDatabaseUrl,
+  warnIfDirectUrlMissingForPooledMode,
 } from "../src/database-config.ts";
 import { migrateOnBoot } from "../src/migrate.ts";
-import { makePostgresPortsLive, PostgresPortsLive } from "../src/postgres.ts";
+import {
+  BillingAccountsBatchedOverrideLive,
+  makePostgresPortsLive,
+  PostgresPortsLive,
+} from "../src/postgres.ts";
 
 const TEST_ENCRYPTION_KEYS = "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
 
@@ -111,6 +122,25 @@ const countAppConnections = (connectionUrl: string, applicationName: string) =>
   }).pipe(
     Effect.provide(PgClient.layer({ url: Redacted.make(connectionUrl) }))
   );
+
+const collectDirectUrlWarnings = (
+  mode: "all" | "api" | "worker",
+  env: Record<string, string>
+) =>
+  Effect.gen(function* collect() {
+    const lines: string[] = [];
+
+    const logger = Logger.formatJson.pipe(
+      Logger.map((line) => lines.push(line))
+    );
+
+    yield* warnIfDirectUrlMissingForPooledMode(mode).pipe(
+      Effect.provide(Logger.layer([logger])),
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+    );
+
+    return lines;
+  });
 
 const seedExpiredPartitions = (connectionUrl: string) =>
   Effect.gen(function* seedPartitions() {
@@ -734,5 +764,132 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
       }),
     // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates two fresh databases, runs migrations on each, and verifies direct routing against real Postgres.
     60_000
+  );
+
+  vitestIt.effect(
+    "warns at startup when DATABASE_PREPARE=false is set without DATABASE_DIRECT_URL in worker/all mode, and stays quiet in api mode or when DATABASE_DIRECT_URL is set",
+    () =>
+      Effect.gen(function* verifyDirectUrlWarning() {
+        const workerMissing = yield* collectDirectUrlWarnings("worker", {
+          DATABASE_PREPARE: "false",
+        });
+
+        assert.strictEqual(workerMissing.length, 1);
+        assert.include(workerMissing[0] ?? "", "DATABASE_DIRECT_URL");
+
+        const allMissing = yield* collectDirectUrlWarnings("all", {
+          DATABASE_PREPARE: "false",
+        });
+
+        assert.strictEqual(allMissing.length, 1);
+
+        const apiMissing = yield* collectDirectUrlWarnings("api", {
+          DATABASE_PREPARE: "false",
+        });
+
+        assert.strictEqual(apiMissing.length, 0);
+
+        const workerWithDirect = yield* collectDirectUrlWarnings("worker", {
+          DATABASE_DIRECT_URL: "postgres://u:p@postgres:5432/mailquilt",
+          DATABASE_PREPARE: "false",
+        });
+
+        assert.strictEqual(workerWithDirect.length, 0);
+
+        const workerPrepared = yield* collectDirectUrlWarnings("worker", {
+          DATABASE_PREPARE: "true",
+        });
+
+        assert.strictEqual(workerPrepared.length, 0);
+      })
+  );
+
+  it.effect(
+    "wires SystemMailer into BillingAccountsBatchedOverrideLive when layered above makePostgresPortsLive({ batchedBillingAccounts: false })",
+    () =>
+      Effect.gen(function* verifyServerLayeringWiresSystemMailer() {
+        const url = yield* emptyDatabase;
+        const env = envFor(url);
+
+        yield* migrateOnBoot.pipe(Effect.provide(env));
+
+        const ownerId = UserIdSchema.make("usr_runtime_billing_alert_owner");
+        const now = DateTime.makeUnsafe("2026-04-01T12:00:00Z");
+
+        const sentEmails: {
+          readonly subject: string;
+          readonly text: string;
+          readonly to: string;
+        }[] = [];
+
+        const mockSystemMailer = Layer.succeed(SystemMailer, {
+          send: (email) =>
+            Effect.sync(() => {
+              sentEmails.push(email);
+            }),
+        });
+
+        const ownerSessions = Layer.succeed(Sessions, {
+          currentUser: Effect.succeed(
+            Option.some({
+              email: "runtime-owner@example.com",
+              id: ownerId,
+              instanceAdmin: true,
+              ipAddress: Option.none(),
+              sessionId: "sess_runtime_billing",
+              signedInAt: now,
+            })
+          ),
+        });
+
+        const composedRuntimePorts = BillingAccountsBatchedOverrideLive.pipe(
+          Layer.provideMerge(mockSystemMailer),
+          Layer.provideMerge(
+            makePostgresPortsLive({ batchedBillingAccounts: false })
+          ),
+          Layer.provide(env)
+        );
+
+        yield* Effect.gen(function* exerciseWiredFlushAlert() {
+          const sql = yield* SqlClient.SqlClient;
+          const billing = yield* BillingAccounts;
+
+          yield* sql`
+            insert into users (id, name, email, instance_admin)
+            values (${ownerId}, 'Runtime Owner', 'runtime-owner@example.com', true)
+          `;
+
+          const org = yield* billing.createHostedOrganization(
+            ownerId,
+            "Wired Runtime Org",
+            now
+          );
+
+          yield* billing
+            .recordAcceptedSends(100, now)
+            .pipe(asMemberOf(org.id, "owner"), asSignedIn());
+
+          yield* billing
+            .recordAcceptedSends(6000, now)
+            .pipe(asMemberOf(org.id, "owner"), asSignedIn());
+
+          yield* sql`
+            update billing_usage_periods
+            set sent_count = sent_count + 2500
+            where organization_id = ${org.id}
+          `;
+
+          assert.isDefined(billing.flushUsage);
+          yield* billing.flushUsage;
+        }).pipe(
+          Effect.provide(Layer.mergeAll(composedRuntimePorts, ownerSessions))
+        );
+
+        assert.strictEqual(sentEmails.length, 1);
+        assert.strictEqual(sentEmails[0]?.to, "runtime-owner@example.com");
+        assert.include(sentEmails[0]?.subject ?? "", "80%");
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh database, runs migrations, and verifies server-style BillingAccountsBatchedOverrideLive + SystemMailer wiring on real Postgres.
+    30_000
   );
 });

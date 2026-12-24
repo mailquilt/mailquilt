@@ -12,6 +12,7 @@ import { Context, Effect } from "effect";
 export class CurrentOrganization extends Context.Service<
   CurrentOrganization,
   {
+    readonly billingReadOnly?: boolean | undefined;
     readonly id: OrganizationId;
     readonly suspended?: boolean | undefined;
   }

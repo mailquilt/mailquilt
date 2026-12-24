@@ -1,6 +1,14 @@
-import type { UserId } from "@repo/domain";
+import type { OrganizationId, Role, UserId } from "@repo/domain";
 import { Context, Effect, Option } from "effect";
 import type { DateTime } from "effect";
+
+/** Organization membership and guard state prefetched alongside an active session. */
+export interface PrefetchedOrganizationAccess {
+  readonly billingReadOnly?: boolean | undefined;
+  readonly organizationId: OrganizationId;
+  readonly role: Role | null;
+  readonly suspended: boolean;
+}
 
 /** The signed-in person resolved from an authenticated session. */
 export interface SessionUser {
@@ -10,6 +18,7 @@ export interface SessionUser {
   readonly signedInAt: DateTime.Utc;
   readonly ipAddress: Option.Option<string>;
   readonly instanceAdmin?: boolean | undefined;
+  readonly organizationAccess?: PrefetchedOrganizationAccess | undefined;
 }
 
 /**

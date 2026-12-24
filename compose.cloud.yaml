@@ -28,6 +28,8 @@
 #   METRICS_SECRET, ABUSE_EMAIL, OPERATOR_POSTAL_ADDRESS, POSTHOG_*,
 #   HOSTED_AWS_*, SES_CFN_ROLE_TEMPLATE_URL, CREEM_*, SYSTEM_MAILER_*,
 #   DATABASE_POOL_MAX, DATABASE_POOL_MIN, QUEUE_POOL_MAX, QUEUE_LISTEN_NOTIFY,
+#   QUEUE_CONCURRENCY_TRANSACTIONAL, QUEUE_CONCURRENCY_AUTOMATION,
+#   QUEUE_CONCURRENCY_CAMPAIGN_SCALE, QUEUE_CONCURRENCY_CAMPAIGN,
 #   RATE_LIMITER_BACKEND, IMAGE_CACHE_MAX_BYTES, IMAGE_CACHE_TTL_MS, OTEL_*
 
 x-mailquilt-env: &mailquilt-env
@@ -46,6 +48,10 @@ x-mailquilt-env: &mailquilt-env
   DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
   QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
   QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
+  QUEUE_CONCURRENCY_TRANSACTIONAL: ${QUEUE_CONCURRENCY_TRANSACTIONAL:-}
+  QUEUE_CONCURRENCY_AUTOMATION: ${QUEUE_CONCURRENCY_AUTOMATION:-}
+  QUEUE_CONCURRENCY_CAMPAIGN_SCALE: ${QUEUE_CONCURRENCY_CAMPAIGN_SCALE:-}
+  QUEUE_CONCURRENCY_CAMPAIGN: ${QUEUE_CONCURRENCY_CAMPAIGN:-}
   REDIS_URL: redis://valkey:6379
   RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
   IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-}
@@ -130,7 +136,7 @@ services:
       - "3000"
     networks:
       - internal
-    stop_grace_period: 60s
+    stop_grace_period: 75s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s
@@ -151,11 +157,12 @@ services:
     environment:
       <<: *mailquilt-env
       MAILQUILT_RUNTIME_MODE: worker
+      QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-10}
     expose:
       - "3000"
     networks:
       - internal
-    stop_grace_period: 60s
+    stop_grace_period: 75s
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
       interval: 10s

@@ -44,6 +44,10 @@ import { UnsubscribesLive } from "./unsubscribes.ts";
 
 export { ApiKeysBatchedLive } from "./api-keys.ts";
 
+export { AutomationsBatchedLive } from "./automations.ts";
+
+export { BillingAccountsBatchedLive } from "./billing-accounts.ts";
+
 export { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
 
 export { DatabaseLive } from "./database.ts";

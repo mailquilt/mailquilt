@@ -631,6 +631,7 @@ export { asSignedIn, Sessions } from "./sessions.ts";
 export {
   sendEmailVerification,
   sendMagicLinkEmail,
+  sendBillingUsageAlertEmail,
   sendPasswordResetEmail,
   sendSystemMailerTestEmail,
   SystemMailer,
@@ -722,7 +723,9 @@ export {
 
 export type {
   QueuedTransactionalMessage,
+  QueuedTransactionalMessageMetadata,
   TransactionalClaimResult,
+  TransactionalClaimWithPayloadResult,
 } from "./transactional-messages.ts";
 
 export {

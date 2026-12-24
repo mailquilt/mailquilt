@@ -3,6 +3,7 @@ import type {
   ApiKeyId,
   ApiKeyNotFound,
   ApiKeyScope,
+  BillingAccountId,
   InsufficientRole,
   OrganizationId,
   UserId,
@@ -55,9 +56,12 @@ const API_KEY_RATE_LIMIT_RULE = {
 
 /** Active API key lookup result used to authenticate a Bearer token. */
 export interface ActiveApiKey {
+  readonly billingAccountId?: BillingAccountId | null | undefined;
+  readonly billingReadOnly?: boolean | undefined;
   readonly id: ApiKeyId;
   readonly organizationId: OrganizationId;
   readonly scopes: readonly ApiKeyScope[];
+  readonly suspended?: boolean | undefined;
 }
 
 /** Rate-limit metadata reported after checking a key's per-minute quota. */
@@ -329,7 +333,11 @@ export const asApiKeyOf =
       yield* apiKeys.touchLastUsed(key.id, now);
 
       return yield* effect.pipe(
-        Effect.provideService(CurrentOrganization, { id: organizationId }),
+        Effect.provideService(CurrentOrganization, {
+          billingReadOnly: key.billingReadOnly,
+          id: organizationId,
+          suspended: key.suspended,
+        }),
         Effect.provideService(CurrentMembership, {
           actor: "api",
           role: "member",

@@ -1,4 +1,5 @@
 import type {
+  DnsLookupFailed,
   InsufficientRole,
   NewSendingDomain,
   OrganizationNotFound,
@@ -16,7 +17,17 @@ import {
   SendingDomainRequired,
   TRANSACTIONAL_DNS_CACHE_TTL_MINUTES,
 } from "@repo/domain";
-import { Context, DateTime, Duration, Effect, Option } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+} from "effect";
 
 import { currentOrganizationId } from "./current-organization.ts";
 import type { CurrentOrganization } from "./current-organization.ts";
@@ -110,12 +121,119 @@ export const listSendingDomains = Effect.gen(
   }
 );
 
+const READY_DOMAIN_CACHE_TTL_MS = 60_000;
+
+const MAX_READY_DOMAIN_CACHE_ENTRIES = 10_000;
+
+type ReadyDomainInFlightOutcome =
+  | { readonly kind: "ready" }
+  | {
+      readonly cause: Cause.Cause<
+        SendingDomainRequired | SendingDomainNotReady | DnsLookupFailed
+      >;
+      readonly kind: "cause";
+    }
+  | { readonly kind: "interrupted" };
+
+interface ReadySendingDomainCache {
+  readonly entries: Map<string, number>;
+  readonly inFlight: Map<string, Deferred.Deferred<ReadyDomainInFlightOutcome>>;
+}
+
+const readySendingDomainCaches = new WeakMap<
+  SendingDomains["Service"],
+  ReadySendingDomainCache
+>();
+
+const readyCacheFor = (domains: SendingDomains["Service"]) => {
+  let cache = readySendingDomainCaches.get(domains);
+
+  if (cache === undefined) {
+    cache = {
+      entries: new Map(),
+      inFlight: new Map(),
+    };
+    readySendingDomainCaches.set(domains, cache);
+  }
+
+  return cache;
+};
+
+const readyCacheKey = (organizationId: string, domain: string) =>
+  `${organizationId}:${domain.toLowerCase()}`;
+
+const invalidateReadyCacheDomain = (
+  domains: SendingDomains["Service"],
+  organizationId: string,
+  domain: string
+) => {
+  const cache = readySendingDomainCaches.get(domains);
+
+  if (cache === undefined) {
+    return;
+  }
+
+  const key = readyCacheKey(organizationId, domain);
+
+  cache.entries.delete(key);
+  cache.inFlight.delete(key);
+};
+
+const invalidateReadyCacheOrganization = (
+  domains: SendingDomains["Service"],
+  organizationId: string
+) => {
+  const cache = readySendingDomainCaches.get(domains);
+
+  if (cache === undefined) {
+    return;
+  }
+
+  const prefix = `${organizationId}:`;
+
+  for (const key of cache.entries.keys()) {
+    if (key.startsWith(prefix)) {
+      cache.entries.delete(key);
+    }
+  }
+
+  for (const key of cache.inFlight.keys()) {
+    if (key.startsWith(prefix)) {
+      cache.inFlight.delete(key);
+    }
+  }
+};
+
+const setReadyCacheEntry = (
+  cache: ReadySendingDomainCache,
+  key: string,
+  expiresAtMs: number
+) => {
+  if (cache.entries.has(key)) {
+    cache.entries.delete(key);
+  }
+
+  while (cache.entries.size >= MAX_READY_DOMAIN_CACHE_ENTRIES) {
+    const oldestKey = cache.entries.keys().next().value;
+
+    if (oldestKey === undefined) {
+      break;
+    }
+
+    cache.entries.delete(oldestKey);
+  }
+
+  cache.entries.set(key, expiresAtMs);
+};
+
 /** Adds a Sending Domain to the Organization this request acts in. */
 export const addSendingDomain = (domain: typeof NewSendingDomain.Type) =>
   Effect.gen(function* addOrganizationDomain() {
     const domains = yield* SendingDomains;
     const organizationId = yield* currentOrganizationId;
     const created = yield* domains.create(domain);
+
+    invalidateReadyCacheDomain(domains, organizationId, created.domain);
 
     yield* captureTelemetry({
       event: "sending_domain_added",
@@ -141,6 +259,7 @@ export const updateSendingDomain = (
 ) =>
   Effect.gen(function* updateOrganizationDomain() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
     const existing = yield* domains.get(id);
 
     if (
@@ -152,21 +271,40 @@ export const updateSendingDomain = (
       return yield* new SendingDomainNameTooLong();
     }
 
-    return yield* domains.update(id, changes);
+    const updated = yield* domains.update(id, changes);
+
+    invalidateReadyCacheDomain(domains, organizationId, updated.domain);
+
+    return updated;
   });
 
 /** Removes a Sending Domain; Campaigns from it can't be sent until it's added again. */
 export const removeSendingDomain = (id: SendingDomainId) =>
   Effect.gen(function* removeOrganizationDomain() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
 
-    return yield* domains.remove(id);
+    yield* domains.remove(id);
+    invalidateReadyCacheOrganization(domains, organizationId);
   });
 
-const checkAndSave = (domain: SendingDomain) =>
+const checkAndSave = (
+  domain: SendingDomain,
+  options?: { readonly skipDnsHostDetection?: boolean }
+) =>
   Effect.gen(function* checkAndSaveDomain() {
     const domains = yield* SendingDomains;
-    const check = yield* checkSendingDomainDns(domain);
+
+    const check = yield* checkSendingDomainDns(domain, {
+      existingHost:
+        domain.check === null
+          ? undefined
+          : {
+              dnsHost: domain.check.dnsHost,
+              dnsZoneApex: domain.check.dnsZoneApex,
+            },
+      skipDnsHostDetection: options?.skipDnsHostDetection,
+    });
 
     return yield* domains.saveCheck(domain.id, check, {
       dkimSelectors: domain.dkimSelectors,
@@ -180,6 +318,8 @@ export const checkSendingDomain = (id: SendingDomainId) =>
     const domains = yield* SendingDomains;
     const organizationId = yield* currentOrganizationId;
     const checked = yield* checkAndSave(yield* domains.get(id));
+
+    invalidateReadyCacheDomain(domains, organizationId, checked.domain);
 
     if (checked.check !== null) {
       yield* captureTelemetry({
@@ -212,20 +352,27 @@ const domainOf = (email: string) =>
 export const requireReadySendingDomain = (from: string) =>
   Effect.gen(function* requireReadyDomain() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
     const domain = domainOf(from);
     const found = yield* domains.find(domain);
 
     if (Option.isNone(found)) {
+      invalidateReadyCacheDomain(domains, organizationId, domain);
+
       return yield* new SendingDomainRequired({ domain });
     }
 
     const checked = yield* checkAndSave(found.value).pipe(
-      Effect.catchTag("SendingDomainNotFound", () =>
-        Effect.fail(new SendingDomainRequired({ domain }))
-      )
+      Effect.catchTag("SendingDomainNotFound", () => {
+        invalidateReadyCacheDomain(domains, organizationId, domain);
+
+        return Effect.fail(new SendingDomainRequired({ domain }));
+      })
     );
 
     if (checked.check?.status === "blocked") {
+      invalidateReadyCacheDomain(domains, organizationId, domain);
+
       return yield* new SendingDomainNotReady({
         domain,
         sendingDomainId: checked.id,
@@ -250,36 +397,145 @@ const isFreshVerifiedCheck = (
 
 /**
  * Checks that `from`'s domain is an Organization Sending Domain whose DNS
- * passes DKIM and DMARC, using the stored `last_check` when it passed and is
- * younger than 15 minutes, and falling back to a live `Dns` lookup (and
- * updating `last_check`) on cache miss, expiry, or previous failure (ADR 0025).
+ * passes DKIM and DMARC, using a bounded 60-second single-flight in-memory LRU
+ * cache backed by the stored 15-minute `last_check` and falling back to a live
+ * `Dns` lookup (skipping onboarding-only `NS` host detection) on cache miss,
+ * expiry, or previous failure (ADR 0025).
  */
 export const requireReadySendingDomainCached = (from: string) =>
   Effect.gen(function* requireReadyDomainCached() {
     const domains = yield* SendingDomains;
+    const organizationId = yield* currentOrganizationId;
     const domain = domainOf(from);
-    const found = yield* domains.find(domain);
+    const cache = readyCacheFor(domains);
+    const key = readyCacheKey(organizationId, domain);
 
-    if (Option.isNone(found)) {
-      return yield* new SendingDomainRequired({ domain });
-    }
+    for (;;) {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const cachedExpiresAt = cache.entries.get(key);
 
-    const now = yield* DateTime.now;
+      if (cachedExpiresAt !== undefined) {
+        if (nowMs < cachedExpiresAt) {
+          cache.entries.delete(key);
+          cache.entries.set(key, cachedExpiresAt);
 
-    if (isFreshVerifiedCheck(found.value.check, now)) {
-      return;
-    }
+          return;
+        }
 
-    const checked = yield* checkAndSave(found.value).pipe(
-      Effect.catchTag("SendingDomainNotFound", () =>
-        Effect.fail(new SendingDomainRequired({ domain }))
-      )
-    );
+        cache.entries.delete(key);
+      }
 
-    if (checked.check === null || checked.check.status === "blocked") {
-      return yield* new SendingDomainNotReady({
-        domain,
-        sendingDomainId: checked.id,
+      const pending = cache.inFlight.get(key);
+
+      if (pending !== undefined) {
+        const outcome = yield* Deferred.await(pending);
+
+        if (outcome.kind === "ready") {
+          return;
+        }
+
+        if (outcome.kind === "cause") {
+          return yield* Effect.failCause(outcome.cause);
+        }
+
+        continue;
+      }
+
+      const deferred = Deferred.makeUnsafe<ReadyDomainInFlightOutcome>();
+
+      cache.inFlight.set(key, deferred);
+
+      const loadAndVerify = Effect.gen(function* verifyReadyDomain() {
+        const found = yield* domains.find(domain);
+
+        if (Option.isNone(found)) {
+          return yield* new SendingDomainRequired({ domain });
+        }
+
+        const now = yield* DateTime.now;
+
+        if (isFreshVerifiedCheck(found.value.check, now)) {
+          const { check } = found.value;
+
+          return check === null
+            ? DateTime.toEpochMillis(now) + READY_DOMAIN_CACHE_TTL_MS
+            : DateTime.toEpochMillis(
+                DateTime.addDuration(
+                  check.checkedAt,
+                  TRANSACTIONAL_DNS_CACHE_TTL
+                )
+              );
+        }
+
+        const checked = yield* checkAndSave(found.value, {
+          skipDnsHostDetection: true,
+        }).pipe(
+          Effect.catchTag("SendingDomainNotFound", () =>
+            Effect.fail(new SendingDomainRequired({ domain }))
+          )
+        );
+
+        if (checked.check === null || checked.check.status === "blocked") {
+          return yield* new SendingDomainNotReady({
+            domain,
+            sendingDomainId: checked.id,
+          });
+        }
+
+        return DateTime.toEpochMillis(
+          DateTime.addDuration(
+            checked.check.checkedAt,
+            TRANSACTIONAL_DNS_CACHE_TTL
+          )
+        );
       });
+
+      yield* loadAndVerify.pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* settleInFlight() {
+            const stillCurrent = cache.inFlight.get(key) === deferred;
+
+            if (stillCurrent) {
+              cache.inFlight.delete(key);
+            }
+
+            if (Exit.isSuccess(exit)) {
+              if (stillCurrent) {
+                const completedAtMs = yield* Clock.currentTimeMillis;
+
+                const expiresAtMs = Math.min(
+                  completedAtMs + READY_DOMAIN_CACHE_TTL_MS,
+                  exit.value
+                );
+
+                if (expiresAtMs > completedAtMs) {
+                  setReadyCacheEntry(cache, key, expiresAtMs);
+                }
+              }
+
+              Deferred.doneUnsafe(deferred, Exit.succeed({ kind: "ready" }));
+
+              return;
+            }
+
+            if (Cause.hasInterruptsOnly(exit.cause)) {
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "interrupted" })
+              );
+
+              return;
+            }
+
+            Deferred.doneUnsafe(
+              deferred,
+              Exit.succeed({ cause: exit.cause, kind: "cause" })
+            );
+          })
+        ),
+        Effect.asVoid
+      );
+
+      return;
     }
   });

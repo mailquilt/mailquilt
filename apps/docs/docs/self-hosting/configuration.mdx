@@ -43,8 +43,12 @@ Mailquilt validates every environment variable on startup before running databas
 | `DATABASE_PREPARE` | No | `true` | Enables named prepared statements on the pooled `DATABASE_URL` PostgreSQL client (and on the `pg-boss` SQL client when `DATABASE_DIRECT_URL` is unset). Set to `false` behind transaction-mode PgBouncer to avoid `42P05` prepared-statement collisions across pooled backends. |
 | `DATABASE_POOL_MAX` | No | `25` | Maximum connections in the application PostgreSQL pool (`2`–`200`). |
 | `DATABASE_POOL_MIN` | No | `2` | Minimum warm connections in the application PostgreSQL pool (`0`–`50`, must be `<= DATABASE_POOL_MAX`). |
-| `QUEUE_POOL_MAX` | No | `5` | Maximum connections in the `pg-boss` SQL pool (`2`–`50`). |
+| `QUEUE_POOL_MAX` | No | `5` | Maximum connections in the `pg-boss` SQL pool (`2`–`50`; unused on `MAILQUILT_RUNTIME_MODE=api`, which shares the pooled application client). |
 | `QUEUE_LISTEN_NOTIFY` | No | `true` | Enables PostgreSQL `LISTEN`/`NOTIFY` wakeups for active delivery queues. When `DATABASE_DIRECT_URL` is configured, `pg-boss` routes directly to PostgreSQL so `QUEUE_LISTEN_NOTIFY` can stay `true`; set `false` only if `pg-boss` itself connects through transaction-mode PgBouncer without `DATABASE_DIRECT_URL`. |
+| `QUEUE_CONCURRENCY_TRANSACTIONAL` | No | `8` | Worker concurrency for `send-transactional` (`1`–`64`). |
+| `QUEUE_CONCURRENCY_AUTOMATION` | No | `8` | Worker concurrency for `send-automation` (`1`–`64`). |
+| `QUEUE_CONCURRENCY_CAMPAIGN_SCALE` | No | `8` | Worker concurrency for `send-campaign-scale` (`1`–`64`). |
+| `QUEUE_CONCURRENCY_CAMPAIGN` | No | `4` | Worker concurrency for `send-campaign` (`1`–`64`). |
 | `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
 | `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
 | `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |

@@ -52,7 +52,7 @@ import {
   isAPIError,
 } from "better-auth/api";
 import { deleteSessionCookie, expireCookie } from "better-auth/cookies";
-import { generateRandomString } from "better-auth/crypto";
+import { generateRandomString, hashPassword } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import {
@@ -532,15 +532,20 @@ const makeAuth: Effect.Effect<
     Context.omit(Tracer.ParentSpan)
   );
 
-  const requestContextStorage = new AsyncLocalStorage<Context.Context<never>>();
+  interface AuthRequestStore {
+    readonly context: Context.Context<AuthBaseServices>;
+    prehashedSignUp:
+      | {
+          readonly hash: string;
+          readonly password: string;
+        }
+      | undefined;
+  }
 
-  const effectiveContext = () => {
-    const requestContext = requestContextStorage.getStore();
+  const requestContextStorage = new AsyncLocalStorage<AuthRequestStore>();
 
-    return requestContext === undefined
-      ? baseContext
-      : Context.merge(baseContext, requestContext);
-  };
+  const effectiveContext = () =>
+    requestContextStorage.getStore()?.context ?? baseContext;
 
   const runPromise = <A, E>(effect: Effect.Effect<A, E, AuthBaseServices>) =>
     Effect.runPromiseWith(effectiveContext())(effect);
@@ -1397,6 +1402,24 @@ const makeAuth: Effect.Effect<
         onPasswordReset: async ({ user }) => {
           await revokeTrustedDevicesForUser(user.id);
         },
+        password: {
+          hash: (password) => {
+            const store = requestContextStorage.getStore();
+
+            if (
+              store?.prehashedSignUp !== undefined &&
+              store.prehashedSignUp.password === password
+            ) {
+              const { hash } = store.prehashedSignUp;
+
+              store.prehashedSignUp = undefined;
+
+              return Promise.resolve(hash);
+            }
+
+            return hashPassword(password);
+          },
+        },
         requireEmailVerification: true,
         revokeSessionsOnPasswordReset: true,
         sendResetPassword: ({ url, user }) =>
@@ -1513,6 +1536,16 @@ const makeAuth: Effect.Effect<
             await checkPasswordNotCompromised(password.value.password);
             await checkNewAccountAllowed(email.value.email);
             await revokeUnprovenUnverifiedUser(email.value.email);
+
+            // WARNING: pre-hash outside Better Auth's sign-up database transaction so scrypt (33-150ms) never holds a Postgres pool connection; single-use and scoped strictly to this request's AsyncLocalStorage store.
+            const store = requestContextStorage.getStore();
+
+            if (store !== undefined) {
+              store.prehashedSignUp = {
+                hash: await hashPassword(password.value.password),
+                password: password.value.password,
+              };
+            }
 
             return {
               context: {
@@ -1726,14 +1759,27 @@ const makeAuth: Effect.Effect<
 
   const runWithFiberContext = <A>(operation: () => Promise<A>) =>
     Effect.context<never>().pipe(
-      Effect.flatMap((fiberContext) =>
-        Effect.promise(() =>
-          requestContextStorage.run(
-            Context.omit(Scope.Scope)(fiberContext),
-            operation
-          )
-        )
-      )
+      Effect.flatMap((fiberContext) => {
+        const mergedContext = Context.merge(
+          baseContext,
+          Context.omit(Scope.Scope)(fiberContext)
+        );
+
+        const store: AuthRequestStore = {
+          context: mergedContext,
+          prehashedSignUp: undefined,
+        };
+
+        return Effect.promise(() =>
+          requestContextStorage.run(store, async () => {
+            try {
+              return await operation();
+            } finally {
+              store.prehashedSignUp = undefined;
+            }
+          })
+        );
+      })
     );
 
   const issueSessionCookies = async ({

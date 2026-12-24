@@ -1,7 +1,9 @@
 import { currentOrganizationId, TransactionalMessages } from "@repo/core";
 import type {
   QueuedTransactionalMessage,
+  QueuedTransactionalMessageMetadata,
   TransactionalClaimResult,
+  TransactionalClaimWithPayloadResult,
 } from "@repo/core";
 import type {
   OrganizationId,
@@ -31,12 +33,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
-import {
-  organizations,
-  providerConnections,
-  templates,
-  transactionalMessages,
-} from "./schema.ts";
+import { transactionalMessages } from "./schema.ts";
 import { suppressAddressForFeedback } from "./suppression-rules.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
@@ -211,113 +208,217 @@ export const TransactionalMessagesLive = Layer.effect(
         );
       });
 
+    const executeClaim = (
+      id: TransactionalMessageId,
+      now: DateTime.Utc,
+      staleBefore: DateTime.Utc,
+      options?: {
+        readonly includePayload?: boolean | undefined;
+        readonly onlyIfSending?: boolean | undefined;
+      }
+    ) =>
+      Effect.gen(function* claimTransactionalMessage() {
+        const organization = yield* currentOrganizationId;
+        const nowIso = DateTime.formatIso(now);
+        const staleIso = DateTime.formatIso(staleBefore);
+        const onlyIfSending = options?.onlyIfSending === true;
+        const includePayload = options?.includePayload === true;
+
+        // WARNING: `target` locks the row `for no key update` so concurrent deliveries serialize and EvalPlanQual re-evaluates the committed status, collapsing the status/org/suppression checks and state transition into one atomic statement. Clearing `html`/`text` to `''` on terminal failures drops TOAST chunks while preserving `NOT NULL`.
+        const { rows } = yield* db.execute<{
+          readonly claimed_at: Date | null;
+          readonly from_email: string | null;
+          readonly from_name: string | null;
+          readonly html: string | null;
+          readonly id: string | null;
+          readonly outcome: TransactionalClaimResult;
+          readonly provider_connection_id: string | null;
+          readonly reply_to: string | null;
+          readonly status: string | null;
+          readonly subject: string | null;
+          readonly text: string | null;
+          readonly to_email: string | null;
+        }>(sql`
+          with target as (
+            select
+              tm.id,
+              tm.status,
+              tm.claimed_at,
+              tm.to_email
+            from transactional_messages tm
+            where tm.organization_id = ${organization}
+              and tm.id = ${id}
+            for no key update of tm
+          ),
+          checks as (
+            select
+              t.id,
+              t.status,
+              t.claimed_at,
+              exists (
+                select 1 from organizations o where o.id = ${organization}
+              ) as org_exists,
+              (
+                select o.suspended_at
+                from organizations o
+                where o.id = ${organization}
+              ) as suspended_at,
+              (
+                select s.reason
+                from suppressions s
+                where s.organization_id = ${organization}
+                  and lower(s.email) = lower(t.to_email)
+                  and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                limit 1
+              ) as suppression_reason
+            from target t
+          ),
+          decision as (
+            select
+              c.id,
+              case
+                when c.status in ('sent', 'failed') then 'settled'
+                when c.status = 'sending' and c.claimed_at is not null and c.claimed_at < ${staleIso}::timestamptz then 'stale_failed'
+                when c.status = 'sending' then 'still_sending'
+                when ${onlyIfSending}::boolean then 'queued'
+                when (not c.org_exists) or c.suspended_at is not null then 'suspended'
+                when c.suppression_reason is not null then 'suppressed'
+                else 'claimed'
+              end as outcome,
+              c.suppression_reason
+            from checks c
+          ),
+          applied as (
+            update transactional_messages tm
+            set
+              claimed_at = case
+                when d.outcome = 'claimed' then ${nowIso}::timestamptz
+                else null
+              end,
+              failed_at = case
+                when d.outcome in ('stale_failed', 'suspended', 'suppressed') then ${nowIso}::timestamptz
+                else tm.failed_at
+              end,
+              failure_detail = case
+                when d.outcome = 'stale_failed' then 'The previous delivery attempt stopped before the provider answered.'
+                when d.outcome = 'suspended' then 'The organization is suspended.'
+                when d.outcome = 'suppressed' then 'The recipient address is suppressed (' || d.suppression_reason || ').'
+                else tm.failure_detail
+              end,
+              failure_reason = case
+                when d.outcome = 'stale_failed' then 'failed'
+                when d.outcome in ('suspended', 'suppressed') then 'blocked'
+                else tm.failure_reason
+              end,
+              html = case
+                when d.outcome in ('stale_failed', 'suspended', 'suppressed') then ''
+                else tm.html
+              end,
+              status = case
+                when d.outcome = 'claimed' then 'sending'
+                when d.outcome in ('stale_failed', 'suspended', 'suppressed') then 'failed'
+                else tm.status
+              end,
+              text = case
+                when d.outcome in ('stale_failed', 'suspended', 'suppressed') then ''
+                else tm.text
+              end,
+              updated_at = ${nowIso}::timestamptz
+            from decision d
+            where tm.organization_id = ${organization}
+              and tm.id = d.id
+              and d.outcome in ('claimed', 'stale_failed', 'suspended', 'suppressed')
+            returning
+              d.outcome,
+              tm.id,
+              tm.status,
+              tm.claimed_at,
+              tm.from_email,
+              tm.from_name,
+              tm.reply_to,
+              tm.subject,
+              tm.to_email,
+              tm.provider_connection_id,
+              case when ${includePayload}::boolean and d.outcome = 'claimed' then tm.html else null end as html,
+              case when ${includePayload}::boolean and d.outcome = 'claimed' then tm.text else null end as text
+          )
+          select
+            coalesce(
+              (select outcome from applied),
+              (select outcome from decision),
+              'settled'
+            ) as outcome,
+            (select id from applied) as id,
+            (select status from applied) as status,
+            (select claimed_at from applied) as claimed_at,
+            (select from_email from applied) as from_email,
+            (select from_name from applied) as from_name,
+            (select reply_to from applied) as reply_to,
+            (select subject from applied) as subject,
+            (select to_email from applied) as to_email,
+            (select provider_connection_id from applied) as provider_connection_id,
+            (select html from applied) as html,
+            (select text from applied) as text
+        `);
+
+        const [row] = rows;
+
+        const outcome =
+          row?.outcome ?? ("settled" satisfies TransactionalClaimResult);
+
+        if (
+          !includePayload ||
+          outcome !== "claimed" ||
+          row === undefined ||
+          row.id === null ||
+          row.status === null ||
+          row.from_email === null ||
+          row.subject === null ||
+          row.to_email === null ||
+          row.html === null ||
+          row.text === null
+        ) {
+          return { outcome } satisfies TransactionalClaimWithPayloadResult;
+        }
+
+        const status = yield* decodeStatus(row.status);
+
+        return {
+          message: {
+            claimedAt:
+              row.claimed_at === null
+                ? null
+                : DateTime.fromDateUnsafe(row.claimed_at),
+            fromEmail: row.from_email,
+            fromName: normalizeSenderName(row.from_name),
+            html: row.html,
+            id: TransactionalMessageIdSchema.make(row.id),
+            providerConnectionId:
+              row.provider_connection_id === null
+                ? null
+                : ProviderConnectionIdSchema.make(row.provider_connection_id),
+            replyTo: row.reply_to,
+            status,
+            subject: row.subject,
+            text: row.text,
+            toEmail: row.to_email,
+          },
+          outcome,
+        } satisfies TransactionalClaimWithPayloadResult;
+      }).pipe(Effect.orDie);
+
     return {
       claim: (id, now, staleBefore, options) =>
-        Effect.gen(function* claimTransactionalMessage() {
-          const organization = yield* currentOrganizationId;
-          const nowIso = DateTime.formatIso(now);
-          const staleIso = DateTime.formatIso(staleBefore);
-          const onlyIfSending = options?.onlyIfSending === true;
+        executeClaim(id, now, staleBefore, {
+          includePayload: false,
+          onlyIfSending: options?.onlyIfSending,
+        }).pipe(Effect.map((result) => result.outcome)),
 
-          // WARNING: `target` locks the row `for no key update` so concurrent deliveries serialize and EvalPlanQual re-evaluates the committed status, collapsing the status/org/suppression checks and state transition into one atomic statement.
-          const { rows } = yield* db.execute<{
-            readonly outcome: TransactionalClaimResult;
-          }>(sql`
-            with target as (
-              select
-                tm.id,
-                tm.status,
-                tm.claimed_at,
-                tm.to_email
-              from transactional_messages tm
-              where tm.organization_id = ${organization}
-                and tm.id = ${id}
-              for no key update of tm
-            ),
-            checks as (
-              select
-                t.id,
-                t.status,
-                t.claimed_at,
-                exists (
-                  select 1 from organizations o where o.id = ${organization}
-                ) as org_exists,
-                (
-                  select o.suspended_at
-                  from organizations o
-                  where o.id = ${organization}
-                ) as suspended_at,
-                (
-                  select s.reason
-                  from suppressions s
-                  where s.organization_id = ${organization}
-                    and lower(s.email) = lower(t.to_email)
-                    and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
-                  limit 1
-                ) as suppression_reason
-              from target t
-            ),
-            decision as (
-              select
-                c.id,
-                case
-                  when c.status in ('sent', 'failed') then 'settled'
-                  when c.status = 'sending' and c.claimed_at is not null and c.claimed_at < ${staleIso}::timestamptz then 'stale_failed'
-                  when c.status = 'sending' then 'still_sending'
-                  when ${onlyIfSending}::boolean then 'queued'
-                  when (not c.org_exists) or c.suspended_at is not null then 'suspended'
-                  when c.suppression_reason is not null then 'suppressed'
-                  else 'claimed'
-                end as outcome,
-                c.suppression_reason
-              from checks c
-            ),
-            applied as (
-              update transactional_messages tm
-              set
-                claimed_at = case
-                  when d.outcome = 'claimed' then ${nowIso}::timestamptz
-                  else null
-                end,
-                failed_at = case
-                  when d.outcome in ('stale_failed', 'suspended', 'suppressed') then ${nowIso}::timestamptz
-                  else tm.failed_at
-                end,
-                failure_detail = case
-                  when d.outcome = 'stale_failed' then 'The previous delivery attempt stopped before the provider answered.'
-                  when d.outcome = 'suspended' then 'The organization is suspended.'
-                  when d.outcome = 'suppressed' then 'The recipient address is suppressed (' || d.suppression_reason || ').'
-                  else tm.failure_detail
-                end,
-                failure_reason = case
-                  when d.outcome = 'stale_failed' then 'failed'
-                  when d.outcome in ('suspended', 'suppressed') then 'blocked'
-                  else tm.failure_reason
-                end,
-                status = case
-                  when d.outcome = 'claimed' then 'sending'
-                  when d.outcome in ('stale_failed', 'suspended', 'suppressed') then 'failed'
-                  else tm.status
-                end,
-                updated_at = ${nowIso}::timestamptz
-              from decision d
-              where tm.organization_id = ${organization}
-                and tm.id = d.id
-                and d.outcome in ('claimed', 'stale_failed', 'suspended', 'suppressed')
-              returning d.outcome
-            )
-            select
-              coalesce(
-                (select outcome from applied),
-                (select outcome from decision),
-                'settled'
-              ) as outcome
-          `);
-
-          return (
-            rows[0]?.outcome ?? ("settled" satisfies TransactionalClaimResult)
-          );
-        }).pipe(Effect.orDie),
+      claimWithPayload: (id, now, staleBefore, options) =>
+        executeClaim(id, now, staleBefore, {
+          includePayload: true,
+          onlyIfSending: options?.onlyIfSending,
+        }),
 
       createAndEnqueue: (record, enqueue) =>
         db
@@ -325,25 +426,63 @@ export const TransactionalMessagesLive = Layer.effect(
             Effect.gen(function* insertAndEnqueueTransactional() {
               const organization = yield* currentOrganizationId;
 
-              const [org] = yield* db
-                .select({ suspendedAt: organizations.suspendedAt })
-                .from(organizations)
-                .where(eq(organizations.id, organization))
-                .for("key share")
+              // WARNING: locks organizations -> provider_connections -> templates in deterministic order with `for key share` while checking suppressions in one round-trip.
+              const { rows: guardRows } = yield* db
+                .execute<{
+                  readonly has_connection: boolean;
+                  readonly has_template: boolean;
+                  readonly suspended_at: Date | null;
+                  readonly suppression_reason: string | null;
+                }>(sql`
+                  with locked_org as materialized (
+                    select suspended_at
+                    from organizations
+                    where id = ${organization}
+                    for key share
+                  ),
+                  locked_connection as materialized (
+                    select id
+                    from provider_connections
+                    where organization_id = ${organization}
+                      and id = ${record.providerConnectionId}
+                    for key share
+                  ),
+                  locked_template as materialized (
+                    select id
+                    from templates
+                    where organization_id = ${organization}
+                      and id = ${record.templateId}
+                    for key share
+                  )
+                  select
+                    (select suspended_at from locked_org limit 1) as suspended_at,
+                    (
+                      select s.reason
+                      from suppressions s
+                      where s.organization_id = ${organization}
+                        and lower(s.email) = lower(${record.toEmail})
+                        and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                      limit 1
+                    ) as suppression_reason,
+                    exists (select 1 from locked_connection) as has_connection,
+                    case
+                      when ${record.templateId}::text is null then true
+                      else exists (select 1 from locked_template)
+                    end as has_template
+                `)
                 .pipe(Effect.orDie);
 
-              if (org !== undefined && org.suspendedAt !== null) {
+              const [guard] = guardRows;
+
+              if (guard !== undefined && guard.suspended_at !== null) {
                 return yield* new OrganizationSuspended();
               }
 
-              const suppressed = yield* findBlockingSuppressionInOrg(
-                organization,
-                record.toEmail
-              ).pipe(Effect.orDie);
-
-              if (Option.isSome(suppressed)) {
+              if (guard !== undefined && guard.suppression_reason !== null) {
                 return yield* new RecipientSuppressed({
-                  reason: suppressed.value,
+                  reason: yield* decodeBlockingSuppressionReason(
+                    guard.suppression_reason
+                  ).pipe(Effect.orDie),
                 });
               }
 
@@ -363,38 +502,12 @@ export const TransactionalMessagesLive = Layer.effect(
                   .pipe(Effect.orDie);
               }
 
-              const [connection] = yield* db
-                .select({ id: providerConnections.id })
-                .from(providerConnections)
-                .where(
-                  and(
-                    eq(providerConnections.organizationId, organization),
-                    eq(providerConnections.id, record.providerConnectionId)
-                  )
-                )
-                .for("key share")
-                .pipe(Effect.orDie);
-
-              if (connection === undefined) {
+              if (guard === undefined || !guard.has_connection) {
                 return yield* new ProviderConnectionNotFound();
               }
 
-              if (record.templateId !== null) {
-                const [template] = yield* db
-                  .select({ id: templates.id })
-                  .from(templates)
-                  .where(
-                    and(
-                      eq(templates.organizationId, organization),
-                      eq(templates.id, record.templateId)
-                    )
-                  )
-                  .for("key share")
-                  .pipe(Effect.orDie);
-
-                if (template === undefined) {
-                  return yield* new TemplateNotFound();
-                }
+              if (record.templateId !== null && !guard.has_template) {
+                return yield* new TemplateNotFound();
               }
 
               const id = yield* newTransactionalMessageId.pipe(
@@ -564,6 +677,40 @@ export const TransactionalMessagesLive = Layer.effect(
           return Option.some(yield* toQueuedMessage(row));
         }).pipe(Effect.orDie),
 
+      loadMetadataForDelivery: (id) =>
+        Effect.gen(function* loadTransactionalMessageMetadata() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({
+              claimedAt: transactionalMessages.claimedAt,
+              id: transactionalMessages.id,
+              providerConnectionId: transactionalMessages.providerConnectionId,
+              status: transactionalMessages.status,
+            })
+            .from(transactionalMessages)
+            .where(inOrganization(organization, id));
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const status = yield* decodeStatus(row.status);
+
+          return Option.some({
+            claimedAt:
+              row.claimedAt === null
+                ? null
+                : DateTime.fromDateUnsafe(row.claimedAt),
+            id: TransactionalMessageIdSchema.make(row.id),
+            providerConnectionId:
+              row.providerConnectionId === null
+                ? null
+                : ProviderConnectionIdSchema.make(row.providerConnectionId),
+            status,
+          } satisfies QueuedTransactionalMessageMetadata);
+        }).pipe(Effect.orDie),
+
       page: (filter) =>
         db
           .transaction(
@@ -662,6 +809,7 @@ export const TransactionalMessagesLive = Layer.effect(
             const organization = yield* currentOrganizationId;
             const atDate = DateTime.toDateUtc(at);
 
+            // WARNING: clearing `html`/`text` to `''` releases TOAST storage immediately upon terminal failure while keeping `NOT NULL` and all delivery metadata intact.
             yield* db
               .update(transactionalMessages)
               .set({
@@ -669,7 +817,9 @@ export const TransactionalMessagesLive = Layer.effect(
                 failedAt: atDate,
                 failureDetail: failure.detail,
                 failureReason: failure.reason,
+                html: "",
                 status: "failed",
+                text: "",
                 updatedAt: atDate,
               })
               .where(
@@ -699,7 +849,9 @@ export const TransactionalMessagesLive = Layer.effect(
                   failedAt: atDate,
                   failureDetail: failure.detail,
                   failureReason: failure.reason,
+                  html: "",
                   status: "failed",
+                  text: "",
                   updatedAt: atDate,
                   ...bounceTimestamps,
                 })
@@ -730,14 +882,17 @@ export const TransactionalMessagesLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const atDate = DateTime.toDateUtc(at);
 
+          // WARNING: clearing `html`/`text` to `''` releases TOAST storage immediately upon terminal delivery while keeping `NOT NULL` and all delivery metadata intact.
           yield* db
             .update(transactionalMessages)
             .set({
               claimedAt: null,
+              html: "",
               providerMessageId:
                 providerMessageId.length > 0 ? providerMessageId : null,
               sentAt: atDate,
               status: "sent",
+              text: "",
               updatedAt: atDate,
             })
             .where(
