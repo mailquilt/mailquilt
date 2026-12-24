@@ -117,9 +117,14 @@ export const makeMonthlyPartitionsService = (
                       where n.nspname = 'public'
                         and c.relkind = 'r'
                         and (i.inhrelid is not null or not c.relispartition)
-                        and c.relname ~ $2
-                        and to_date(substring(c.relname from $3) || '_01', 'YYYY_MM_DD')::timestamp
-                          < date_trunc('month', now() at time zone 'UTC') - make_interval(months => $4)
+                        and (
+                          case
+                            when c.relname ~ $2 then
+                              to_date(substring(c.relname from $3) || '_01', 'YYYY_MM_DD')::timestamp
+                                < date_trunc('month', now() at time zone 'UTC') - make_interval(months => $4)
+                            else false
+                          end
+                        )
                       order by c.relname`,
                       [
                         `public.${config.parentTable}`,
@@ -139,6 +144,7 @@ export const makeMonthlyPartitionsService = (
 
                       if (
                         row.schema_name !== "public" ||
+                        !row.table_name.startsWith(config.partitionPrefix) ||
                         !SAFE_PARTITION_NAME.test(row.table_name)
                       ) {
                         continue;

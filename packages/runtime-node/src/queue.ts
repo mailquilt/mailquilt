@@ -1315,9 +1315,9 @@ export const reindexPgBossIndexes = (options: {
               return { executed, failed };
             }),
           (reserved) =>
-            Effect.sync(() => {
+            Effect.try(() => {
               reserved.release();
-            })
+            }).pipe(Effect.ignore)
         ),
       (client) =>
         Effect.promise(() =>
