@@ -1,0 +1,1435 @@
+import { currentOrganizationId } from "@repo/core";
+import type {
+  DueReadOnlyReminder,
+  HighVolumeVerificationTransition,
+  PurgedBillingOrganization,
+} from "@repo/core";
+import {
+  BillingAccountIdSchema,
+  BillingAccountNotFound,
+  BillingAccountReadOnly,
+  BillingPlanChangeNotAllowed,
+  billingUsagePeriodFor,
+  HighVolumeVerificationRequired,
+  newBillingAccountId,
+  newMemberId,
+  newOrganizationId,
+  OrganizationIdSchema,
+  organizationLimitFor,
+  OrganizationLimitReached,
+  PlanVolumeLimitReached,
+  READ_ONLY_RETENTION_DAYS,
+  softBufferLimitFor,
+  TRIAL_DURATION_DAYS,
+  TRIAL_EXTENSION_DAYS,
+  TrialExtensionNotEligible,
+  UserIdSchema,
+} from "@repo/domain";
+import type {
+  BillingAccount,
+  BillingAccountId,
+  BillingInterval,
+  OnboardingGoal,
+  OrganizationId,
+  Plan,
+  UserId,
+} from "@repo/domain";
+import { and, asc, desc, eq, gt, lte, sql } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { Clock, DateTime, Effect, Option, pipe } from "effect";
+import { SecureRandom } from "effect/crypto";
+
+import { deleteOrganizationRows } from "../../helpers/delete-organization-rows.ts";
+import {
+  billingAccounts,
+  members,
+  organizations,
+  users,
+} from "../../schema.ts";
+import {
+  addDaysDate,
+  betaUpdateFor,
+  buildBillingAccountPayload,
+  decodeAgencyOrganizationUsage,
+  decodeBillingAccount,
+  decodeInstanceRow,
+  decodeOrganization,
+  decodeOrganizationBillingUsage,
+  decodePlan,
+  decodeStatus,
+  dueReminderDayFor,
+  normalizedAddOnsForPlan,
+  toNullableUtc,
+  toSafeCount,
+} from "./shared.ts";
+import type { BillingSharedQueries } from "./shared.ts";
+import type { BillingUsageFlusher } from "./usage-flusher.ts";
+
+export const makeBillingAccountMethods = (deps: {
+  readonly coalesceUsage: boolean;
+  readonly db: EffectPgDatabase;
+  readonly guardCacheTtlMs: number;
+  readonly shared: BillingSharedQueries;
+  readonly usageFlusher: BillingUsageFlusher;
+}) =>
+  Effect.gen(function* billingAccountMethods() {
+    const { coalesceUsage, db, guardCacheTtlMs, shared, usageFlusher } = deps;
+    const random = yield* SecureRandom.SecureRandom;
+
+    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    const loadAgencyBreakdown = (
+      billingAccountId: string,
+      periodStart: Date,
+      perOrgAllowance: number,
+      actingUserId: string,
+      ownerUserId: string | null
+    ) =>
+      Effect.gen(function* readAgencyBreakdown() {
+        const isBillingOwner =
+          ownerUserId !== null && ownerUserId === actingUserId;
+
+        const rows = isBillingOwner
+          ? yield* db
+              .execute<{
+                readonly id: string;
+                readonly name: string;
+                readonly sent_count: string | number | null;
+              }>(sql`
+              select
+                o.id,
+                o.name,
+                coalesce(u.sent_count, 0)::bigint as sent_count
+              from organizations as o
+              left join billing_usage_periods as u
+                on u.billing_account_id = o.billing_account_id
+                and u.organization_id = o.id
+                and u.period_start = ${periodStart}
+              where o.billing_account_id = ${billingAccountId}
+              order by coalesce(u.sent_count, 0) desc, o.name asc, o.id asc
+            `)
+              .pipe(
+                Effect.map((result) => result.rows),
+                Effect.orDie
+              )
+          : yield* db
+              .execute<{
+                readonly id: string;
+                readonly name: string;
+                readonly sent_count: string | number | null;
+              }>(sql`
+              select
+                o.id,
+                o.name,
+                coalesce(u.sent_count, 0)::bigint as sent_count
+              from organizations as o
+              inner join members as m
+                on m.organization_id = o.id
+                and m.user_id = ${actingUserId}
+              left join billing_usage_periods as u
+                on u.billing_account_id = o.billing_account_id
+                and u.organization_id = o.id
+                and u.period_start = ${periodStart}
+              where o.billing_account_id = ${billingAccountId}
+              order by coalesce(u.sent_count, 0) desc, o.name asc, o.id asc
+            `)
+              .pipe(
+                Effect.map((result) => result.rows),
+                Effect.orDie
+              );
+
+        return yield* pipe(
+          rows,
+          Effect.forEach((row) =>
+            decodeAgencyOrganizationUsage({
+              allowance: perOrgAllowance,
+              organizationId: row.id,
+              organizationName: row.name,
+              sentCount: toSafeCount(row.sent_count),
+            })
+          ),
+          Effect.orDie
+        );
+      });
+
+    const isOrganizationAccessReadOnly = (organizationId: OrganizationId) =>
+      Effect.gen(function* checkOrgReadOnly() {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const cached = usageFlusher.getCachedGuard(organizationId, nowMs);
+
+        if (cached !== undefined) {
+          return cached.readOnly;
+        }
+
+        const [row] = yield* db
+          .select({
+            billingAccountId: billingAccounts.id,
+            extraOrganizations: billingAccounts.extraOrganizations,
+            plan: billingAccounts.plan,
+            rankIndex: sql<number>`case when ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+            select count(*)::int
+            from organizations as sibling
+            where sibling.billing_account_id = ${organizations.billingAccountId}
+              and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+          ) end`,
+            status: billingAccounts.status,
+          })
+          .from(organizations)
+          .innerJoin(
+            billingAccounts,
+            eq(billingAccounts.id, organizations.billingAccountId)
+          )
+          .where(eq(organizations.id, organizationId))
+          .limit(1)
+          .pipe(Effect.orDie);
+
+        if (row === undefined) {
+          usageFlusher.setCachedGuard(organizationId, {
+            accountRow: null,
+            billingAccountId: null,
+            combinedAllowance: 0,
+            combinedSentCount: 0,
+            expiresAtMs: nowMs + guardCacheTtlMs,
+            firstSendRecorded: true,
+            hasUsageSnapshot: false,
+            limits: null,
+            organizationName: "",
+            orgSentCount: 0,
+            periodEnd: null,
+            periodStart: null,
+            perOrgAllowance: null,
+            plan: null,
+            readOnly: false,
+          });
+
+          return false;
+        }
+
+        let readOnly = false;
+
+        if (row.status === "read_only") {
+          readOnly = true;
+        } else {
+          const status = yield* decodeStatus(row.status).pipe(Effect.orDie);
+
+          if (status !== "trialing" && status !== "beta") {
+            const plan = yield* decodePlan(row.plan).pipe(Effect.orDie);
+
+            const limit = organizationLimitFor(
+              plan,
+              row.extraOrganizations,
+              status
+            );
+
+            readOnly = Number(row.rankIndex) >= limit;
+          }
+        }
+
+        usageFlusher.setCachedGuard(organizationId, {
+          accountRow: null,
+          billingAccountId: row.billingAccountId,
+          combinedAllowance: 0,
+          combinedSentCount: 0,
+          expiresAtMs: nowMs + guardCacheTtlMs,
+          firstSendRecorded: true,
+          hasUsageSnapshot: false,
+          limits: null,
+          organizationName: "",
+          orgSentCount: 0,
+          periodEnd: null,
+          periodStart: null,
+          perOrgAllowance: null,
+          plan: null,
+          readOnly,
+        });
+
+        return readOnly;
+      });
+
+    const ensureTrialInsideTransaction = (
+      ownerUserId: string,
+      now: DateTime.Utc
+    ) =>
+      Effect.gen(function* ensureOwnedAccount() {
+        yield* db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, ownerUserId))
+          .for("no key update")
+          .pipe(Effect.orDie);
+
+        const [existing] = yield* db
+          .select()
+          .from(billingAccounts)
+          .where(eq(billingAccounts.ownerUserId, ownerUserId))
+          .orderBy(asc(billingAccounts.createdAt), asc(billingAccounts.id))
+          .limit(1)
+          .for("no key update")
+          .pipe(Effect.orDie);
+
+        if (existing !== undefined) {
+          return existing;
+        }
+
+        const id = yield* withRandom(newBillingAccountId);
+        const nowDate = DateTime.toDateUtc(now);
+        const trialEndsAt = addDaysDate(now, TRIAL_DURATION_DAYS);
+
+        const [inserted] = yield* db
+          .insert(billingAccounts)
+          .values({
+            billingInterval: "monthly",
+            createdAt: nowDate,
+            extraOrganizations: 0,
+            extraVolumeBlocks: 0,
+            id,
+            ownerUserId,
+            plan: "pro",
+            provider: "creem",
+            status: "trialing",
+            trialEndsAt,
+            updatedAt: nowDate,
+          })
+          .returning()
+          .pipe(Effect.orDie);
+
+        if (inserted === undefined) {
+          return yield* Effect.die(
+            new Error("Expected inserted billing_accounts row")
+          );
+        }
+
+        return inserted;
+      });
+
+    return {
+      createHostedOrganization: (
+        ownerUserId: UserId,
+        name: string,
+        now: DateTime.Utc,
+        onboardingGoal: OnboardingGoal | null = null
+      ) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* createOrgOnBillingAccount() {
+              const account = yield* ensureTrialInsideTransaction(
+                ownerUserId,
+                now
+              );
+
+              if (account.status === "read_only") {
+                return yield* new BillingAccountReadOnly();
+              }
+
+              const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
+
+              const status = yield* decodeStatus(account.status).pipe(
+                Effect.orDie
+              );
+
+              const limit = organizationLimitFor(
+                plan,
+                account.extraOrganizations,
+                status
+              );
+
+              const currentCount = yield* shared.countOrganizations(account.id);
+
+              if (currentCount >= limit) {
+                return yield* new OrganizationLimitReached({ limit, plan });
+              }
+
+              const id = yield* withRandom(newOrganizationId);
+              const memberId = yield* withRandom(newMemberId);
+
+              yield* db
+                .insert(organizations)
+                .values({
+                  billingAccountId: account.id,
+                  id,
+                  name,
+                  onboardingGoal,
+                })
+                .pipe(Effect.orDie);
+
+              yield* db
+                .insert(members)
+                .values({
+                  id: memberId,
+                  organizationId: id,
+                  role: "owner",
+                  userId: ownerUserId,
+                })
+                .pipe(Effect.orDie);
+
+              const created = yield* decodeOrganization({
+                id,
+                name,
+                onboardingGoal,
+                ownBillingAccount: true,
+                postalAddress: null,
+                role: "owner",
+                suspendedAt: null,
+                suspendedReason: null,
+                trackingDomain: null,
+                trackingDomainLastCheck: null,
+                trackingDomainVerifiedAt: null,
+              }).pipe(Effect.orDie);
+
+              usageFlusher.invalidateAccountCache(account.id);
+
+              return created;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      forCurrentOrganization: (now: DateTime.Utc, actingUserId: UserId) =>
+        Effect.gen(function* readCurrentOrgBilling() {
+          if (coalesceUsage) {
+            yield* usageFlusher.flushPendingUsage;
+          }
+
+          const organizationId = yield* currentOrganizationId;
+
+          const [joined] = yield* db
+            .select({
+              account: billingAccounts,
+              ownerEmail: users.email,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (joined === undefined) {
+            return Option.none();
+          }
+
+          const count = yield* shared.countOrganizations(joined.account.id);
+
+          const payload = yield* buildBillingAccountPayload(
+            joined.account,
+            count
+          ).pipe(Effect.orDie);
+
+          const account = yield* decodeBillingAccount(payload).pipe(
+            Effect.orDie
+          );
+
+          const period = billingUsagePeriodFor(
+            {
+              createdAt: joined.account.createdAt,
+              status: account.status,
+              trialEndsAt: joined.account.trialEndsAt,
+            },
+            now
+          );
+
+          const orgUsageRow = yield* shared.orgPeriodUsageRow(
+            joined.account.id,
+            organizationId,
+            period.periodStart
+          );
+
+          const orgSentCount = toSafeCount(orgUsageRow?.sentCount);
+          const combinedAllowance = account.monthlySendLimit;
+          const perOrgAllowance = account.perOrganizationMonthlySendLimit;
+
+          const combinedSentCount = yield* shared.sumSentCountForAccountPeriod(
+            joined.account.id,
+            period.periodStart
+          );
+
+          const usagePayload =
+            perOrgAllowance === null
+              ? {
+                  alert80SentAt: toNullableUtc(
+                    orgUsageRow?.alert80SentAt ?? null
+                  ),
+                  alert100SentAt: toNullableUtc(
+                    orgUsageRow?.alert100SentAt ?? null
+                  ),
+                  combinedAllowance: null,
+                  combinedSentCount: null,
+                  combinedSoftBufferLimit: null,
+                  highVolumeVerificationRequestedAt:
+                    account.highVolumeVerificationRequestedAt,
+                  monthlyAllowance: combinedAllowance,
+                  organizationBreakdown: null,
+                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
+                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
+                  sentCount: combinedSentCount,
+                  softBufferLimit: softBufferLimitFor(combinedAllowance),
+                }
+              : {
+                  alert80SentAt: toNullableUtc(
+                    orgUsageRow?.alert80SentAt ?? null
+                  ),
+                  alert100SentAt: toNullableUtc(
+                    orgUsageRow?.alert100SentAt ?? null
+                  ),
+                  combinedAllowance,
+                  combinedSentCount,
+                  combinedSoftBufferLimit:
+                    softBufferLimitFor(combinedAllowance),
+                  highVolumeVerificationRequestedAt:
+                    account.highVolumeVerificationRequestedAt,
+                  monthlyAllowance: perOrgAllowance,
+                  organizationBreakdown: yield* loadAgencyBreakdown(
+                    joined.account.id,
+                    period.periodStart,
+                    perOrgAllowance,
+                    actingUserId,
+                    joined.account.ownerUserId
+                  ),
+                  periodEnd: DateTime.fromDateUnsafe(period.periodEnd),
+                  periodStart: DateTime.fromDateUnsafe(period.periodStart),
+                  sentCount: orgSentCount,
+                  softBufferLimit: softBufferLimitFor(perOrgAllowance),
+                };
+
+          const usage = yield* decodeOrganizationBillingUsage(
+            usagePayload
+          ).pipe(Effect.orDie);
+
+          return Option.some({
+            account,
+            ownerEmail: joined.ownerEmail,
+            providerCustomerId: joined.account.providerCustomerId,
+            providerSubscriptionId: joined.account.providerSubscriptionId,
+            usage,
+          });
+        }),
+
+      isCurrentOrganizationReadOnly: Effect.gen(function* currentOrgReadOnly() {
+        const organizationId = yield* currentOrganizationId;
+
+        return yield* isOrganizationAccessReadOnly(organizationId);
+      }),
+
+      isOrganizationReadOnly: (organizationId: OrganizationId) =>
+        isOrganizationAccessReadOnly(organizationId),
+
+      planStatusForOrganization: (organizationId: OrganizationId) =>
+        Effect.gen(function* lookupPlanStatus() {
+          const [row] = yield* db
+            .select({
+              plan: billingAccounts.plan,
+              status: billingAccounts.status,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const plan = yield* decodePlan(row.plan).pipe(Effect.orDie);
+          const status = yield* decodeStatus(row.status).pipe(Effect.orDie);
+
+          return Option.some({ plan, status });
+        }),
+
+      checkSendVolume: (mode: "campaign" | "soft_buffer", now: DateTime.Utc) =>
+        Effect.gen(function* checkCurrentOrgSendVolume() {
+          const organizationId = yield* currentOrganizationId;
+          const nowDate = DateTime.toDateUtc(now);
+
+          if (guardCacheTtlMs > 0) {
+            const nowMs = yield* Clock.currentTimeMillis;
+            const cached = usageFlusher.getCachedGuard(organizationId, nowMs);
+
+            if (
+              cached !== undefined &&
+              cached.hasUsageSnapshot &&
+              usageFlusher.isCachedEntryUnder75(
+                cached,
+                organizationId,
+                nowDate,
+                0
+              )
+            ) {
+              return;
+            }
+          }
+
+          if (coalesceUsage) {
+            yield* usageFlusher.flushPendingUsage;
+          }
+
+          const snapshot = yield* usageFlusher.loadUsageGuardSnapshot(
+            organizationId,
+            now
+          );
+
+          if (snapshot.billingAccountId === null || snapshot.plan === null) {
+            return;
+          }
+
+          if (snapshot.perOrgAllowance !== null) {
+            const perOrgLimit =
+              mode === "campaign"
+                ? snapshot.perOrgAllowance
+                : softBufferLimitFor(snapshot.perOrgAllowance);
+
+            if (snapshot.orgSentCount >= perOrgLimit) {
+              return yield* new PlanVolumeLimitReached({
+                allowance: snapshot.perOrgAllowance,
+                limit: perOrgLimit,
+                plan: snapshot.plan,
+                scope: "organization",
+                sentCount: snapshot.orgSentCount,
+              });
+            }
+          }
+
+          const combinedLimit =
+            mode === "campaign"
+              ? snapshot.combinedAllowance
+              : softBufferLimitFor(snapshot.combinedAllowance);
+
+          if (snapshot.combinedSentCount >= combinedLimit) {
+            return yield* new PlanVolumeLimitReached({
+              allowance: snapshot.combinedAllowance,
+              limit: combinedLimit,
+              plan: snapshot.plan,
+              scope: "account",
+              sentCount: snapshot.combinedSentCount,
+            });
+          }
+        }),
+
+      recordAcceptedSend: (now: DateTime.Utc) =>
+        Effect.gen(function* recordSingleAcceptedSend() {
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* usageFlusher.recordAcceptedSendsForOrg(
+            organizationId,
+            1,
+            now
+          );
+        }),
+
+      recordAcceptedSends: (count: number, now: DateTime.Utc) =>
+        Effect.gen(function* recordBatchedAcceptedSends() {
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* usageFlusher.recordAcceptedSendsForOrg(
+            organizationId,
+            count,
+            now
+          );
+        }),
+
+      extendTrial: (now: DateTime.Utc) =>
+        Effect.gen(function* extendCurrentOrgTrial() {
+          const organizationId = yield* currentOrganizationId;
+
+          return yield* db
+            .transaction(() =>
+              Effect.gen(function* extendTrialTx() {
+                const [orgRow] = yield* db
+                  .select({
+                    billingAccountId: organizations.billingAccountId,
+                  })
+                  .from(organizations)
+                  .where(eq(organizations.id, organizationId))
+                  .pipe(Effect.orDie);
+
+                if (orgRow === undefined || orgRow.billingAccountId === null) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const [existing] = yield* db
+                  .select()
+                  .from(billingAccounts)
+                  .where(eq(billingAccounts.id, orgRow.billingAccountId))
+                  .for("update")
+                  .pipe(Effect.orDie);
+
+                if (existing === undefined) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const nowDate = DateTime.toDateUtc(now);
+
+                if (existing.trialExtendedAt !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "This trial has already been extended once. Choose a plan in Billing to continue sending.",
+                  });
+                }
+
+                if (existing.firstSendAt !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Trial extensions are only available before your first email is sent.",
+                  });
+                }
+
+                const [priorSend] = yield* db
+                  .execute<{ readonly has_sends: boolean }>(sql`
+                  select exists (
+                    select 1 from billing_usage_periods
+                    where billing_account_id = ${existing.id}
+                      and sent_count > 0
+                  ) as has_sends
+                `)
+                  .pipe(
+                    Effect.map(({ rows }) => rows),
+                    Effect.orDie
+                  );
+
+                if (priorSend?.has_sends === true) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Trial extensions are only available before your first email is sent.",
+                  });
+                }
+
+                if (existing.providerSubscriptionId !== null) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Accounts with a subscription cannot extend a trial.",
+                  });
+                }
+
+                if (
+                  existing.status !== "trialing" &&
+                  existing.status !== "read_only"
+                ) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "Only active or expired read-only trials can be extended.",
+                  });
+                }
+
+                if (
+                  existing.status === "read_only" &&
+                  (existing.deleteAfter === null ||
+                    existing.deleteAfter.getTime() <= nowDate.getTime())
+                ) {
+                  return yield* new TrialExtensionNotEligible({
+                    detail:
+                      "The recovery window for this expired trial has passed.",
+                  });
+                }
+
+                const baseDate =
+                  existing.trialEndsAt !== null &&
+                  existing.trialEndsAt.getTime() > nowDate.getTime()
+                    ? existing.trialEndsAt
+                    : nowDate;
+
+                const newTrialEndsAt = addDaysDate(
+                  DateTime.fromDateUnsafe(baseDate),
+                  TRIAL_EXTENSION_DAYS
+                );
+
+                const [updated] = yield* db
+                  .update(billingAccounts)
+                  .set({
+                    deleteAfter: null,
+                    readOnlyLastReminderDay: null,
+                    readOnlySince: null,
+                    status: "trialing",
+                    trialEndsAt: newTrialEndsAt,
+                    trialExtendedAt: nowDate,
+                    updatedAt: nowDate,
+                  })
+                  .where(eq(billingAccounts.id, existing.id))
+                  .returning()
+                  .pipe(Effect.orDie);
+
+                if (updated === undefined) {
+                  return Option.none<BillingAccount>();
+                }
+
+                const orgCount = yield* shared.countOrganizations(updated.id);
+
+                const payload = yield* buildBillingAccountPayload(
+                  updated,
+                  orgCount
+                ).pipe(Effect.orDie);
+
+                const decoded = yield* decodeBillingAccount(payload).pipe(
+                  Effect.orDie
+                );
+
+                usageFlusher.invalidateAccountCache(updated.id);
+
+                return Option.some(decoded);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+        }),
+
+      requestHighVolumeVerification: (now: DateTime.Utc) =>
+        Effect.gen(function* recordHighVolumeRequest() {
+          const organizationId = yield* currentOrganizationId;
+
+          const [orgRow] = yield* db
+            .select({ billingAccountId: organizations.billingAccountId })
+            .from(organizations)
+            .where(eq(organizations.id, organizationId))
+            .pipe(Effect.orDie);
+
+          if (orgRow === undefined || orgRow.billingAccountId === null) {
+            return false;
+          }
+
+          const nowDate = DateTime.toDateUtc(now);
+
+          const updated = yield* db
+            .execute<{ readonly id: string }>(sql`
+            update billing_accounts
+            set
+              high_volume_verification_requested_at = coalesce(
+                high_volume_verification_requested_at,
+                ${nowDate}
+              ),
+              updated_at = ${nowDate}
+            where id = ${orgRow.billingAccountId}
+            returning id
+          `)
+            .pipe(
+              Effect.map(({ rows }) => rows.length > 0),
+              Effect.orDie
+            );
+
+          return updated;
+        }),
+
+      updateSubscriptionPlan: (input: {
+        readonly billingAccountId: BillingAccountId;
+        readonly billingInterval: BillingInterval;
+        readonly extraOrganizations: number;
+        readonly extraVolumeBlocks: number;
+        readonly now: DateTime.Utc;
+        readonly plan: Plan;
+      }) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* persistSubscriptionPlan() {
+              const [existing] = yield* db
+                .select()
+                .from(billingAccounts)
+                .where(eq(billingAccounts.id, input.billingAccountId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              const addOns = normalizedAddOnsForPlan(
+                input.plan,
+                input.extraOrganizations,
+                input.extraVolumeBlocks
+              );
+
+              if (
+                addOns.extraVolumeBlocks > 0 &&
+                existing.highVolumeVerifiedAt === null
+              ) {
+                return yield* new HighVolumeVerificationRequired({
+                  detail:
+                    "Purchasing volume blocks above 10M emails/month requires one-time high-volume account verification by an instance admin.",
+                });
+              }
+
+              const currentCount = yield* shared.countOrganizations(
+                existing.id
+              );
+
+              const newLimit = organizationLimitFor(
+                input.plan,
+                addOns.extraOrganizations
+              );
+
+              if (currentCount > newLimit) {
+                return yield* new BillingPlanChangeNotAllowed({
+                  detail: `This billing account currently has ${currentCount} organizations, which exceeds the ${newLimit}-organization limit for the chosen plan.`,
+                });
+              }
+
+              const nowDate = DateTime.toDateUtc(input.now);
+
+              const [updated] = yield* db
+                .update(billingAccounts)
+                .set({
+                  billingInterval: input.billingInterval,
+                  extraOrganizations: addOns.extraOrganizations,
+                  extraVolumeBlocks: addOns.extraVolumeBlocks,
+                  plan: input.plan,
+                  updatedAt: nowDate,
+                })
+                .where(eq(billingAccounts.id, input.billingAccountId))
+                .returning()
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              yield* shared.clearAlertsBelowNewThresholds(updated, input.now);
+
+              const payload = yield* buildBillingAccountPayload(
+                updated,
+                currentCount
+              ).pipe(Effect.orDie);
+
+              const decodedAccount = yield* decodeBillingAccount(payload).pipe(
+                Effect.orDie
+              );
+
+              usageFlusher.invalidateAccountCache(input.billingAccountId);
+
+              return decodedAccount;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      listAll: (now: DateTime.Utc) =>
+        Effect.gen(function* listAllBillingAccounts() {
+          if (coalesceUsage) {
+            yield* usageFlusher.flushPendingUsage;
+          }
+
+          const rows = yield* db
+            .select({
+              account: billingAccounts,
+              ownerEmail: users.email,
+            })
+            .from(billingAccounts)
+            .leftJoin(users, eq(users.id, billingAccounts.ownerUserId))
+            .orderBy(desc(billingAccounts.createdAt), desc(billingAccounts.id))
+            .pipe(Effect.orDie);
+
+          if (rows.length === 0) {
+            return [];
+          }
+
+          const countsResult = yield* db
+            .execute<{
+              readonly billing_account_id: string;
+              readonly count: number;
+            }>(sql`
+            select billing_account_id, count(*)::int as count
+            from organizations
+            where billing_account_id is not null
+            group by billing_account_id
+          `)
+            .pipe(Effect.orDie);
+
+          const countsByAccount = new Map<string, number>();
+
+          for (const row of countsResult.rows) {
+            countsByAccount.set(row.billing_account_id, row.count);
+          }
+
+          const periodPairs: {
+            readonly accountId: string;
+            readonly periodStart: Date;
+          }[] = [];
+
+          for (const { account } of rows) {
+            const status = yield* decodeStatus(account.status).pipe(
+              Effect.orDie
+            );
+
+            const period = billingUsagePeriodFor(
+              {
+                createdAt: account.createdAt,
+                status,
+                trialEndsAt: account.trialEndsAt,
+              },
+              now
+            );
+
+            periodPairs.push({
+              accountId: account.id,
+              periodStart: period.periodStart,
+            });
+          }
+
+          const pairList = sql.join(
+            periodPairs.map(
+              (pair) => sql`(${pair.accountId}, ${pair.periodStart})`
+            ),
+            sql`, `
+          );
+
+          const usageResult = yield* db
+            .execute<{
+              readonly billing_account_id: string;
+              readonly total: string | number | null;
+            }>(sql`
+            select
+              billing_account_id,
+              coalesce(sum(sent_count), 0)::bigint as total
+            from billing_usage_periods
+            where (billing_account_id, period_start) in (${pairList})
+            group by billing_account_id
+          `)
+            .pipe(Effect.orDie);
+
+          const sentByAccount = new Map<string, number>();
+
+          for (const row of usageResult.rows) {
+            sentByAccount.set(row.billing_account_id, toSafeCount(row.total));
+          }
+
+          return yield* pipe(
+            rows,
+            Effect.forEach(({ account, ownerEmail }) =>
+              decodeInstanceRow(
+                account,
+                countsByAccount.get(account.id) ?? 0,
+                ownerEmail,
+                sentByAccount.get(account.id) ?? 0
+              )
+            ),
+            Effect.orDie
+          );
+        }),
+
+      setBeta: (
+        billingAccountId: BillingAccountId,
+        input: {
+          readonly betaMonthlyLimit: number | null;
+          readonly enabled: boolean;
+        },
+        now: DateTime.Utc
+      ) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* setBetaInsideTransaction() {
+              const [existing] = yield* db
+                .select()
+                .from(billingAccounts)
+                .where(eq(billingAccounts.id, billingAccountId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (existing === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              const nowDate = DateTime.toDateUtc(now);
+              const updateValues = betaUpdateFor(existing, input, now);
+
+              const [updated] = yield* db
+                .update(billingAccounts)
+                .set(updateValues)
+                .where(eq(billingAccounts.id, billingAccountId))
+                .returning()
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              if (updated.status === "read_only") {
+                yield* shared.pauseActiveSendsForBillingAccounts(
+                  [billingAccountId],
+                  nowDate
+                );
+              }
+
+              yield* shared.clearAlertsBelowNewThresholds(updated, now);
+
+              const count = yield* shared.countOrganizations(updated.id);
+
+              const status = yield* decodeStatus(updated.status).pipe(
+                Effect.orDie
+              );
+
+              const period = billingUsagePeriodFor(
+                {
+                  createdAt: updated.createdAt,
+                  status,
+                  trialEndsAt: updated.trialEndsAt,
+                },
+                now
+              );
+
+              const sentCount = yield* shared.sumSentCountForAccountPeriod(
+                updated.id,
+                period.periodStart
+              );
+
+              const ownerEmail =
+                updated.ownerUserId === null
+                  ? null
+                  : ((yield* db
+                      .select({ email: users.email })
+                      .from(users)
+                      .where(eq(users.id, updated.ownerUserId))
+                      .pipe(Effect.orDie))[0]?.email ?? null);
+
+              const instanceAccount = yield* decodeInstanceRow(
+                updated,
+                count,
+                ownerEmail,
+                sentCount
+              ).pipe(Effect.orDie);
+
+              usageFlusher.invalidateAccountCache(billingAccountId);
+
+              return instanceAccount;
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      setHighVolumeVerified: (
+        billingAccountId: BillingAccountId,
+        verified: boolean,
+        now: DateTime.Utc
+      ) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* setHighVolumeInsideTransaction() {
+              const [previous] = yield* db
+                .select({
+                  highVolumeVerificationRequestedAt:
+                    billingAccounts.highVolumeVerificationRequestedAt,
+                  highVolumeVerifiedAt: billingAccounts.highVolumeVerifiedAt,
+                })
+                .from(billingAccounts)
+                .where(eq(billingAccounts.id, billingAccountId))
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              if (previous === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              let transition: HighVolumeVerificationTransition = "unchanged";
+
+              if (verified && previous.highVolumeVerifiedAt === null) {
+                transition = "approved";
+              } else if (!verified && previous.highVolumeVerifiedAt !== null) {
+                transition = "revoked";
+              } else if (
+                !verified &&
+                previous.highVolumeVerifiedAt === null &&
+                previous.highVolumeVerificationRequestedAt !== null
+              ) {
+                transition = "declined";
+              }
+
+              const nowDate = DateTime.toDateUtc(now);
+
+              const [updated] = yield* db
+                .update(billingAccounts)
+                .set(
+                  verified
+                    ? {
+                        highVolumeVerifiedAt: nowDate,
+                        updatedAt: nowDate,
+                      }
+                    : {
+                        highVolumeVerificationRequestedAt: null,
+                        highVolumeVerifiedAt: null,
+                        updatedAt: nowDate,
+                      }
+                )
+                .where(eq(billingAccounts.id, billingAccountId))
+                .returning()
+                .pipe(Effect.orDie);
+
+              if (updated === undefined) {
+                return yield* new BillingAccountNotFound();
+              }
+
+              const count = yield* shared.countOrganizations(updated.id);
+
+              const status = yield* decodeStatus(updated.status).pipe(
+                Effect.orDie
+              );
+
+              const period = billingUsagePeriodFor(
+                {
+                  createdAt: updated.createdAt,
+                  status,
+                  trialEndsAt: updated.trialEndsAt,
+                },
+                now
+              );
+
+              const sentCount = yield* shared.sumSentCountForAccountPeriod(
+                updated.id,
+                period.periodStart
+              );
+
+              const ownerEmail =
+                updated.ownerUserId === null
+                  ? null
+                  : ((yield* db
+                      .select({ email: users.email })
+                      .from(users)
+                      .where(eq(users.id, updated.ownerUserId))
+                      .pipe(Effect.orDie))[0]?.email ?? null);
+
+              const account = yield* decodeInstanceRow(
+                updated,
+                count,
+                ownerEmail,
+                sentCount
+              ).pipe(Effect.orDie);
+
+              usageFlusher.invalidateAccountCache(billingAccountId);
+
+              return { account, transition };
+            })
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      expireTrialsAndGracePeriods: (now: DateTime.Utc) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* expireAccounts() {
+              const nowDate = DateTime.toDateUtc(now);
+
+              const deleteAfterDate = addDaysDate(
+                now,
+                READ_ONLY_RETENTION_DAYS
+              );
+
+              const expiredTrials = yield* db
+                .update(billingAccounts)
+                .set({
+                  deleteAfter: deleteAfterDate,
+                  graceEndsAt: null,
+                  readOnlyLastReminderDay: null,
+                  readOnlySince: nowDate,
+                  status: "read_only",
+                  updatedAt: nowDate,
+                })
+                .where(
+                  and(
+                    eq(billingAccounts.status, "trialing"),
+                    lte(billingAccounts.trialEndsAt, nowDate)
+                  )
+                )
+                .returning({
+                  id: billingAccounts.id,
+                  ownerUserId: billingAccounts.ownerUserId,
+                })
+                .pipe(Effect.orDie);
+
+              const expiredGrace = yield* db
+                .update(billingAccounts)
+                .set({
+                  deleteAfter: deleteAfterDate,
+                  graceEndsAt: null,
+                  readOnlyLastReminderDay: null,
+                  readOnlySince: nowDate,
+                  status: "read_only",
+                  updatedAt: nowDate,
+                })
+                .where(
+                  and(
+                    eq(billingAccounts.status, "past_due"),
+                    lte(billingAccounts.graceEndsAt, nowDate)
+                  )
+                )
+                .returning({ id: billingAccounts.id })
+                .pipe(Effect.orDie);
+
+              const transitionedIds = [
+                ...expiredTrials.map((row) => row.id),
+                ...expiredGrace.map((row) => row.id),
+              ];
+
+              yield* shared.pauseActiveSendsForBillingAccounts(
+                transitionedIds,
+                nowDate
+              );
+
+              for (const transitionedId of transitionedIds) {
+                usageFlusher.invalidateAccountCache(transitionedId);
+              }
+
+              return {
+                expiredGraceCount: expiredGrace.length,
+                expiredTrials: expiredTrials.map((row) => ({
+                  billingAccountId: BillingAccountIdSchema.make(row.id),
+                  ownerUserId:
+                    row.ownerUserId === null
+                      ? null
+                      : UserIdSchema.make(row.ownerUserId),
+                })),
+              };
+            })
+          )
+          .pipe(Effect.orDie),
+
+      claimDueReadOnlyReminders: (now: DateTime.Utc) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* claimReminders() {
+              const nowDate = DateTime.toDateUtc(now);
+
+              const candidates = yield* db
+                .select({
+                  deleteAfter: billingAccounts.deleteAfter,
+                  id: billingAccounts.id,
+                  ownerUserId: billingAccounts.ownerUserId,
+                  readOnlyLastReminderDay:
+                    billingAccounts.readOnlyLastReminderDay,
+                  readOnlySince: billingAccounts.readOnlySince,
+                })
+                .from(billingAccounts)
+                .where(
+                  and(
+                    eq(billingAccounts.status, "read_only"),
+                    gt(billingAccounts.deleteAfter, nowDate)
+                  )
+                )
+                .for("no key update")
+                .pipe(Effect.orDie);
+
+              const claimed: DueReadOnlyReminder[] = [];
+
+              for (const row of candidates) {
+                if (row.readOnlySince === null || row.deleteAfter === null) {
+                  continue;
+                }
+
+                const orgCount = yield* shared.countOrganizations(row.id);
+
+                if (orgCount === 0) {
+                  continue;
+                }
+
+                const dueDay = dueReminderDayFor(row.readOnlySince, now);
+
+                if (
+                  row.readOnlyLastReminderDay !== null &&
+                  row.readOnlyLastReminderDay >= dueDay
+                ) {
+                  continue;
+                }
+
+                yield* db
+                  .update(billingAccounts)
+                  .set({
+                    readOnlyLastReminderDay: dueDay,
+                    updatedAt: nowDate,
+                  })
+                  .where(eq(billingAccounts.id, row.id))
+                  .pipe(Effect.orDie);
+
+                const ownerEmails = yield* shared.ownerEmailsForBillingAccount(
+                  row.id,
+                  row.ownerUserId
+                );
+
+                claimed.push({
+                  billingAccountId: BillingAccountIdSchema.make(row.id),
+                  day: dueDay,
+                  deleteAfter: DateTime.fromDateUnsafe(row.deleteAfter),
+                  ownerEmails,
+                });
+              }
+
+              return claimed;
+            })
+          )
+          .pipe(Effect.orDie),
+
+      purgeExpiredOrganizations: (now: DateTime.Utc) =>
+        Effect.gen(function* purgeExpired() {
+          const nowDate = DateTime.toDateUtc(now);
+
+          const dueOrganizations = yield* db
+            .select({
+              billingAccountId: billingAccounts.id,
+              organizationId: organizations.id,
+            })
+            .from(organizations)
+            .innerJoin(
+              billingAccounts,
+              eq(billingAccounts.id, organizations.billingAccountId)
+            )
+            .where(
+              and(
+                eq(billingAccounts.status, "read_only"),
+                lte(billingAccounts.deleteAfter, nowDate)
+              )
+            )
+            .orderBy(asc(organizations.id))
+            .pipe(Effect.orDie);
+
+          const purged: PurgedBillingOrganization[] = [];
+
+          for (const target of dueOrganizations) {
+            const organizationId = OrganizationIdSchema.make(
+              target.organizationId
+            );
+
+            const billingAccountId = BillingAccountIdSchema.make(
+              target.billingAccountId
+            );
+
+            const removed = yield* db
+              .transaction(() =>
+                Effect.gen(function* purgeSingleOrganization() {
+                  const [stillDue] = yield* db
+                    .select({ id: organizations.id })
+                    .from(organizations)
+                    .innerJoin(
+                      billingAccounts,
+                      eq(billingAccounts.id, organizations.billingAccountId)
+                    )
+                    .where(
+                      and(
+                        eq(organizations.id, organizationId),
+                        eq(billingAccounts.status, "read_only"),
+                        lte(billingAccounts.deleteAfter, nowDate)
+                      )
+                    )
+                    .for("update")
+                    .pipe(Effect.orDie);
+
+                  if (stillDue === undefined) {
+                    return Option.none<readonly string[]>();
+                  }
+
+                  const imageKeys = yield* deleteOrganizationRows(
+                    db,
+                    organizationId
+                  );
+
+                  return Option.some<readonly string[]>(imageKeys);
+                })
+              )
+              .pipe(Effect.orDie);
+
+            if (Option.isSome(removed)) {
+              usageFlusher.invalidateAccountCache(billingAccountId);
+              purged.push({
+                billingAccountId,
+                imageKeys: removed.value,
+                organizationId,
+              });
+            }
+          }
+
+          return purged;
+        }),
+
+      flushUsage: usageFlusher.flushPendingUsage,
+    };
+  });
