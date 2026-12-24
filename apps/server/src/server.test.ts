@@ -21,6 +21,7 @@ import {
   PublicUrl,
   RateLimiterConfigFromEnv,
 } from "@repo/core";
+import { DatabasePoolConfigFromEnv } from "@repo/runtime-node";
 import {
   Cause,
   ConfigProvider,
@@ -1812,6 +1813,66 @@ describe("runBootSequence ordering and shutdown finalization", () => {
 
         assert.isTrue(Exit.isFailure(missingRedisUrlExit));
         assert.isFalse(migratedOnRedisBackendWithoutUrl);
+
+        let migratedOnBadDirectUrl = false;
+
+        const badDirectUrlExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadDirectUrl = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: DatabasePoolConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    DATABASE_DIRECT_URL:
+                      "http://mailquilt:supersecretpgpw@postgres:5432/mailquilt",
+                  },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badDirectUrlExit));
+        assert.isFalse(migratedOnBadDirectUrl);
+
+        if (Exit.isFailure(badDirectUrlExit)) {
+          assert.notInclude(
+            Cause.pretty(badDirectUrlExit.cause),
+            "supersecretpgpw"
+          );
+        }
+
+        let migratedOnBadPrepare = false;
+
+        const badPrepareExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadPrepare = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: DatabasePoolConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    DATABASE_PREPARE: "yes",
+                  },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badPrepareExit));
+        assert.isFalse(migratedOnBadPrepare);
       })
   );
 });

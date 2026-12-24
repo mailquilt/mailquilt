@@ -112,6 +112,7 @@ import {
   CAMPAIGN_SCALE_QUEUE_GROUP_CONCURRENCY,
   CAMPAIGN_SCALE_QUEUE_OPTIONS,
   consumeQueueJobs,
+  createBossSqlOptions,
   createMigrationBossOptions,
   createRuntimeBossOptions,
   DEFAULT_QUEUE_LISTEN_NOTIFY,
@@ -122,6 +123,7 @@ import {
   logBossWarning,
   MAINTENANCE_QUEUE_CONCURRENCY,
   MAINTENANCE_QUEUE_OPTIONS,
+  maintainPgBossIndexes,
   makeQueueWorkersLive,
   MAX_QUEUE_POOL_MAX,
   migratePgBoss,
@@ -151,6 +153,35 @@ import type { BossErrorEvent, BossWarningEvent } from "../src/queue.ts";
 const readQueueConfigWith = (env: Record<string, string>) =>
   readQueueConfig.pipe(
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })))
+  );
+
+const hasPgbossSchema = (connectionUrl: string) =>
+  Effect.gen(function* checkSchema() {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly exists: boolean }>`
+      select to_regclass('pgboss.job') is not null as exists
+    `;
+
+    return row?.exists ?? false;
+  }).pipe(
+    Effect.provide(PgClient.layer({ url: Redacted.make(connectionUrl) }))
+  );
+
+const countQueueConnections = (connectionUrl: string) =>
+  Effect.gen(function* countConnections() {
+    const sql = yield* SqlClient.SqlClient;
+
+    const [row] = yield* sql<{ readonly count: number }>`
+      select count(*)::int as count
+      from pg_stat_activity
+      where datname = current_database()
+        and application_name = 'mailquilt-queue'
+    `;
+
+    return row?.count ?? -1;
+  }).pipe(
+    Effect.provide(PgClient.layer({ url: Redacted.make(connectionUrl) }))
   );
 
 const MAINTENANCE_QUEUE = "maintenance";
@@ -1154,6 +1185,173 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
 
         assert.isAbove(contendedResult.failed, 0);
       })
+  );
+
+  it.effect(
+    "routes migratePgBoss, BossLive, and maintainPgBossIndexes through DATABASE_DIRECT_URL and supports DATABASE_PREPARE=false fallback",
+    () =>
+      Effect.gen(function* verifyQueueDirectRouting() {
+        const pooledUrl = yield* emptyDatabase;
+        const directUrl = yield* emptyDatabase;
+
+        yield* migratePgBoss.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  DATABASE_DIRECT_URL: directUrl,
+                  DATABASE_URL: pooledUrl,
+                },
+              })
+            )
+          )
+        );
+
+        assert.isTrue(yield* hasPgbossSchema(directUrl));
+        assert.isFalse(yield* hasPgbossSchema(pooledUrl));
+
+        yield* migratePgBoss.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: { DATABASE_URL: pooledUrl },
+              })
+            )
+          )
+        );
+
+        assert.isTrue(yield* hasPgbossSchema(pooledUrl));
+
+        const connectionCounts = yield* Effect.gen(
+          function* inspectBossConnections() {
+            return {
+              directConnections: yield* countQueueConnections(directUrl),
+              pooledConnections: yield* countQueueConnections(pooledUrl),
+            };
+          }
+        ).pipe(
+          Effect.provide(
+            PgBossLive.pipe(
+              Layer.provideMerge(
+                PgClient.layer({
+                  prepare: false,
+                  url: Redacted.make(pooledUrl),
+                })
+              ),
+              Layer.provide(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: {
+                      DATABASE_DIRECT_URL: directUrl,
+                      DATABASE_PREPARE: "false",
+                      DATABASE_URL: pooledUrl,
+                    },
+                  })
+                )
+              )
+            )
+          )
+        );
+
+        assert.isAtLeast(connectionCounts.directConnections, 1);
+        assert.strictEqual(connectionCounts.pooledConnections, 0);
+
+        const fallbackJobs = yield* Effect.gen(
+          function* enqueueWithUnprepared() {
+            yield* enqueueIn("commits", 7);
+
+            return yield* queuedJobs;
+          }
+        ).pipe(
+          Effect.provide(
+            queueIn(pooledUrl, {
+              DATABASE_PREPARE: "false",
+            })
+          )
+        );
+
+        assert.deepStrictEqual(
+          fallbackJobs.map((job) => job.data.batch),
+          [7]
+        );
+
+        const initialRelfilenode = yield* Effect.gen(function* createIndex() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.unsafe(
+            "create table public.direct_reindex_probe (id int primary key)"
+          );
+          yield* sql.unsafe(
+            "create index direct_reindex_probe_idx on public.direct_reindex_probe (id)"
+          );
+
+          const [row] = yield* sql<{ readonly relfilenode: string }>`
+            select relfilenode::text as relfilenode
+            from pg_class
+            where oid = 'public.direct_reindex_probe_idx'::regclass
+          `;
+
+          return row?.relfilenode ?? "";
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(directUrl) }))
+        );
+
+        assert.isNotEmpty(initialRelfilenode);
+
+        const lines: string[] = [];
+
+        const loggerLayer = Logger.layer([
+          Logger.formatJson.pipe(Logger.map((line) => lines.push(line))),
+        ]);
+
+        const reindexBoss = Layer.succeed(Boss, {
+          getReindexCommands: () =>
+            Promise.resolve([
+              "REINDEX INDEX CONCURRENTLY public.direct_reindex_probe_idx",
+            ]),
+          insert: () => Promise.resolve([]),
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          work: () => Promise.resolve("worker-1"),
+        });
+
+        yield* maintainPgBossIndexes("maint-direct-reindex").pipe(
+          Effect.provide(reindexBoss),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  DATABASE_DIRECT_URL: directUrl,
+                  DATABASE_URL:
+                    "postgres://invalid:invalid@127.0.0.1:1/unreachable",
+                },
+              })
+            )
+          ),
+          Effect.provide(loggerLayer)
+        );
+
+        assert.deepStrictEqual(lines, []);
+
+        const rebuiltRelfilenode = yield* Effect.gen(function* readNewNode() {
+          const sql = yield* SqlClient.SqlClient;
+
+          const [row] = yield* sql<{ readonly relfilenode: string }>`
+            select relfilenode::text as relfilenode
+            from pg_class
+            where oid = 'public.direct_reindex_probe_idx'::regclass
+          `;
+
+          return row?.relfilenode ?? "";
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(directUrl) }))
+        );
+
+        assert.isNotEmpty(rebuiltRelfilenode);
+        assert.notStrictEqual(rebuiltRelfilenode, initialRelfilenode);
+      }),
+    // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates two fresh databases and tests pg-boss direct URL routing and concurrent reindexing against real Postgres.
+    60_000
   );
 });
 
@@ -2295,6 +2493,59 @@ describe("QueueWorkersLive and maintenance", () => {
           schedule: false,
           supervise: false,
         });
+
+        const pooledUrl = Redacted.make(
+          "postgres://mailquilt:secret@pgbouncer:6432/mailquilt"
+        );
+
+        const directUrl = Redacted.make(
+          "postgres://mailquilt:secret@postgres:5432/mailquilt"
+        );
+
+        assert.deepStrictEqual(
+          createBossSqlOptions({
+            directUrl: Option.none(),
+            poolMax: 5,
+            prepare: true,
+            url: pooledUrl,
+          }),
+          {
+            connection: { application_name: "mailquilt-queue" },
+            max: 5,
+            prepare: true,
+            url: "postgres://mailquilt:secret@pgbouncer:6432/mailquilt",
+          }
+        );
+
+        assert.deepStrictEqual(
+          createBossSqlOptions({
+            directUrl: Option.none(),
+            poolMax: 5,
+            prepare: false,
+            url: pooledUrl,
+          }),
+          {
+            connection: { application_name: "mailquilt-queue" },
+            max: 5,
+            prepare: false,
+            url: "postgres://mailquilt:secret@pgbouncer:6432/mailquilt",
+          }
+        );
+
+        assert.deepStrictEqual(
+          createBossSqlOptions({
+            directUrl: Option.some(directUrl),
+            poolMax: 8,
+            prepare: false,
+            url: pooledUrl,
+          }),
+          {
+            connection: { application_name: "mailquilt-queue" },
+            max: 8,
+            prepare: true,
+            url: "postgres://mailquilt:secret@postgres:5432/mailquilt",
+          }
+        );
       })
   );
 

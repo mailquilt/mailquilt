@@ -1,0 +1,263 @@
+# Multi-service Mailquilt Cloud stack with split api and worker roles,
+# transaction-mode PgBouncer, Valkey, and PostgreSQL 18.
+#
+# Usage:
+#   docker compose -f compose.cloud.yaml up -d
+#   docker compose -f compose.cloud.yaml up -d --scale api=2 --scale worker=2
+#
+# Place your HTTPS reverse proxy (Caddy, Traefik, Nginx, or kamal-proxy) on the
+# same Docker network and route APP_URL, PUBLIC_PAGES_URL, and custom Tracking
+# Domains to http://api:3000. api and worker use `expose` rather than fixed host
+# ports so `--scale api=N` and `--scale worker=N` never collide. postgres,
+# pgbouncer, and valkey stay on the internal network with no published ports.
+#
+# Required variables in .env:
+#   AUTH_SECRET           at least 32 random characters: openssl rand -base64 32
+#   ENCRYPTION_KEYS       1:<32 random bytes, base64>: echo "1:$(openssl rand -base64 32)"
+#   POSTGRES_PASSWORD     letters and digits only: openssl rand -hex 32
+#   APP_URL               exact https:// origin for the dashboard and API
+#   PUBLIC_PAGES_URL      distinct https:// hostname for public pages and /images/*
+#   TURNSTILE_SITE_KEY    Cloudflare Turnstile site key (required when MAILQUILT_HOSTED=true)
+#   TURNSTILE_SECRET_KEY  Cloudflare Turnstile secret key (required when MAILQUILT_HOSTED=true)
+#
+# Optional variables (see https://mailquilt.com/docs/self-hosting/configuration
+# and https://mailquilt.com/docs/self-hosting/scaling):
+#   MAILQUILT_VERSION, CLIENT_IP_HEADER, BLOCK_PRIVATE_NETWORKS, DNS_SERVERS,
+#   EVENT_RETENTION_MONTHS, DISABLE_UPDATE_CHECK, DISABLE_TELEMETRY, S3_*,
+#   GOOGLE_CLIENT_*, GITHUB_CLIENT_*, TRACKING_CNAME_TARGET, TLS_ALLOW_SECRET,
+#   METRICS_SECRET, ABUSE_EMAIL, OPERATOR_POSTAL_ADDRESS, POSTHOG_*,
+#   HOSTED_AWS_*, SES_CFN_ROLE_TEMPLATE_URL, CREEM_*, SYSTEM_MAILER_*,
+#   DATABASE_POOL_MAX, DATABASE_POOL_MIN, QUEUE_POOL_MAX, QUEUE_LISTEN_NOTIFY,
+#   RATE_LIMITER_BACKEND, IMAGE_CACHE_MAX_BYTES, IMAGE_CACHE_TTL_MS, OTEL_*
+
+x-mailquilt-env: &mailquilt-env
+  APP_URL: ${APP_URL:?Set APP_URL to your https:// dashboard origin}
+  PUBLIC_PAGES_URL: ${PUBLIC_PAGES_URL:?Set PUBLIC_PAGES_URL to a distinct hostname from APP_URL}
+  AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET to at least 32 random characters}
+  ENCRYPTION_KEYS: ${ENCRYPTION_KEYS:?Set ENCRYPTION_KEYS, such as 1:<32 random bytes in base64>}
+  MAILQUILT_HOSTED: ${MAILQUILT_HOSTED:-true}
+  # Pooled queries go through PgBouncer in transaction mode with named prepared
+  # statements disabled; session-level DDL, pg-boss LISTEN/NOTIFY, reindexing,
+  # and monthly partition maintenance route through DATABASE_DIRECT_URL.
+  DATABASE_URL: postgres://mailquilt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@pgbouncer:6432/mailquilt
+  DATABASE_DIRECT_URL: postgres://mailquilt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/mailquilt
+  DATABASE_PREPARE: ${DATABASE_PREPARE:-false}
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
+  DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
+  QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
+  QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
+  REDIS_URL: redis://valkey:6379
+  RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
+  IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-}
+  IMAGE_CACHE_TTL_MS: ${IMAGE_CACHE_TTL_MS:-}
+  CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+  BLOCK_PRIVATE_NETWORKS: ${BLOCK_PRIVATE_NETWORKS:-}
+  DNS_SERVERS: ${DNS_SERVERS:-}
+  EVENT_RETENTION_MONTHS: ${EVENT_RETENTION_MONTHS:-}
+  DISABLE_UPDATE_CHECK: ${DISABLE_UPDATE_CHECK:-}
+  DISABLE_TELEMETRY: ${DISABLE_TELEMETRY:-}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY for hosted mode}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?Set TURNSTILE_SECRET_KEY for hosted mode}
+  TRACKING_CNAME_TARGET: ${TRACKING_CNAME_TARGET:-}
+  TLS_ALLOW_SECRET: ${TLS_ALLOW_SECRET:-}
+  METRICS_SECRET: ${METRICS_SECRET:-}
+  ABUSE_EMAIL: ${ABUSE_EMAIL:-}
+  OPERATOR_POSTAL_ADDRESS: ${OPERATOR_POSTAL_ADDRESS:-}
+  POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+  POSTHOG_HOST: ${POSTHOG_HOST:-}
+  SES_CFN_ROLE_TEMPLATE_URL: ${SES_CFN_ROLE_TEMPLATE_URL:-}
+  HOSTED_AWS_ACCOUNT_ID: ${HOSTED_AWS_ACCOUNT_ID:-}
+  HOSTED_AWS_ACCESS_KEY_ID: ${HOSTED_AWS_ACCESS_KEY_ID:-}
+  HOSTED_AWS_SECRET_ACCESS_KEY: ${HOSTED_AWS_SECRET_ACCESS_KEY:-}
+  CREEM_API_KEY: ${CREEM_API_KEY:-}
+  CREEM_WEBHOOK_SECRET: ${CREEM_WEBHOOK_SECRET:-}
+  CREEM_PRODUCT_PRO_MONTHLY: ${CREEM_PRODUCT_PRO_MONTHLY:-}
+  CREEM_PRODUCT_PRO_ANNUAL: ${CREEM_PRODUCT_PRO_ANNUAL:-}
+  CREEM_PRODUCT_SCALE_MONTHLY: ${CREEM_PRODUCT_SCALE_MONTHLY:-}
+  CREEM_PRODUCT_SCALE_ANNUAL: ${CREEM_PRODUCT_SCALE_ANNUAL:-}
+  CREEM_PRODUCT_AGENCY_MONTHLY: ${CREEM_PRODUCT_AGENCY_MONTHLY:-}
+  CREEM_PRODUCT_AGENCY_ANNUAL: ${CREEM_PRODUCT_AGENCY_ANNUAL:-}
+  CREEM_PRODUCT_EXTRA_ORG_MONTHLY: ${CREEM_PRODUCT_EXTRA_ORG_MONTHLY:-}
+  CREEM_PRODUCT_EXTRA_ORG_ANNUAL: ${CREEM_PRODUCT_EXTRA_ORG_ANNUAL:-}
+  CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY: ${CREEM_PRODUCT_EXTRA_VOLUME_MONTHLY:-}
+  CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL: ${CREEM_PRODUCT_EXTRA_VOLUME_ANNUAL:-}
+  SYSTEM_MAILER_FROM_EMAIL: ${SYSTEM_MAILER_FROM_EMAIL:-}
+  SYSTEM_MAILER_FROM_NAME: ${SYSTEM_MAILER_FROM_NAME:-}
+  SYSTEM_MAILER_SMTP_HOST: ${SYSTEM_MAILER_SMTP_HOST:-}
+  SYSTEM_MAILER_SMTP_PORT: ${SYSTEM_MAILER_SMTP_PORT:-}
+  SYSTEM_MAILER_SMTP_SECURITY: ${SYSTEM_MAILER_SMTP_SECURITY:-}
+  SYSTEM_MAILER_SMTP_USERNAME: ${SYSTEM_MAILER_SMTP_USERNAME:-}
+  SYSTEM_MAILER_SMTP_PASSWORD: ${SYSTEM_MAILER_SMTP_PASSWORD:-}
+  SYSTEM_MAILER_SES_REGION: ${SYSTEM_MAILER_SES_REGION:-}
+  SYSTEM_MAILER_SES_ACCESS_KEY_ID: ${SYSTEM_MAILER_SES_ACCESS_KEY_ID:-}
+  SYSTEM_MAILER_SES_SECRET_ACCESS_KEY: ${SYSTEM_MAILER_SES_SECRET_ACCESS_KEY:-}
+  SYSTEM_MAILER_MAILGUN_REGION: ${SYSTEM_MAILER_MAILGUN_REGION:-}
+  SYSTEM_MAILER_MAILGUN_DOMAIN: ${SYSTEM_MAILER_MAILGUN_DOMAIN:-}
+  SYSTEM_MAILER_MAILGUN_API_KEY: ${SYSTEM_MAILER_MAILGUN_API_KEY:-}
+  SYSTEM_MAILER_POSTMARK_SERVER_TOKEN: ${SYSTEM_MAILER_POSTMARK_SERVER_TOKEN:-}
+  SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM: ${SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM:-}
+  SYSTEM_MAILER_POSTMARK_STREAM_TYPE: ${SYSTEM_MAILER_POSTMARK_STREAM_TYPE:-}
+  SYSTEM_MAILER_SENDGRID_API_KEY: ${SYSTEM_MAILER_SENDGRID_API_KEY:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-}
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+
+services:
+  api:
+    image: ghcr.io/mailquilt/mailquilt:${MAILQUILT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *mailquilt-env
+      MAILQUILT_RUNTIME_MODE: api
+      # Cloud deploys typically edge-cache PUBLIC_PAGES_URL/images/* on a CDN
+      # (such as Cloudflare R2 + Cache Rules); default the in-process image
+      # cache to 0 so API replicas stay lean. Override IMAGE_CACHE_MAX_BYTES to
+      # re-enable in-process caching if no CDN sits in front.
+      IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-0}
+    expose:
+      - "3000"
+    networks:
+      - internal
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+  worker:
+    image: ghcr.io/mailquilt/mailquilt:${MAILQUILT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *mailquilt-env
+      MAILQUILT_RUNTIME_MODE: worker
+    expose:
+      - "3000"
+    networks:
+      - internal
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: mailquilt
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DB_NAME: mailquilt
+      LISTEN_PORT: "6432"
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "1000"
+      DEFAULT_POOL_SIZE: "40"
+      MAX_DB_CONNECTIONS: "60"
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+    networks:
+      - internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-p",
+          "6432",
+          "-U",
+          "mailquilt",
+          "-d",
+          "mailquilt",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - volatile-lru
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - work_mem=16MB
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+    environment:
+      POSTGRES_USER: mailquilt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: mailquilt
+    volumes:
+      - postgres:/var/lib/postgresql
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mailquilt", "-d", "mailquilt"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  postgres:

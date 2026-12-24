@@ -7,9 +7,11 @@ Mailquilt validates every environment variable on startup before running databas
 
 <Callout type="note" title="Boolean flags">
   Boolean environment flags (`BLOCK_PRIVATE_NETWORKS`, `MAILQUILT_HOSTED`,
-  `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`) strictly
-  accept `true`, `1`, `false`, `0`, or blank (unset). Values such as `yes` stop
-  startup.
+  `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `OTEL_SDK_DISABLED`,
+  `DATABASE_PREPARE`, `QUEUE_LISTEN_NOTIFY`) strictly accept `true`, `1`,
+  `false`, `0`, or blank (unset). Values such as `yes` stop startup.
+  `DATABASE_PREPARE` and `QUEUE_LISTEN_NOTIFY` default to `true`; the rest
+  default to `false`.
 </Callout>
 
 <Callout type="info" title="Which Compose file forwards which variables">
@@ -19,12 +21,16 @@ Mailquilt validates every environment variable on startup before running databas
   `EVENT_RETENTION_MONTHS`, `DISABLE_UPDATE_CHECK`, `DISABLE_TELEMETRY`, `S3_*`,
   `GOOGLE_CLIENT_*`, `GITHUB_CLIENT_*`, and `TURNSTILE_*`). Hosted and operator
   variables (`MAILQUILT_HOSTED`, `PUBLIC_PAGES_URL`, `TRACKING_CNAME_TARGET`,
-  `TLS_ALLOW_SECRET`, `ABUSE_EMAIL`, `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`,
-  `HOSTED_AWS_*`, `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`, and
-  `OTEL_*`) live in `compose.hosted.yaml` (`docker compose -f compose.yaml -f
-  compose.hosted.yaml up -d`). Self-hosters enabling any of those—or
-  `SES_CFN_USER_TEMPLATE_URL`—can add them to `environment:` in a
-  `compose.override.yaml` or Coolify's compose editor.
+  `TLS_ALLOW_SECRET`, `METRICS_SECRET`, `ABUSE_EMAIL`,
+  `OPERATOR_POSTAL_ADDRESS`, `POSTHOG_*`, `HOSTED_AWS_*`,
+  `SES_CFN_ROLE_TEMPLATE_URL`, `CREEM_*`, `SYSTEM_MAILER_*`,
+  `MAILQUILT_RUNTIME_MODE`, `DATABASE_DIRECT_URL`, `DATABASE_PREPARE`,
+  `DATABASE_POOL_*`, `QUEUE_*`, `REDIS_URL`, `RATE_LIMITER_BACKEND`,
+  `IMAGE_CACHE_*`, and `OTEL_*`) live in `compose.hosted.yaml` (`docker compose
+  -f compose.yaml -f compose.hosted.yaml up -d`) and the multi-service
+  `compose.cloud.yaml` (`docker compose -f compose.cloud.yaml up -d`).
+  Self-hosters enabling any of those—or `SES_CFN_USER_TEMPLATE_URL`—can add them
+  to `environment:` in a `compose.override.yaml` or Coolify's compose editor.
 </Callout>
 
 ## Core settings
@@ -32,14 +38,20 @@ Mailquilt validates every environment variable on startup before running databas
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `APP_URL` | Yes | `http://localhost:3000` in `compose.yaml` | Exact `http://` or `https://` origin where the dashboard is served (used for Better Auth `trustedOrigins`, cookies, and signed email links). Must be `https://` anywhere except `localhost`. |
-| `DATABASE_URL` | Yes | Set by Compose | PostgreSQL connection URL (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`). |
+| `DATABASE_URL` | Yes | Set by Compose | PostgreSQL connection URL (for example `postgres://mailquilt:<password>@postgres:5432/mailquilt`). Behind PgBouncer, point this at PgBouncer (`@pgbouncer:6432/mailquilt`) and set `DATABASE_PREPARE=false` plus `DATABASE_DIRECT_URL`. |
+| `DATABASE_DIRECT_URL` | No | Falls back to `DATABASE_URL` | Optional direct `postgres://` or `postgresql://` URL bypassing transaction-mode PgBouncer for session-level and DDL operations: boot migrations (`migrateOnBoot`), `pg-boss` `LISTEN`/`NOTIFY` sessions, out-of-band `REINDEX INDEX CONCURRENTLY`, and monthly partition detachment (`DETACH PARTITION CONCURRENTLY` + advisory locks) in `all`/`worker` modes. Validated before boot migrations run. Leaving it unset opens zero extra pools. |
+| `DATABASE_PREPARE` | No | `true` | Enables named prepared statements on the pooled `DATABASE_URL` PostgreSQL client (and on the `pg-boss` SQL client when `DATABASE_DIRECT_URL` is unset). Set to `false` behind transaction-mode PgBouncer to avoid `42P05` prepared-statement collisions across pooled backends. |
+| `DATABASE_POOL_MAX` | No | `25` | Maximum connections in the application PostgreSQL pool (`2`–`200`). |
+| `DATABASE_POOL_MIN` | No | `2` | Minimum warm connections in the application PostgreSQL pool (`0`–`50`, must be `<= DATABASE_POOL_MAX`). |
+| `QUEUE_POOL_MAX` | No | `5` | Maximum connections in the `pg-boss` SQL pool (`2`–`50`). |
+| `QUEUE_LISTEN_NOTIFY` | No | `true` | Enables PostgreSQL `LISTEN`/`NOTIFY` wakeups for active delivery queues. When `DATABASE_DIRECT_URL` is configured, `pg-boss` routes directly to PostgreSQL so `QUEUE_LISTEN_NOTIFY` can stay `true`; set `false` only if `pg-boss` itself connects through transaction-mode PgBouncer without `DATABASE_DIRECT_URL`. |
 | `AUTH_SECRET` | Yes | — | At least 32 random characters (`openssl rand -base64 32`) used by Better Auth to sign sessions and encrypt 2FA secrets. |
 | `ENCRYPTION_KEYS` | Yes | — | Comma-separated `<version>:<32-byte-base64-key>` list, such as `1:$(openssl rand -base64 32)`. Seals Provider Connection credentials (AES-256-GCM, row-bound) and derives HMAC-SHA-256 keys for signed email and webhook links. Add a higher version (`2:<new>,1:<old>`) to rotate keys without breaking existing secrets or links. |
 | `PORT` | No | `3000` | TCP port the HTTP server listens on inside the container (in `compose.yaml`, sets only the `127.0.0.1` host port mapped to container port `3000`). |
 | `MAILQUILT_RUNTIME_MODE` | No | `all` | Process role for horizontal scaling: `all` (default: full HTTP server plus `pg-boss` queue workers and rate-limit pruner), `api` (full HTTP server and enqueue-only `pg-boss` without queue workers, `LISTEN` connections, supervision, cron scheduling, or rate-limit pruner), or `worker` (`pg-boss` queue workers and rate-limit pruner plus a minimal HTTP probe server on `PORT` serving only `GET /health` and `GET /api/internal/metrics`). |
 | `REDIS_URL` | No | Unset (Postgres-only) | Optional `redis://` or `rediss://` URL for multi-replica Valkey/Redis coordination. When unset, Mailquilt runs 100% Postgres-only and executes zero Redis code. When set, automatically selects `RATE_LIMITER_BACKEND=redis` (atomic fail-closed rate limiting), offloads Provider Connection `send_slots` pacing to atomic Redis Lua with automatic Postgres fallback on transient Redis outages, and broadcasts best-effort Pub/Sub cache invalidations for public images and Tracking Domains across `all`/`api` replicas (`worker` replicas do not open a Pub/Sub subscriber socket). |
 | `RATE_LIMITER_BACKEND` | No | `postgres` (`redis` when `REDIS_URL` is set) | Rate limiter storage backend: `postgres` (default when `REDIS_URL` is unset), `memory` (opt-in bounded single-replica in-memory counters with zero database writes), or `redis` (atomic fail-closed fixed-window Lua counters; selected automatically when `REDIS_URL` is set and fails fast on startup if `REDIS_URL` is unset). Explicit `postgres` or `memory` is honored even when `REDIS_URL` is set. |
-| `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml` and `compose.coolify.yaml`. Pin a release tag such as `0.7.0` in production (or `0.7.0-aot` for the experimental low-RAM Bun AOT image). |
+| `MAILQUILT_VERSION` | No | `latest` | Docker image tag used by `compose.yaml`, `compose.coolify.yaml`, and `compose.cloud.yaml`. Pin a release tag such as `0.7.0` in production (or `0.7.0-aot` for the experimental low-RAM Bun AOT image). |
 
 ## Networking, DNS, and security
 
@@ -109,10 +121,13 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 | Variable | Default | Description |
 | --- | --- | --- |
 | `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` and `contact_events` partitions and per-recipient `campaign_recipients` rows from completed or cancelled Campaigns before the daily 03:00 UTC maintenance job drops or prunes them, or `forever` to keep them all. Aggregate Campaign totals, per-link click counts, and Contact engagement summaries never expire. |
+| `METRICS_SECRET` | Unset (endpoint disabled) | Shared Bearer secret (`Authorization: Bearer <secret>`, compared in constant time) authenticating internal Prometheus scrapes at `GET /api/internal/metrics`. Served on `APP_URL`, loopback `127.0.0.1:3000`, and `worker` probe servers; blocked (`404`) on `PUBLIC_PAGES_URL`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset | Base `http://` or `https://` URL of an OTLP/HTTP collector (for example `http://otel-collector:4318`). Exports traces to `/v1/traces` and logs to `/v1/logs` while keeping structured JSON logs on stdout. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Unset | Comma-separated `key=value` headers sent to the OTLP collector (URL-encode spaces, e.g. `Authorization=Bearer%20<token>`). |
 | `OTEL_SERVICE_NAME` | `mailquilt` | OpenTelemetry `service.name` resource attribute. |
 | `OTEL_SDK_DISABLED` | `false` | Set to `true` to disable OTLP export even when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. |
+| `OTEL_TRACES_SAMPLER` | Unset | Optional head-based trace sampler (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). |
+| `OTEL_TRACES_SAMPLER_ARG` | `1` | Optional sampling ratio from `0` to `1` for `traceidratio` and `parentbased_traceidratio` samplers. |
 | `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable the 24-hour cached GitHub release check shown to Instance admins. |
 | `DISABLE_TELEMETRY` | `false` | Set to `true` to disable anonymous server-side usage telemetry completely (zero outbound requests, timers, or reads). Mailquilt also honors `DO_NOT_TRACK=1` and lets you toggle telemetry in **Instance settings → Usage telemetry**. |
 | `POSTHOG_API_KEY` | Built-in self-hosted key | Overrides the write-only PostHog project API key. When `MAILQUILT_HOSTED=true`, telemetry stays disabled unless you set `POSTHOG_API_KEY` to isolate hosted analytics. |

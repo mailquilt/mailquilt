@@ -97,6 +97,12 @@ import { SqlClient } from "effect/sql";
 import { fromBunSql, PgBoss } from "pg-boss";
 import type { BamEvent, BamStatusSummary, Warning, WorkOptions } from "pg-boss";
 
+import {
+  readDatabaseDirectUrl,
+  readDatabasePrepare,
+  resolveDirectDatabaseUrl,
+} from "./database-config.ts";
+
 export const TRANSACTIONAL_QUEUE = "send-transactional";
 
 export const AUTOMATION_QUEUE = "send-automation";
@@ -694,12 +700,12 @@ export const runPgBossMigration = <T extends BossMigrationLifecycle>(
   });
 
 /**
- * Installs or migrates the `pgboss` schema on `DATABASE_URL` with
- * `statement_timeout` cleared, drains any pending BAM async index builds, and
- * closes its dedicated connection pool afterwards.
+ * Installs or migrates the `pgboss` schema on `DATABASE_DIRECT_URL` (falling
+ * back to `DATABASE_URL`) with `statement_timeout` cleared, drains any pending
+ * BAM async index builds, and closes its dedicated connection pool afterwards.
  */
 export const migratePgBoss = Effect.gen(function* runPgBossMigrate() {
-  const url = yield* Config.Redacted("DATABASE_URL");
+  const url = yield* resolveDirectDatabaseUrl;
 
   yield* runPgBossMigration(() => {
     const instance = new PgBoss(
@@ -845,6 +851,26 @@ export const acquireBoss = <T extends BossLifecycle>(
     return boss;
   });
 
+/**
+ * Builds the `Bun.SQL` connection pool options for `BossLive`. Routes through
+ * `DATABASE_DIRECT_URL` when set (keeping named prepared statements enabled on
+ * direct Postgres sessions); falls back to `DATABASE_URL` and respects
+ * `DATABASE_PREPARE` when unset.
+ */
+export const createBossSqlOptions = (options: {
+  readonly directUrl: Option.Option<Redacted.Redacted<string>>;
+  readonly poolMax: number;
+  readonly prepare: boolean;
+  readonly url: Redacted.Redacted<string>;
+}) => ({
+  connection: { application_name: "mailquilt-queue" },
+  max: options.poolMax,
+  prepare: Option.isSome(options.directUrl) ? true : options.prepare,
+  url: Redacted.value(
+    Option.isSome(options.directUrl) ? options.directUrl.value : options.url
+  ),
+});
+
 const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
   const enqueueOnly = options?.enqueueOnly ?? false;
 
@@ -852,17 +878,22 @@ const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
     Boss,
     Effect.gen(function* startBoss() {
       const { listenNotify, poolMax } = yield* readQueueConfig;
-      const url = yield* Config.Redacted("DATABASE_URL");
+      const directUrl = yield* readDatabaseDirectUrl;
+      const prepare = yield* readDatabasePrepare;
+
+      const url = Option.isSome(directUrl)
+        ? directUrl.value
+        : yield* Config.Redacted("DATABASE_URL");
+
+      const sqlOptions = createBossSqlOptions({
+        directUrl,
+        poolMax,
+        prepare,
+        url,
+      });
 
       const sql = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new SQL({
-              connection: { application_name: "mailquilt-queue" },
-              max: poolMax,
-              url: Redacted.value(url),
-            })
-        ),
+        Effect.sync(() => new SQL(sqlOptions)),
         (client) =>
           Effect.promise(() =>
             client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
@@ -1410,7 +1441,7 @@ export const reindexPgBossIndexes = (options: {
     );
   });
 
-const maintainPgBossIndexes = (jobId: string) =>
+export const maintainPgBossIndexes = (jobId: string) =>
   Effect.gen(function* runOutOfBandReindex() {
     const boss = yield* Effect.serviceOption(Boss);
 
@@ -1418,7 +1449,8 @@ const maintainPgBossIndexes = (jobId: string) =>
       return;
     }
 
-    const url = yield* Config.option(Config.Redacted("DATABASE_URL")).pipe(
+    const url = yield* resolveDirectDatabaseUrl.pipe(
+      Effect.map(Option.some),
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.failCause(cause)

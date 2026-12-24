@@ -43,7 +43,11 @@ import { UnsubscribesLive } from "./unsubscribes.ts";
 
 export { ApiKeysBatchedLive } from "./api-keys.ts";
 
+export { ContactEventPartitionsLive } from "./contact-event-partitions.ts";
+
 export { DatabaseLive } from "./database.ts";
+
+export { DeliveryEventPartitionsLive } from "./delivery-event-partitions.ts";
 
 /**
  * Every port backed by Postgres. Needs a `PgClient` and the

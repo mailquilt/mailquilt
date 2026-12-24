@@ -53,8 +53,10 @@ const HOSTED_ONLY_COMPOSE_VARS = new Set([
   "CREEM_PRODUCT_SCALE_ANNUAL",
   "CREEM_PRODUCT_SCALE_MONTHLY",
   "CREEM_WEBHOOK_SECRET",
+  "DATABASE_DIRECT_URL",
   "DATABASE_POOL_MAX",
   "DATABASE_POOL_MIN",
+  "DATABASE_PREPARE",
   "HOSTED_AWS_ACCESS_KEY_ID",
   "HOSTED_AWS_ACCOUNT_ID",
   "HOSTED_AWS_SECRET_ACCESS_KEY",
@@ -584,6 +586,52 @@ describe("server environment variable manifests", () => {
     const header = extractHeaderComments(yaml);
     assert.include(header, "OTEL_SDK_DISABLED");
     assertHostedPublicPagesDocs(header);
+  });
+
+  it("forwards all self-host and hosted env vars in compose.cloud.yaml with PgBouncer, Valkey, and split api/worker roles", () => {
+    const yaml = readFileSync(
+      path.join(REPO_ROOT, "compose.cloud.yaml"),
+      "utf-8"
+    );
+
+    const anchorVars = parseComposeServiceEnvironment(
+      `services:\n  mailquilt_env:\n    environment:\n${yaml
+        .split("x-mailquilt-env: &mailquilt-env\n")[1]
+        ?.split("\nservices:")[0]
+        ?.split("\n")
+        .map((line) => (line.startsWith("  ") ? `    ${line}` : line))
+        .join("\n")}`,
+      "mailquilt_env"
+    );
+
+    const apiVars = parseComposeServiceEnvironment(yaml, "api");
+    const workerVars = parseComposeServiceEnvironment(yaml, "worker");
+
+    const expectedAll = new Set([
+      ...SELF_HOST_COMPOSE_VARS,
+      ...HOSTED_ONLY_COMPOSE_VARS,
+      ...HOSTED_REQUIRED_OVERRIDE_VARS,
+    ]);
+
+    assert.deepStrictEqual(
+      toSortedArray(new Set([...anchorVars, ...apiVars])),
+      toSortedArray(expectedAll)
+    );
+    assert.deepStrictEqual(
+      toSortedArray(new Set([...anchorVars, ...workerVars])),
+      toSortedArray(expectedAll)
+    );
+    assert.include(yaml, "MAILQUILT_RUNTIME_MODE: api");
+    assert.include(yaml, "MAILQUILT_RUNTIME_MODE: worker");
+    assert.include(yaml, "@pgbouncer:6432/mailquilt");
+    assert.include(yaml, "@postgres:5432/mailquilt");
+    assert.match(yaml, /DATABASE_PREPARE:\s*\$\{DATABASE_PREPARE:-false\}/u);
+    assert.include(yaml, "REDIS_URL: redis://valkey:6379");
+    assert.match(
+      yaml,
+      /IMAGE_CACHE_MAX_BYTES:\s*\$\{IMAGE_CACHE_MAX_BYTES:-0\}/u
+    );
+    assert.include(yaml, "POOL_MODE: transaction");
   });
 
   it("passes every server env var through turbo.json server#dev.passThroughEnv", () => {

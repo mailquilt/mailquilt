@@ -90,6 +90,16 @@
 #                           workers or rate-limit pruner), or worker (queue
 #                           workers + rate-limit pruner + minimal /health and
 #                           /api/internal/metrics probe server on PORT).
+#   DATABASE_DIRECT_URL     optional direct postgres:// or postgresql:// URL
+#                           bypassing transaction-mode PgBouncer for boot
+#                           migrations, pg-boss LISTEN/NOTIFY, index
+#                           maintenance, and monthly partition detachment.
+#                           Unset falls back to DATABASE_URL with zero extra
+#                           pools.
+#   DATABASE_PREPARE        enables named prepared statements on the pooled
+#                           DATABASE_URL client (true by default; set false
+#                           behind transaction-mode PgBouncer to avoid SQLSTATE
+#                           42P05).
 #   DATABASE_POOL_MAX       maximum connections in the application Postgres pool
 #                           (2 to 200; 25 by default).
 #   DATABASE_POOL_MIN       minimum warm connections in the application Postgres
@@ -97,8 +107,9 @@
 #   QUEUE_POOL_MAX          maximum connections in the pg-boss SQL pool
 #                           (2 to 50; 5 by default).
 #   QUEUE_LISTEN_NOTIFY     enables Postgres LISTEN/NOTIFY wakeups for active
-#                           delivery queues (true by default; set false behind
-#                           transaction-mode PgBouncer).
+#                           delivery queues (true by default; set false only if
+#                           pg-boss itself connects through transaction-mode
+#                           PgBouncer without DATABASE_DIRECT_URL).
 #   RATE_LIMITER_BACKEND    rate limiter storage backend: postgres (default when
 #                           REDIS_URL is unset), memory (opt-in bounded
 #                           single-replica in-memory counters with zero database
@@ -182,6 +193,8 @@ services:
       SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM: ${SYSTEM_MAILER_POSTMARK_MESSAGE_STREAM:-}
       SYSTEM_MAILER_POSTMARK_STREAM_TYPE: ${SYSTEM_MAILER_POSTMARK_STREAM_TYPE:-}
       SYSTEM_MAILER_SENDGRID_API_KEY: ${SYSTEM_MAILER_SENDGRID_API_KEY:-}
+      DATABASE_DIRECT_URL: ${DATABASE_DIRECT_URL:-}
+      DATABASE_PREPARE: ${DATABASE_PREPARE:-}
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
       DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
       IMAGE_CACHE_MAX_BYTES: ${IMAGE_CACHE_MAX_BYTES:-}

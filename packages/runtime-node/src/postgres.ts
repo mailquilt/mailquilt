@@ -5,11 +5,21 @@ import {
   readRedisUrl,
 } from "@repo/core";
 import type { RateLimiterBackend } from "@repo/core";
-import { ApiKeysBatchedLive, DatabaseLive, DatabasePortsLive } from "@repo/db";
+import {
+  ApiKeysBatchedLive,
+  ContactEventPartitionsLive,
+  DatabaseLive,
+  DatabasePortsLive,
+  DeliveryEventPartitionsLive,
+} from "@repo/db";
 import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
+import {
+  readDatabaseDirectUrl,
+  readDatabasePoolConfig,
+} from "./database-config.ts";
 import { makePgBossLive } from "./queue.ts";
 import { RateLimiterRedisLive } from "./rate-limiter-redis.ts";
 import { makeRedisClientLive, OptionalRedisClient } from "./redis.ts";
@@ -17,121 +27,56 @@ import { SendSlotsRedisOverrideLive } from "./send-slots-redis.ts";
 
 const POOL_ACQUIRE_TIMEOUT = Duration.seconds(10);
 
-const WHOLE_NUMBER = /^(?:0|[1-9]\d*)$/u;
+const DIRECT_PARTITIONS_POOL_MAX = 2;
 
-export const DEFAULT_DATABASE_POOL_MAX = 25;
-
-export const MIN_DATABASE_POOL_MAX = 2;
-
-export const MAX_DATABASE_POOL_MAX = 200;
-
-export const DEFAULT_DATABASE_POOL_MIN = 2;
-
-export const MIN_DATABASE_POOL_MIN = 0;
-
-export const MAX_DATABASE_POOL_MIN = 50;
-
-const parseBoundedIntegerEnv = (options: {
-  readonly defaultValue: number;
-  readonly max: number;
-  readonly min: number;
-  readonly name: string;
-  readonly raw: string | undefined;
-}) => {
-  const trimmed = options.raw?.trim() ?? "";
-
-  if (trimmed === "") {
-    return Effect.succeed(options.defaultValue);
-  }
-
-  if (!WHOLE_NUMBER.test(trimmed)) {
-    return Effect.die(
-      new Error(
-        `${options.name} must be a whole number from ${options.min} to ${options.max}.`
-      )
-    );
-  }
-
-  const value = Number(trimmed);
-
-  if (
-    !Number.isSafeInteger(value) ||
-    value < options.min ||
-    value > options.max
-  ) {
-    return Effect.die(
-      new Error(
-        `${options.name} must be a whole number from ${options.min} to ${options.max}.`
-      )
-    );
-  }
-
-  return Effect.succeed(value);
-};
-
-/**
- * Reads and validates `DATABASE_POOL_MAX` (default 25, range 2..200) and
- * `DATABASE_POOL_MIN` (default 2, range 0..50, <= `DATABASE_POOL_MAX`) from
- * the environment. Fails fast on invalid values.
- */
-export const readDatabasePoolConfig = Effect.gen(
-  function* databasePoolConfig() {
-    const rawMax = yield* Config.option(
-      Config.String("DATABASE_POOL_MAX")
-    ).pipe(Effect.orDie);
-
-    const rawMin = yield* Config.option(
-      Config.String("DATABASE_POOL_MIN")
-    ).pipe(Effect.orDie);
-
-    const maxConnections = yield* parseBoundedIntegerEnv({
-      defaultValue: DEFAULT_DATABASE_POOL_MAX,
-      max: MAX_DATABASE_POOL_MAX,
-      min: MIN_DATABASE_POOL_MAX,
-      name: "DATABASE_POOL_MAX",
-      raw: Option.getOrUndefined(rawMax),
-    });
-
-    const minConnections = yield* parseBoundedIntegerEnv({
-      defaultValue: DEFAULT_DATABASE_POOL_MIN,
-      max: MAX_DATABASE_POOL_MIN,
-      min: MIN_DATABASE_POOL_MIN,
-      name: "DATABASE_POOL_MIN",
-      raw: Option.getOrUndefined(rawMin),
-    });
-
-    if (minConnections > maxConnections) {
-      return yield* Effect.die(
-        new Error(
-          `DATABASE_POOL_MIN (${minConnections}) must be less than or equal to DATABASE_POOL_MAX (${maxConnections}).`
-        )
-      );
-    }
-
-    return { maxConnections, minConnections };
-  }
-);
-
-/**
- * Startup validation layer that fails fast on invalid `DATABASE_POOL_MAX` or
- * `DATABASE_POOL_MIN` values before boot migrations run.
- */
-export const DatabasePoolConfigFromEnv = Layer.effectDiscard(
-  readDatabasePoolConfig
-);
+const DIRECT_PARTITIONS_POOL_MIN = 0;
 
 const PostgresLive = Layer.unwrap(
   readDatabasePoolConfig.pipe(
-    Effect.map(({ maxConnections, minConnections }) =>
+    Effect.map(({ maxConnections, minConnections, prepare }) =>
       PgClient.layerConfig({
         acquireTimeout: Config.succeed(POOL_ACQUIRE_TIMEOUT),
         maxConnections: Config.succeed(maxConnections),
         minConnections: Config.succeed(minConnections),
+        prepare: Config.succeed(prepare),
         url: Config.Redacted("DATABASE_URL"),
       })
     )
   )
 );
+
+const makeDirectPartitionsOverrideLive = (queueEnqueueOnly: boolean) =>
+  Layer.unwrap(
+    Effect.gen(function* resolveDirectPartitions() {
+      if (queueEnqueueOnly) {
+        return Layer.empty;
+      }
+
+      const directUrl = yield* readDatabaseDirectUrl;
+
+      if (Option.isNone(directUrl)) {
+        return Layer.empty;
+      }
+
+      const directPgClientLive = PgClient.layer({
+        acquireTimeout: POOL_ACQUIRE_TIMEOUT,
+        applicationName: "mailquilt-partitions",
+        maxConnections: DIRECT_PARTITIONS_POOL_MAX,
+        minConnections: DIRECT_PARTITIONS_POOL_MIN,
+        prepare: true,
+        url: directUrl.value,
+      });
+
+      // WARNING: Layer.fresh bypasses MemoMap reuse of DatabasePortsLive's pooled DatabaseLive and partition layers so partition maintenance binds strictly to directPgClientLive.
+      return Layer.mergeAll(
+        Layer.fresh(DeliveryEventPartitionsLive),
+        Layer.fresh(ContactEventPartitionsLive)
+      ).pipe(
+        Layer.provide(Layer.fresh(DatabaseLive)),
+        Layer.provide(directPgClientLive)
+      );
+    })
+  );
 
 const resolveRateLimiterOverride = (backend: RateLimiterBackend) => {
   if (backend === "redis") {
@@ -174,10 +119,11 @@ const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
 
 /**
  * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
- * when `REDIS_URL` is configured, and the `SqlClient` sharing one connection
- * pool for the whole process. Supports toggling coalesced API-key
- * `last_used_at` batching (`batchedApiKeys`) and enqueue-only pg-boss
- * (`queueEnqueueOnly`) for split `api`/`worker` modes.
+ * when `REDIS_URL` is configured, optional direct-connection partition
+ * maintenance when `DATABASE_DIRECT_URL` is configured, and the `SqlClient`
+ * sharing one connection pool for the whole process. Supports toggling
+ * coalesced API-key `last_used_at` batching (`batchedApiKeys`) and
+ * enqueue-only pg-boss (`queueEnqueueOnly`) for split `api`/`worker` modes.
  */
 export const makePostgresPortsLive = (options?: {
   readonly batchedApiKeys?: boolean;
@@ -189,6 +135,7 @@ export const makePostgresPortsLive = (options?: {
   const basePorts = Layer.mergeAll(
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
+    makeDirectPartitionsOverrideLive(queueEnqueueOnly),
     makePgBossLive({ enqueueOnly: queueEnqueueOnly })
   );
 
@@ -207,6 +154,9 @@ export const makePostgresPortsLive = (options?: {
  * every 60 seconds and on shutdown. When `REDIS_URL` is unset, zero Redis code
  * runs (ADR 0022); when `REDIS_URL` is set, `RateLimiter` defaults to Redis
  * (unless explicitly overridden) and `ProviderConnections` send slots use
- * atomic Redis Lua pacing with Postgres fallback.
+ * atomic Redis Lua pacing with Postgres fallback. When `DATABASE_DIRECT_URL`
+ * is set in worker/all modes, partition maintenance uses a dedicated 2-connection
+ * direct Postgres pool so advisory locks and `DETACH PARTITION CONCURRENTLY`
+ * bypass transaction-mode PgBouncer.
  */
 export const PostgresPortsLive = makePostgresPortsLive();
