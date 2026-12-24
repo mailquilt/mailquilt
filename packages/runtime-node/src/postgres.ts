@@ -5,7 +5,7 @@ import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
-import { PgBossLive } from "./queue.ts";
+import { makePgBossLive } from "./queue.ts";
 
 const POOL_ACQUIRE_TIMEOUT = Duration.seconds(10);
 
@@ -139,6 +139,30 @@ const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
 );
 
 /**
+ * Builds the Postgres ports, the Queue on pg-boss, and the `SqlClient`
+ * sharing one connection pool for the whole process. Supports toggling
+ * coalesced API-key `last_used_at` batching (`batchedApiKeys`) and
+ * enqueue-only pg-boss (`queueEnqueueOnly`) for split `api`/`worker` modes.
+ */
+export const makePostgresPortsLive = (options?: {
+  readonly batchedApiKeys?: boolean;
+  readonly queueEnqueueOnly?: boolean;
+}) => {
+  const batchedApiKeys = options?.batchedApiKeys ?? true;
+  const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
+
+  return Layer.mergeAll(
+    DatabasePortsLive,
+    batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
+    RateLimiterBackendOverrideLive,
+    makePgBossLive({ enqueueOnly: queueEnqueueOnly })
+  ).pipe(
+    Layer.provideMerge(PostgresLive),
+    Layer.provide(CredentialCipherFromEnv)
+  );
+};
+
+/**
  * The Postgres ports, the Queue on pg-boss, and the `SqlClient` Better Auth
  * queries through, sharing one connection pool for the whole process.
  * pg-boss keeps a pool of its own for consuming and scheduling. API-key
@@ -146,12 +170,4 @@ const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
  * 60 seconds and on shutdown, and `RATE_LIMITER_BACKEND=memory` opts into the
  * bounded single-replica in-memory rate limiter.
  */
-export const PostgresPortsLive = Layer.mergeAll(
-  DatabasePortsLive,
-  BatchedApiKeysOverrideLive,
-  RateLimiterBackendOverrideLive,
-  PgBossLive
-).pipe(
-  Layer.provideMerge(PostgresLive),
-  Layer.provide(CredentialCipherFromEnv)
-);
+export const PostgresPortsLive = makePostgresPortsLive();

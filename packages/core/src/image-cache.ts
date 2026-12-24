@@ -1,18 +1,31 @@
 import type { ImageContentType, ImageId, OrganizationId } from "@repo/domain";
 import { ImageNotFound, StorageUnavailable } from "@repo/domain";
-import { Cause, Context, Deferred, Effect, Exit, Layer, Option } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+} from "effect";
 
+import {
+  DEFAULT_IMAGE_CACHE_MAX_BYTES,
+  DEFAULT_IMAGE_CACHE_TTL_MS,
+  ImageCacheConfig,
+} from "./image-cache-config.ts";
 import type { ImageRecord } from "./images.ts";
-
-const DEFAULT_IMAGE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 
 /** Default maximum size for a single cached public image (2 MiB). */
 export const DEFAULT_IMAGE_CACHE_MAX_ITEM_BYTES = 2 * 1024 * 1024;
 
-/** Optional sizing configuration for the in-memory public image LRU cache. */
+/** Optional sizing and TTL configuration for the in-memory public image LRU cache. */
 export interface ImageCacheOptions {
   readonly maxBytes?: number;
   readonly maxItemBytes?: number;
+  readonly ttlMs?: number;
 }
 
 /** A cached public image entry ready for zero-DB, zero-S3 HTTP serving. */
@@ -21,6 +34,11 @@ export interface CachedImage {
   readonly byteSize: number;
   readonly contentType: ImageContentType;
   readonly filename: string;
+}
+
+interface CacheEntry {
+  readonly expiresAtMs: number;
+  readonly image: CachedImage;
 }
 
 /** Result of a single-flight image load: either cacheable bytes or a large record to stream. */
@@ -38,14 +56,15 @@ type InFlightImageOutcome =
     }
   | { readonly kind: "interrupted" };
 
-/** Bounded byte-budget LRU cache with single-flight coalescing for public image reads. */
+/** Bounded byte-budget TTL LRU cache with single-flight coalescing for public image reads. */
 export interface ImageCacheService {
   readonly maxBytes: number;
   readonly maxItemBytes: number;
+  readonly ttlMs: number;
   readonly get: (
     organizationId: OrganizationId,
     imageId: ImageId
-  ) => CachedImage | undefined;
+  ) => Effect.Effect<CachedImage | undefined>;
   readonly evict: (organizationId: OrganizationId, imageId: ImageId) => void;
   readonly getOrLoad: <R>(
     organizationId: OrganizationId,
@@ -58,7 +77,7 @@ export interface ImageCacheService {
   ) => Effect.Effect<LoadedPublicImage, ImageNotFound | StorageUnavailable, R>;
 }
 
-/** Port: in-memory byte-budget LRU cache + single-flight deduplicator for public images. */
+/** Port: in-memory byte-budget TTL LRU cache + single-flight deduplicator for public images. */
 export class ImageCache extends Context.Service<
   ImageCache,
   ImageCacheService
@@ -68,9 +87,10 @@ const imageCacheKey = (organizationId: OrganizationId, imageId: ImageId) =>
   `${organizationId}:${imageId}`;
 
 /**
- * Creates a bounded byte-budget LRU cache keyed strictly by
+ * Creates a bounded byte-budget TTL LRU cache keyed strictly by
  * `${organizationId}:${imageId}` with single-flight deduplication across
- * concurrent cache misses.
+ * concurrent cache misses. Setting `maxBytes: 0` cleanly bypasses caching
+ * without storing entries.
  */
 export const makeImageCache = (options?: ImageCacheOptions) => {
   const maxBytes = Math.max(
@@ -83,12 +103,22 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
     options?.maxItemBytes ?? DEFAULT_IMAGE_CACHE_MAX_ITEM_BYTES
   );
 
-  const entries = new Map<string, CachedImage>();
+  const ttlMs = Math.max(0, options?.ttlMs ?? DEFAULT_IMAGE_CACHE_TTL_MS);
+
+  const entries = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Deferred.Deferred<InFlightImageOutcome>>();
   let totalBytes = 0;
   let generation = 0;
 
-  const getEntry = (organizationId: OrganizationId, imageId: ImageId) => {
+  const getEntryAt = (
+    organizationId: OrganizationId,
+    imageId: ImageId,
+    now: number
+  ) => {
+    if (maxBytes <= 0 || ttlMs <= 0) {
+      return;
+    }
+
     const key = imageCacheKey(organizationId, imageId);
     const hit = entries.get(key);
 
@@ -96,25 +126,61 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
       return;
     }
 
+    if (now >= hit.expiresAtMs) {
+      entries.delete(key);
+      totalBytes -= hit.image.byteSize;
+
+      return;
+    }
+
     entries.delete(key);
     entries.set(key, hit);
 
-    return hit;
+    return hit.image;
   };
 
-  const setEntry = (key: string, entry: CachedImage) => {
-    if (entry.byteSize > maxItemBytes || entry.byteSize > maxBytes) {
+  const getEntry = (organizationId: OrganizationId, imageId: ImageId) => {
+    if (maxBytes <= 0 || ttlMs <= 0) {
+      return Effect.succeed<CachedImage | undefined>(undefined);
+    }
+
+    return Clock.currentTimeMillis.pipe(
+      Effect.map((now) => getEntryAt(organizationId, imageId, now))
+    );
+  };
+
+  const setEntry = (
+    key: string,
+    image: CachedImage,
+    expiresAtMs: number,
+    now: number
+  ) => {
+    if (
+      maxBytes <= 0 ||
+      ttlMs <= 0 ||
+      image.byteSize > maxItemBytes ||
+      image.byteSize > maxBytes
+    ) {
       return;
     }
 
     const existing = entries.get(key);
 
     if (existing !== undefined) {
-      totalBytes -= existing.byteSize;
+      totalBytes -= existing.image.byteSize;
       entries.delete(key);
     }
 
-    while (totalBytes + entry.byteSize > maxBytes && entries.size > 0) {
+    if (totalBytes + image.byteSize > maxBytes) {
+      for (const [candidateKey, candidate] of entries) {
+        if (candidate.expiresAtMs <= now) {
+          entries.delete(candidateKey);
+          totalBytes -= candidate.image.byteSize;
+        }
+      }
+    }
+
+    while (totalBytes + image.byteSize > maxBytes && entries.size > 0) {
       const oldestKey = entries.keys().next().value;
 
       if (oldestKey === undefined) {
@@ -126,12 +192,12 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
       entries.delete(oldestKey);
 
       if (oldest !== undefined) {
-        totalBytes -= oldest.byteSize;
+        totalBytes -= oldest.image.byteSize;
       }
     }
 
-    entries.set(key, entry);
-    totalBytes += entry.byteSize;
+    entries.set(key, { expiresAtMs, image });
+    totalBytes += image.byteSize;
   };
 
   const evictEntry = (organizationId: OrganizationId, imageId: ImageId) => {
@@ -143,7 +209,7 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
     const existing = entries.get(key);
 
     if (existing !== undefined) {
-      totalBytes -= existing.byteSize;
+      totalBytes -= existing.image.byteSize;
       entries.delete(key);
     }
   };
@@ -153,43 +219,42 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
     imageId,
     load
   ) =>
-    Effect.suspend(() => {
-      const cached = getEntry(organizationId, imageId);
+    Effect.gen(function* lookupOrLoadImage() {
+      const now = yield* Clock.currentTimeMillis;
+      const cached = getEntryAt(organizationId, imageId, now);
 
       if (cached !== undefined) {
-        return Effect.succeed<LoadedPublicImage>({
+        return {
           image: cached,
           kind: "buffered",
-        });
+        } satisfies LoadedPublicImage;
       }
 
       const key = imageCacheKey(organizationId, imageId);
       const pending = inFlight.get(key);
 
       if (pending !== undefined) {
-        return Deferred.await(pending).pipe(
-          Effect.flatMap((outcome) => {
-            if (outcome.kind === "buffered" || outcome.kind === "large") {
-              return Effect.succeed(outcome);
-            }
+        const outcome = yield* Deferred.await(pending);
 
-            if (outcome.kind === "not_found") {
-              return Effect.fail(new ImageNotFound({ id: outcome.id }));
-            }
+        if (outcome.kind === "buffered" || outcome.kind === "large") {
+          return outcome;
+        }
 
-            if (outcome.kind === "storage_unavailable") {
-              return Effect.fail(
-                new StorageUnavailable({ detail: outcome.detail })
-              );
-            }
+        if (outcome.kind === "not_found") {
+          return yield* Effect.fail(new ImageNotFound({ id: outcome.id }));
+        }
 
-            if (outcome.kind === "defect") {
-              return Effect.failCause(outcome.cause);
-            }
+        if (outcome.kind === "storage_unavailable") {
+          return yield* Effect.fail(
+            new StorageUnavailable({ detail: outcome.detail })
+          );
+        }
 
-            return getOrLoad(organizationId, imageId, load);
-          })
-        );
+        if (outcome.kind === "defect") {
+          return yield* Effect.failCause(outcome.cause);
+        }
+
+        return yield* getOrLoad(organizationId, imageId, load);
       }
 
       const startGeneration = generation;
@@ -197,9 +262,9 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
 
       inFlight.set(key, deferred);
 
-      return load().pipe(
+      return yield* load().pipe(
         Effect.onExit((exit) =>
-          Effect.sync(() => {
+          Effect.gen(function* finishInFlightImage() {
             if (inFlight.get(key) === deferred) {
               inFlight.delete(key);
             }
@@ -209,7 +274,14 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
                 exit.value.kind === "buffered" &&
                 generation === startGeneration
               ) {
-                setEntry(key, exit.value.image);
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                setEntry(
+                  key,
+                  exit.value.image,
+                  completedAt + ttlMs,
+                  completedAt
+                );
               }
 
               Deferred.doneUnsafe(deferred, Exit.succeed(exit.value));
@@ -262,9 +334,20 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
     getOrLoad,
     maxBytes,
     maxItemBytes,
+    ttlMs,
   } satisfies ImageCacheService;
 };
 
-/** Layer providing a bounded byte-budget LRU `ImageCache`. */
+/** Layer providing a bounded byte-budget TTL LRU `ImageCache`. */
 export const imageCacheLayer = (options?: ImageCacheOptions) =>
   Layer.sync(ImageCache, () => makeImageCache(options));
+
+/** Layer providing `ImageCache` configured from `ImageCacheConfig`. */
+export const ImageCacheLive = Layer.effect(
+  ImageCache,
+  Effect.gen(function* buildConfiguredImageCache() {
+    const { maxBytes, ttlMs } = yield* ImageCacheConfig;
+
+    return makeImageCache({ maxBytes, ttlMs });
+  })
+);

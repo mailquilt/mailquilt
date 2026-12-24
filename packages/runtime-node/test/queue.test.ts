@@ -2130,6 +2130,48 @@ describe("QueueWorkersLive and maintenance", () => {
             ?.options,
           { ...CAMPAIGN_QUEUE_OPTIONS, notify: false }
         );
+
+        const enqueueOnlyCreated: {
+          readonly name: string;
+          readonly options: Parameters<PgBoss["createQueue"]>[1];
+        }[] = [];
+
+        const enqueueOnlyUpdated: string[] = [];
+
+        yield* acquireBoss(
+          () => ({
+            createQueue: (
+              name: string,
+              options?: Parameters<PgBoss["createQueue"]>[1]
+            ) => {
+              enqueueOnlyCreated.push({ name, options });
+
+              return Promise.resolve();
+            },
+            on: () => {},
+            start: () => Promise.resolve(),
+            stop: () => Promise.resolve(),
+            updateQueue: (name: string) => {
+              enqueueOnlyUpdated.push(name);
+
+              return Promise.resolve();
+            },
+          }),
+          { enqueueOnly: true, listenNotify: true }
+        ).pipe(Effect.scoped);
+
+        assert.strictEqual(enqueueOnlyCreated.length, 9);
+        assert.deepStrictEqual(
+          enqueueOnlyCreated.find((entry) => entry.name === TRANSACTIONAL_QUEUE)
+            ?.options,
+          { ...TRANSACTIONAL_QUEUE_OPTIONS, notify: true }
+        );
+        assert.deepStrictEqual(
+          enqueueOnlyCreated.find((entry) => entry.name === CAMPAIGN_QUEUE)
+            ?.options,
+          { ...CAMPAIGN_QUEUE_OPTIONS, notify: true }
+        );
+        assert.deepStrictEqual(enqueueOnlyUpdated, []);
       })
   );
 
@@ -2156,6 +2198,24 @@ describe("QueueWorkersLive and maintenance", () => {
             db,
             migrate: false,
             reindex: false,
+            useListenNotify: false,
+          }
+        );
+
+        assert.deepStrictEqual(
+          createRuntimeBossOptions(db, {
+            registerInstance: false,
+            schedule: false,
+            supervise: false,
+            useListenNotify: false,
+          }),
+          {
+            db,
+            migrate: false,
+            registerInstance: false,
+            reindex: false,
+            schedule: false,
+            supervise: false,
             useListenNotify: false,
           }
         );

@@ -4,6 +4,7 @@ import {
   getCachedPublicImage,
   getPublicImage,
   ImageCache,
+  ImageCacheConfig,
   listImages,
   makeImageCache,
   serveImageStream,
@@ -201,10 +202,17 @@ const serveUploadedImage = Effect.gen(function* serveUploadedImageHandler() {
 /**
  * Route-scoped middleware that provides a shared bounded `ImageCache` per
  * router instance unless a caller already supplied one in request context.
+ * Uses `ImageCacheConfig` from the layer context when available.
  */
 export const DefaultImageCacheMiddleware = HttpRouter.middleware(
-  Effect.sync(() => {
-    const cache = makeImageCache();
+  Effect.gen(function* makeDefaultImageCacheMiddleware() {
+    const config = yield* Effect.serviceOption(ImageCacheConfig);
+
+    const cache = makeImageCache(
+      Option.isSome(config)
+        ? { maxBytes: config.value.maxBytes, ttlMs: config.value.ttlMs }
+        : undefined
+    );
 
     return <E, R>(
       httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>

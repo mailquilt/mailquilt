@@ -9,6 +9,7 @@ import {
   PublicPagesStylesheet,
   RuntimeMetricsSamplerLive,
   SecurityHeadersMiddleware,
+  WorkerProbeLive,
 } from "@repo/api";
 import {
   BillingCampaignDispatchLaneLive,
@@ -17,6 +18,8 @@ import {
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
+  ImageCacheConfigFromEnv,
+  ImageCacheLive,
   makeRateLimiterPrunerLive,
   MetricsConfigFromEnv,
   ObservabilityFromEnv,
@@ -33,6 +36,7 @@ import {
   TrackingRecorderBatchedLive,
   UpdateCheckerFromEnv,
 } from "@repo/core";
+import type { DatabaseHealth, MetricsConfig } from "@repo/core";
 import {
   AddressVerifierLive,
   BillingProviderFromEnv,
@@ -42,6 +46,7 @@ import {
   EmailLinksFromEnv,
   ImapClientLive,
   MailgunProviderLive,
+  makePostgresPortsLive,
   migrateOnBoot,
   PostgresPortsLive,
   PostmarkProviderLive,
@@ -60,6 +65,7 @@ import {
   HTTP_SHUTDOWN_TIMEOUT,
   HttpCompressionMiddleware,
   makeDashboardLive,
+  readRuntimeMode,
   resolvePublicPagesStylesheetPath,
   runBootSequence,
   scrubbedHttpLogger,
@@ -178,6 +184,7 @@ const BaseConfigLive = Layer.mergeAll(
   DnsFromEnv,
   EmailLinksFromEnv,
   EventRetentionFromEnv,
+  ImageCacheConfigFromEnv,
   ImapClientLive,
   MailgunProviderLive,
   MetricsConfigFromEnv,
@@ -203,8 +210,9 @@ const TelemetryLive = TelemetryFromEnv.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
-const RuntimePortsLive = Layer.mergeAll(
+const AllRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
+  ImageCacheLive,
   makeRateLimiterPrunerLive(),
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive,
@@ -212,9 +220,39 @@ const RuntimePortsLive = Layer.mergeAll(
   TrackingRecorderBatchedLive
 ).pipe(Layer.provideMerge(PostgresPortsLive));
 
+const ApiRuntimePortsLive = Layer.mergeAll(
+  BillingCampaignDispatchLaneLive,
+  ImageCacheLive,
+  SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
+  TelemetryLive,
+  trackingDomainCacheLayer(),
+  TrackingRecorderBatchedLive
+).pipe(
+  Layer.provideMerge(
+    makePostgresPortsLive({
+      batchedApiKeys: true,
+      queueEnqueueOnly: true,
+    })
+  )
+);
+
+const WorkerRuntimePortsLive = Layer.mergeAll(
+  BillingCampaignDispatchLaneLive,
+  makeRateLimiterPrunerLive(),
+  SystemMailerLive,
+  TelemetryLive
+).pipe(
+  Layer.provideMerge(
+    makePostgresPortsLive({
+      batchedApiKeys: false,
+      queueEnqueueOnly: false,
+    })
+  )
+);
+
 type RequestPorts =
   | Layer.Success<typeof ConfigLive>
-  | Layer.Success<typeof RuntimePortsLive>;
+  | Layer.Success<typeof AllRuntimePortsLive>;
 
 const PublicPagesStylesheetLive = Layer.sync(PublicPagesStylesheet, () =>
   resolvePublicPagesStylesheetPath(DASHBOARD_DIR)
@@ -245,12 +283,51 @@ const ServerLive = HttpRouter.serve(
   }
 ).pipe(Layer.provide(HttpServerLive));
 
-const boot = runBootSequence({
-  buildPorts: RuntimePortsLive,
-  migrate: migrateOnBoot,
-  startServer: ServerLive,
-  startWorkers: QueueWorkersLive,
-  validateConfig: ConfigLive,
+type WorkerProbePorts = DatabaseHealth | MetricsConfig;
+
+const WorkerProbeRequestPortsLive = Layer.effectContext(
+  Effect.context<WorkerProbePorts>().pipe(Effect.map(Context.omit(Scope.Scope)))
+);
+
+const WorkerProbeServerLive = HttpRouter.serve(
+  WorkerProbeLive.pipe(HttpRouter.provideRequest(WorkerProbeRequestPortsLive)),
+  {
+    disableLogger: true,
+    middleware: scrubbedHttpLogger,
+    routerConfig: API_ROUTER_CONFIG,
+  }
+).pipe(Layer.provide(HttpServerLive));
+
+const boot = Effect.gen(function* bootServer() {
+  const mode = yield* readRuntimeMode;
+
+  if (mode === "api") {
+    return yield* runBootSequence({
+      buildPorts: ApiRuntimePortsLive,
+      migrate: migrateOnBoot,
+      startServer: ServerLive,
+      startWorkers: Layer.empty,
+      validateConfig: ConfigLive,
+    });
+  }
+
+  if (mode === "worker") {
+    return yield* runBootSequence({
+      buildPorts: WorkerRuntimePortsLive,
+      migrate: migrateOnBoot,
+      startServer: WorkerProbeServerLive,
+      startWorkers: QueueWorkersLive,
+      validateConfig: ConfigLive,
+    });
+  }
+
+  return yield* runBootSequence({
+    buildPorts: AllRuntimePortsLive,
+    migrate: migrateOnBoot,
+    startServer: ServerLive,
+    startWorkers: QueueWorkersLive,
+    validateConfig: ConfigLive,
+  });
 });
 
 BunRuntime.runMain(withBootFailureLogging(boot, ObservabilityLive), {

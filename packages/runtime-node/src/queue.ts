@@ -513,6 +513,24 @@ export const readQueueConfig = Effect.gen(function* queueConfig() {
  */
 export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
 
+/** Optional overrides for `createRuntimeBossOptions` (e.g. enqueue-only `api` mode). */
+export interface RuntimeBossOptions {
+  readonly registerInstance?: boolean;
+  readonly schedule?: boolean;
+  readonly supervise?: boolean;
+  readonly useListenNotify?: boolean;
+}
+
+interface RuntimeBossConstructorOptions {
+  readonly db: ReturnType<typeof fromBunSql>;
+  readonly migrate: false;
+  registerInstance?: boolean;
+  readonly reindex: false;
+  schedule?: boolean;
+  supervise?: boolean;
+  readonly useListenNotify: boolean;
+}
+
 /**
  * Runtime `PgBoss` constructor options for `BossLive`.
  *
@@ -525,14 +543,29 @@ export const QueueConfigFromEnv = Layer.effectDiscard(readQueueConfig);
  */
 export const createRuntimeBossOptions = (
   db: ReturnType<typeof fromBunSql>,
-  options?: { readonly useListenNotify?: boolean }
-) =>
-  ({
+  options?: RuntimeBossOptions
+) => {
+  const resolved: RuntimeBossConstructorOptions = {
     db,
     migrate: false,
     reindex: false,
     useListenNotify: options?.useListenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY,
-  }) as const;
+  };
+
+  if (options?.registerInstance !== undefined) {
+    resolved.registerInstance = options.registerInstance;
+  }
+
+  if (options?.schedule !== undefined) {
+    resolved.schedule = options.schedule;
+  }
+
+  if (options?.supervise !== undefined) {
+    resolved.supervise = options.supervise;
+  }
+
+  return resolved;
+};
 
 /**
  * Constructor options for the short-lived `PgBoss` instance that installs or
@@ -737,11 +770,15 @@ const toUpdateQueueOptions = (
 
 export const acquireBoss = <T extends BossLifecycle>(
   create: () => T,
-  options?: { readonly listenNotify?: boolean }
+  options?: {
+    readonly enqueueOnly?: boolean;
+    readonly listenNotify?: boolean;
+  }
 ) =>
   Effect.gen(function* setupBoss() {
     const context = yield* Effect.context<never>();
     const runFork = Effect.runForkWith(context);
+    const enqueueOnly = options?.enqueueOnly ?? false;
     const listenNotify = options?.listenNotify ?? DEFAULT_QUEUE_LISTEN_NOTIFY;
 
     const boss = yield* Effect.acquireRelease(
@@ -786,68 +823,86 @@ export const acquireBoss = <T extends BossLifecycle>(
         [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
         [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
       ] as const,
-      ([name, queueOptions]) =>
-        Effect.promise(() => boss.createQueue(name, queueOptions)).pipe(
-          Effect.andThen(
-            Effect.promise(() =>
-              boss.updateQueue(name, toUpdateQueueOptions(queueOptions))
-            )
-          )
-        ),
+      ([name, queueOptions]) => {
+        const createQueue = Effect.promise(() =>
+          boss.createQueue(name, queueOptions)
+        );
+
+        return enqueueOnly
+          ? createQueue
+          : createQueue.pipe(
+              Effect.andThen(
+                Effect.promise(() =>
+                  boss.updateQueue(name, toUpdateQueueOptions(queueOptions))
+                )
+              )
+            );
+      },
       { concurrency: "unbounded", discard: true }
     );
 
     return boss;
   });
 
-const BossLive = Layer.effect(
-  Boss,
-  Effect.gen(function* startBoss() {
-    const { listenNotify, poolMax } = yield* readQueueConfig;
-    const url = yield* Config.Redacted("DATABASE_URL");
+const makeBossLive = (options?: { readonly enqueueOnly?: boolean }) => {
+  const enqueueOnly = options?.enqueueOnly ?? false;
 
-    const sql = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new SQL({
-            connection: { application_name: "mailquilt-queue" },
-            max: poolMax,
-            url: Redacted.value(url),
+  return Layer.effect(
+    Boss,
+    Effect.gen(function* startBoss() {
+      const { listenNotify, poolMax } = yield* readQueueConfig;
+      const url = yield* Config.Redacted("DATABASE_URL");
+
+      const sql = yield* Effect.acquireRelease(
+        Effect.sync(
+          () =>
+            new SQL({
+              connection: { application_name: "mailquilt-queue" },
+              max: poolMax,
+              url: Redacted.value(url),
+            })
+        ),
+        (client) =>
+          Effect.promise(() =>
+            client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
+          ).pipe(Effect.ignore)
+      );
+
+      const runtimeOptions = enqueueOnly
+        ? createRuntimeBossOptions(fromBunSql(sql), {
+            registerInstance: false,
+            schedule: false,
+            supervise: false,
+            useListenNotify: false,
           })
-      ),
-      (client) =>
-        Effect.promise(() =>
-          client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
-        ).pipe(Effect.ignore)
-    );
-
-    return yield* acquireBoss(
-      () => {
-        const instance = new PgBoss(
-          createRuntimeBossOptions(fromBunSql(sql), {
+        : createRuntimeBossOptions(fromBunSql(sql), {
             useListenNotify: listenNotify,
-          })
-        );
+          });
 
-        return {
-          createQueue: instance.createQueue.bind(instance),
-          getReindexCommands: instance.getReindexCommands.bind(instance),
-          insert: instance.insert.bind(instance),
-          offWork: instance.offWork.bind(instance),
-          on: instance.on.bind(instance),
-          schedule: instance.schedule.bind(instance),
-          start: async () => {
-            await instance.start();
-          },
-          stop: instance.stop.bind(instance),
-          updateQueue: instance.updateQueue.bind(instance),
-          work: instance.work.bind(instance),
-        };
-      },
-      { listenNotify }
-    );
-  })
-);
+      return yield* acquireBoss(
+        () => {
+          const instance = new PgBoss(runtimeOptions);
+
+          return {
+            createQueue: instance.createQueue.bind(instance),
+            getReindexCommands: instance.getReindexCommands.bind(instance),
+            insert: instance.insert.bind(instance),
+            offWork: instance.offWork.bind(instance),
+            on: instance.on.bind(instance),
+            schedule: instance.schedule.bind(instance),
+            start: async () => {
+              await instance.start();
+            },
+            stop: instance.stop.bind(instance),
+            updateQueue: instance.updateQueue.bind(instance),
+            work: instance.work.bind(instance),
+          };
+        },
+        { enqueueOnly, listenNotify }
+      );
+    })
+  );
+};
 
 interface QueueJobPayload {
   readonly data: typeof QueueMessageSchema.Encoded;
@@ -1009,11 +1064,19 @@ const PgBossQueueLive = Layer.effectContext(
 );
 
 /**
+ * Builds the pg-boss `Queue` and `Scheduler` layer. Set `enqueueOnly: true`
+ * for `MAILQUILT_RUNTIME_MODE=api` replicas so pg-boss skips `LISTEN`,
+ * supervision, scheduling, instance registration, and `updateQueue`.
+ */
+export const makePgBossLive = (options?: { readonly enqueueOnly?: boolean }) =>
+  PgBossQueueLive.pipe(Layer.provideMerge(makeBossLive(options)));
+
+/**
  * pg-boss, and the Queue and Scheduler on it: a scheduled message is a job
  * that starts after its time (ADR 0017). Needs the app's `SqlClient`, so
  * queued messages join its transactions.
  */
-export const PgBossLive = PgBossQueueLive.pipe(Layer.provideMerge(BossLive));
+export const PgBossLive = makePgBossLive();
 
 type WorkerPorts =
   | AddressVerifier
