@@ -562,6 +562,7 @@ export type {
 
 export {
   InvalidPostmarkWebhook,
+  parsePostmarkWebhookPayload,
   PostmarkProvider,
 } from "./providers/postmark/postmark-provider.ts";
 
@@ -572,8 +573,14 @@ export type {
   PostmarkInspectInput,
   PostmarkSettings,
   PostmarkVerifyWebhookInput,
-  VerifiedPostmarkWebhook,
 } from "./providers/postmark/postmark-provider.ts";
+
+/**
+ * Required by `@repo/providers` declaration portability for `verifyPostmarkWebhook`.
+ *
+ * @public
+ */
+export type { VerifiedPostmarkWebhook } from "./providers/postmark/postmark-provider.ts";
 
 export {
   InvalidSendGridWebhook,
@@ -786,7 +793,6 @@ export type {
   DeliveryFeedbackBatchItem,
   ProviderFeedback,
   ProviderFeedbackKind,
-  ProviderUnsubscribe,
   SesFeedback,
   SesFeedbackKind,
 } from "./delivery/delivery-feedback.ts";

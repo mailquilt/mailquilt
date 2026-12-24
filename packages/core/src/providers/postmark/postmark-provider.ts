@@ -6,8 +6,8 @@ import type {
   PostmarkTarget,
   SendFailed,
 } from "@repo/domain";
-import { Context, Data } from "effect";
-import type { Effect, Option, Redacted } from "effect";
+import { Context, Data, Effect, Option, Schema } from "effect";
+import type { Redacted } from "effect";
 
 import type {
   ProviderFeedback,
@@ -73,6 +73,126 @@ export interface VerifiedPostmarkWebhook {
   readonly feedback: Option.Option<ProviderFeedback>;
   readonly unsubscribe: Option.Option<ProviderUnsubscribe>;
 }
+
+const HARD_BOUNCE_TYPE_CODE = 1;
+
+const PostmarkWebhookBodySchema = Schema.fromJsonString(
+  Schema.Struct({
+    ChangedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    ID: Schema.optionalKey(
+      Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
+    ),
+    MessageID: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Origin: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Recipient: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    RecordType: Schema.String,
+    SuppressSending: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+    SuppressionReason: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    Type: Schema.optionalKey(Schema.String),
+    TypeCode: Schema.optionalKey(Schema.Number),
+  })
+);
+
+const decodePostmarkWebhookBody = Schema.decodeUnknownOption(
+  PostmarkWebhookBodySchema
+);
+
+const mapPostmarkUnsubscribe = (
+  payload: typeof PostmarkWebhookBodySchema.Type
+) => {
+  if (
+    payload.RecordType !== "SubscriptionChange" ||
+    payload.SuppressSending !== true ||
+    payload.SuppressionReason !== "ManualSuppression"
+  ) {
+    return Option.none<ProviderUnsubscribe>();
+  }
+
+  const recipient = payload.Recipient?.trim() ?? "";
+
+  if (recipient === "") {
+    return Option.none<ProviderUnsubscribe>();
+  }
+
+  const rawMessageId = payload.MessageID?.trim() ?? "";
+
+  return Option.some<ProviderUnsubscribe>({
+    providerMessageId: rawMessageId === "" ? null : rawMessageId,
+    recipient,
+  });
+};
+
+const mapPostmarkFeedback = (
+  payload: typeof PostmarkWebhookBodySchema.Type
+) => {
+  const providerMessageId = payload.MessageID?.trim() ?? "";
+
+  if (providerMessageId === "") {
+    return Option.none<ProviderFeedback>();
+  }
+
+  if (payload.RecordType === "SpamComplaint") {
+    return Option.some<ProviderFeedback>({
+      kind: "complaint",
+      providerMessageId,
+    });
+  }
+
+  if (payload.RecordType === "Bounce") {
+    const isHard =
+      payload.Type === "HardBounce" ||
+      payload.TypeCode === HARD_BOUNCE_TYPE_CODE;
+
+    return Option.some<ProviderFeedback>({
+      kind: isHard ? "hard-bounce" : "soft-bounce",
+      providerMessageId,
+    });
+  }
+
+  return Option.none<ProviderFeedback>();
+};
+
+/**
+ * Decodes an authenticated Postmark webhook JSON body into its namespaced
+ * replay ID (`postmark:...`) and mapped feedback or unsubscribe event.
+ */
+export const parsePostmarkWebhookPayload = (rawBody: string) => {
+  const decoded = decodePostmarkWebhookBody(rawBody);
+
+  if (Option.isNone(decoded)) {
+    return Effect.fail(
+      new InvalidPostmarkWebhook({
+        detail: "Postmark webhook payload could not be decoded.",
+      })
+    );
+  }
+
+  const payload = decoded.value;
+  const messageId = payload.MessageID?.trim() ?? "";
+
+  const rawId =
+    payload.ID !== undefined && payload.ID !== null
+      ? String(payload.ID).trim()
+      : "";
+
+  let eventId: string;
+
+  if (rawId.length > 0) {
+    eventId = `postmark:${rawId}`;
+  } else if (payload.RecordType === "SubscriptionChange") {
+    const recipient = payload.Recipient?.trim() ?? "";
+    const changedAt = payload.ChangedAt?.trim() ?? "";
+    eventId = `postmark:SubscriptionChange:${messageId || recipient}:${changedAt}`;
+  } else {
+    eventId = `postmark:${payload.RecordType}:${messageId}`;
+  }
+
+  return Effect.succeed<VerifiedPostmarkWebhook>({
+    eventId,
+    feedback: mapPostmarkFeedback(payload),
+    unsubscribe: mapPostmarkUnsubscribe(payload),
+  });
+};
 
 /**
  * Port: sends through Postmark's fixed REST API (`api.postmarkapp.com`),
