@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import {
   InvalidPostmarkWebhook,
+  parsePostmarkWebhookPayload,
   PostmarkProvider,
   SendDeferred,
 } from "@repo/core";
@@ -14,9 +15,6 @@ import type {
   PostmarkInspectInput,
   PostmarkSettings,
   PostmarkVerifyWebhookInput,
-  ProviderFeedback,
-  ProviderUnsubscribe,
-  VerifiedPostmarkWebhook,
 } from "@repo/core";
 import type {
   PostmarkAccountInspection,
@@ -57,8 +55,6 @@ export const POSTMARK_INSPECT_TIMEOUT = Duration.seconds(10);
 
 /** Maximum number of independent emails sent in one Postmark `/email/batch` request. */
 export const POSTMARK_MAX_BATCH_SIZE = 50;
-
-const HARD_BOUNCE_TYPE_CODE = 1;
 
 const POSTMARK_AUTH_ERROR_CODE = 10;
 
@@ -190,27 +186,6 @@ const decodeWebhooksListResponse = Schema.decodeUnknownOption(
   WebhooksListResponseSchema
 );
 
-const PostmarkWebhookPayloadSchema = Schema.fromJsonString(
-  Schema.Struct({
-    ChangedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    ID: Schema.optionalKey(
-      Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))
-    ),
-    MessageID: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    Origin: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    Recipient: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    RecordType: Schema.String,
-    SuppressSending: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-    SuppressionReason: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    Type: Schema.optionalKey(Schema.String),
-    TypeCode: Schema.optionalKey(Schema.Number),
-  })
-);
-
-const decodePostmarkWebhookPayload = Schema.decodeUnknownOption(
-  PostmarkWebhookPayloadSchema
-);
-
 const decodeStreamId = Schema.decodeUnknownOption(PostmarkMessageStreamId);
 
 const mapUnsubscribeHandling = (
@@ -236,61 +211,6 @@ const mapUnsubscribeHandling = (
   }
 
   return null;
-};
-
-const mapPostmarkUnsubscribe = (
-  payload: typeof PostmarkWebhookPayloadSchema.Type
-) => {
-  if (
-    payload.RecordType !== "SubscriptionChange" ||
-    payload.SuppressSending !== true ||
-    payload.SuppressionReason !== "ManualSuppression"
-  ) {
-    return Option.none<ProviderUnsubscribe>();
-  }
-
-  const recipient = payload.Recipient?.trim() ?? "";
-
-  if (recipient === "") {
-    return Option.none<ProviderUnsubscribe>();
-  }
-
-  const rawMessageId = payload.MessageID?.trim() ?? "";
-
-  return Option.some<ProviderUnsubscribe>({
-    providerMessageId: rawMessageId === "" ? null : rawMessageId,
-    recipient,
-  });
-};
-
-const mapPostmarkFeedback = (
-  payload: typeof PostmarkWebhookPayloadSchema.Type
-) => {
-  const providerMessageId = payload.MessageID?.trim() ?? "";
-
-  if (providerMessageId === "") {
-    return Option.none<ProviderFeedback>();
-  }
-
-  if (payload.RecordType === "SpamComplaint") {
-    return Option.some<ProviderFeedback>({
-      kind: "complaint",
-      providerMessageId,
-    });
-  }
-
-  if (payload.RecordType === "Bounce") {
-    const isHard =
-      payload.Type === "HardBounce" ||
-      payload.TypeCode === HARD_BOUNCE_TYPE_CODE;
-
-    return Option.some<ProviderFeedback>({
-      kind: isHard ? "hard-bounce" : "soft-bounce",
-      providerMessageId,
-    });
-  }
-
-  return Option.none<ProviderFeedback>();
 };
 
 /**
@@ -328,41 +248,7 @@ export const verifyPostmarkWebhook = (input: PostmarkVerifyWebhookInput) =>
       );
     }
 
-    const decoded = decodePostmarkWebhookPayload(input.rawBody);
-
-    if (Option.isNone(decoded)) {
-      return Effect.fail(
-        new InvalidPostmarkWebhook({
-          detail: "Postmark webhook payload could not be decoded.",
-        })
-      );
-    }
-
-    const payload = decoded.value;
-    const messageId = payload.MessageID?.trim() ?? "";
-
-    const rawId =
-      payload.ID !== undefined && payload.ID !== null
-        ? String(payload.ID).trim()
-        : "";
-
-    let eventId: string;
-
-    if (rawId.length > 0) {
-      eventId = `postmark:${rawId}`;
-    } else if (payload.RecordType === "SubscriptionChange") {
-      const recipient = payload.Recipient?.trim() ?? "";
-      const changedAt = payload.ChangedAt?.trim() ?? "";
-      eventId = `postmark:SubscriptionChange:${messageId || recipient}:${changedAt}`;
-    } else {
-      eventId = `postmark:${payload.RecordType}:${messageId}`;
-    }
-
-    return Effect.succeed({
-      eventId,
-      feedback: mapPostmarkFeedback(payload),
-      unsubscribe: mapPostmarkUnsubscribe(payload),
-    } satisfies VerifiedPostmarkWebhook);
+    return parsePostmarkWebhookPayload(input.rawBody);
   });
 
 interface PostmarkSendBody {
