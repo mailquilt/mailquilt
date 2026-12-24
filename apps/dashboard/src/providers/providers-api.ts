@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import type { Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut, updateQueryData } from "../api.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 
 /** Where the Organization's Provider Connections are kept in the query cache. Creating an Organization seeds its key with an empty list. */
 export const connectionsKey = (organizationId: OrganizationId) =>
@@ -145,7 +146,7 @@ export const useProviderConnections = (
     },
     refetchOnWindowFocus: refetchOnWindowFocus ?? true,
     retry: retryWhenFailed ? retryUnlessSignedOut : false,
-    staleTime: staleTime ?? 0,
+    staleTime,
   });
 
 // WARNING: write the change into the cached list first; a page navigated to next would otherwise draw the old list, then the new one.
@@ -366,6 +367,7 @@ const updateConnectionPayload = (connection: ConnectionToSave) => {
 
 /** Connects an SMTP server or an SES account, with its credentials. */
 export const useCreateConnection = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const changeConnections = useChangeConnections(organizationId);
 
   return useMutation({
@@ -380,8 +382,10 @@ export const useCreateConnection = (organizationId: OrganizationId) => {
               payload,
             });
       }),
-    onSuccess: (created) =>
-      changeConnections((connections) => [...connections, created]),
+    onSuccess: async (created) => {
+      await changeConnections((connections) => [...connections, created]);
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
   });
 };
 
@@ -417,6 +421,7 @@ export const useUpdateConnection = (
  * deleted counts as deleted.
  */
 export const useDeleteConnection = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const changeConnections = useChangeConnections(organizationId);
 
   return useMutation({
@@ -428,10 +433,12 @@ export const useDeleteConnection = (organizationId: OrganizationId) => {
             Effect.catchTag("ProviderConnectionNotFound", () => Effect.void)
           )
       ),
-    onSuccess: (_, deleted) =>
-      changeConnections((connections) =>
+    onSuccess: async (_, deleted) => {
+      await changeConnections((connections) =>
         connections.filter((connection) => connection.id !== deleted)
-      ),
+      );
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
   });
 };
 

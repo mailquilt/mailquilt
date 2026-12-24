@@ -11,6 +11,7 @@ import { Array as Arr, Effect, Order } from "effect";
 import type { Redacted } from "effect";
 
 import { callApi, retryUnlessSignedOut, updateQueryData } from "../api.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 
 /** Where the Organization's Sending Domains are kept in the query cache. Creating an Organization seeds it with an empty list. */
 export const sendingDomainsKey = (organizationId: OrganizationId) =>
@@ -45,7 +46,7 @@ export const useSendingDomains = (
     queryKey: sendingDomainsKey(organizationId),
     refetchOnWindowFocus: refetchOnWindowFocus ?? true,
     retry: retryWhenFailed ? retryUnlessSignedOut : false,
-    staleTime: staleTime ?? 0,
+    staleTime,
   });
 
 const byDomain = (domains: readonly SendingDomain[]) =>
@@ -74,6 +75,7 @@ const useChangeDomains = (organizationId: OrganizationId) => {
 
 /** Adds a Sending Domain, not checked yet. */
 export const useAddSendingDomain = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const changeDomains = useChangeDomains(organizationId);
 
   return useMutation({
@@ -84,8 +86,10 @@ export const useAddSendingDomain = (organizationId: OrganizationId) => {
           payload: domain,
         })
       ),
-    onSuccess: (added) =>
-      changeDomains((domains) => byDomain([...domains, added])),
+    onSuccess: async (added) => {
+      await changeDomains((domains) => byDomain([...domains, added]));
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
   });
 };
 
@@ -166,6 +170,7 @@ export const usePublishCloudflareDns = (
 
 /** Removes a Sending Domain. One someone else already removed counts as removed. */
 export const useRemoveSendingDomain = (organizationId: OrganizationId) => {
+  const queryClient = useQueryClient();
   const changeDomains = useChangeDomains(organizationId);
 
   return useMutation({
@@ -175,9 +180,11 @@ export const useRemoveSendingDomain = (organizationId: OrganizationId) => {
           .remove({ params: { organizationId, sendingDomainId } })
           .pipe(Effect.catchTag("SendingDomainNotFound", () => Effect.void))
       ),
-    onSuccess: (_, removed) =>
-      changeDomains((domains) =>
+    onSuccess: async (_, removed) => {
+      await changeDomains((domains) =>
         domains.filter((domain) => domain.id !== removed)
-      ),
+      );
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
   });
 };

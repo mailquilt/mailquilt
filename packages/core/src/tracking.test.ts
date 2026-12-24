@@ -588,6 +588,7 @@ describe(TrackingDomainCache, () => {
           remove: unused(),
           roleOf: unused,
           saveTrackingDomainCheck: unused,
+          sidebarCounts: unused(),
           suspend: unused,
           trackingDomain: Effect.sync(() => {
             orgLookups += 1;
@@ -724,6 +725,7 @@ describe(TrackingDomainCache, () => {
           remove: unused(),
           roleOf: unused,
           saveTrackingDomainCheck: unused,
+          sidebarCounts: unused(),
           suspend: (organizationId) =>
             Effect.sync(() => {
               suspended = true;

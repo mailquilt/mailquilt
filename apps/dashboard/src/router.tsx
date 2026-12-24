@@ -20,6 +20,8 @@ const checkSessionIfEnded = (error: Error) => {
   }
 };
 
+const DEFAULT_QUERY_STALE_MS = 15_000;
+
 /**
  * The dashboard's one query client. A request the API refuses with
  * `SignInRequired` isn't retried, and has the session checked again, so a
@@ -31,6 +33,7 @@ export const createQueryClient = () =>
     defaultOptions: {
       queries: {
         retry: retryUnlessSignedOut,
+        staleTime: DEFAULT_QUERY_STALE_MS,
       },
     },
     mutationCache: new MutationCache({ onError: checkSessionIfEnded }),
@@ -41,6 +44,7 @@ export const getRouter = () => {
   const queryClient = createQueryClient();
 
   const router = createTanStackRouter({
+    context: { queryClient },
     routeTree,
     scrollRestoration: true,
     defaultErrorComponent: Crash,

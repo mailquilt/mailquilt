@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { Organization } from "@repo/domain";
+import { Organization, SidebarCounts } from "@repo/domain";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -301,6 +301,84 @@ layer(TestApp, { timeout: "2 minutes" })("Organizations", (test) => {
         `.pipe(Effect.exit);
 
         assert.strictEqual(invalidResult._tag, "Failure");
+      })
+  );
+
+  test.effect(
+    "returns aggregated sidebar resource counts for the Organization",
+    () =>
+      Effect.gen(function* testSidebarCountsEndpoint() {
+        const client = yield* signedInClient;
+
+        const org = yield* client.organizations.create({
+          payload: { name: "Counts Org" },
+        });
+
+        assert.deepStrictEqual(
+          yield* client.organizations.sidebarCounts({
+            params: { organizationId: org.id },
+          }),
+          new SidebarCounts({
+            automations: 0,
+            campaigns: 0,
+            campaignsCapped: false,
+            contactFields: 0,
+            contacts: 0,
+            contactsCapped: false,
+            domains: 0,
+            lists: 0,
+            providers: 0,
+            segments: 0,
+            suppressions: 0,
+            suppressionsCapped: false,
+            tags: 0,
+            templates: 0,
+            templatesCapped: false,
+          })
+        );
+
+        const list = yield* client.lists.create({
+          params: { organizationId: org.id },
+          payload: { name: "Newsletter" },
+        });
+
+        yield* client.contacts.create({
+          params: { organizationId: org.id },
+          payload: { email: "ada@example.com", listIds: [list.id] },
+        });
+
+        yield* client.tags.create({
+          params: { organizationId: org.id },
+          payload: { name: "Founders" },
+        });
+
+        yield* client.suppressions.add({
+          params: { organizationId: org.id },
+          payload: { emails: ["blocked@example.com"] },
+        });
+
+        assert.deepStrictEqual(
+          yield* client.organizations.sidebarCounts({
+            params: { organizationId: org.id },
+          }),
+          new SidebarCounts({
+            automations: 0,
+            campaigns: 0,
+            campaignsCapped: false,
+            contactFields: 0,
+            contacts: 1,
+            contactsCapped: false,
+            domains: 0,
+            lists: 1,
+            providers: 0,
+            segments: 0,
+            suppressions: 1,
+            suppressionsCapped: false,
+            tags: 1,
+            templates: 0,
+            templatesCapped: false,
+          })
+        );
       })
   );
 });

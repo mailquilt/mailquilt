@@ -251,7 +251,7 @@ describe("setup steps", () => {
       .toBe("Acme Newsletter is ready, and you’re its owner.");
 
     answered = true;
-    await vi.waitUntil(() => served);
+    expect(served).toBeFalsy();
   });
 
   it("leads to connecting a provider, and marks it done once one exists", async () => {

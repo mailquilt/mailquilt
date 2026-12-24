@@ -28,31 +28,6 @@ const SESSION = {
   user: { email: "ada@example.com", emailVerified: true, id: "u", name: "Ada" },
 };
 
-const ADA = {
-  createdAt: "2026-11-21T09:00:00.000Z",
-  email: "ada@example.com",
-  engagement: {
-    bounced: 0,
-    clicked: 0,
-    complained: 0,
-    lastClickedAt: null,
-    lastOpenedAt: null,
-    lastSentAt: null,
-    opened: 0,
-    sent: 0,
-    unsubscribed: 0,
-  },
-  addressFlags: [],
-  addressVerificationStatus: null,
-  addressVerifiedAt: null,
-  fields: {},
-  id: "cnt_01h455vb4pex5vsknk084sn02q",
-  optedOutAt: null,
-  subscriptions: [],
-  suppression: null,
-  tags: [],
-};
-
 const ORGANIZATION = "*/api/organizations/:organizationId";
 
 const SELF_HOSTED_INSTANCE = {
@@ -75,60 +50,29 @@ const signedIn = [
   http.get("*/api/organizations", () => HttpResponse.json([ACME])),
 ];
 
+const EMPTY_COUNTS = {
+  automations: 0,
+  campaigns: 0,
+  campaignsCapped: false,
+  contactFields: 0,
+  contacts: 0,
+  contactsCapped: false,
+  domains: 0,
+  lists: 0,
+  providers: 0,
+  segments: 0,
+  suppressions: 0,
+  suppressionsCapped: false,
+  tags: 0,
+  templates: 0,
+  templatesCapped: false,
+} as const;
+
 const quietOrganization = [
-  http.get(`${ORGANIZATION}/automations`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/campaigns`, () =>
-    HttpResponse.json({
-      campaigns: [],
-      next: null,
-      previous: null,
-      start: 0,
-      total: 0,
-    })
-  ),
-  http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/segments`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/tags`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/provider-connections`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/contacts`, () =>
-    HttpResponse.json({
-      contacts: [],
-      next: null,
-      previous: null,
-      start: 0,
-      total: 0,
-    })
-  ),
-  http.get(`${ORGANIZATION}/templates`, () =>
-    HttpResponse.json({
-      next: null,
-      previous: null,
-      start: 0,
-      templates: [],
-      total: 0,
-    })
-  ),
-  http.get(`${ORGANIZATION}/sending-domains`, () => HttpResponse.json([])),
-  http.get(`${ORGANIZATION}/suppressions`, () =>
-    HttpResponse.json({
-      next: null,
-      previous: null,
-      start: 0,
-      suppressions: [],
-      total: 0,
-    })
+  http.get(`${ORGANIZATION}/sidebar-counts`, () =>
+    HttpResponse.json(EMPTY_COUNTS)
   ),
 ];
-
-const contactsPage = (total: number, totalCapped = false) => ({
-  contacts: [ADA],
-  next: ADA.id,
-  previous: null,
-  start: 0,
-  total,
-  totalCapped,
-});
 
 const renderShell = (options?: {
   readonly initialEntries?: string[];
@@ -170,37 +114,20 @@ describe("app shell", () => {
     window.happyDOM?.setViewport({ height: 768, width: 1024 });
   });
 
-  it("counts what a built page holds beside it, and leaves out a count that's none or couldn't load", async () => {
-    let listsAnswered = false;
-    let providersAnswered = false;
+  it("counts what a built page holds from a single sidebar-counts request, and leaves out zero counts", async () => {
+    let sidebarCountCalls = 0;
     server.use(
       ...signedIn,
-      http.get(`${ORGANIZATION}/campaigns`, () =>
-        HttpResponse.json({
-          campaigns: [],
-          next: null,
-          previous: null,
-          start: 0,
-          total: 64,
-        })
-      ),
-      http.get(`${ORGANIZATION}/lists`, () => {
-        listsAnswered = true;
+      http.get(`${ORGANIZATION}/sidebar-counts`, async () => {
+        sidebarCountCalls += 1;
+        await delay(20);
 
-        return HttpResponse.error();
-      }),
-      http.get(`${ORGANIZATION}/provider-connections`, () => {
-        providersAnswered = true;
-
-        return HttpResponse.json([]);
-      }),
-      http.get(`${ORGANIZATION}/contacts`, async () => {
-        await vi.waitUntil(() => listsAnswered && providersAnswered);
-        await delay(50);
-
-        return HttpResponse.json(contactsPage(12_480));
-      }),
-      ...quietOrganization
+        return HttpResponse.json({
+          ...EMPTY_COUNTS,
+          campaigns: 64,
+          contacts: 12_480,
+        });
+      })
     );
 
     renderShell();
@@ -222,6 +149,7 @@ describe("app shell", () => {
         .getAttribute("href"),
       lists: Boolean(screen.getByRole("link", { name: "Lists" })),
       providers: Boolean(screen.getByRole("link", { name: "Providers" })),
+      sidebarCountCalls,
       tags: screen.getByRole("link", { name: "Tags" }).getAttribute("href"),
     }).toStrictEqual({
       allContacts: "/contacts",
@@ -229,27 +157,23 @@ describe("app shell", () => {
       customFields: "/contacts/fields",
       lists: true,
       providers: true,
+      sidebarCountCalls: 1,
       tags: "/tags",
     });
   });
 
-  it("renders capped sidebar counts with a trailing plus sign when totalCapped is true", async () => {
+  it("renders capped sidebar counts with a trailing plus sign when capped flags are true", async () => {
     server.use(
       ...signedIn,
-      http.get(`${ORGANIZATION}/contacts`, () =>
-        HttpResponse.json(contactsPage(10_000, true))
-      ),
-      http.get(`${ORGANIZATION}/suppressions`, () =>
+      http.get(`${ORGANIZATION}/sidebar-counts`, () =>
         HttpResponse.json({
-          next: null,
-          previous: null,
-          start: 0,
-          suppressions: [],
-          total: 10_000,
-          totalCapped: true,
+          ...EMPTY_COUNTS,
+          contacts: 10_000,
+          contactsCapped: true,
+          suppressions: 10_000,
+          suppressionsCapped: true,
         })
-      ),
-      ...quietOrganization
+      )
     );
 
     renderShell();
@@ -319,16 +243,12 @@ describe("app shell", () => {
     window.happyDOM?.setViewport({ height: 844, width: 390 });
     server.use(
       ...signedIn,
-      http.get(`${ORGANIZATION}/contact-fields`, () => HttpResponse.json([])),
-      http.get(`${ORGANIZATION}/lists`, () => HttpResponse.json([])),
-      http.get(`${ORGANIZATION}/tags`, () => HttpResponse.json([])),
-      http.get(`${ORGANIZATION}/provider-connections`, () =>
-        HttpResponse.json([])
-      ),
-      http.get(`${ORGANIZATION}/contacts`, () =>
-        HttpResponse.json(contactsPage(1))
-      ),
-      ...quietOrganization
+      http.get(`${ORGANIZATION}/sidebar-counts`, () =>
+        HttpResponse.json({
+          ...EMPTY_COUNTS,
+          contacts: 1,
+        })
+      )
     );
 
     renderShell();
@@ -427,22 +347,15 @@ describe("app shell", () => {
     await expect(screen.findByText("Page")).resolves.toBeDefined();
   });
 
-  it("does not automatically retry failed sidebar provider or domain counts", async () => {
-    let providerCalls = 0;
-    let domainCalls = 0;
+  it("does not automatically retry failed sidebar counts and leaves badges omitted", async () => {
+    let sidebarCountCalls = 0;
     server.use(
       ...signedIn,
-      http.get(`${ORGANIZATION}/provider-connections`, () => {
-        providerCalls += 1;
+      http.get(`${ORGANIZATION}/sidebar-counts`, () => {
+        sidebarCountCalls += 1;
 
         return HttpResponse.error();
-      }),
-      http.get(`${ORGANIZATION}/sending-domains`, () => {
-        domainCalls += 1;
-
-        return HttpResponse.error();
-      }),
-      ...quietOrganization
+      })
     );
 
     renderShell({ retry: true });
@@ -452,8 +365,9 @@ describe("app shell", () => {
     ).resolves.toBeDefined();
     await delay(50);
 
-    expect(providerCalls).toBe(1);
-    expect(domainCalls).toBe(1);
+    expect(sidebarCountCalls).toBe(1);
+    expect(screen.getByRole("link", { name: "Providers" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Lists" })).toBeDefined();
   });
 
   it("shows Settings in the sidebar footer and Tracking domain under Deliverability on self-hosted installs without Billing", async () => {

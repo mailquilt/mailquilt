@@ -173,6 +173,9 @@ const API_ENDPOINT_AUTH = {
   "GET /api/invitations/preview": { access: "public" },
   "GET /api/organizations": { access: "session-only" },
   "GET /api/organizations/:organizationId": { access: "session-only" },
+  "GET /api/organizations/:organizationId/sidebar-counts": {
+    access: "session-only",
+  },
   "GET /api/organizations/:organizationId/api-keys": {
     access: "session-only",
   },

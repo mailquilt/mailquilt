@@ -9,27 +9,9 @@ import {
 } from "react";
 
 import { ActionDialog } from "./action-dialog.tsx";
+import { registerLeaveGuard } from "./leave-guard-registry.ts";
 
 const ALWAYS_ALLOWED_PATHNAMES = new Set(["/sign-in"]);
-
-type LeaveGuardHandler = (onProceed: () => void) => boolean;
-
-const activeLeaveGuards = new Set<LeaveGuardHandler>();
-
-/**
- * Asks any active dirty unsaved-changes guard to confirm before running an
- * action that unmounts the current view without a route change (such as
- * switching organizations). Runs `onProceed` immediately when clean.
- */
-export const requestLeaveWithUnsavedChanges = (onProceed: () => void) => {
-  for (const handler of activeLeaveGuards) {
-    if (handler(onProceed)) {
-      return;
-    }
-  }
-
-  onProceed();
-};
 
 export interface UnsavedChangesGuard {
   /** Lets the next programmatic route change skip the unsaved-changes prompt. */
@@ -63,25 +45,21 @@ export const useUnsavedChangesGuard = (isDirty: boolean) => {
     returnFocus.current = active instanceof HTMLElement ? active : null;
   }, []);
 
-  useEffect(() => {
-    const handler: LeaveGuardHandler = (onProceed) => {
-      if (bypassRef.current || !isDirtyRef.current) {
-        return false;
-      }
+  useEffect(
+    () =>
+      registerLeaveGuard((onProceed) => {
+        if (bypassRef.current || !isDirtyRef.current) {
+          return false;
+        }
 
-      captureReturnFocus();
-      pendingActionRef.current = onProceed;
-      setPendingActionOpen(true);
+        captureReturnFocus();
+        pendingActionRef.current = onProceed;
+        setPendingActionOpen(true);
 
-      return true;
-    };
-
-    activeLeaveGuards.add(handler);
-
-    return () => {
-      activeLeaveGuards.delete(handler);
-    };
-  }, [captureReturnFocus]);
+        return true;
+      }),
+    [captureReturnFocus]
+  );
 
   const shouldBlockFn = useCallback(
     ({

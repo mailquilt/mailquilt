@@ -82,6 +82,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
             saveTrackingDomainCheck: () => Effect.die("unused"),
+            sidebarCounts: Effect.die("unused"),
             suspend: () =>
               Effect.sync(() => {
                 const changed = !suspended;
@@ -213,6 +214,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
             saveTrackingDomainCheck: () => Effect.die("unused"),
+            sidebarCounts: Effect.die("unused"),
             suspend: () => Effect.die("unused"),
             trackingDomain: Effect.succeed(
               Option.some({ domain: null, verifiedAt: null })
@@ -349,6 +351,7 @@ describe("no-op state changes skip duplicate security events and alert emails", 
             remove: Effect.die("unused"),
             roleOf: () => Effect.succeed(Option.none()),
             saveTrackingDomainCheck: () => Effect.die("unused"),
+            sidebarCounts: Effect.die("unused"),
             suspend: () => Effect.die("unused"),
             trackingDomain: Effect.succeed(
               Option.some({ domain: null, verifiedAt: null })

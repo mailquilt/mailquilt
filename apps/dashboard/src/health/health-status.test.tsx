@@ -1,5 +1,5 @@
 import { Toasty } from "@cloudflare/kumo";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Deferred, Effect } from "effect";
 import { http, HttpResponse } from "msw";
@@ -181,5 +181,34 @@ describe("health status", () => {
 
     expect(notifications().queryByRole("dialog")).toBeNull();
     expect(notifications().queryByText(API_TITLE)).toBeNull();
+  });
+
+  it("does not refetch healthy status on window focus and stays fresh for 60 seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+
+    server.use(
+      http.get("/health", () => {
+        calls += 1;
+
+        return HttpResponse.json({ database: "connected" });
+      })
+    );
+
+    const queryClient = renderHealthStatus();
+
+    await expect
+      .poll(() => queryClient.getQueryState(["health"])?.status)
+      .toBe("success");
+    expect(calls).toBe(1);
+
+    await queryClient.invalidateQueries({ refetchType: "none" });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(25));
+    expect(calls).toBe(1);
   });
 });

@@ -13,6 +13,7 @@ import type {
 } from "@repo/domain";
 import {
   keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -21,6 +22,7 @@ import { Effect, Predicate } from "effect";
 
 import { matchApiError } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 
 const automationsKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "automations"] as const;
@@ -136,7 +138,7 @@ export const useAutomations = (
       ),
     queryKey: listKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   };
 
   return useQuery(
@@ -146,12 +148,12 @@ export const useAutomations = (
   );
 };
 
-/** Fetches one Automation with its editable draft and latest published version, or `null` when missing. */
-export const useAutomation = (
+/** Shared query options for one Automation with its draft and latest published version, or `null` when missing. */
+export const automationQueryOptions = (
   organizationId: OrganizationId,
   automationId: AutomationId
 ) =>
-  useQuery({
+  queryOptions({
     queryFn: ({ signal }) =>
       callApi(
         (client) =>
@@ -164,6 +166,12 @@ export const useAutomation = (
       ),
     queryKey: automationKey(organizationId, automationId),
   });
+
+/** Fetches one Automation with its editable draft and latest published version, or `null` when missing. */
+export const useAutomation = (
+  organizationId: OrganizationId,
+  automationId: AutomationId
+) => useQuery(automationQueryOptions(organizationId, automationId));
 
 const summaryFromAutomation = (automation: Automation) =>
   ({
@@ -221,8 +229,10 @@ export const useCreateAutomation = (organizationId: OrganizationId) => {
       callApi((client) =>
         client.automations.create({ params: { organizationId }, payload })
       ),
-    onSuccess: (created) =>
-      syncAutomationCache(queryClient, organizationId, created),
+    onSuccess: async (created) => {
+      await syncAutomationCache(queryClient, organizationId, created);
+      invalidateSidebarCounts(queryClient, organizationId);
+    },
   });
 };
 
@@ -343,6 +353,7 @@ export const useDeleteAutomation = (organizationId: OrganizationId) => {
             : cached.filter((item) => item.id !== deletedId)
       );
       void queryClient.invalidateQueries({ queryKey: listKey(organizationId) });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };

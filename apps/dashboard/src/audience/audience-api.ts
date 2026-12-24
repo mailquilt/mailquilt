@@ -27,6 +27,7 @@ import type {
 } from "@repo/domain";
 import {
   keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -35,6 +36,7 @@ import { Effect, Schema, Stream } from "effect";
 
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import type { ContactSearch } from "./contact-search.ts";
 import type { SuppressionSearch } from "./suppression-search.ts";
 
@@ -196,15 +198,15 @@ export const useContactPage = (
       ),
     queryKey: [...contactsKey(organizationId), search],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   });
 
-/** One Contact in the Organization, or `null` when it doesn't exist. */
-export const useContact = (
+/** Shared query options for one Contact in the Organization, or `null` when missing. */
+export const contactQueryOptions = (
   organizationId: OrganizationId,
   contactId: ContactId
 ) =>
-  useQuery({
+  queryOptions({
     queryFn: ({ signal }) =>
       callApi(
         (client) =>
@@ -217,6 +219,12 @@ export const useContact = (
       ),
     queryKey: contactKey(organizationId, contactId),
   });
+
+/** One Contact in the Organization, or `null` when it doesn't exist. */
+export const useContact = (
+  organizationId: OrganizationId,
+  contactId: ContactId
+) => useQuery(contactQueryOptions(organizationId, contactId));
 
 /**
  * Append-only consent audit log for one Contact, newest first. Returns an
@@ -298,7 +306,7 @@ export const useLists = (
       ),
     queryKey: listsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   };
 
   return useQuery(
@@ -439,6 +447,7 @@ export const useDeleteList = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: ["organizations", organizationId, "campaigns"],
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -507,7 +516,7 @@ export const useContactFields = (
       ),
     queryKey: contactFieldsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   });
 
 const useRefreshContactFields = (organizationId: OrganizationId) => {
@@ -517,6 +526,7 @@ const useRefreshContactFields = (organizationId: OrganizationId) => {
     void queryClient.invalidateQueries({
       queryKey: contactFieldsKey(organizationId),
     });
+    invalidateSidebarCounts(queryClient, organizationId);
   };
 };
 
@@ -580,6 +590,7 @@ export const useDeleteContactField = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: audienceKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -591,6 +602,7 @@ const useRefreshAudience = (organizationId: OrganizationId) => {
     void queryClient.invalidateQueries({
       queryKey: audienceKey(organizationId),
     });
+    invalidateSidebarCounts(queryClient, organizationId);
   };
 };
 
@@ -716,6 +728,7 @@ export const useDeleteContact = (organizationId: OrganizationId) => {
       await queryClient.invalidateQueries({
         queryKey: audienceKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -1252,7 +1265,7 @@ export const useSuppressionPage = (
       ),
     queryKey: [...suppressionsKey(organizationId), search],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   };
 
   return useQuery(
@@ -1288,6 +1301,10 @@ export const useRefreshSuppressions = (organizationId: OrganizationId) => {
     void queryClient.invalidateQueries({
       queryKey: suppressionsKey(organizationId),
     });
+    void queryClient.invalidateQueries({
+      queryKey: contactsKey(organizationId),
+    });
+    invalidateSidebarCounts(queryClient, organizationId);
   };
 };
 
@@ -1320,7 +1337,7 @@ export const useTags = (
       ),
     queryKey: tagsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   });
 
 /** Creates a Tag on the Organization. */
@@ -1357,6 +1374,7 @@ export const useCreateTag = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: tagsKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -1428,6 +1446,7 @@ export const useDeleteTag = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: audienceKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -1549,7 +1568,7 @@ export const useSegments = (
       ),
     queryKey: segmentsKey(organizationId),
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
   });
 
 /** One saved Segment in the Organization, or `null` when it doesn't exist. */
@@ -1631,6 +1650,7 @@ export const useCreateSegment = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: segmentsKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -1676,6 +1696,7 @@ export const useUpdateSegment = (
       void queryClient.invalidateQueries({
         queryKey: ["organizations", organizationId, "campaigns"],
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -1707,6 +1728,7 @@ export const useDeleteSegment = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: ["organizations", organizationId, "campaigns"],
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };

@@ -9,8 +9,12 @@ import {
   readAutomationDetailSearch,
 } from "../../../automations/automation-search.ts";
 import type { AutomationDetailSearch } from "../../../automations/automation-search.ts";
+import { automationQueryOptions } from "../../../automations/automations-api.ts";
 import { Redirect } from "../../../layout/redirect.tsx";
-import { useOrganizations } from "../../../organizations/organizations.tsx";
+import {
+  resolveCachedActiveOrganizationId,
+  useOrganizations,
+} from "../../../organizations/organizations.tsx";
 
 const isAutomationId = Schema.is(AutomationIdSchema);
 
@@ -60,5 +64,24 @@ export const Route = createFileRoute("/_app/automations/$automationId")({
   },
   component: AutomationDetail,
   head: () => ({ meta: [{ title: "Automation – Mailquilt" }] }),
+  loader: ({ context, params }) => {
+    const queryClient = context?.queryClient;
+
+    if (queryClient === undefined || !isAutomationId(params.automationId)) {
+      return;
+    }
+
+    const organizationId = resolveCachedActiveOrganizationId(queryClient);
+
+    if (organizationId === null) {
+      return;
+    }
+
+    void queryClient
+      .ensureQueryData(
+        automationQueryOptions(organizationId, params.automationId)
+      )
+      .catch(() => null);
+  },
   validateSearch: readAutomationDetailSearch,
 });

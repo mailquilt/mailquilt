@@ -5,6 +5,7 @@ import {
   deleteOrganization,
   getAddressCheckSettings,
   getOrganization,
+  getSidebarCounts,
   listOrganizations,
   publishTrackingDomainToCloudflare,
   updateAddressCheckSettings,
@@ -35,6 +36,12 @@ export const OrganizationsHandlers = HttpApiBuilder.group(
       )
       .handle("get", ({ params }) =>
         getOrganization.pipe(
+          asMemberOf(params.organizationId, "member"),
+          signedIn
+        )
+      )
+      .handle("sidebarCounts", ({ params }) =>
+        getSidebarCounts.pipe(
           asMemberOf(params.organizationId, "member"),
           signedIn
         )

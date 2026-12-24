@@ -366,6 +366,11 @@ const TENANT_ENDPOINT_ROLES = {
       }),
     role: "member",
   },
+  "GET /api/organizations/:organizationId/sidebar-counts": {
+    call: (client, { organizationId }) =>
+      client.organizations.sidebarCounts({ params: { organizationId } }),
+    role: "member",
+  },
   "PUT /api/organizations/:organizationId/settings/address-checks": {
     call: (client, { organizationId }) =>
       client.organizations.updateAddressCheckSettings({

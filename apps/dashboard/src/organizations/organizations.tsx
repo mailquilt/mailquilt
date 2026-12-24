@@ -6,6 +6,7 @@ import type {
   SendingDomain,
 } from "@repo/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import type { Redacted } from "effect";
 import {
@@ -22,6 +23,10 @@ import { callApi, loadingFirstTime, updateQueryData } from "../api.ts";
 import { sendingDomainsKey } from "../domains/domains-api.ts";
 import { useAccount } from "../layout/session-gates.tsx";
 import { connectionsKey } from "../providers/providers-api.ts";
+import {
+  EMPTY_SIDEBAR_COUNTS,
+  sidebarCountsKey,
+} from "./sidebar-counts-api.ts";
 
 export const organizationsQueryKey = (accountId: string) =>
   ["organizations", accountId] as const;
@@ -37,6 +42,39 @@ const readRemembered = () => {
   } catch {
     return null;
   }
+};
+
+/**
+ * Resolves the active Organization ID from already-cached `organizations`
+ * queries without triggering a network request. Returns `null` before the
+ * user's Organizations have loaded so route loaders never issue unauthenticated
+ * prefetches.
+ */
+export const resolveCachedActiveOrganizationId = (queryClient: QueryClient) => {
+  const entries = queryClient.getQueriesData<readonly Organization[]>({
+    queryKey: ["organizations"],
+  });
+
+  let organizations: readonly Organization[] | undefined;
+
+  for (const [key, data] of entries) {
+    if (key.length === 2 && data !== undefined && data.length > 0) {
+      organizations = data;
+      break;
+    }
+  }
+
+  if (organizations === undefined) {
+    return null;
+  }
+
+  const remembered = readRemembered();
+
+  const active =
+    organizations.find((organization) => organization.id === remembered) ??
+    organizations[0];
+
+  return active?.id ?? null;
 };
 
 /**
@@ -593,6 +631,11 @@ export const useCreateOrganization = () => {
           queryClient,
           ["organizations", created.id, "api-keys"],
           []
+        ),
+        updateQueryData(
+          queryClient,
+          sidebarCountsKey(created.id),
+          EMPTY_SIDEBAR_COUNTS
         ),
         updateQueryData(
           queryClient,

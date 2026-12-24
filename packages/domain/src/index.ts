@@ -389,6 +389,8 @@ export { ContactEngagement } from "./contact-engagement.ts";
 
 export { Count } from "./count.ts";
 
+export { SidebarCounts } from "./sidebar-counts.ts";
+
 export { CredentialsRequired } from "./credentials-required.ts";
 
 export { DatabaseUnreachable } from "./database-unreachable.ts";

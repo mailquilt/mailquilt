@@ -6,6 +6,7 @@ import type {
   Organization,
   OrganizationId,
   Role,
+  SidebarCounts,
   TrackingDomainCheck,
   UserId,
 } from "@repo/domain";
@@ -205,6 +206,12 @@ export class Organizations extends Context.Service<
       OrganizationNotFound,
       CurrentOrganization | CurrentMembership
     >;
+    /** Aggregated badge counts for the Organization's navigation sidebar, capped at `PAGE_TOTAL_CAP` on large tables. */
+    readonly sidebarCounts: Effect.Effect<
+      SidebarCounts,
+      never,
+      CurrentOrganization
+    >;
     /** The current Organization's name and the email addresses of all its owners. */
     readonly ownerEmails: Effect.Effect<
       OrganizationOwnerAlertTarget,
@@ -333,6 +340,15 @@ export const getOrganization = Effect.gen(function* currentOrganization() {
 
   return yield* organizations.current;
 });
+
+/** Navigation sidebar resource counts for the current Organization. */
+export const getSidebarCounts = Effect.gen(
+  function* currentOrganizationSidebarCounts() {
+    const organizations = yield* Organizations;
+
+    return yield* organizations.sidebarCounts;
+  }
+);
 
 /**
  * Runs `effect` in the Organization `organizationId`, if the signed-in person

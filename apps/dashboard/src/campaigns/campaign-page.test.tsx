@@ -55,12 +55,16 @@ const organization = Schema.decodeUnknownSync(Organization)(ACME);
 
 const SEND = `${CAMPAIGN}/send`;
 
-const renderPage = (inOrganization = organization) =>
+const renderPage = (
+  inOrganization = organization,
+  queryClient?: ReturnType<typeof createTestQueryClient>
+) =>
   renderWithOrganizations(
     <CampaignPage
       campaignId={CampaignIdSchema.make(DRAFT.id)}
       organization={inOrganization}
-    />
+    />,
+    queryClient === undefined ? undefined : { queryClient }
   );
 
 const statusLine = () => document.querySelector("header p")?.textContent ?? "";
@@ -510,12 +514,14 @@ describe("one campaign's page", () => {
       ...ready(),
       http.get(CAMPAIGN, () => HttpResponse.json(DRAFT))
     );
-    renderPage();
+    const queryClient = createTestQueryClient();
+    renderPage(organization, queryClient);
 
     await expect(
       screen.findByText("No one to send to yet")
     ).resolves.toBeDefined();
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -562,7 +568,8 @@ describe("one campaign's page", () => {
         HttpResponse.json({ _tag: "NoSubscribedContacts" }, { status: 409 })
       )
     );
-    renderPage();
+    const queryClient = createTestQueryClient();
+    renderPage(organization, queryClient);
 
     await confirmSend();
     await expect(
@@ -570,6 +577,7 @@ describe("one campaign's page", () => {
     ).resolves.toBeDefined();
     await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -848,8 +856,10 @@ describe("one campaign's page", () => {
         HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
       )
     );
+    const queryClient = createTestQueryClient();
     renderWithOrganizations(
-      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />
+      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />,
+      { queryClient }
     );
 
     await confirmSend();
@@ -871,6 +881,7 @@ describe("one campaign's page", () => {
         .disabled,
     ]).toStrictEqual([true, true]);
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -909,8 +920,10 @@ describe("one campaign's page", () => {
         HttpResponse.json({ _tag: "TrackingDomainRequired" }, { status: 409 })
       )
     );
+    const queryClient = createTestQueryClient();
     renderWithOrganizations(
-      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />
+      <ActiveOrganizationCampaignPage onOrganization={recordOrganization} />,
+      { queryClient }
     );
 
     await confirmSend();
@@ -925,6 +938,7 @@ describe("one campaign's page", () => {
       true
     );
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);

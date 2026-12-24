@@ -308,6 +308,17 @@ export const SignedInApp = ({ children }: { children: React.ReactNode }) => {
       sessionRefetching
     );
 
+  // WARNING: if organizations were already fresh in cache on mount, queryFn skipped consuming bootFetchRef; discard it once loaded so a later invalidation fetches fresh data instead of replaying the stale boot response.
+  useEffect(() => {
+    if (
+      !sessionLoadingFirstTime &&
+      !organizationsLoading &&
+      bootFetchRef.current !== null
+    ) {
+      abortBootFetch();
+    }
+  }, [abortBootFetch, organizationsLoading, sessionLoadingFirstTime]);
+
   const retrySession = useCallback(() => {
     abortBootFetch();
     retrySessionCheck();

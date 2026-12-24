@@ -14,8 +14,10 @@ import {
   Organization,
   organizationLimitFor,
   OrganizationNotFound,
+  PAGE_TOTAL_CAP,
   PlanSchema,
   RoleSchema,
+  SidebarCounts,
   TrackingDomainCheck,
   TrackingDomainUnavailable,
 } from "@repo/domain";
@@ -40,12 +42,72 @@ import {
   automations,
   billingAccounts,
   campaigns,
+  contactFields,
+  contacts,
+  lists,
   members,
   organizations,
+  providerConnections,
+  segments,
+  sendingDomains,
+  suppressions,
+  tags,
+  templates,
   users,
 } from "./schema.ts";
 
 const decodeOrganization = Schema.decodeUnknownEffect(Organization);
+const decodeSidebarCounts = Schema.decodeUnknownEffect(SidebarCounts);
+
+interface SidebarCountsRow {
+  readonly automations: number;
+  readonly campaigns_raw: number;
+  readonly contact_fields: number;
+  readonly contacts_raw: number;
+  readonly domains: number;
+  readonly lists: number;
+  readonly providers: number;
+  readonly segments: number;
+  readonly suppressions_raw: number;
+  readonly tags: number;
+  readonly templates_raw: number;
+}
+
+const ZERO_SIDEBAR_COUNTS_ROW: SidebarCountsRow = {
+  automations: 0,
+  campaigns_raw: 0,
+  contact_fields: 0,
+  contacts_raw: 0,
+  domains: 0,
+  lists: 0,
+  providers: 0,
+  segments: 0,
+  suppressions_raw: 0,
+  tags: 0,
+  templates_raw: 0,
+};
+
+const toSidebarCountsPayload = (row: SidebarCountsRow | undefined) => {
+  const counts = row ?? ZERO_SIDEBAR_COUNTS_ROW;
+
+  return {
+    automations: counts.automations,
+    campaigns: Math.min(counts.campaigns_raw, PAGE_TOTAL_CAP),
+    campaignsCapped: counts.campaigns_raw > PAGE_TOTAL_CAP,
+    contactFields: counts.contact_fields,
+    contacts: Math.min(counts.contacts_raw, PAGE_TOTAL_CAP),
+    contactsCapped: counts.contacts_raw > PAGE_TOTAL_CAP,
+    domains: counts.domains,
+    lists: counts.lists,
+    providers: counts.providers,
+    segments: counts.segments,
+    suppressions: Math.min(counts.suppressions_raw, PAGE_TOTAL_CAP),
+    suppressionsCapped: counts.suppressions_raw > PAGE_TOTAL_CAP,
+    tags: counts.tags,
+    templates: Math.min(counts.templates_raw, PAGE_TOTAL_CAP),
+    templatesCapped: counts.templates_raw > PAGE_TOTAL_CAP,
+  };
+};
 
 const TrackingDomainCheckJson = Schema.toCodecJson(TrackingDomainCheck);
 const encodeTrackingDomainCheck = Schema.encodeEffect(TrackingDomainCheckJson);
@@ -225,6 +287,32 @@ export const OrganizationsLive = Layer.effect(
           ownBillingAccount,
           role,
         }).pipe(Effect.orDie);
+      }),
+
+      sidebarCounts: Effect.gen(function* currentOrganizationSidebarCounts() {
+        const organizationId = yield* currentOrganizationId;
+        const probeCap = PAGE_TOTAL_CAP + 1;
+
+        const { rows } = yield* db
+          .execute<SidebarCountsRow>(sql`
+            select
+              (select count(*)::int from ${automations} where ${automations.organizationId} = ${organizationId}) as automations,
+              (select count(*)::int from (select 1 from ${campaigns} where ${campaigns.organizationId} = ${organizationId} limit ${probeCap}) as _cmp) as campaigns_raw,
+              (select count(*)::int from ${contactFields} where ${contactFields.organizationId} = ${organizationId}) as contact_fields,
+              (select count(*)::int from (select 1 from ${contacts} where ${contacts.organizationId} = ${organizationId} limit ${probeCap}) as _cnt) as contacts_raw,
+              (select count(*)::int from ${sendingDomains} where ${sendingDomains.organizationId} = ${organizationId}) as domains,
+              (select count(*)::int from ${lists} where ${lists.organizationId} = ${organizationId}) as lists,
+              (select count(*)::int from ${providerConnections} where ${providerConnections.organizationId} = ${organizationId}) as providers,
+              (select count(*)::int from ${segments} where ${segments.organizationId} = ${organizationId}) as segments,
+              (select count(*)::int from (select 1 from ${suppressions} where ${suppressions.organizationId} = ${organizationId} limit ${probeCap}) as _sup) as suppressions_raw,
+              (select count(*)::int from ${tags} where ${tags.organizationId} = ${organizationId}) as tags,
+              (select count(*)::int from (select 1 from ${templates} where ${templates.organizationId} = ${organizationId} limit ${probeCap}) as _tpl) as templates_raw
+          `)
+          .pipe(Effect.orDie);
+
+        return yield* decodeSidebarCounts(toSidebarCountsPayload(rows[0])).pipe(
+          Effect.orDie
+        );
       }),
 
       listFor: (user) =>

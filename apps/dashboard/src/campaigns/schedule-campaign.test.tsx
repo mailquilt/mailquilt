@@ -19,6 +19,7 @@ import {
   ACME,
   renderWithOrganizations,
 } from "../organizations/test-organizations.tsx";
+import { createTestQueryClient } from "../test-query-client.ts";
 import { server } from "../test-setup.ts";
 import { CampaignPage } from "./campaign-page.tsx";
 import {
@@ -47,12 +48,13 @@ const SCHEDULED = {
   status: "scheduled",
 };
 
-const renderPage = () =>
+const renderPage = (queryClient?: ReturnType<typeof createTestQueryClient>) =>
   renderWithOrganizations(
     <CampaignPage
       campaignId={CampaignIdSchema.make(DRAFT.id)}
       organization={organization}
-    />
+    />,
+    queryClient === undefined ? undefined : { queryClient }
   );
 
 const statusLine = () => document.querySelector("header p")?.textContent ?? "";
@@ -514,10 +516,12 @@ describe("scheduling a campaign", () => {
         );
       })
     );
-    renderPage();
+    const queryClient = createTestQueryClient();
+    renderPage(queryClient);
 
     await expect.poll(statusLine).toContain("at 9:00 in New York");
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -841,7 +845,8 @@ describe("scheduling a campaign", () => {
       }),
       http.delete(SCHEDULE, () => HttpResponse.error())
     );
-    renderPage();
+    const queryClient = createTestQueryClient();
+    renderPage(queryClient);
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Cancel schedule" })
@@ -855,6 +860,7 @@ describe("scheduling a campaign", () => {
       notifications.findByText("It’s still scheduled")
     ).resolves.toBeDefined();
 
+    await queryClient.invalidateQueries({ refetchType: "none" });
     act(() => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);

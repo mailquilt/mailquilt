@@ -17,6 +17,7 @@ import {
 } from "@repo/domain";
 import {
   keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -26,6 +27,7 @@ import { Effect, Option, Schema, Stream } from "effect";
 import { matchApiError } from "../api-errors.ts";
 import { callApi, updateQueryData } from "../api.ts";
 import { notifySignInRequired } from "../auth/auth-client.ts";
+import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import type { TemplateSearch } from "./template-search.ts";
 
 const templatesKey = (organizationId: OrganizationId) =>
@@ -58,7 +60,30 @@ export const useTemplatePage = (
       ),
     queryKey: [...pagesKey(organizationId), search],
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true,
-    staleTime: options?.staleTime ?? 0,
+    staleTime: options?.staleTime,
+  });
+
+const fetchTemplate = (
+  organizationId: OrganizationId,
+  templateId: TemplateId,
+  signal: AbortSignal
+) =>
+  callApi(
+    (client) =>
+      client.templates
+        .get({ params: { organizationId, templateId } })
+        .pipe(Effect.catchTag("TemplateNotFound", () => Effect.succeed(null))),
+    signal
+  );
+
+/** Shared query options for one Template, or `null` when missing. */
+export const templateQueryOptions = (
+  organizationId: OrganizationId,
+  templateId: TemplateId
+) =>
+  queryOptions({
+    queryFn: ({ signal }) => fetchTemplate(organizationId, templateId, signal),
+    queryKey: templateKey(organizationId, templateId),
   });
 
 /** One Template, or `null` when the Organization has no such Template. */
@@ -68,21 +93,10 @@ export const useTemplate = (
 ) =>
   useQuery({
     enabled: templateId !== undefined,
-    queryFn: ({ signal }) => {
-      if (templateId === undefined) {
-        return Promise.resolve(null);
-      }
-
-      return callApi(
-        (client) =>
-          client.templates
-            .get({ params: { organizationId, templateId } })
-            .pipe(
-              Effect.catchTag("TemplateNotFound", () => Effect.succeed(null))
-            ),
-        signal
-      );
-    },
+    queryFn: ({ signal }) =>
+      templateId === undefined
+        ? Promise.resolve(null)
+        : fetchTemplate(organizationId, templateId, signal),
     queryKey:
       templateId === undefined
         ? [...templatesKey(organizationId), "none"]
@@ -107,6 +121,7 @@ export const useCreateTemplate = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };
@@ -160,6 +175,7 @@ export const useDeleteTemplate = (organizationId: OrganizationId) => {
       void queryClient.invalidateQueries({
         queryKey: pagesKey(organizationId),
       });
+      invalidateSidebarCounts(queryClient, organizationId);
     },
   });
 };

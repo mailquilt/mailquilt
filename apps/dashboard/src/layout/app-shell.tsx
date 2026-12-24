@@ -3,22 +3,11 @@ import type { Organization, OrganizationId } from "@repo/domain";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
-import {
-  useContactFields,
-  useContactPage,
-  useLists,
-  useSegments,
-  useSuppressionPage,
-  useTags,
-} from "../audience/audience-api.ts";
 import { sentenceEnd } from "../audience/format.ts";
 import { AccountMenu } from "../auth/account-menu.tsx";
-import { useAutomations } from "../automations/automations-api.ts";
 import { useOrganizationBilling } from "../billing/billing-api.ts";
 import { daysRemainingUntil } from "../billing/billing-plans.ts";
 import { GlobalBillingBanner } from "../billing/global-billing-banner.tsx";
-import { useCampaignPage } from "../campaigns/campaigns-api.ts";
-import { useSendingDomains } from "../domains/domains-api.ts";
 import {
   CreditCardIcon,
   GearSixIcon,
@@ -34,24 +23,11 @@ import {
   useOrganizations,
   useOrganizationsStatus,
 } from "../organizations/organizations.tsx";
-import { useProviderConnections } from "../providers/providers-api.ts";
-import { useTemplatePage } from "../templates/templates-api.ts";
+import { useSidebarCounts } from "../organizations/sidebar-counts-api.ts";
 import { CrashPlaceContext } from "./crash-place.ts";
 import { Frame, Navigation } from "./frame.tsx";
 import { useAccount } from "./session-gates.tsx";
 import { useConfirmationToast } from "./toast.tsx";
-
-const EMPTY_SEARCH = {} as const;
-
-const NAV_COUNT_OPTIONS = {
-  refetchOnWindowFocus: false,
-  staleTime: 30_000,
-} as const;
-
-const NAV_SETUP_COUNT_OPTIONS = {
-  ...NAV_COUNT_OPTIONS,
-  retryWhenFailed: false,
-} as const;
 
 const isNonOrganizationRoute = (pathname: string) =>
   pathname === "/account" ||
@@ -64,65 +40,28 @@ const OrganizationNavigation = ({
 }: {
   organizationId: OrganizationId;
 }) => {
-  const automations = useAutomations(organizationId, NAV_COUNT_OPTIONS);
-
-  const campaigns = useCampaignPage(
-    organizationId,
-    EMPTY_SEARCH,
-    true,
-    NAV_COUNT_OPTIONS
-  );
-
-  const contacts = useContactPage(
-    organizationId,
-    EMPTY_SEARCH,
-    true,
-    NAV_COUNT_OPTIONS
-  );
-
-  const contactFields = useContactFields(organizationId, NAV_COUNT_OPTIONS);
-  const lists = useLists(organizationId, NAV_COUNT_OPTIONS);
-  const segments = useSegments(organizationId, NAV_COUNT_OPTIONS);
-  const tags = useTags(organizationId, NAV_COUNT_OPTIONS);
-  const domains = useSendingDomains(organizationId, NAV_SETUP_COUNT_OPTIONS);
-
-  const providers = useProviderConnections(
-    organizationId,
-    NAV_SETUP_COUNT_OPTIONS
-  );
-
-  const suppressions = useSuppressionPage(
-    organizationId,
-    EMPTY_SEARCH,
-    NAV_COUNT_OPTIONS
-  );
-
-  const templates = useTemplatePage(
-    organizationId,
-    EMPTY_SEARCH,
-    NAV_COUNT_OPTIONS
-  );
+  const { data } = useSidebarCounts(organizationId);
 
   return (
     <Navigation
       capped={{
-        campaigns: campaigns.data?.totalCapped,
-        contacts: contacts.data?.totalCapped,
-        suppressions: suppressions.data?.totalCapped,
-        templates: templates.data?.totalCapped,
+        campaigns: data?.campaignsCapped,
+        contacts: data?.contactsCapped,
+        suppressions: data?.suppressionsCapped,
+        templates: data?.templatesCapped,
       }}
       counts={{
-        automations: automations.data?.length,
-        campaigns: campaigns.data?.total,
-        contactFields: contactFields.data?.length,
-        contacts: contacts.data?.total,
-        domains: domains.data?.length,
-        lists: lists.data?.length,
-        providers: providers.data?.length,
-        segments: segments.data?.length,
-        suppressions: suppressions.data?.total,
-        tags: tags.data?.length,
-        templates: templates.data?.total,
+        automations: data?.automations,
+        campaigns: data?.campaigns,
+        contactFields: data?.contactFields,
+        contacts: data?.contacts,
+        domains: data?.domains,
+        lists: data?.lists,
+        providers: data?.providers,
+        segments: data?.segments,
+        suppressions: data?.suppressions,
+        tags: data?.tags,
+        templates: data?.templates,
       }}
     />
   );
