@@ -1,0 +1,565 @@
+import type {
+  AutomationDefinition,
+  AutomationDraft,
+  AutomationId,
+  AutomationStep,
+  BranchComparisonOperator,
+  OrganizationId,
+  StepId,
+} from "@repo/domain";
+import {
+  Automation,
+  AutomationDefinitionSchema,
+  AutomationDraftSchema,
+  AutomationInvalidDefinition,
+  AutomationNotFound,
+  AutomationNotPublishable,
+  AutomationRun,
+  AutomationRunPage,
+  AutomationRunStatusSchema,
+  AutomationRunStep,
+  AutomationSimulationResult,
+  AutomationStatusSchema,
+  AutomationStepCount,
+  AutomationStepSchema,
+  AutomationSummary,
+  AutomationTriggerContextSchema,
+  AutomationTriggerSchema,
+  AutomationVersion,
+  collectAutomationReferences,
+  ContactFieldNotFound,
+  ContactFieldTypeSchema,
+  ListNotFound,
+  PostalAddressRequired,
+  ProviderConnectionNotFound,
+  TagNotFound,
+  TrackingDomainRequired,
+  validateAutomationDefinition,
+} from "@repo/domain";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { DateTime, Effect, Schema } from "effect";
+
+import {
+  automations,
+  automationStepCounts,
+  automationVersions,
+  contactFields,
+  lists,
+  providerConnections,
+  tags,
+} from "../../schema.ts";
+
+const decodeAutomation = Schema.decodeUnknownEffect(Automation);
+
+export const decodeAutomationSummary =
+  Schema.decodeUnknownEffect(AutomationSummary);
+
+const decodeAutomationVersion = Schema.decodeUnknownEffect(AutomationVersion);
+
+export const decodeAutomationTrigger = Schema.decodeUnknownEffect(
+  AutomationTriggerSchema
+);
+
+export const decodeAutomationSteps = Schema.decodeUnknownEffect(
+  AutomationDraftSchema.fields.definition.fields.steps
+);
+
+export const decodeNormalizedSteps = Schema.decodeUnknownEffect(
+  Schema.Array(AutomationStepSchema)
+);
+
+export const decodeAutomationRun = Schema.decodeUnknownEffect(AutomationRun);
+
+export const decodeAutomationRunPage =
+  Schema.decodeUnknownEffect(AutomationRunPage);
+
+export const decodeAutomationRunSteps = Schema.decodeUnknownEffect(
+  Schema.Array(AutomationRunStep)
+);
+
+export const decodeAutomationStepCounts = Schema.decodeUnknownEffect(
+  Schema.Array(AutomationStepCount)
+);
+
+export const decodeAutomationSimulationResult = Schema.decodeUnknownEffect(
+  AutomationSimulationResult
+);
+
+export const decodeAutomationDefinition = Schema.decodeUnknownEffect(
+  AutomationDraftSchema.fields.definition
+);
+
+export const decodeNormalizedDefinition = Schema.decodeUnknownEffect(
+  AutomationDefinitionSchema
+);
+
+export const decodeAutomationStatus = Schema.decodeUnknownEffect(
+  AutomationStatusSchema
+);
+
+export const decodeAutomationRunStatus = Schema.decodeUnknownEffect(
+  AutomationRunStatusSchema
+);
+
+export const decodeAutomationTriggerContext = Schema.decodeUnknownEffect(
+  AutomationTriggerContextSchema
+);
+
+export const decodeContactFieldType = Schema.decodeUnknownEffect(
+  ContactFieldTypeSchema
+);
+
+const isString = Schema.is(Schema.String);
+const isNumber = Schema.is(Schema.Number);
+
+export const normalizeDraftSteps = (
+  steps: AutomationDraft["definition"]["steps"]
+) =>
+  steps.map((step) =>
+    step.kind === "send" ? { ...step, document: step.document ?? null } : step
+  ) satisfies AutomationStep[];
+
+export const normalizeDraftDefinition = (
+  definition: AutomationDraft["definition"]
+) =>
+  ({
+    ...definition,
+    steps: normalizeDraftSteps(definition.steps),
+  }) satisfies AutomationDefinition;
+
+export const toNullableUtc = (date: Date | null) =>
+  date === null ? null : DateTime.fromDateUnsafe(date);
+
+export type ScalarValue = string | number | boolean | null | undefined;
+
+export const equalScalars = (left: ScalarValue, right: ScalarValue) => {
+  if (isString(left) && isString(right)) {
+    return left.toLowerCase() === right.toLowerCase();
+  }
+
+  return left === right;
+};
+
+const compareOrdered = (
+  actual: string | number | boolean,
+  operator: "gt" | "gte" | "lt" | "lte",
+  expected: string | number | boolean
+) => {
+  if (isNumber(actual) && isNumber(expected)) {
+    if (operator === "gt") {
+      return actual > expected;
+    }
+
+    if (operator === "gte") {
+      return actual >= expected;
+    }
+
+    if (operator === "lt") {
+      return actual < expected;
+    }
+
+    return actual <= expected;
+  }
+
+  const left = String(actual);
+  const right = String(expected);
+
+  if (operator === "gt") {
+    return left > right;
+  }
+
+  if (operator === "gte") {
+    return left >= right;
+  }
+
+  if (operator === "lt") {
+    return left < right;
+  }
+
+  return left <= right;
+};
+
+export const compareScalar = (
+  actual: ScalarValue,
+  operator: BranchComparisonOperator,
+  expected: string | number | boolean | null
+) => {
+  if (operator === "is_set") {
+    return actual !== null && actual !== undefined && actual !== "";
+  }
+
+  if (operator === "is_empty") {
+    return actual === null || actual === undefined || actual === "";
+  }
+
+  if (actual === null || actual === undefined || expected === null) {
+    return false;
+  }
+
+  if (operator === "eq") {
+    return equalScalars(actual, expected);
+  }
+
+  if (operator === "neq") {
+    return !equalScalars(actual, expected);
+  }
+
+  if (operator === "contains") {
+    return String(actual)
+      .toLowerCase()
+      .includes(String(expected).toLowerCase());
+  }
+
+  return compareOrdered(actual, operator, expected);
+};
+
+export const validatePublishDraftForOrg = (
+  draft: AutomationDefinition,
+  org: {
+    readonly postalAddress: string | null;
+    readonly trackingDomain: string | null;
+    readonly trackingDomainVerifiedAt: Date | null;
+  },
+  options: {
+    readonly checkedFromDomains: readonly string[];
+    readonly hosted: boolean;
+  }
+) =>
+  Effect.gen(function* checkPublishDraft() {
+    const validation = validateAutomationDefinition(draft, {
+      requireSteps: true,
+    });
+
+    if (!validation.ok) {
+      if (draft.steps.length === 0) {
+        return yield* new AutomationNotPublishable({
+          message: validation.message,
+        });
+      }
+
+      return yield* new AutomationInvalidDefinition({
+        message: validation.message,
+      });
+    }
+
+    if (draft.entryStepId === null) {
+      return yield* new AutomationNotPublishable({
+        message: "Choose an entry step before publishing this automation.",
+      });
+    }
+
+    const sendSteps = draft.steps.filter((step) => step.kind === "send");
+    const checkedDomains = new Set(options.checkedFromDomains);
+
+    for (const step of sendSteps) {
+      const domain = step.fromEmail
+        .slice(step.fromEmail.lastIndexOf("@") + 1)
+        .toLowerCase();
+
+      if (!checkedDomains.has(domain)) {
+        return { _tag: "draft_changed" as const };
+      }
+    }
+
+    if (sendSteps.length > 0 && org.postalAddress === null) {
+      return yield* new PostalAddressRequired();
+    }
+
+    const anyTracking = sendSteps.some(
+      (step) => step.trackOpens || step.trackClicks
+    );
+
+    if (
+      options.hosted &&
+      anyTracking &&
+      (org.trackingDomain === null || org.trackingDomainVerifiedAt === null)
+    ) {
+      return yield* new TrackingDomainRequired();
+    }
+
+    return { _tag: "ok" as const, entryStepId: draft.entryStepId };
+  });
+
+export const persistPublishedVersion = (
+  db: EffectPgDatabase,
+  input: {
+    readonly automationId: AutomationId;
+    readonly draft: AutomationDefinition;
+    readonly entryStepId: StepId;
+    readonly organization: OrganizationId;
+    readonly versionId: string;
+  }
+) =>
+  Effect.gen(function* writePublishedVersion() {
+    const { rows: maxRows } = yield* db
+      .execute<{ readonly max_version: number }>(sql`
+        select coalesce(max(version_number), 0)::int as max_version
+        from automation_versions
+        where organization_id = ${input.organization}
+          and automation_id = ${input.automationId}
+      `)
+      .pipe(Effect.orDie);
+
+    const versionNumber = (maxRows[0]?.max_version ?? 0) + 1;
+
+    yield* db
+      .insert(automationVersions)
+      .values({
+        automationId: input.automationId,
+        entryStepId: input.entryStepId,
+        id: input.versionId,
+        organizationId: input.organization,
+        steps: input.draft.steps,
+        trigger: input.draft.trigger,
+        versionNumber,
+      })
+      .pipe(Effect.orDie);
+
+    if (input.draft.steps.length > 0) {
+      yield* db
+        .insert(automationStepCounts)
+        .values(
+          input.draft.steps.map((step) => ({
+            automationId: input.automationId,
+            entered: 0,
+            exited: 0,
+            failed: 0,
+            organizationId: input.organization,
+            sent: 0,
+            stepId: step.id,
+            versionId: input.versionId,
+            waiting: 0,
+          }))
+        )
+        .pipe(Effect.orDie);
+    }
+
+    yield* db
+      .update(automations)
+      .set({
+        publishedVersionId: input.versionId,
+        status: "active",
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(automations.organizationId, input.organization),
+          eq(automations.id, input.automationId)
+        )
+      )
+      .pipe(Effect.orDie);
+  });
+
+export const verifyReferences = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  definition: AutomationDefinition,
+  automationProviderConnectionId: string | null,
+  requireSendProvider: boolean
+) =>
+  Effect.gen(function* checkAutomationRefs() {
+    const refs = collectAutomationReferences(definition);
+
+    if (refs.listIds.length > 0) {
+      const sortedListIds = [...refs.listIds].toSorted();
+
+      const foundLists = yield* db
+        .select({ id: lists.id })
+        .from(lists)
+        .where(
+          and(
+            eq(lists.organizationId, organization),
+            inArray(lists.id, sortedListIds)
+          )
+        )
+        .orderBy(asc(lists.id))
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      if (foundLists.length !== sortedListIds.length) {
+        return yield* new ListNotFound();
+      }
+    }
+
+    if (refs.tagIds.length > 0) {
+      const sortedTagIds = [...refs.tagIds].toSorted();
+
+      const foundTags = yield* db
+        .select({ id: tags.id })
+        .from(tags)
+        .where(
+          and(
+            eq(tags.organizationId, organization),
+            inArray(tags.id, sortedTagIds)
+          )
+        )
+        .orderBy(asc(tags.id))
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      if (foundTags.length !== sortedTagIds.length) {
+        return yield* new TagNotFound();
+      }
+    }
+
+    if (refs.fieldKeys.length > 0) {
+      const sortedFieldKeys = [...refs.fieldKeys].toSorted();
+
+      const foundFields = yield* db
+        .select({ key: contactFields.key })
+        .from(contactFields)
+        .where(
+          and(
+            eq(contactFields.organizationId, organization),
+            inArray(contactFields.key, sortedFieldKeys)
+          )
+        )
+        .orderBy(asc(contactFields.key))
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      if (foundFields.length !== sortedFieldKeys.length) {
+        return yield* new ContactFieldNotFound();
+      }
+    }
+
+    const connectionIds = new Set(refs.providerConnectionIds);
+
+    if (automationProviderConnectionId !== null) {
+      connectionIds.add(automationProviderConnectionId);
+    }
+
+    if (connectionIds.size > 0) {
+      const idArray = [...connectionIds].toSorted();
+
+      const foundConnections = yield* db
+        .select({ id: providerConnections.id })
+        .from(providerConnections)
+        .where(
+          and(
+            eq(providerConnections.organizationId, organization),
+            inArray(providerConnections.id, idArray)
+          )
+        )
+        .orderBy(asc(providerConnections.id))
+        .for("key share")
+        .pipe(Effect.orDie);
+
+      if (foundConnections.length !== idArray.length) {
+        return yield* new ProviderConnectionNotFound();
+      }
+    }
+
+    if (requireSendProvider && refs.sendSteps.length > 0) {
+      const needsDefault = refs.sendSteps.some(
+        (step) =>
+          step.providerConnectionId === null &&
+          automationProviderConnectionId === null
+      );
+
+      if (needsDefault) {
+        const [defaultConnection] = yield* db
+          .select({ id: providerConnections.id })
+          .from(providerConnections)
+          .where(
+            and(
+              eq(providerConnections.organizationId, organization),
+              eq(providerConnections.defaultForCampaigns, true)
+            )
+          )
+          .pipe(Effect.orDie);
+
+        if (defaultConnection === undefined) {
+          return yield* new ProviderConnectionNotFound();
+        }
+      }
+    }
+  });
+
+export const loadAutomationById = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  id: AutomationId
+) =>
+  Effect.gen(function* loadAutomation() {
+    const [row] = yield* db
+      .select({
+        createdAt: automations.createdAt,
+        draftDefinition: automations.draftDefinition,
+        id: automations.id,
+        name: automations.name,
+        providerConnectionId: automations.providerConnectionId,
+        publishedVersionId: automations.publishedVersionId,
+        status: automations.status,
+        updatedAt: automations.updatedAt,
+      })
+      .from(automations)
+      .where(
+        and(
+          eq(automations.organizationId, organization),
+          eq(automations.id, id)
+        )
+      )
+      .pipe(Effect.orDie);
+
+    if (row === undefined) {
+      return yield* new AutomationNotFound();
+    }
+
+    let publishedVersion = null;
+
+    if (row.publishedVersionId !== null) {
+      const [ver] = yield* db
+        .select({
+          automationId: automationVersions.automationId,
+          createdAt: automationVersions.createdAt,
+          entryStepId: automationVersions.entryStepId,
+          id: automationVersions.id,
+          steps: automationVersions.steps,
+          trigger: automationVersions.trigger,
+          versionNumber: automationVersions.versionNumber,
+        })
+        .from(automationVersions)
+        .where(
+          and(
+            eq(automationVersions.organizationId, organization),
+            eq(automationVersions.id, row.publishedVersionId)
+          )
+        )
+        .pipe(Effect.orDie);
+
+      if (ver !== undefined) {
+        const versionSteps = yield* decodeAutomationSteps(ver.steps).pipe(
+          Effect.map(normalizeDraftSteps),
+          Effect.orDie
+        );
+
+        publishedVersion = yield* decodeAutomationVersion({
+          automationId: ver.automationId,
+          createdAt: DateTime.fromDateUnsafe(ver.createdAt),
+          entryStepId: ver.entryStepId,
+          id: ver.id,
+          steps: versionSteps,
+          trigger: ver.trigger,
+          versionNumber: ver.versionNumber,
+        }).pipe(Effect.orDie);
+      }
+    }
+
+    const draftDefinition = yield* decodeAutomationDefinition(
+      row.draftDefinition
+    ).pipe(Effect.map(normalizeDraftDefinition), Effect.orDie);
+
+    return yield* decodeAutomation({
+      createdAt: DateTime.fromDateUnsafe(row.createdAt),
+      draftDefinition,
+      id: row.id,
+      name: row.name,
+      providerConnectionId: row.providerConnectionId,
+      publishedVersion,
+      publishedVersionId: row.publishedVersionId,
+      status: row.status,
+      updatedAt: DateTime.fromDateUnsafe(row.updatedAt),
+    }).pipe(Effect.orDie);
+  });
