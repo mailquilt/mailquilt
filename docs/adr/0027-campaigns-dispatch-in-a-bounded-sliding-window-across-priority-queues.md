@@ -9,8 +9,8 @@ We replace upfront full-Campaign batch enqueueing with priority queues and slidi
    - `send-automation` — high priority (Automation Run advancement and Send Steps)
    - `send-campaign-scale` — priority Campaign lane (hosted Scale Plans)
    - `send-campaign` — standard Campaign lane (hosted Pro/Agency Plans and self-hosted installs)
-2. **Bounded sliding-window Campaign dispatch.** `campaigns` tracks a `next_dispatch_batch` cursor (initialized when recipient batches are snapshotted). Starting or resuming a Campaign enqueues at most **4 in-flight batch jobs** at once. When a batch finishes (and the Campaign is still `sending`), the worker atomically advances `next_dispatch_batch` and enqueues the next pending batch until all batches are dispatched.
-3. **Pause, resume, and cancel semantics preserved.** Pausing stops in-flight batches before their next email (as in P1) and halts further window refills; resuming resets/scans remaining batches with queued or claimed recipients and refills up to 4 in-flight jobs; cancelling stops dispatch and leaves remaining recipients unsent.
+2. **Bounded sliding-window Campaign dispatch.** `campaigns` tracks a `next_dispatch_batch` cursor (initialized when recipient batches are snapshotted). Starting or resuming a Campaign enqueues at most **4 in-flight batch jobs** on the standard lane (`send-campaign`) and **12 in-flight batch jobs** on the hosted Scale priority lane (`send-campaign-scale`) at once. When a batch finishes (and the Campaign is still `sending`), the worker atomically advances `next_dispatch_batch` and enqueues the next pending batch until all batches are dispatched.
+3. **Pause, resume, and cancel semantics preserved.** Pausing stops in-flight batches before their next email (as in P1) and halts further window refills; resuming resets/scans remaining batches with queued or claimed recipients and refills up to the lane's dispatch window (`4` standard / `12` Scale) in-flight jobs; cancelling stops dispatch and leaves remaining recipients unsent.
 
 ## Considered Options
 
@@ -20,7 +20,7 @@ We replace upfront full-Campaign batch enqueueing with priority queues and slidi
 
 ## Consequences
 
-- Every active Organization on the same lane interleaves fairly (at most 4 queued batches per Campaign at any instant), eliminating noisy-neighbor starvation and upfront queue-insert spikes on 100k–1M+ Contact sends.
+- Every active Organization on the same lane interleaves fairly (at most 4 queued batches per standard Campaign and 12 per Scale Campaign at any instant), eliminating noisy-neighbor starvation and upfront queue-insert spikes on 100k–1M+ Contact sends.
 - Transactional Messages and Automations never wait behind bulk Campaigns.
 - `campaigns` gains an expand-only `next_dispatch_batch` integer column, and the existing ADR 0014 rule (each batch acts under `asQueuedFor`, claims recipients at-most-once, and respects ADR 0018 `send_slots`) remains unchanged.
 - Redis, batch-claim rewrites, and Organization-level Postgres sharding stay deferred until measured Cloud throughput requires them (see `docs/pricing-research.md`).

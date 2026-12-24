@@ -1,4 +1,4 @@
-import { convert } from "html-to-text";
+import { compile } from "html-to-text";
 import type { FormatCallback } from "html-to-text";
 
 // WARNING: html-to-text numbers a Roman-numeral list only up to 3,999 and throws past it, which would fail the batch on every retry, so such lists are bulleted instead.
@@ -22,6 +22,28 @@ const altTextOnly: FormatCallback = (element, _walk, builder) => {
   }
 };
 
+const convertHtmlToText = compile({
+  formatters: { altTextOnly },
+  limits: { ellipsis: "", maxDepth: MAX_DEPTH },
+  selectors: [
+    { format: "altTextOnly", selector: "img" },
+    { format: "skip", selector: "title" },
+    ...[...HIDDEN, ...HIDDEN_ROMAN_LISTS].map((selector) => ({
+      format: "skip",
+      selector,
+    })),
+    ...ROMAN_LISTS.map((selector) => ({
+      format: "unorderedList",
+      selector,
+    })),
+    { format: "block", selector: "table" },
+    { format: "block", selector: "tr" },
+    { format: "block", selector: "td" },
+    { format: "block", selector: "th" },
+    { options: { hideLinkHrefIfSameAsText: true }, selector: "a" },
+  ],
+});
+
 /**
  * The plain-text part of a Campaign email, made from its HTML: headings,
  * paragraphs and lists as text, a link's address in brackets after its
@@ -31,25 +53,4 @@ const altTextOnly: FormatCallback = (element, _walk, builder) => {
  * bulleted. The page title, and anything hidden with `display: none`, such
  * as a preview line, aren't shown.
  */
-export const plainTextOf = (html: string) =>
-  convert(html, {
-    formatters: { altTextOnly },
-    limits: { ellipsis: "", maxDepth: MAX_DEPTH },
-    selectors: [
-      { format: "altTextOnly", selector: "img" },
-      { format: "skip", selector: "title" },
-      ...[...HIDDEN, ...HIDDEN_ROMAN_LISTS].map((selector) => ({
-        format: "skip",
-        selector,
-      })),
-      ...ROMAN_LISTS.map((selector) => ({
-        format: "unorderedList",
-        selector,
-      })),
-      { format: "block", selector: "table" },
-      { format: "block", selector: "tr" },
-      { format: "block", selector: "td" },
-      { format: "block", selector: "th" },
-      { options: { hideLinkHrefIfSameAsText: true }, selector: "a" },
-    ],
-  }).trim();
+export const plainTextOf = (html: string) => convertHtmlToText(html).trim();

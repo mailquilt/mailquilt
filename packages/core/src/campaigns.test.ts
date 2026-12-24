@@ -1,17 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AutomationRunIdSchema,
+  AutomationVersionIdSchema,
   Campaign,
   CampaignIdSchema,
   ContactIdSchema,
   ListIdSchema,
   OrganizationIdSchema,
+  PostmarkConnection,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
+  SendFailed,
   SendingDomain,
   SendingDomainIdSchema,
+  SesConnection,
   SmtpConnection,
+  StepIdSchema,
   withFooterHtml,
   withFooterText,
 } from "@repo/domain";
@@ -32,10 +38,15 @@ import { AddressVerifier } from "./address-verifier.ts";
 import { Automations } from "./automations.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import {
+  compileAutomationStepTemplate,
   compileCampaignTemplate,
+  renderCompiledAutomationEmail,
   renderCompiledCampaignEmail,
 } from "./campaign-render.ts";
 import {
+  CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE,
+  campaignDispatchWindowSizeFor,
   Campaigns,
   handleQueueMessage,
   resumeCampaign,
@@ -63,6 +74,7 @@ import { consumeRateLimit, RateLimiter } from "./rate-limiter.ts";
 import { Scheduler } from "./scheduler.ts";
 import { txtRecord } from "./scripted-dns.ts";
 import { SendCampaignBatch } from "./send-campaign-batch.ts";
+import { SendDeferred } from "./send-deferred.ts";
 import { SendGridProvider } from "./sendgrid-provider.ts";
 import { SendingDomains } from "./sending-domains.ts";
 import { SesProvider } from "./ses-provider.ts";
@@ -1476,9 +1488,39 @@ describe("campaign sending and resume reliability", () => {
             subject: "Plain subject",
           },
           {
+            fields: { first_name: "", last_name: "" },
+            html: "<html><body><p>Hello {{ first_name }} {{ last_name }} there!</p><p>{{ first_name }} welcome</p><p>Ending {{ first_name }} </p><p>Next</p><ul><li>{{ first_name }}</li><li>Item</li></ul></body></html>",
+            subject: "Empty tags {{ first_name }}",
+          },
+          {
             fields: { code: "abc123", first_name: "Ada" },
             html: '<html><body><p>Hi {{ first_name }}, open <a href="https://example.com/r/{{ code }}">your link</a>.</p></body></html>',
             subject: "Invite for {{ first_name }}",
+          },
+          {
+            fields: { first_name: "" },
+            html: '<html><body><p data-x={{ first_name }} title="a">Hi {{ first_name }}, <a href="https://example.com/docs">Docs</a></p></body></html>',
+            subject: "Unquoted attr {{ first_name }}",
+          },
+          {
+            fields: { first_name: "Ada" },
+            html: '<html><body><p>Hi {{ first_name | default: "O\\"Brien }} \\\\ Co" }}</p></body></html>',
+            subject: "Fallback with closing braces",
+          },
+          {
+            fields: {},
+            html: '<html><body><p>Hi {{ first_name | default: "O\\"Brien }} \\\\ Co" }}</p></body></html>',
+            subject: "Fallback with closing braces used",
+          },
+          {
+            fields: {},
+            html: `<html><body><p>Intro {{ first_name | default: "${"longfallback ".repeat(90).trim()}" }} end</p></body></html>`,
+            subject: "Fallback over subject limit",
+          },
+          {
+            fields: {},
+            html: `<html><body><p>{{ first_name | default: "${"a".repeat(1050)}" }}</p></body></html>`,
+            subject: "Single-token fallback over subject limit",
           },
         ];
 
@@ -1557,5 +1599,528 @@ describe("campaign sending and resume reliability", () => {
           assert.strictEqual(actual.text, expectedText);
         }
       }).pipe(Effect.provide(commonBatchLayers))
+  );
+
+  it.effect(
+    "preserves prescanned links and closing body index on non-overlapping merge-tag templates, caches across batches, and caches immutable Automation Send Steps",
+    () =>
+      Effect.gen(function* verifiesPrescanAndCaches() {
+        const html =
+          '<html><body><p>Hello {{ first_name }}, visit <a href="https://example.com/docs">Docs</a>.</p></body></html>';
+
+        const first = yield* compileCampaignTemplate({
+          cacheKey: `campaign:${ORG_ID}:${CAMPAIGN_ID}:cache-test`,
+          canTrack: true,
+          html,
+          subject: "Hello {{ first_name }}",
+          trackClicks: true,
+          trackingDomain: null,
+          trackOpens: true,
+        });
+
+        assert.isNotNull(first.prescannedLinks);
+        assert.lengthOf(first.prescannedLinks ?? [], 1);
+        assert.isDefined(first.prescannedClosingBodyIndex);
+        assert.isNotNull(first.precompiledText);
+
+        const second = yield* compileCampaignTemplate({
+          cacheKey: `campaign:${ORG_ID}:${CAMPAIGN_ID}:cache-test`,
+          canTrack: true,
+          html,
+          subject: "Hello {{ first_name }}",
+          trackClicks: true,
+          trackingDomain: null,
+          trackOpens: true,
+        });
+
+        assert.strictEqual(second, first);
+
+        const changed = yield* compileCampaignTemplate({
+          cacheKey: `campaign:${ORG_ID}:${CAMPAIGN_ID}:cache-test`,
+          canTrack: true,
+          html: `${html} `,
+          subject: "Hello {{ first_name }}",
+          trackClicks: true,
+          trackingDomain: null,
+          trackOpens: true,
+        });
+
+        assert.notStrictEqual(changed, first);
+
+        const versionId = AutomationVersionIdSchema.make(
+          "auv_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const runId = AutomationRunIdSchema.make(
+          "aur_01h455vb4pex5vsknk084sn02q"
+        );
+
+        const stepId = StepIdSchema.make("stp_01h455vb4pex5vsknk084sn02q");
+
+        const autoFirst = yield* compileAutomationStepTemplate({
+          cacheKey: `${ORG_ID}:${versionId}:${stepId}`,
+          canTrack: true,
+          html,
+          subject: "Auto {{ first_name }}",
+          text: null,
+          trackClicks: true,
+          trackingDomain: null,
+          trackOpens: true,
+        });
+
+        const autoSecond = yield* compileAutomationStepTemplate({
+          cacheKey: `${ORG_ID}:${versionId}:${stepId}`,
+          canTrack: true,
+          html,
+          subject: "Auto {{ first_name }}",
+          text: null,
+          trackClicks: true,
+          trackingDomain: null,
+          trackOpens: true,
+        });
+
+        assert.strictEqual(autoSecond, autoFirst);
+
+        const rendered = yield* renderCompiledAutomationEmail(autoFirst, {
+          addressLine: "Acme, 123 Main St",
+          automationRunId: runId,
+          automationStepId: stepId,
+          contactId: CONTACT_1,
+          email: "ada@example.com",
+          fields: { first_name: "Ada" },
+          organizationId: ORG_ID,
+          preferencesUrl: "https://pages.acme.example/preferences?token=p1",
+          unsubscribeUrl: "https://pages.acme.example/unsubscribe?token=u1",
+        });
+
+        assert.strictEqual(rendered.subject, "Auto Ada");
+        assert.include(rendered.html, "/t/c?token=");
+        assert.include(rendered.html, "/t/o?token=");
+        assert.include(
+          rendered.text,
+          "Hello Ada, visit Docs [https://example.com/docs]."
+        );
+      }).pipe(Effect.provide(commonBatchLayers))
+  );
+
+  it("uses 4-batch sliding window for standard lane and 12-batch window for scale lane", () => {
+    assert.strictEqual(
+      campaignDispatchWindowSizeFor("standard"),
+      CAMPAIGN_DISPATCH_WINDOW_SIZE
+    );
+    assert.strictEqual(
+      campaignDispatchWindowSizeFor("scale"),
+      CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
+    );
+    assert.strictEqual(CAMPAIGN_DISPATCH_WINDOW_SIZE, 4);
+    assert.strictEqual(CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE, 12);
+  });
+
+  it.effect(
+    "fans out HTTP sends to 25 concurrent streaming fibers without 10-item barriers and skips the slow-start probe after batch 0",
+    () =>
+      Effect.gen(function* streamsHttpPoolWithoutBarriers() {
+        const recipients = Array.from({ length: 60 }, (_, index) => ({
+          contactId: ContactIdSchema.make(
+            `cnt_01h455vb4pex5vsknk${String(index).padStart(8, "0")}`
+          ),
+          email: `user${index}@example.com`,
+          fields: {},
+        }));
+
+        const fastSes: ProviderConnectionWithCredentials = {
+          connection: new SesConnection({
+            createdAt: CREATED_AT,
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: "Acme" },
+            id: CONN_ID,
+            name: "Fast SES",
+            provider: "ses",
+            ses: {
+              authMode: "access-key",
+              configurationSetName: null,
+              productionAccessEnabled: true,
+              region: "us-east-1",
+              roleArn: null,
+              snsConfirmedAt: null,
+            },
+          }),
+          credentials: {
+            accessKeyId: Redacted.make("AKIAIOSFODNN7EXAMPLE"),
+            secretAccessKey: Redacted.make("test-secret-key"),
+          },
+          provider: "ses",
+        };
+
+        const claimedBatchSizes: number[] = [];
+        const recordedBatchSizes: number[] = [];
+        let activeSends = 0;
+        let maxActiveSends = 0;
+        let completedWhileSlowInFlight = 0;
+        let slowInFlight = false;
+
+        const batch: CampaignBatch = {
+          ...makeBatch(),
+          recipients,
+        };
+
+        const fiber = yield* handleQueueMessage(
+          new SendCampaignBatch({
+            batch: 1,
+            campaignId: CAMPAIGN_ID,
+            organizationId: ORG_ID,
+          }),
+          1
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: unused,
+                claimBatch: (_id, ids) =>
+                  Effect.sync(() => {
+                    claimedBatchSizes.push(ids.length);
+
+                    return new Map(
+                      ids.map(
+                        (contactId) => [contactId, "consents" as const] as const
+                      )
+                    );
+                  }),
+                countRecipients: unused,
+                create: unused,
+                delete: unused,
+                deliveryIssues: unused,
+                duplicate: unused,
+                evaluateSample: unused,
+                get: unused,
+                missSchedule: unused,
+                overview: unused,
+                page: unused,
+                pause: unused,
+                pruneExpiredRecipients: unused,
+                putBack: unused,
+                putBackBatch: unused,
+                queuedBatch: () => Effect.succeed(Option.some(batch)),
+                recordOutcome: unused,
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.sync(() => {
+                    recordedBatchSizes.push(outcomes.length);
+
+                    return Option.none();
+                  }),
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                defaultForTransactional: unusedEffect,
+                existsSesConnection: unused,
+                get: unused,
+                makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
+                markSesSnsConfirmed: unused,
+                remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.succeed(Option.some(now)),
+                takeSendSlots: (_id, _interval, count, now) =>
+                  Effect.succeed(Option.some({ count, firstSlot: now })),
+                update: unused,
+                updateMailgunWebhookConfig: unused,
+                updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
+                withCredentials: () => Effect.succeed(fastSes),
+                withSmtpWebhookSecret: unused,
+              }),
+              Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
+              Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
+                maxSendRate: () => Effect.succeed(Option.some(1000)),
+                send: (_settings, email) =>
+                  Effect.gen(function* simulatedSesSend() {
+                    activeSends += 1;
+                    maxActiveSends = Math.max(maxActiveSends, activeSends);
+
+                    if (email.to === "user0@example.com") {
+                      slowInFlight = true;
+                      yield* Effect.sleep("500 millis");
+                      slowInFlight = false;
+                    } else {
+                      yield* Effect.sleep("20 millis");
+
+                      if (slowInFlight) {
+                        completedWhileSlowInFlight += 1;
+                      }
+                    }
+
+                    activeSends -= 1;
+
+                    return { messageId: `ses-${email.to}` };
+                  }),
+              }),
+              Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(PostmarkProvider, {
+                configureWebhooks: unused,
+                createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("2 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.deepStrictEqual(claimedBatchSizes, [25, 25, 10]);
+        assert.isAtLeast(maxActiveSends, 20);
+        assert.isAtMost(maxActiveSends, 25);
+        assert.isAtLeast(completedWhileSlowInFlight, 50);
+        assert.strictEqual(
+          recordedBatchSizes.reduce((acc, n) => acc + n, 0),
+          60
+        );
+      })
+  );
+
+  it.effect(
+    "uses PostmarkProvider.sendBatch after batch-0 probe, maps partial per-recipient failures, and puts back on batch-level 429 deferral",
+    () =>
+      Effect.gen(function* postmarkNativeBatchIntegration() {
+        const recipients = Array.from({ length: 55 }, (_, index) => ({
+          contactId: ContactIdSchema.make(
+            `cnt_01h455vb4pex5vskpm${String(index).padStart(8, "0")}`
+          ),
+          email: `pm${index}@example.com`,
+          fields: {},
+        }));
+
+        const postmarkOpened: ProviderConnectionWithCredentials = {
+          connection: new PostmarkConnection({
+            createdAt: CREATED_AT,
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: null,
+            from: { email: "news@acme.example", name: "Acme" },
+            id: CONN_ID,
+            name: "Postmark",
+            postmark: {
+              messageStream: "broadcast",
+              streamType: "broadcast",
+              webhookConfigured: true,
+            },
+            provider: "postmark",
+          }),
+          credentials: {
+            serverToken: Redacted.make("pm-token"),
+          },
+          provider: "postmark",
+        };
+
+        const singleSends: string[] = [];
+        const batchChunkSizes: number[] = [];
+        const recordedOutcomes: RecipientOutcome[] = [];
+        const putBackAll: string[] = [];
+
+        const batch: CampaignBatch = {
+          ...makeBatch(),
+          recipients,
+        };
+
+        const runBatch = (batchIndex: number, deferSecondBatch: boolean) =>
+          handleQueueMessage(
+            new SendCampaignBatch({
+              batch: batchIndex,
+              campaignId: CAMPAIGN_ID,
+              organizationId: ORG_ID,
+            }),
+            1
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                commonBatchLayers,
+                Layer.succeed(Campaigns, {
+                  cancel: unused,
+                  cancelSchedule: unused,
+                  claim: unused,
+                  claimBatch: (_id, ids) =>
+                    Effect.succeed(
+                      new Map(
+                        ids.map(
+                          (contactId) =>
+                            [contactId, "consents" as const] as const
+                        )
+                      )
+                    ),
+                  countRecipients: unused,
+                  create: unused,
+                  delete: unused,
+                  deliveryIssues: unused,
+                  duplicate: unused,
+                  evaluateSample: unused,
+                  get: unused,
+                  missSchedule: unused,
+                  overview: unused,
+                  page: unused,
+                  pause: unused,
+                  pruneExpiredRecipients: unused,
+                  putBack: unused,
+                  putBackBatch: (_id, ids) =>
+                    Effect.sync(() => {
+                      putBackAll.push(...ids);
+                    }),
+                  queuedBatch: () => Effect.succeed(Option.some(batch)),
+                  recordOutcome: unused,
+                  recordOutcomesBatch: (_id, outcomes) =>
+                    Effect.sync(() => {
+                      recordedOutcomes.push(...outcomes);
+
+                      return Option.none();
+                    }),
+                  report: unused,
+                  resume: unused,
+                  schedule: unused,
+                  settleBatch: () => Effect.succeed({ unsettled: false }),
+                  startSending: unused,
+                  update: unused,
+                }),
+                Layer.succeed(ProviderConnections, {
+                  all: unusedEffect,
+                  create: unused,
+                  defaultForTransactional: unusedEffect,
+                  existsSesConnection: unused,
+                  get: unused,
+                  makeCampaignDefault: unused,
+                  makeTransactionalDefault: unused,
+                  markSesSnsConfirmed: unused,
+                  remove: unused,
+                  removeSmtpWebhookSecret: unused,
+                  saveSmtpWebhookSecret: unused,
+                  takeSendSlot: unused,
+                  takeSendSlots: unused,
+                  update: unused,
+                  updateMailgunWebhookConfig: unused,
+                  updatePostmarkWebhookConfig: unused,
+                  updateSendGridWebhookConfig: unused,
+                  withCredentials: () => Effect.succeed(postmarkOpened),
+                  withSmtpWebhookSecret: unused,
+                }),
+                Layer.succeed(SmtpProvider, { send: unused, verify: unused }),
+                Layer.succeed(SesProvider, {
+                  createDomainIdentity: unused,
+                  inspect: unused,
+                  maxSendRate: unused,
+                  send: unused,
+                }),
+                Layer.succeed(MailgunProvider, {
+                  configureWebhooks: unused,
+                  inspect: unused,
+                  send: unused,
+                  verifyWebhook: unused,
+                }),
+                Layer.succeed(PostmarkProvider, {
+                  configureWebhooks: unused,
+                  createBroadcastStream: unused,
+                  inspect: unused,
+                  send: (_settings, email) =>
+                    Effect.sync(() => {
+                      singleSends.push(email.to);
+
+                      return { messageId: `single-${email.to}` };
+                    }),
+                  sendBatch: (_settings, emails) => {
+                    batchChunkSizes.push(emails.length);
+
+                    if (deferSecondBatch && batchChunkSizes.length === 2) {
+                      return Effect.fail(
+                        new SendDeferred({
+                          everyEmail: true,
+                          failed: new SendFailed({
+                            detail: "Postmark rate limited.",
+                            reason: "unavailable",
+                          }),
+                        })
+                      );
+                    }
+
+                    return Effect.succeed(
+                      emails.map((email, idx) =>
+                        idx === 1
+                          ? {
+                              _tag: "failed" as const,
+                              error: new SendFailed({
+                                detail: "Inactive recipient (ErrorCode 406)",
+                                reason: "rejected",
+                              }),
+                            }
+                          : {
+                              _tag: "sent" as const,
+                              sent: { messageId: `batch-${email.to}` },
+                            }
+                      )
+                    );
+                  },
+                  verifyWebhook: unused,
+                }),
+                Layer.succeed(SendGridProvider, {
+                  configureWebhooks: unused,
+                  inspect: unused,
+                  send: unused,
+                  verifyWebhook: unused,
+                })
+              )
+            )
+          );
+
+        const batch0Error = yield* runBatch(0, true).pipe(Effect.flip);
+
+        assert.strictEqual(batch0Error._tag, "BatchDeferred");
+        assert.deepStrictEqual(singleSends, ["pm0@example.com"]);
+        assert.deepStrictEqual(batchChunkSizes, [50, 4]);
+        assert.lengthOf(recordedOutcomes, 51);
+        assert.lengthOf(putBackAll, 4);
+
+        const failedCount = recordedOutcomes.filter(
+          (o) => "failed" in o
+        ).length;
+
+        assert.strictEqual(failedCount, 1);
+
+        singleSends.length = 0;
+        batchChunkSizes.length = 0;
+        recordedOutcomes.length = 0;
+        putBackAll.length = 0;
+
+        yield* runBatch(1, false);
+
+        assert.lengthOf(singleSends, 0);
+        assert.deepStrictEqual(batchChunkSizes, [50, 5]);
+        assert.lengthOf(recordedOutcomes, 55);
+      })
   );
 });

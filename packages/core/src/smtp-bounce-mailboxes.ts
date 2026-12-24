@@ -38,7 +38,10 @@ import {
   DeliveryFeedback,
   notifyOwnersCampaignAutoPaused,
 } from "./delivery-feedback.ts";
-import type { ProviderFeedback } from "./delivery-feedback.ts";
+import type {
+  DeliveryFeedbackBatchItem,
+  ProviderFeedback,
+} from "./delivery-feedback.ts";
 import { ImapClient } from "./imap-client.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { Organizations } from "./organizations.ts";
@@ -74,6 +77,8 @@ const FAILURE_ALERT_THRESHOLD = 3;
 const IMAP_EVENT_DEDUPE_DAYS = 30;
 
 const DUE_POLL_LIMIT = 100;
+
+const DUE_POLL_MAX_PER_TICK = 1000;
 
 const CREDENTIALS_UNREADABLE_POLL_ERROR =
   "Bounce mailbox credentials could not be read. Re-enter the IMAP username and password to resume polling.";
@@ -126,8 +131,15 @@ export interface UpsertSmtpBounceMailboxInput {
   readonly now: DateTime.Utc;
 }
 
+/** Cursor for keyset-paginated due SMTP bounce mailbox polling. */
+export interface DueSmtpBouncePollCursor {
+  readonly nextPollAt: DateTime.Utc | null;
+  readonly providerConnectionId: ProviderConnectionId;
+}
+
 /** One due SMTP bounce mailbox poll reference returned by `listDueForPolling`. */
 export interface DueSmtpBouncePoll {
+  readonly nextPollAt?: DateTime.Utc | null;
   readonly organizationId: OrganizationId;
   readonly providerConnectionId: ProviderConnectionId;
 }
@@ -178,7 +190,8 @@ export class SmtpBounceMailboxes extends Context.Service<
     }) => Effect.Effect<number, never, CurrentOrganization>;
     readonly listDueForPolling: (
       now: DateTime.Utc,
-      limit: number
+      limit: number,
+      after?: DueSmtpBouncePollCursor
     ) => Effect.Effect<readonly DueSmtpBouncePoll[]>;
   }
 >()("@repo/core/SmtpBounceMailboxes") {}
@@ -527,6 +540,7 @@ const processPolledMessages = (input: {
     let processed = 0;
     let recorded = 0;
     let skipped = 0;
+    const batchItems: DeliveryFeedbackBatchItem[] = [];
 
     for (const msg of input.messages) {
       if (msg.oversized) {
@@ -561,20 +575,25 @@ const processPolledMessages = (input: {
           continue;
         }
 
-        const autoPaused = yield* deliveryFeedback.record(
-          {
+        batchItems.push({
+          feedback,
+          message: {
             expiresAt: input.expiresAt,
             id: `smtp-imap:${input.providerConnectionId}:${input.uidValidity}:${msg.uid}:${itemIndex}`,
           },
-          feedback
-        );
-
-        if (Option.isSome(autoPaused)) {
-          yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
-        }
-
-        recorded += 1;
+        });
       }
+    }
+
+    if (batchItems.length > 0) {
+      const autoPausedCampaigns =
+        yield* deliveryFeedback.recordBatch(batchItems);
+
+      for (const paused of autoPausedCampaigns) {
+        yield* notifyOwnersCampaignAutoPaused(paused);
+      }
+
+      recorded = batchItems.length;
     }
 
     return { processed, recorded, skipped };
@@ -786,17 +805,44 @@ export const triggerSmtpBounceMailboxPoll = (
     return { rateLimit, result };
   });
 
-/** Finds due SMTP bounce mailboxes across Organizations and enqueues poll jobs. */
+/**
+ * Finds due SMTP bounce mailboxes across Organizations in bounded pages up to
+ * `DUE_POLL_MAX_PER_TICK` and enqueues poll jobs so installs with >100
+ * configured mailboxes are never starved.
+ */
 export const dispatchDueSmtpBouncePolls = Effect.gen(
   function* dispatchDuePolls() {
     const mailboxes = yield* SmtpBounceMailboxes;
     const queue = yield* Queue;
     const now = yield* DateTime.now;
-    const due = yield* mailboxes.listDueForPolling(now, DUE_POLL_LIMIT);
+    const seen = new Set<ProviderConnectionId>();
+    let totalEnqueued = 0;
+    let cursor: DueSmtpBouncePollCursor | undefined;
 
-    if (due.length > 0) {
+    while (totalEnqueued < DUE_POLL_MAX_PER_TICK) {
+      const remaining = DUE_POLL_MAX_PER_TICK - totalEnqueued;
+      const pageLimit = Math.min(DUE_POLL_LIMIT, remaining);
+      const due = yield* mailboxes.listDueForPolling(now, pageLimit, cursor);
+
+      if (due.length === 0) {
+        break;
+      }
+
+      const fresh: DueSmtpBouncePoll[] = [];
+
+      for (const entry of due) {
+        if (!seen.has(entry.providerConnectionId)) {
+          seen.add(entry.providerConnectionId);
+          fresh.push(entry);
+        }
+      }
+
+      if (fresh.length === 0) {
+        break;
+      }
+
       yield* queue.enqueue(
-        due.map(
+        fresh.map(
           (entry) =>
             new PollSmtpBounceMailbox({
               organizationId: entry.organizationId,
@@ -804,8 +850,25 @@ export const dispatchDueSmtpBouncePolls = Effect.gen(
             })
         )
       );
+
+      totalEnqueued += fresh.length;
+
+      if (due.length < pageLimit) {
+        break;
+      }
+
+      const last = due.at(-1);
+
+      if (last === undefined) {
+        break;
+      }
+
+      cursor = {
+        nextPollAt: last.nextPollAt ?? null,
+        providerConnectionId: last.providerConnectionId,
+      };
     }
 
-    return due.length;
+    return totalEnqueued;
   }
 );

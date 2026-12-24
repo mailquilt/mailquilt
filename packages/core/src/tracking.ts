@@ -15,9 +15,9 @@ import type {
   OrganizationId,
   StepId,
 } from "@repo/domain";
-import { Context, Effect, Option, Schema } from "effect";
+import { Context, Effect, Option, Result, Schema } from "effect";
 import type { DateTime } from "effect";
-import { HttpClientRequest } from "effect/http";
+import { Url } from "effect/http";
 
 import { emitAutomationTrigger } from "./automation-triggers.ts";
 import { CurrentOrganization } from "./current-organization.ts";
@@ -131,13 +131,13 @@ export const parseTrackableUrl = (input: string) => {
     return null;
   }
 
-  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(trimmed));
+  const parsed = Url.fromString(trimmed);
 
-  if (Option.isNone(parsed)) {
+  if (Result.isFailure(parsed)) {
     return null;
   }
 
-  const url = parsed.value;
+  const url = parsed.success;
 
   if (
     !ALLOWED_SCHEMES.has(url.protocol) ||
@@ -533,13 +533,11 @@ export const isTrackingHostAllowed = (
 
     const { origin } = yield* PublicPagesUrl;
 
-    const publicPagesHostname = Option.match(
-      HttpClientRequest.toUrl(HttpClientRequest.get(origin)),
-      {
-        onNone: () => null,
-        onSome: (url) => url.hostname.toLowerCase(),
-      }
-    );
+    const parsedPublicPagesUrl = Url.fromString(origin);
+
+    const publicPagesHostname = Result.isFailure(parsedPublicPagesUrl)
+      ? null
+      : parsedPublicPagesUrl.success.hostname.toLowerCase();
 
     return (
       publicPagesHostname !== null && requestHostname === publicPagesHostname
@@ -627,13 +625,13 @@ const isInternalMailquiltLink = (
   href: string,
   internalOrigins: ReadonlySet<string>
 ) => {
-  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(href));
+  const parsed = Url.fromString(href);
 
-  if (Option.isNone(parsed)) {
+  if (Result.isFailure(parsed)) {
     return false;
   }
 
-  const { origin, pathname } = parsed.value;
+  const { origin, pathname } = parsed.success;
 
   if (!internalOrigins.has(origin)) {
     return false;

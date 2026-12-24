@@ -6,6 +6,7 @@ import {
   SendDeferred,
 } from "@repo/core";
 import type {
+  BatchSendItemResult,
   OutgoingEmail,
   PostmarkConfiguredWebhooks,
   PostmarkConfigureWebhooksInput,
@@ -25,15 +26,7 @@ import type {
   Sender,
 } from "@repo/domain";
 import { PostmarkMessageStreamId, SendFailed } from "@repo/domain";
-import {
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-  Stream,
-} from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
 import {
@@ -42,7 +35,11 @@ import {
   quoteString,
 } from "nodemailer/lib/mime-funcs";
 
-import { boundedBodyText, makeCachedHostCheck } from "./provider-http.ts";
+import {
+  boundedBodyText,
+  drainResponse,
+  makeCachedHostCheck,
+} from "./provider-http.ts";
 
 const POSTMARK_HOST = "api.postmarkapp.com";
 
@@ -56,6 +53,9 @@ export const POSTMARK_SEND_TIMEOUT = Duration.seconds(15);
 
 /** Strict per-request timeout for Postmark server/stream inspection and webhook setup calls. */
 export const POSTMARK_INSPECT_TIMEOUT = Duration.seconds(10);
+
+/** Maximum number of independent emails sent in one Postmark `/email/batch` request. */
+export const POSTMARK_MAX_BATCH_SIZE = 50;
 
 const HARD_BOUNCE_TYPE_CODE = 1;
 
@@ -176,9 +176,6 @@ const readHeaderSafeToken = (token: Redacted.Redacted<string>) => {
   return Effect.succeed(raw);
 };
 
-const drainResponse = (response: HttpClientResponse.HttpClientResponse) =>
-  response.stream.pipe(Stream.take(1), Stream.runDrain, Effect.ignore);
-
 const boundedErrorBodyText = (
   response: HttpClientResponse.HttpClientResponse
 ) =>
@@ -186,15 +183,23 @@ const boundedErrorBodyText = (
     Effect.catchTag("SendFailed", () => Effect.succeed(""))
   );
 
-const SendResponseSchema = Schema.fromJsonString(
-  Schema.Struct({
-    ErrorCode: Schema.optionalKey(Schema.Number),
-    Message: Schema.optionalKey(Schema.String),
-    MessageID: Schema.optionalKey(Schema.String),
-  })
-);
+const SendResponseItemSchema = Schema.Struct({
+  ErrorCode: Schema.optionalKey(Schema.Number),
+  Message: Schema.optionalKey(Schema.String),
+  MessageID: Schema.optionalKey(Schema.String),
+});
+
+const SendResponseSchema = Schema.fromJsonString(SendResponseItemSchema);
 
 const decodeSendResponse = Schema.decodeUnknownOption(SendResponseSchema);
+
+const BatchSendResponseSchema = Schema.fromJsonString(
+  Schema.Array(SendResponseItemSchema)
+);
+
+const decodeBatchSendResponse = Schema.decodeUnknownOption(
+  BatchSendResponseSchema
+);
 
 const ServerResponseSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -539,6 +544,28 @@ const classifySendError = (status: number, errorCode?: number) => {
   });
 };
 
+const classifyBatchItemError = (errorCode: number) => {
+  if (errorCode === POSTMARK_AUTH_ERROR_CODE) {
+    return new SendFailed({
+      detail: "Postmark rejected the Server API token.",
+      reason: "auth",
+    });
+  }
+
+  if (errorCode === POSTMARK_INACTIVE_RECIPIENT_ERROR_CODE) {
+    return new SendFailed({
+      detail:
+        "Postmark blocked sending because this recipient is inactive/suppressed on that Message Stream (ErrorCode 406, not billed).",
+      reason: "rejected",
+    });
+  }
+
+  return new SendFailed({
+    detail: `Postmark rejected the message (ErrorCode ${errorCode}).`,
+    reason: "rejected",
+  });
+};
+
 const classifyInspectStatus = (status: number) => {
   if (status === 401) {
     return new SendFailed({
@@ -809,6 +836,180 @@ export const postmarkProviderLayer = Layer.effect(
             )
           )
         ),
+
+      sendBatch: (
+        settings: PostmarkSettings,
+        emails: readonly OutgoingEmail[]
+      ) =>
+        Effect.gen(function* sendPostmarkBatch() {
+          if (emails.length === 0) {
+            return [] satisfies readonly BatchSendItemResult[];
+          }
+
+          const safeToken = yield* readHeaderSafeToken(
+            settings.credentials.serverToken
+          );
+
+          const results: BatchSendItemResult[] = [];
+
+          for (
+            let offset = 0;
+            offset < emails.length;
+            offset += POSTMARK_MAX_BATCH_SIZE
+          ) {
+            const chunk = emails.slice(
+              offset,
+              offset + POSTMARK_MAX_BATCH_SIZE
+            );
+
+            const chunkOutcome = yield* Effect.gen(
+              function* sendPostmarkBatchChunk() {
+                yield* checkHost;
+
+                const request = HttpClientRequest.post(
+                  `https://${POSTMARK_HOST}/email/batch`
+                ).pipe(
+                  HttpClientRequest.setHeader("accept", "application/json"),
+                  HttpClientRequest.setHeader(
+                    "x-postmark-server-token",
+                    safeToken
+                  ),
+                  HttpClientRequest.bodyJsonUnsafe(
+                    chunk.map((email) =>
+                      buildSendBody(settings.account.messageStream, email)
+                    )
+                  )
+                );
+
+                const response = yield* http.execute(request).pipe(
+                  Effect.provideService(FetchHttpClient.RequestInit, {
+                    redirect: "manual",
+                  }),
+                  Effect.mapError((error) =>
+                    isConnectFailure(error)
+                      ? new SendDeferred({
+                          everyEmail: true,
+                          failed: new SendFailed({
+                            detail: "Postmark could not be reached.",
+                            reason: "unreachable",
+                          }),
+                        })
+                      : new SendFailed({
+                          detail: "Postmark did not answer.",
+                          reason: "failed",
+                        })
+                  )
+                );
+
+                if (response.status < 200 || response.status >= 300) {
+                  if (response.status === 401 || response.status === 422) {
+                    const errorText = yield* boundedErrorBodyText(response);
+                    const decodedError = decodeSendResponse(errorText);
+
+                    const errorCode = Option.isSome(decodedError)
+                      ? decodedError.value.ErrorCode
+                      : undefined;
+
+                    return yield* classifySendError(response.status, errorCode);
+                  }
+
+                  yield* drainResponse(response);
+
+                  return yield* classifySendError(response.status);
+                }
+
+                const text = yield* boundedBodyText(response, "Postmark");
+                const decoded = decodeBatchSendResponse(text);
+
+                if (
+                  Option.isNone(decoded) ||
+                  decoded.value.length !== chunk.length
+                ) {
+                  return yield* new SendFailed({
+                    detail:
+                      "Postmark returned an unreadable batch send response.",
+                    reason: "failed",
+                  });
+                }
+
+                const mapped: BatchSendItemResult[] = [];
+
+                for (const entry of decoded.value) {
+                  if (entry.ErrorCode !== undefined && entry.ErrorCode !== 0) {
+                    mapped.push({
+                      _tag: "failed",
+                      error: classifyBatchItemError(entry.ErrorCode),
+                    });
+                    continue;
+                  }
+
+                  const messageId = entry.MessageID?.trim() ?? "";
+
+                  if (messageId.length === 0) {
+                    mapped.push({
+                      _tag: "failed",
+                      error: new SendFailed({
+                        detail: "Postmark returned an empty message ID.",
+                        reason: "failed",
+                      }),
+                    });
+                    continue;
+                  }
+
+                  mapped.push({
+                    _tag: "sent",
+                    sent: { messageId },
+                  });
+                }
+
+                return mapped;
+              }
+            ).pipe(
+              Effect.timeout(POSTMARK_SEND_TIMEOUT),
+              Effect.catchTag("TimeoutError", () =>
+                Effect.fail(
+                  new SendFailed({
+                    detail: `Postmark did not answer within ${Duration.format(POSTMARK_SEND_TIMEOUT)}.`,
+                    reason: "failed",
+                  })
+                )
+              ),
+              Effect.catch((error) => {
+                if (results.length === 0) {
+                  return Effect.fail(error);
+                }
+
+                const remainingCount = emails.length - offset;
+                const failedRest: BatchSendItemResult[] = [];
+
+                for (let idx = 0; idx < remainingCount; idx += 1) {
+                  failedRest.push({
+                    _tag: "failed",
+                    error,
+                  });
+                }
+
+                return Effect.succeed({
+                  items: failedRest,
+                  stop: true,
+                } as const);
+              }),
+              Effect.map((value) =>
+                Array.isArray(value)
+                  ? ({ items: value, stop: false } as const)
+                  : value
+              )
+            );
+
+            results.push(...chunkOutcome.items);
+
+            if (chunkOutcome.stop) {
+              break;
+            }
+          }
+
+          return results satisfies readonly BatchSendItemResult[];
+        }),
 
       inspect: (input: PostmarkInspectInput) =>
         Effect.gen(function* inspectPostmarkAccount() {

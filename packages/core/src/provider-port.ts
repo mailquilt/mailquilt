@@ -24,19 +24,39 @@ export interface SentEmail {
   readonly messageId: string;
 }
 
+/** Per-email outcome returned by a Provider's native batch send API. */
+export type BatchSendItemResult<ExtraError = never> =
+  | {
+      readonly _tag: "sent";
+      readonly sent: SentEmail;
+    }
+  | {
+      readonly _tag: "failed";
+      readonly error: SendFailed | SendDeferred | ExtraError;
+    };
+
 /**
  * What every Provider adapter does: send one email with a Provider
  * Connection's settings, failing with `SendDeferred` when it can be tried
  * again later, `SendFailed` when it can't, and optional Provider-specific
- * errors such as SMTP's `SendBounced`. Each Provider is its own port, such as
- * `SmtpProvider`, so each runtime provides the adapters that run on it. Use
- * cases don't call one directly: they send with `sendThrough` (ADR 0015).
- * The notifications a Provider sends back are read by a port of their own,
- * such as `SesNotifications`.
+ * errors such as SMTP's `SendBounced`. Providers with a native batch API
+ * (such as Postmark's `/email/batch`) may also implement `sendBatch`. Each
+ * Provider is its own port, such as `SmtpProvider`, so each runtime provides
+ * the adapters that run on it. Use cases don't call one directly: they send
+ * with `sendThrough` / `sendBatchThrough` (ADR 0015). The notifications a
+ * Provider sends back are read by a port of their own, such as
+ * `SesNotifications`.
  */
 export interface Provider<Settings, ExtraError = never> {
   readonly send: (
     settings: Settings,
     email: OutgoingEmail
   ) => Effect.Effect<SentEmail, SendFailed | SendDeferred | ExtraError>;
+  readonly sendBatch?: (
+    settings: Settings,
+    emails: readonly OutgoingEmail[]
+  ) => Effect.Effect<
+    readonly BatchSendItemResult<ExtraError>[],
+    SendFailed | SendDeferred | ExtraError
+  >;
 }

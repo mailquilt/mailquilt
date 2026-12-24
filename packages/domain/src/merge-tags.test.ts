@@ -1,9 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  compileHtmlMergeTags,
+  compileSubjectMergeTags,
   MAX_MERGE_TAG_HTML_LENGTH,
   MAX_MERGE_TAG_SUBJECT_LENGTH,
   MAX_MERGE_TAG_SUBSTITUTIONS,
+  renderCompiledHtmlMergeTags,
+  renderCompiledSubjectMergeTags,
   renderMergeTagsHtml,
   renderMergeTagsSubject,
 } from "./merge-tags.ts";
@@ -300,5 +304,66 @@ describe("merge-tag rendering", () => {
 
     assert.isAtMost(withSuffix.length, MAX_MERGE_TAG_SUBJECT_LENGTH);
     assert.strictEqual(withSuffix, `${"a".repeat(500)}::end`);
+  });
+
+  it("produces byte-identical output from compiled HTML and subject merge-tag templates across state-invariant and fallback cases", () => {
+    const htmlTemplates = [
+      '<p>Hello {{ first_name | default: "friend" }}, email {{ email }}</p>',
+      "<p data-prefix=pre-{{ first_name }} title=\"{{ first_name }}\" data-sq='{{ first_name }}'>{{ first_name }}</p>",
+      "<p title={{ first_name }}>non-state-invariant unquoted start</p>",
+      "<!-- {{ first_name }} --><p>Hello {{ first_name }}</p>",
+      `${"{{a}}".repeat(600)}<p>tail</p>`,
+    ];
+
+    const contexts = [
+      {
+        email: "ada@example.com",
+        fields: { a: "x", first_name: "Ada <3 & Co" },
+      },
+      { email: "bob@example.com", fields: { a: "x", first_name: "" } },
+      {
+        email: "carol@example.com",
+        fields: { a: "x", first_name: "Ada onclick=alert(1)" },
+      },
+    ];
+
+    for (const template of htmlTemplates) {
+      const compiled = compileHtmlMergeTags(template);
+
+      for (const context of contexts) {
+        assert.strictEqual(
+          renderCompiledHtmlMergeTags(template, compiled, context),
+          renderMergeTagsHtml(template, context)
+        );
+      }
+    }
+
+    assert.isTrue(compileHtmlMergeTags(htmlTemplates[0] ?? "").stateInvariant);
+    assert.isTrue(compileHtmlMergeTags(htmlTemplates[1] ?? "").stateInvariant);
+    assert.isFalse(compileHtmlMergeTags(htmlTemplates[2] ?? "").stateInvariant);
+    assert.isFalse(compileHtmlMergeTags(htmlTemplates[3] ?? "").stateInvariant);
+
+    const subjectTemplates = [
+      "Welcome {{ first_name | 'friend' }} ({{ email }})",
+      "Header {{ first_name }}\r\nBcc: nope@example.com",
+      `${"{{a}}".repeat(40)}:{{ first_name }}`,
+    ];
+
+    for (const subject of subjectTemplates) {
+      const compiled = compileSubjectMergeTags(subject);
+
+      for (const context of [
+        {
+          email: "ada@example.com",
+          fields: { a: "a".repeat(500), first_name: "Ada\r\nEvil" },
+        },
+        { email: "bob@example.com", fields: { a: "x", first_name: "" } },
+      ]) {
+        assert.strictEqual(
+          renderCompiledSubjectMergeTags(subject, compiled, context),
+          renderMergeTagsSubject(subject, context)
+        );
+      }
+    }
   });
 });

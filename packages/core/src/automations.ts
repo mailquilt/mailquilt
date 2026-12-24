@@ -48,6 +48,10 @@ import {
   recordHostedAcceptedSend,
   requireSoftBufferVolumeAvailable,
 } from "./billing.ts";
+import {
+  compileAutomationStepTemplate,
+  renderCompiledAutomationEmail,
+} from "./campaign-render.ts";
 import { currentOrganizationId } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
@@ -77,11 +81,6 @@ import {
 } from "./smtp-feedback-token.ts";
 import { buildSmtpBounceEnvelope } from "./smtp-verp.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
-import {
-  injectOpenPixel,
-  openTrackingUrl,
-  rewriteLinksForTracking,
-} from "./tracking.ts";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
 export { Automations } from "./automations-port.ts";
@@ -738,54 +737,33 @@ const buildAutomationStepEmail = (
         ? null
         : postalAddressLine(claim.organizationName, claim.postalAddress);
 
-    const footer = {
-      addressLine,
-      preferencesUrl: preferences,
-      unsubscribeUrl: unsubscribe,
-    };
-
-    const mergeContext = {
-      email: claim.contactEmail,
-      fields: claim.contactFields,
-    };
-
-    let bodyHtml = step.html.includes("{{")
-      ? renderMergeTagsHtml(step.html, mergeContext)
-      : step.html;
-
-    const plainBody = step.text ?? plainTextOf(bodyHtml);
-    const subject = renderMergeTagsSubject(step.subject, mergeContext);
-
     const canTrack =
       !hosted ||
       (claim.trackingDomain !== null &&
         claim.trackingDomainVerifiedAt !== null);
 
-    if (canTrack && step.trackClicks) {
-      bodyHtml = yield* rewriteLinksForTracking(bodyHtml, {
-        automationRunId: run.runId,
-        automationStepId: step.id,
-        contactId: run.contactId,
-        organizationId,
-        trackingDomain: claim.trackingDomain,
-      });
-    }
+    const compiledTemplate = yield* compileAutomationStepTemplate({
+      cacheKey: `${organizationId}:${run.versionId}:${step.id}`,
+      canTrack,
+      html: step.html,
+      subject: step.subject,
+      text: step.text,
+      trackClicks: step.trackClicks,
+      trackingDomain: claim.trackingDomain,
+      trackOpens: step.trackOpens,
+    });
 
-    let html = withFooterHtml(bodyHtml, footer);
-
-    if (canTrack && step.trackOpens) {
-      const openUrl = yield* openTrackingUrl(
-        {
-          automationRunId: run.runId,
-          automationStepId: step.id,
-          contactId: run.contactId,
-          organizationId,
-        },
-        claim.trackingDomain
-      );
-
-      html = injectOpenPixel(html, openUrl);
-    }
+    const rendered = yield* renderCompiledAutomationEmail(compiledTemplate, {
+      addressLine,
+      automationRunId: run.runId,
+      automationStepId: step.id,
+      contactId: run.contactId,
+      email: claim.contactEmail,
+      fields: claim.contactFields,
+      organizationId,
+      preferencesUrl: preferences,
+      unsubscribeUrl: unsubscribe,
+    });
 
     const baseHeaders = unsubscribeHeaders(unsubscribe);
 
@@ -813,9 +791,9 @@ const buildAutomationStepEmail = (
         name: step.fromName,
       },
       headers,
-      html,
-      subject,
-      text: withFooterText(plainBody, footer),
+      html: rendered.html,
+      subject: rendered.subject,
+      text: rendered.text,
       to: claim.contactEmail,
     };
 

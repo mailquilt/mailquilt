@@ -473,3 +473,284 @@ export const renderMergeTagsSubject = (
     (value) => value.replaceAll(LINE_BREAKS, ""),
     SUBJECT_LIMITS
   ).replaceAll(LINE_BREAKS, "");
+
+const STATE_INVARIANT_HTML_MODES = new Set<HtmlScanState["mode"]>([
+  "dq-attr",
+  "outside",
+  "sq-attr",
+  "unquoted-attr",
+]);
+
+/** One pre-parsed merge tag span inside an HTML template, with its HTML5 attribute context. */
+export interface CompiledHtmlMergeTag {
+  readonly end: number;
+  readonly explicitField: boolean;
+  readonly fallback: string | null;
+  readonly key: string;
+  readonly start: number;
+  readonly unquotedAttr: boolean;
+}
+
+/** Pre-parsed merge-tag spans for an HTML template, computed once and reused across recipients. */
+export interface CompiledHtmlMergeTemplate {
+  readonly stateInvariant: boolean;
+  readonly tags: readonly CompiledHtmlMergeTag[];
+}
+
+/**
+ * Pre-parses merge-tag spans and HTML5 tokenizer states once for an HTML
+ * template. When every tag sits in an HTML5 state-invariant position
+ * (`outside`, `dq-attr`, `sq-attr`, or `unquoted-attr`), per-recipient
+ * rendering avoids re-scanning HTML5 states and tag syntax.
+ */
+export const compileHtmlMergeTags = (template: string) => {
+  if (!template.includes("{{")) {
+    return {
+      stateInvariant: true,
+      tags: [],
+    } satisfies CompiledHtmlMergeTemplate;
+  }
+
+  const tags: CompiledHtmlMergeTag[] = [];
+  let cursor = 0;
+  let htmlState = INITIAL_HTML_SCAN_STATE;
+
+  while (cursor < template.length) {
+    const open = template.indexOf("{{", cursor);
+
+    if (open === -1) {
+      break;
+    }
+
+    const parsed = scanTag(template, open);
+
+    if (parsed === null) {
+      htmlState = advanceHtmlState(htmlState, template, cursor, open + 1);
+      cursor = open + 1;
+      continue;
+    }
+
+    htmlState = advanceHtmlState(htmlState, template, cursor, open);
+
+    if (!STATE_INVARIANT_HTML_MODES.has(htmlState.mode)) {
+      return {
+        stateInvariant: false,
+        tags: [],
+      } satisfies CompiledHtmlMergeTemplate;
+    }
+
+    tags.push({
+      end: parsed.end,
+      explicitField: parsed.explicitField,
+      fallback: parsed.fallback,
+      key: parsed.key,
+      start: open,
+      unquotedAttr: htmlState.mode === "unquoted-attr",
+    });
+
+    cursor = parsed.end;
+  }
+
+  return {
+    stateInvariant: true,
+    tags,
+  } satisfies CompiledHtmlMergeTemplate;
+};
+
+/** Resolves one pre-parsed HTML merge tag to its unescaped plain-text value. */
+export const resolveCompiledHtmlMergeTagValue = (
+  tag: CompiledHtmlMergeTag,
+  context: MergeTagContext
+) => resolveTagValue(tag, context);
+
+/** Resolves and HTML-escapes one pre-parsed HTML merge tag for a Contact context. */
+export const resolveCompiledHtmlMergeTag = (
+  tag: CompiledHtmlMergeTag,
+  context: MergeTagContext
+) => {
+  const value = resolveTagValue(tag, context);
+
+  return tag.unquotedAttr ? escapeHtmlUnquotedAttr(value) : escapeHtml(value);
+};
+
+/**
+ * Renders a pre-compiled HTML merge-tag template for one Contact context with
+ * exact parity against `renderMergeTagsHtml`, including substitution and
+ * output-length limits.
+ */
+export const renderCompiledHtmlMergeTags = (
+  template: string,
+  compiled: CompiledHtmlMergeTemplate,
+  context: MergeTagContext
+) => {
+  if (!compiled.stateInvariant) {
+    return renderMergeTagsHtml(template, context);
+  }
+
+  if (compiled.tags.length === 0) {
+    return template;
+  }
+
+  const parts: string[] = [];
+  let cursor = 0;
+  let outputLength = 0;
+  let substitutions = 0;
+  let expansionLimitReached = false;
+
+  for (const tag of compiled.tags) {
+    if (tag.start > cursor) {
+      const literal = template.slice(cursor, tag.start);
+
+      parts.push(literal);
+      outputLength += literal.length;
+    }
+
+    if (
+      !expansionLimitReached &&
+      substitutions < HTML_LIMITS.maxSubstitutions
+    ) {
+      const candidate = resolveCompiledHtmlMergeTag(tag, context);
+      const remainingTemplateLength = template.length - tag.end;
+
+      if (
+        outputLength + candidate.length + remainingTemplateLength <=
+        HTML_LIMITS.maxOutputLength
+      ) {
+        substitutions += 1;
+
+        if (candidate.length > 0) {
+          parts.push(candidate);
+          outputLength += candidate.length;
+        }
+      } else {
+        expansionLimitReached = true;
+      }
+    } else {
+      expansionLimitReached = true;
+    }
+
+    cursor = tag.end;
+  }
+
+  if (cursor < template.length) {
+    parts.push(template.slice(cursor));
+  }
+
+  return parts.join("");
+};
+
+/** One pre-parsed merge tag span inside a subject line template. */
+interface CompiledSubjectMergeTag {
+  readonly end: number;
+  readonly explicitField: boolean;
+  readonly fallback: string | null;
+  readonly key: string;
+  readonly start: number;
+}
+
+/** Pre-parsed subject merge-tag template, computed once and reused across recipients. */
+export interface CompiledSubjectMergeTemplate {
+  readonly tags: readonly CompiledSubjectMergeTag[];
+}
+
+/** Pre-parses merge-tag spans once for an email subject line template. */
+export const compileSubjectMergeTags = (template: string) => {
+  if (!template.includes("{{")) {
+    return { tags: [] } satisfies CompiledSubjectMergeTemplate;
+  }
+
+  const tags: CompiledSubjectMergeTag[] = [];
+  let cursor = 0;
+
+  while (cursor < template.length) {
+    const open = template.indexOf("{{", cursor);
+
+    if (open === -1) {
+      break;
+    }
+
+    const parsed = scanTag(template, open);
+
+    if (parsed === null) {
+      cursor = open + 1;
+      continue;
+    }
+
+    tags.push({
+      end: parsed.end,
+      explicitField: parsed.explicitField,
+      fallback: parsed.fallback,
+      key: parsed.key,
+      start: open,
+    });
+
+    cursor = parsed.end;
+  }
+
+  return { tags } satisfies CompiledSubjectMergeTemplate;
+};
+
+/**
+ * Renders a pre-compiled subject merge-tag template for one Contact context
+ * with exact parity against `renderMergeTagsSubject`.
+ */
+export const renderCompiledSubjectMergeTags = (
+  template: string,
+  compiled: CompiledSubjectMergeTemplate,
+  context: MergeTagContext
+) => {
+  if (compiled.tags.length === 0) {
+    return template.replaceAll(LINE_BREAKS, "");
+  }
+
+  const parts: string[] = [];
+  let cursor = 0;
+  let outputLength = 0;
+  let substitutions = 0;
+  let expansionLimitReached = false;
+
+  for (const tag of compiled.tags) {
+    if (tag.start > cursor) {
+      const literal = template.slice(cursor, tag.start);
+
+      parts.push(literal);
+      outputLength += literal.length;
+    }
+
+    if (
+      !expansionLimitReached &&
+      substitutions < SUBJECT_LIMITS.maxSubstitutions
+    ) {
+      const candidate = resolveTagValue(tag, context).replaceAll(
+        LINE_BREAKS,
+        ""
+      );
+
+      const remainingTemplateLength = template.length - tag.end;
+
+      if (
+        outputLength + candidate.length + remainingTemplateLength <=
+        SUBJECT_LIMITS.maxOutputLength
+      ) {
+        substitutions += 1;
+
+        if (candidate.length > 0) {
+          parts.push(candidate);
+          outputLength += candidate.length;
+        }
+      } else {
+        expansionLimitReached = true;
+      }
+    } else {
+      expansionLimitReached = true;
+    }
+
+    cursor = tag.end;
+  }
+
+  if (cursor < template.length) {
+    parts.push(template.slice(cursor));
+  }
+
+  return parts.join("").replaceAll(LINE_BREAKS, "");
+};

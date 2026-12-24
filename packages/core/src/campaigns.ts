@@ -53,6 +53,7 @@ import {
   Effect,
   Option,
   Ref,
+  Semaphore,
 } from "effect";
 import type { Types } from "effect";
 
@@ -92,11 +93,17 @@ import { plainTextOf } from "./plain-text.ts";
 import type { PostmarkProvider } from "./postmark-provider.ts";
 import { preferencesUrl } from "./preferences-link.ts";
 import { ProviderConnections } from "./provider-connections.ts";
-import type { OutgoingEmail, SentEmail } from "./provider-port.ts";
+import type {
+  BatchSendItemResult,
+  OutgoingEmail,
+  SentEmail,
+} from "./provider-port.ts";
 import {
   CREDENTIAL_RELOAD_WAIT_THRESHOLD,
+  sendBatchThrough,
   sendingRateOf,
   sendThrough,
+  supportsBatchSend,
 } from "./provider.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
 import { asQueuedFor, Queue, QUEUE_RETRIES } from "./queue.ts";
@@ -133,6 +140,15 @@ export const SEND_BATCH_SIZE = 100;
 
 /** Maximum number of in-flight batch jobs kept queued per Campaign (ADR 0027). */
 export const CAMPAIGN_DISPATCH_WINDOW_SIZE = 4;
+
+/** Maximum number of in-flight batch jobs kept queued per hosted Scale-lane Campaign (ADR 0027). */
+export const CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE = 12;
+
+/** Returns the sliding-window dispatch size for a Campaign dispatch lane (ADR 0027). */
+export const campaignDispatchWindowSizeFor = (lane: CampaignDispatchLane) =>
+  lane === "scale"
+    ? CAMPAIGN_SCALE_DISPATCH_WINDOW_SIZE
+    : CAMPAIGN_DISPATCH_WINDOW_SIZE;
 
 /** How many expired `campaign_recipients` rows one maintenance chunk deletes. */
 export const CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE = 5000;
@@ -323,7 +339,8 @@ export class Campaigns extends Context.Service<
       batchSize: number,
       checked: CheckedCampaignSend,
       enqueue: (batches: readonly number[]) => Effect.Effect<void>,
-      scheduledAt?: DateTime.Utc
+      scheduledAt?: DateTime.Utc,
+      dispatchWindowSize?: number
     ) => Effect.Effect<
       Campaign,
       | CampaignChanged
@@ -394,7 +411,8 @@ export class Campaigns extends Context.Service<
     readonly resume: (
       id: CampaignId,
       now: DateTime.Utc,
-      enqueue: (batches: readonly number[]) => Effect.Effect<void>
+      enqueue: (batches: readonly number[]) => Effect.Effect<void>,
+      dispatchWindowSize?: number
     ) => Effect.Effect<
       Campaign,
       CampaignNotFound | CampaignNotSending | OrganizationSuspended,
@@ -528,7 +546,8 @@ export class Campaigns extends Context.Service<
     readonly evaluateSample: (
       id: CampaignId,
       evaluateAt: DateTime.Utc,
-      enqueueRemainder: (batches: readonly number[]) => Effect.Effect<void>
+      enqueueRemainder: (batches: readonly number[]) => Effect.Effect<void>,
+      dispatchWindowSize?: number
     ) => Effect.Effect<
       Option.Option<AutoPausedCampaign>,
       never,
@@ -1064,6 +1083,7 @@ export const sendCampaign = (id: CampaignId) =>
     const queue = yield* Queue;
     const organization = yield* CurrentOrganization;
     const lane = yield* resolveCampaignDispatchLane(organization.id);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
     for (let attempt = 0; attempt < MAX_SEND_CHECK_ATTEMPTS; attempt += 1) {
       const campaign = yield* campaigns.get(id);
@@ -1076,8 +1096,14 @@ export const sendCampaign = (id: CampaignId) =>
       yield* requireCampaignReadyToSend(campaign);
 
       const started = yield* campaigns
-        .startSending(id, SEND_BATCH_SIZE, checkedSendOf(campaign), (batches) =>
-          queue.enqueue(batchMessages(organization.id, id, batches, lane))
+        .startSending(
+          id,
+          SEND_BATCH_SIZE,
+          checkedSendOf(campaign),
+          (batches) =>
+            queue.enqueue(batchMessages(organization.id, id, batches, lane)),
+          undefined,
+          dispatchWindowSize
         )
         .pipe(
           Effect.map(Option.some),
@@ -1171,9 +1197,14 @@ export const resumeCampaign = (id: CampaignId) =>
 
     const now = yield* DateTime.now;
     const lane = yield* resolveCampaignDispatchLane(organization.id);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
-    const resumed = yield* campaigns.resume(id, now, (batches) =>
-      queue.enqueue(batchMessages(organization.id, id, batches, lane))
+    const resumed = yield* campaigns.resume(
+      id,
+      now,
+      (batches) =>
+        queue.enqueue(batchMessages(organization.id, id, batches, lane)),
+      dispatchWindowSize
     );
 
     yield* captureTelemetry({
@@ -1206,6 +1237,7 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
     const campaigns = yield* Campaigns;
     const queue = yield* Queue;
     const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
     const missed = (reason: MissedScheduleReason) => () =>
       campaigns.missSchedule(message.campaignId, message.at, reason).pipe(
@@ -1280,7 +1312,8 @@ const startScheduledCampaign = (message: StartScheduledCampaign) =>
                 lane
               )
             ),
-          message.at
+          message.at,
+          dispatchWindowSize
         )
         .pipe(
           Effect.map((started) => ({ _tag: "started" as const, started })),
@@ -1382,36 +1415,23 @@ type LoadedConnection =
 
 const MINUTE_MS = 60_000;
 
-const HTTP_MICRO_BATCH_SIZE = 10;
+const HTTP_MICRO_BATCH_SIZE = 25;
 
 const SMTP_MICRO_BATCH_SIZE = 4;
 
+const POSTMARK_FAST_BATCH_SIZE = 50;
+
+const POSTMARK_THROTTLED_BATCH_SIZE = 25;
+
+const POSTMARK_FAST_INTERVAL_MS = 100;
+
 const SLOW_SEND_INTERVAL_MS = 500;
 
-const chunkRecipients = (
-  recipients: readonly QueuedRecipient[],
-  chunkSize: number
-) => {
-  const chunks: QueuedRecipient[][] = [];
-
-  if (recipients.length === 0) {
-    return chunks;
-  }
-
-  // WARNING: slow-start with a 1-recipient probe before fanning out to `chunkSize` so dead/throttled servers, mid-batch pauses/cancels, and immediate crashes never waste a full concurrent chunk.
-  let start = 0;
-
-  if (chunkSize > 1 && recipients.length > 1) {
-    chunks.push(recipients.slice(0, 1));
-    start = 1;
-  }
-
-  for (let index = start; index < recipients.length; index += chunkSize) {
-    chunks.push(recipients.slice(index, index + chunkSize));
-  }
-
-  return chunks;
-};
+const postmarkBatchSizeFor = (interval: Option.Option<Duration.Duration>) =>
+  Option.isNone(interval) ||
+  Duration.toMillis(interval.value) <= POSTMARK_FAST_INTERVAL_MS
+    ? POSTMARK_FAST_BATCH_SIZE
+    : POSTMARK_THROTTLED_BATCH_SIZE;
 
 const microBatchSizeFor = (
   loaded: LoadedConnection,
@@ -1699,6 +1719,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const canTrack = canTrackBatch(hosted, batch);
 
     const compiledTemplate = yield* compileCampaignTemplate({
+      cacheKey: `campaign:${message.organizationId}:${message.campaignId}`,
       canTrack,
       html: batch.html,
       subject: batch.subject,
@@ -1819,8 +1840,11 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         return firstSlot;
       });
 
-    const sendTo = (recipient: DeliverableRecipient) =>
-      Effect.gen(function* sendToRecipient() {
+    const buildOutgoingEmail = (
+      recipient: DeliverableRecipient,
+      currentConnection: Option.Option<ProviderConnectionWithCredentials>
+    ) =>
+      Effect.gen(function* buildRecipientEmail() {
         const unsubscribe = yield* unsubscribeUrl({
           campaignId: message.campaignId,
           contactId: recipient.contactId,
@@ -1843,7 +1867,6 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           unsubscribeUrl: unsubscribe,
         });
 
-        const currentConnection = yield* Ref.get(activeConnection);
         const baseHeaders = unsubscribeHeaders(unsubscribe);
 
         const headers =
@@ -1894,6 +1917,52 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           }
         }
 
+        return email satisfies OutgoingEmail;
+      });
+
+    const recordDeliveryErrorState = (
+      notSent: SendFailed | SendDeferred | SendBounced
+    ) =>
+      Effect.gen(function* updateErrorState() {
+        if (notSent._tag === "SendBounced") {
+          return notSent;
+        }
+
+        if (notSent._tag === "SendDeferred") {
+          if (lastDelivery) {
+            if (notSent.everyEmail) {
+              yield* Ref.set(serverFailure, Option.some(notSent.failed));
+            }
+
+            if (SERVER_FAILURES.has(notSent.failed.reason)) {
+              yield* Ref.set(serverFailure, Option.some(notSent.failed));
+            }
+
+            return notSent.failed;
+          }
+
+          if (
+            notSent.everyEmail ||
+            SERVER_FAILURES.has(notSent.failed.reason)
+          ) {
+            yield* Ref.set(serverPutOff, true);
+          }
+
+          return notSent;
+        }
+
+        if (SERVER_FAILURES.has(notSent.reason)) {
+          yield* Ref.set(serverFailure, Option.some(notSent));
+        }
+
+        return notSent;
+      });
+
+    const sendTo = (recipient: DeliverableRecipient) =>
+      Effect.gen(function* sendToRecipient() {
+        const currentConnection = yield* Ref.get(activeConnection);
+        const email = yield* buildOutgoingEmail(recipient, currentConnection);
+
         const sent: Effect.Effect<
           SentEmail,
           SendFailed | SendDeferred | SendBounced,
@@ -1910,45 +1979,15 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         return yield* sent;
       });
 
+    const recordDeliveryErrorAndFail = (
+      notSent: SendFailed | SendDeferred | SendBounced
+    ) => recordDeliveryErrorState(notSent).pipe(Effect.flatMap(Effect.fail));
+
     const sendUnlessServerFailed = (recipient: DeliverableRecipient) =>
       Effect.flatMap(Ref.get(serverFailure), (earlier) =>
         Option.match(earlier, {
           onNone: () =>
-            sendTo(recipient).pipe(
-              Effect.catchTag("SendDeferred", (deferred) =>
-                Effect.gen(function* putOffOrFail() {
-                  if (!lastDelivery) {
-                    return yield* deferred;
-                  }
-
-                  if (deferred.everyEmail) {
-                    yield* Ref.set(serverFailure, Option.some(deferred.failed));
-                  }
-
-                  return yield* deferred.failed;
-                })
-              ),
-              Effect.tapError((notSent) => {
-                if (notSent._tag === "SendBounced") {
-                  return Effect.void;
-                }
-
-                const failed =
-                  notSent._tag === "SendDeferred" ? notSent.failed : notSent;
-
-                if (notSent._tag === "SendDeferred" && notSent.everyEmail) {
-                  return Ref.set(serverPutOff, true);
-                }
-
-                if (!SERVER_FAILURES.has(failed.reason)) {
-                  return Effect.void;
-                }
-
-                return notSent._tag === "SendDeferred"
-                  ? Ref.set(serverPutOff, true)
-                  : Ref.set(serverFailure, Option.some(failed));
-              })
-            ),
+            sendTo(recipient).pipe(Effect.catch(recordDeliveryErrorAndFail)),
           onSome: Effect.fail,
         })
       );
@@ -1959,6 +1998,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           firstSlot === null ||
           Option.isNone(interval) ||
           index <= 0 ||
+          (yield* Ref.get(stopped)) ||
           Option.isSome(yield* Ref.get(serverFailure)) ||
           (yield* Ref.get(serverPutOff))
         ) {
@@ -1989,7 +2029,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         Effect.gen(function* runOneInChunk() {
           yield* sleepUntilSlot(firstSlot, index);
 
-          if (yield* Ref.get(serverPutOff)) {
+          if ((yield* Ref.get(stopped)) || (yield* Ref.get(serverPutOff))) {
             return {
               _tag: "put_back",
               contactId: recipient.contactId,
@@ -2011,6 +2051,34 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
             })
           );
         });
+
+    const persistChunkOutcomes = (
+      outcomes: readonly RecipientOutcome[],
+      putBackIds: readonly ContactId[],
+      acceptedCount: number
+    ) =>
+      Effect.gen(function* persistOutcomes() {
+        if (putBackIds.length > 0) {
+          yield* campaigns.putBackBatch(message.campaignId, putBackIds);
+          yield* Ref.set(anyPutOff, true);
+        }
+
+        if (outcomes.length > 0) {
+          const autoPaused = yield* campaigns.recordOutcomesBatch(
+            message.campaignId,
+            outcomes
+          );
+
+          if (acceptedCount > 0) {
+            yield* recordHostedAcceptedSends(acceptedCount);
+          }
+
+          if (Option.isSome(autoPaused)) {
+            yield* Ref.set(stopped, true);
+            yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+          }
+        }
+      });
 
     const processChunk = (chunk: readonly QueuedRecipient[]) =>
       Effect.gen(function* runMicroBatchChunk() {
@@ -2035,7 +2103,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         const deliveryResults = yield* Effect.forEach(
           partitioned.deliverables,
           deliverOneInChunk(firstSlot),
-          { concurrency: chunkSize }
+          { concurrency: Math.min(chunkSize, Math.max(1, chunk.length)) }
         );
 
         const { acceptedCount, putBackIds } = collectDeliveryResults(
@@ -2043,36 +2111,401 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           partitioned.outcomes
         );
 
-        if (putBackIds.length > 0) {
-          yield* campaigns.putBackBatch(message.campaignId, putBackIds);
-          yield* Ref.set(anyPutOff, true);
-        }
-
-        if (partitioned.outcomes.length > 0) {
-          const autoPaused = yield* campaigns.recordOutcomesBatch(
-            message.campaignId,
-            partitioned.outcomes
-          );
-
-          if (acceptedCount > 0) {
-            yield* recordHostedAcceptedSends(acceptedCount);
-          }
-
-          if (Option.isSome(autoPaused)) {
-            yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
-            yield* Ref.set(stopped, true);
-          }
-        }
+        yield* persistChunkOutcomes(
+          partitioned.outcomes,
+          putBackIds,
+          acceptedCount
+        );
       });
 
-    // WARNING: consent is re-checked in Postgres right before each micro-batch (`claimBatch`) and outcomes are persisted atomically right after each micro-batch (`recordOutcomesBatch`), preserving at-most-once delivery (ADR 0014) and prompt pause/cancel stops.
-    for (const chunk of chunkRecipients(batch.recipients, chunkSize)) {
-      if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
-        break;
-      }
+    const deliverNativeBatch = (
+      opened: ProviderConnectionWithCredentials,
+      deliverables: readonly {
+        readonly index: number;
+        readonly recipient: DeliverableRecipient;
+      }[]
+    ) =>
+      Effect.gen(function* sendNativeBatchChunk() {
+        const emails: OutgoingEmail[] = [];
 
-      yield* processChunk(chunk);
+        for (const entry of deliverables) {
+          emails.push(
+            yield* buildOutgoingEmail(entry.recipient, Option.some(opened))
+          );
+        }
+
+        const batchOutcome:
+          | {
+              readonly _tag: "ok";
+              readonly items: readonly BatchSendItemResult<SendBounced>[];
+            }
+          | {
+              readonly _tag: "err";
+              readonly error: SendFailed | SendDeferred | SendBounced;
+            } = yield* sendBatchThrough(opened, emails).pipe(
+          Effect.match({
+            onFailure: (failure) => ({ _tag: "err" as const, error: failure }),
+            onSuccess: (items) => ({ _tag: "ok" as const, items }),
+          })
+        );
+
+        if (batchOutcome._tag === "err") {
+          const effectiveError = yield* recordDeliveryErrorState(
+            batchOutcome.error
+          );
+
+          return deliverables.map(({ recipient }) =>
+            mapDeliveryFailure(recipient.contactId, effectiveError)
+          );
+        }
+
+        const results: MicroBatchDeliveryResult[] = [];
+
+        for (let index = 0; index < deliverables.length; index += 1) {
+          const entry = deliverables[index];
+          const item = batchOutcome.items[index];
+
+          if (entry === undefined) {
+            continue;
+          }
+
+          if (item === undefined) {
+            results.push({
+              _tag: "outcome",
+              outcome: {
+                contactId: entry.recipient.contactId,
+                failed: new SendFailed({
+                  detail:
+                    "Provider omitted this recipient from batch response.",
+                  reason: "failed",
+                }),
+              },
+            });
+            continue;
+          }
+
+          if (item._tag === "sent") {
+            results.push({
+              _tag: "outcome",
+              outcome: {
+                contactId: entry.recipient.contactId,
+                sent: item.sent,
+              },
+            });
+            continue;
+          }
+
+          const effectiveError = yield* recordDeliveryErrorState(item.error);
+
+          results.push(
+            mapDeliveryFailure(entry.recipient.contactId, effectiveError)
+          );
+        }
+
+        return results;
+      });
+
+    const processNativeBatchChunk = (chunk: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runNativeBatchChunk() {
+        if (Option.isNone(yield* Ref.get(serverFailure))) {
+          yield* reserveChunkSlots(chunk.length);
+        }
+
+        const claims = yield* campaigns.claimBatch(
+          message.campaignId,
+          chunk.map((recipient) => recipient.contactId),
+          yield* DateTime.now
+        );
+
+        const partitioned = partitionChunkClaims(chunk, claims);
+
+        if (partitioned.stopped) {
+          yield* Ref.set(stopped, true);
+
+          return;
+        }
+
+        if (partitioned.deliverables.length === 0) {
+          yield* persistChunkOutcomes(partitioned.outcomes, [], 0);
+
+          return;
+        }
+
+        const earlierFailure = yield* Ref.get(serverFailure);
+        const currentConnection = yield* Ref.get(activeConnection);
+
+        let deliveryResults: readonly MicroBatchDeliveryResult[];
+
+        if (Option.isSome(earlierFailure)) {
+          deliveryResults = partitioned.deliverables.map(({ recipient }) => ({
+            _tag: "outcome" as const,
+            outcome: {
+              contactId: recipient.contactId,
+              failed: earlierFailure.value,
+            },
+          }));
+        } else if (Option.isNone(currentConnection)) {
+          deliveryResults = partitioned.deliverables.map(({ recipient }) => ({
+            _tag: "outcome" as const,
+            outcome: {
+              contactId: recipient.contactId,
+              failed: NO_CONNECTION,
+            },
+          }));
+        } else if (partitioned.deliverables.length === 1) {
+          const [onlyDeliverable] = partitioned.deliverables;
+
+          deliveryResults =
+            onlyDeliverable === undefined
+              ? []
+              : [yield* deliverOneInChunk(null)(onlyDeliverable)];
+        } else {
+          deliveryResults = yield* deliverNativeBatch(
+            currentConnection.value,
+            partitioned.deliverables
+          );
+        }
+
+        const { acceptedCount, putBackIds } = collectDeliveryResults(
+          deliveryResults,
+          partitioned.outcomes
+        );
+
+        yield* persistChunkOutcomes(
+          partitioned.outcomes,
+          putBackIds,
+          acceptedCount
+        );
+      });
+
+    const processStreamingPool = (recipients: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runStreamingPool() {
+        const workerCount = Math.min(chunkSize, recipients.length);
+        const claimLock = Semaphore.makeUnsafe(1);
+        const flushLock = Semaphore.makeUnsafe(1);
+        let nextUnclaimedIndex = 0;
+
+        const readyQueue: {
+          readonly firstSlot: DateTime.Utc | null;
+          readonly index: number;
+          readonly recipient: DeliverableRecipient;
+        }[] = [];
+
+        const pendingOutcomes: RecipientOutcome[] = [];
+        const pendingPutBacks: ContactId[] = [];
+
+        const flushPending = (force: boolean) =>
+          flushLock.withPermits(1)(
+            Effect.gen(function* flushBufferedResults() {
+              const putBacksToFlush =
+                pendingPutBacks.length > 0 ? pendingPutBacks.splice(0) : [];
+
+              const outcomesToFlush =
+                pendingOutcomes.length > 0 &&
+                (force || pendingOutcomes.length >= chunkSize)
+                  ? pendingOutcomes.splice(0)
+                  : [];
+
+              if (
+                putBacksToFlush.length === 0 &&
+                outcomesToFlush.length === 0
+              ) {
+                return;
+              }
+
+              let acceptedCount = 0;
+
+              for (const outcome of outcomesToFlush) {
+                if ("sent" in outcome) {
+                  acceptedCount += 1;
+                }
+              }
+
+              yield* persistChunkOutcomes(
+                outcomesToFlush,
+                putBacksToFlush,
+                acceptedCount
+              );
+            })
+          );
+
+        const drainReadyToPutBack = () => {
+          while (readyQueue.length > 0) {
+            const abandoned = readyQueue.shift();
+
+            if (abandoned !== undefined) {
+              pendingPutBacks.push(abandoned.recipient.contactId);
+            }
+          }
+        };
+
+        const pullNextDeliverable = claimLock.withPermits(1)(
+          Effect.gen(function* claimNextDeliverable() {
+            while (true) {
+              if (readyQueue.length > 0) {
+                if (
+                  (yield* Ref.get(stopped)) ||
+                  (yield* Ref.get(serverPutOff))
+                ) {
+                  drainReadyToPutBack();
+
+                  return null;
+                }
+
+                return readyQueue.shift() ?? null;
+              }
+
+              if (
+                (yield* Ref.get(stopped)) ||
+                (yield* Ref.get(serverPutOff)) ||
+                nextUnclaimedIndex >= recipients.length
+              ) {
+                return null;
+              }
+
+              const slice = recipients.slice(
+                nextUnclaimedIndex,
+                nextUnclaimedIndex + chunkSize
+              );
+
+              nextUnclaimedIndex += slice.length;
+
+              const firstSlot = Option.isNone(yield* Ref.get(serverFailure))
+                ? yield* reserveChunkSlots(slice.length)
+                : null;
+
+              const claims = yield* campaigns.claimBatch(
+                message.campaignId,
+                slice.map((recipient) => recipient.contactId),
+                yield* DateTime.now
+              );
+
+              const partitioned = partitionChunkClaims(slice, claims);
+
+              if (partitioned.stopped) {
+                yield* Ref.set(stopped, true);
+
+                return null;
+              }
+
+              if (partitioned.outcomes.length > 0) {
+                pendingOutcomes.push(...partitioned.outcomes);
+              }
+
+              for (const item of partitioned.deliverables) {
+                readyQueue.push({
+                  firstSlot,
+                  index: item.index,
+                  recipient: item.recipient,
+                });
+              }
+            }
+          })
+        );
+
+        const worker = Effect.gen(function* streamingWorkerLoop() {
+          while (true) {
+            const next = yield* pullNextDeliverable;
+
+            if (next === null) {
+              break;
+            }
+
+            const result = yield* deliverOneInChunk(next.firstSlot)({
+              index: next.index,
+              recipient: next.recipient,
+            });
+
+            if (result._tag === "put_back") {
+              pendingPutBacks.push(result.contactId);
+            } else {
+              pendingOutcomes.push(result.outcome);
+            }
+
+            if (
+              pendingPutBacks.length >= chunkSize ||
+              pendingOutcomes.length >= chunkSize
+            ) {
+              yield* flushPending(false);
+            }
+          }
+        });
+
+        yield* Effect.forEach(
+          Array.from({ length: workerCount }, (_, index) => index),
+          () => worker,
+          { concurrency: workerCount }
+        );
+
+        drainReadyToPutBack();
+        yield* flushPending(true);
+      });
+
+    const deliverRemainingRecipients = (
+      remainingRecipients: readonly QueuedRecipient[]
+    ) =>
+      Effect.gen(function* runRemainingRecipients() {
+        if (
+          remainingRecipients.length === 0 ||
+          (yield* Ref.get(serverPutOff)) ||
+          (yield* Ref.get(stopped))
+        ) {
+          return;
+        }
+
+        const currentAfterProbe = yield* Ref.get(activeConnection);
+
+        const useNativeBatch =
+          chunkSize > 1 &&
+          Option.isSome(currentAfterProbe) &&
+          (yield* supportsBatchSend(currentAfterProbe.value));
+
+        if (useNativeBatch) {
+          const nativeBatchSize = postmarkBatchSizeFor(interval);
+
+          for (
+            let index = 0;
+            index < remainingRecipients.length;
+            index += nativeBatchSize
+          ) {
+            if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+              break;
+            }
+
+            yield* processNativeBatchChunk(
+              remainingRecipients.slice(index, index + nativeBatchSize)
+            );
+          }
+
+          return;
+        }
+
+        if (chunkSize <= 1) {
+          for (const recipient of remainingRecipients) {
+            if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+              break;
+            }
+
+            yield* processChunk([recipient]);
+          }
+
+          return;
+        }
+
+        yield* processStreamingPool(remainingRecipients);
+      });
+
+    // WARNING: batch 0 slow-starts with a 1-recipient probe before fanning out so dead/throttled servers, bad credentials, and immediate pauses/cancels fail fast without claiming a full window; later batches fan out immediately while preserving ADR 0014 `claimBatch` before send and ADR 0018 slot pacing.
+    const shouldProbeFirst =
+      message.batch === 0 && chunkSize > 1 && batch.recipients.length > 1;
+
+    if (shouldProbeFirst) {
+      yield* processChunk(batch.recipients.slice(0, 1));
     }
+
+    yield* deliverRemainingRecipients(
+      shouldProbeFirst ? batch.recipients.slice(1) : batch.recipients
+    );
 
     const allowRefill =
       !(yield* Ref.get(stopped)) && !(yield* Ref.get(anyPutOff));
@@ -2108,6 +2541,7 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
     const connections = yield* ProviderConnections;
     const queue = yield* Queue;
     const lane = yield* resolveCampaignDispatchLane(message.organizationId);
+    const dispatchWindowSize = campaignDispatchWindowSizeFor(lane);
 
     const campaign = yield* campaigns
       .get(message.campaignId)
@@ -2148,7 +2582,8 @@ const evaluateCampaignSample = (message: EvaluateCampaignSample) =>
             batches,
             lane
           )
-        )
+        ),
+      dispatchWindowSize
     );
 
     if (Option.isSome(autoPaused)) {

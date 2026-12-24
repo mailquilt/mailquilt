@@ -10,6 +10,7 @@ import {
   Option,
   Redacted,
   Ref,
+  Schema,
 } from "effect";
 import type { HttpBody } from "effect/http";
 import {
@@ -23,6 +24,7 @@ import { TestClock } from "effect/testing";
 
 import {
   POSTMARK_INSPECT_TIMEOUT,
+  POSTMARK_MAX_BATCH_SIZE,
   POSTMARK_SEND_TIMEOUT,
   POSTMARK_WEBHOOK_SECRET_HEADER,
   postmarkProviderLayer,
@@ -180,6 +182,28 @@ const makeFakePostmarkLayer = () =>
       return providerContext.pipe(Context.add(FakePostmark, fake));
     })
   );
+
+const makeBatchTestEmail = (index: number) => ({
+  from: { email: "news@acme.example", name: "Acme" },
+  headers: { "List-Unsubscribe": `<https://acme.example/u/${index}>` },
+  html: `<p>Hello ${index}</p>`,
+  subject: `Digest #${index}`,
+  text: `Hello ${index}`,
+  to: `user${index}@example.com`,
+});
+
+const BatchRequestPayloadSchema = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      MessageStream: Schema.String,
+      To: Schema.String,
+    })
+  )
+);
+
+const decodeBatchRequestPayload = Schema.decodeUnknownSync(
+  BatchRequestPayloadSchema
+);
 
 describe("Postmark provider adapter", () => {
   it.effect(
@@ -860,5 +884,264 @@ describe("Postmark provider adapter", () => {
           assert.isTrue(Option.isNone(parsed.unsubscribe));
         }
       })
+  );
+
+  it.effect(
+    "sendBatch posts JSON arrays to /email/batch, maps per-recipient MessageID and ErrorCode, and chunks past 50",
+    () =>
+      Effect.gen(function* testsPostmarkSendBatchSuccessAndChunking() {
+        const provider = yield* PostmarkProvider;
+        const fake = yield* FakePostmark;
+
+        const settings = {
+          account: {
+            messageStream: "broadcast",
+            streamType: "broadcast" as const,
+          },
+          credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
+        };
+
+        const { sendBatch } = provider;
+
+        if (sendBatch === undefined) {
+          return assert.fail("Expected PostmarkProvider.sendBatch");
+        }
+
+        yield* fake.enqueue({
+          body: JSON.stringify([
+            { ErrorCode: 0, Message: "OK", MessageID: "pm-b-1" },
+            {
+              ErrorCode: 406,
+              Message: "Inactive recipient",
+              MessageID: "",
+            },
+            {
+              ErrorCode: 300,
+              Message: "Invalid recipient",
+              MessageID: "",
+            },
+            { ErrorCode: 0, Message: "OK", MessageID: "  " },
+          ]),
+          status: 200,
+        });
+
+        const mixed = yield* sendBatch(settings, [
+          makeBatchTestEmail(1),
+          makeBatchTestEmail(2),
+          makeBatchTestEmail(3),
+          makeBatchTestEmail(4),
+        ]);
+
+        assert.lengthOf(mixed, 4);
+        assert.deepStrictEqual(mixed[0], {
+          _tag: "sent",
+          sent: { messageId: "pm-b-1" },
+        });
+        assert.strictEqual(mixed[1]?._tag, "failed");
+
+        if (
+          mixed[1]?._tag === "failed" &&
+          mixed[1].error._tag === "SendFailed"
+        ) {
+          assert.strictEqual(mixed[1].error.reason, "rejected");
+          assert.include(mixed[1].error.detail, "406");
+        }
+
+        if (
+          mixed[2]?._tag === "failed" &&
+          mixed[2].error._tag === "SendFailed"
+        ) {
+          assert.strictEqual(mixed[2].error.reason, "rejected");
+          assert.include(mixed[2].error.detail, "300");
+        }
+
+        assert.strictEqual(mixed[3]?._tag, "failed");
+
+        const [firstRequest] = yield* fake.requests;
+
+        assert.strictEqual(
+          firstRequest?.url,
+          "https://api.postmarkapp.com/email/batch"
+        );
+        assert.strictEqual(firstRequest?.method, "POST");
+        assert.strictEqual(firstRequest?.redirect, "manual");
+        assert.strictEqual(firstRequest?.serverToken, SERVER_TOKEN);
+
+        const parsedPayload = decodeBatchRequestPayload(
+          firstRequest?.body ?? "[]"
+        );
+
+        assert.lengthOf(parsedPayload, 4);
+        assert.strictEqual(parsedPayload[0]?.MessageStream, "broadcast");
+        assert.strictEqual(parsedPayload[0]?.To, "user1@example.com");
+
+        const overChunkCount = POSTMARK_MAX_BATCH_SIZE + 2;
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify(
+              Array.from({ length: POSTMARK_MAX_BATCH_SIZE }, (_, idx) => ({
+                ErrorCode: 0,
+                Message: "OK",
+                MessageID: `pm-chunk1-${idx}`,
+              }))
+            ),
+            status: 200,
+          },
+          {
+            body: JSON.stringify([
+              { ErrorCode: 0, Message: "OK", MessageID: "pm-chunk2-0" },
+              { ErrorCode: 0, Message: "OK", MessageID: "pm-chunk2-1" },
+            ]),
+            status: 200,
+          }
+        );
+
+        const chunkedResults = yield* sendBatch(
+          settings,
+          Array.from({ length: overChunkCount }, (_, idx) =>
+            makeBatchTestEmail(idx)
+          )
+        );
+
+        assert.lengthOf(chunkedResults, overChunkCount);
+        assert.strictEqual(chunkedResults[0]?._tag, "sent");
+        assert.strictEqual(chunkedResults[overChunkCount - 1]?._tag, "sent");
+      }).pipe(Effect.provide(makeFakePostmarkLayer()))
+  );
+
+  it.effect(
+    "sendBatch preserves already-sent chunk outcomes when a subsequent chunk fails",
+    () =>
+      Effect.gen(function* testsPostmarkSendBatchPartialChunkFailure() {
+        const provider = yield* PostmarkProvider;
+        const fake = yield* FakePostmark;
+
+        const settings = {
+          account: {
+            messageStream: "broadcast",
+            streamType: "broadcast" as const,
+          },
+          credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
+        };
+
+        const { sendBatch } = provider;
+
+        if (sendBatch === undefined) {
+          return assert.fail("Expected PostmarkProvider.sendBatch");
+        }
+
+        const overChunkCount = POSTMARK_MAX_BATCH_SIZE + 2;
+
+        yield* fake.enqueue(
+          {
+            body: JSON.stringify(
+              Array.from({ length: POSTMARK_MAX_BATCH_SIZE }, (_, idx) => ({
+                ErrorCode: 0,
+                Message: "OK",
+                MessageID: `pm-partial-${idx}`,
+              }))
+            ),
+            status: 200,
+          },
+          { body: "rate limited", status: 429 }
+        );
+
+        const partialResults = yield* sendBatch(
+          settings,
+          Array.from({ length: overChunkCount }, (_, idx) =>
+            makeBatchTestEmail(idx)
+          )
+        );
+
+        assert.lengthOf(partialResults, overChunkCount);
+        assert.deepStrictEqual(partialResults[0], {
+          _tag: "sent",
+          sent: { messageId: "pm-partial-0" },
+        });
+        assert.deepStrictEqual(partialResults[POSTMARK_MAX_BATCH_SIZE - 1], {
+          _tag: "sent",
+          sent: { messageId: `pm-partial-${POSTMARK_MAX_BATCH_SIZE - 1}` },
+        });
+        assert.strictEqual(
+          partialResults[POSTMARK_MAX_BATCH_SIZE]?._tag,
+          "failed"
+        );
+        assert.strictEqual(partialResults[overChunkCount - 1]?._tag, "failed");
+
+        if (partialResults[POSTMARK_MAX_BATCH_SIZE]?._tag === "failed") {
+          assert.strictEqual(
+            partialResults[POSTMARK_MAX_BATCH_SIZE].error._tag,
+            "SendDeferred"
+          );
+        }
+      }).pipe(Effect.provide(makeFakePostmarkLayer()))
+  );
+
+  it.effect(
+    "sendBatch handles batch-level 429 deferral, length mismatches, connect failures without token leaks, and timeouts",
+    () =>
+      Effect.gen(function* testsPostmarkSendBatchErrors() {
+        const provider = yield* PostmarkProvider;
+        const fake = yield* FakePostmark;
+
+        const settings = {
+          account: {
+            messageStream: "broadcast",
+            streamType: "broadcast" as const,
+          },
+          credentials: { serverToken: Redacted.make(SERVER_TOKEN) },
+        };
+
+        const { sendBatch } = provider;
+
+        if (sendBatch === undefined) {
+          return assert.fail("Expected PostmarkProvider.sendBatch");
+        }
+
+        yield* fake.enqueue({ body: "rate limited", status: 429 });
+
+        const deferred = yield* sendBatch(settings, [
+          makeBatchTestEmail(1),
+        ]).pipe(Effect.flip);
+
+        assert.strictEqual(deferred._tag, "SendDeferred");
+
+        yield* fake.enqueue({
+          body: JSON.stringify([{ ErrorCode: 0, MessageID: "only-one" }]),
+          status: 200,
+        });
+
+        const lengthMismatch = yield* sendBatch(settings, [
+          makeBatchTestEmail(1),
+          makeBatchTestEmail(2),
+        ]).pipe(Effect.flip);
+
+        assert.strictEqual(lengthMismatch._tag, "SendFailed");
+
+        yield* fake.enqueue("connect-error");
+
+        const connectDeferred = yield* sendBatch(settings, [
+          makeBatchTestEmail(1),
+        ]).pipe(Effect.flip);
+
+        assert.strictEqual(connectDeferred._tag, "SendDeferred");
+
+        if (connectDeferred._tag === "SendDeferred") {
+          assert.notInclude(connectDeferred.failed.detail, SERVER_TOKEN);
+        }
+
+        yield* fake.enqueue("never");
+
+        const timeoutFiber = yield* sendBatch(settings, [
+          makeBatchTestEmail(1),
+        ]).pipe(Effect.exit, Effect.forkChild);
+
+        yield* TestClock.adjust(POSTMARK_SEND_TIMEOUT);
+
+        const timeoutExit = yield* Fiber.join(timeoutFiber);
+
+        assert.isTrue(Exit.isFailure(timeoutExit));
+      }).pipe(Effect.provide(makeFakePostmarkLayer()))
   );
 });

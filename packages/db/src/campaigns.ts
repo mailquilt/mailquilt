@@ -2518,11 +2518,14 @@ export const CampaignsLive = Layer.effect(
           );
         }),
 
-      resume: (id, now, enqueue) =>
+      resume: (id, now, enqueue, dispatchWindowSize) =>
         db
           .transaction(() =>
             Effect.gen(function* resume() {
               const organization = yield* currentOrganizationId;
+
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
 
               yield* requireNotSuspended(db, organization);
 
@@ -2593,7 +2596,7 @@ export const CampaignsLive = Layer.effect(
                   )
                 )
                 .orderBy(asc(campaignRecipients.batch))
-                .limit(CAMPAIGN_DISPATCH_WINDOW_SIZE)
+                .limit(windowSize)
                 .pipe(Effect.orDie);
 
               const batches = unfinished.map((row) => row.batch);
@@ -2993,11 +2996,14 @@ export const CampaignsLive = Layer.effect(
           };
         }).pipe(Effect.orDie),
 
-      evaluateSample: (id, evaluateAt, enqueueRemainder) =>
+      evaluateSample: (id, evaluateAt, enqueueRemainder, dispatchWindowSize) =>
         db
           .transaction(() =>
             Effect.gen(function* evaluateCampaignSampleTx() {
               const organization = yield* currentOrganizationId;
+
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
 
               const [org] = yield* db
                 .select({ suspendedAt: organizations.suspendedAt })
@@ -3095,7 +3101,7 @@ export const CampaignsLive = Layer.effect(
                   )
                 )
                 .orderBy(asc(campaignRecipients.batch))
-                .limit(CAMPAIGN_DISPATCH_WINDOW_SIZE)
+                .limit(windowSize)
                 .pipe(Effect.orDie);
 
               const batches = remaining.map((row) => row.batch);
@@ -3128,11 +3134,22 @@ export const CampaignsLive = Layer.effect(
           )
           .pipe(Effect.orDie),
 
-      startSending: (id, batchSize, checked, enqueue, scheduledAt) =>
+      startSending: (
+        id,
+        batchSize,
+        checked,
+        enqueue,
+        scheduledAt,
+        dispatchWindowSize
+      ) =>
         db
           .transaction(() =>
             Effect.gen(function* startSending() {
               const organization = yield* currentOrganizationId;
+
+              const windowSize =
+                dispatchWindowSize ?? CAMPAIGN_DISPATCH_WINDOW_SIZE;
+
               const sendNow = scheduledAt === undefined;
 
               // WARNING: lock the Organization row FOR SHARE and the Campaign's Lists and Segments FOR KEY SHARE before updating the Campaign so concurrent `OrganizationsLive.suspend`, `ListsLive.remove`, and `SegmentsLive.remove` serialize cleanly without deadlocks.
@@ -3268,10 +3285,7 @@ export const CampaignsLive = Layer.effect(
                 return yield* new NoSubscribedContacts();
               }
 
-              const initialWindowCount = Math.min(
-                CAMPAIGN_DISPATCH_WINDOW_SIZE,
-                batchesToEnqueue
-              );
+              const initialWindowCount = Math.min(windowSize, batchesToEnqueue);
 
               const initialBatches = Array.from(
                 { length: initialWindowCount },
