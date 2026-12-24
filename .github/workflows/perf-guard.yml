@@ -1,0 +1,84 @@
+name: Performance Guard
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-guard-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  benchmark:
+    name: End-to-end benchmark & budgets
+    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'perf-bench') && (github.event.action != 'labeled' || github.event.label.name == 'perf-bench'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - name: Build dashboard and server and verify build budgets
+        run: |
+          set -euo pipefail
+          bun --filter dashboard build
+          bun --filter server build
+          bun run check:budgets -- --require-server
+      - name: Run benchmark suite with regression budgets
+        run: |
+          set -euo pipefail
+          status=0
+          bun scripts/bench/run.ts --json bench-report.json --check-budgets | tee bench-summary.md || status=$?
+          cat bench-summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Upload benchmark report artifact
+        if: always() && hashFiles('bench-report.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-bench-${{ github.sha }}
+          path: |
+            bench-report.json
+            bench-summary.md
+          retention-days: 90
+
+  notify-regression:
+    name: Report nightly regression
+    needs: benchmark
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update nightly performance regression issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          title="Performance regression detected by nightly benchmark"
+          body=$(printf 'Nightly Performance Guard failed on `%s`.\n\nInspect the benchmark summary and uploaded `bench-report.json` artifact in the workflow run:\n%s\n' "$SHA" "$RUN_URL")
+          existing=$(gh issue list --repo "$REPO" --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --label "bug" --label "area: ops" --body "$body"
+          fi

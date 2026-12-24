@@ -198,7 +198,15 @@ type Fakes =
   | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
-  Effect.promise(() => new PostgreSqlContainer(POSTGRES_IMAGE).start()),
+  Effect.promise(() =>
+    new PostgreSqlContainer(POSTGRES_IMAGE)
+      .withCommand([
+        "postgres",
+        "-c",
+        "shared_preload_libraries=pg_stat_statements",
+      ])
+      .start()
+  ),
   (container) => Effect.promise(() => container.stop())
 );
 

@@ -21,7 +21,12 @@
   },
   "workspaces": {
     ".": {
-      "entry": ["oxfmt.config.mts", "oxlint.config.mts", "scripts/bench/*.ts"]
+      "entry": [
+        "oxfmt.config.mts",
+        "oxlint.config.mts",
+        "scripts/check-budgets.ts",
+        "scripts/bench/*.ts"
+      ]
     },
     "apps/dashboard": {
       "entry": ["src/router.tsx", "src/routes/**/*.{ts,tsx}"],

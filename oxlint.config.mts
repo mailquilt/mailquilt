@@ -104,6 +104,38 @@ export default {
       },
     },
     {
+      files: ["packages/*/src/**/*.ts", "apps/server/src/**/*.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                importNames: ["convert"],
+                message:
+                  "Use plainTextOf from @repo/core instead of html-to-text convert(), which recompiles selector options on every call.",
+                name: "html-to-text",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["packages/core/src/**/*.ts"],
+      rules: {
+        "no-restricted-properties": [
+          "error",
+          {
+            message:
+              "Use synchronous node:crypto helpers instead of async crypto.subtle on backend hot paths.",
+            object: "crypto",
+            property: "subtle",
+          },
+        ],
+      },
+    },
+    {
       files: ["packages/api/src/**/*.ts"],
       rules: {
         "no-restricted-properties": [
