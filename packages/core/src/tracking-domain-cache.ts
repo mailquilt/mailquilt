@@ -166,6 +166,7 @@ const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
  * TLS-allow checks (`/api/internal/tls-allow`).
  */
 export interface TrackingDomainCacheService {
+  readonly clear: () => void;
   readonly getOrLoadOrgTrackingDomain: <R>(
     organizationId: OrganizationId,
     load: () => Effect.Effect<
@@ -178,6 +179,7 @@ export interface TrackingDomainCacheService {
     hostname: string,
     load: () => Effect.Effect<boolean, never, R>
   ) => Effect.Effect<boolean, never, R>;
+  readonly invalidateHost: (hostname: string) => void;
   readonly invalidateOrganization: (organizationId: OrganizationId) => void;
 }
 
@@ -222,10 +224,17 @@ export const makeTrackingDomainCache = (
   );
 
   return {
+    clear: () => {
+      orgCache.clear();
+      tlsAllowCache.clear();
+    },
     getOrLoadOrgTrackingDomain: (organizationId, load) =>
       orgCache.getOrLoad(organizationId, load),
     getOrLoadTlsAllowed: (hostname, load) =>
       tlsAllowCache.getOrLoad(hostname, load),
+    invalidateHost: (hostname) => {
+      tlsAllowCache.evict(hostname);
+    },
     invalidateOrganization: (organizationId) => {
       orgCache.evict(organizationId);
       tlsAllowCache.clear();

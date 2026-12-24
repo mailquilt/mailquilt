@@ -52,6 +52,7 @@ import {
   PostmarkProviderLive,
   QueueConfigFromEnv,
   QueueWorkersLive,
+  RedisCacheInvalidationLive,
   SendGridProviderLive,
   SesNotificationsLive,
   SesProviderLive,
@@ -210,22 +211,24 @@ const TelemetryLive = TelemetryFromEnv.pipe(
   Layer.provide(FetchHttpClient.layer)
 );
 
+const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
+  Layer.provideMerge(Layer.mergeAll(ImageCacheLive, trackingDomainCacheLayer()))
+);
+
 const AllRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
-  ImageCacheLive,
   makeRateLimiterPrunerLive(),
+  SynchronizedCachesLive,
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive,
-  trackingDomainCacheLayer(),
   TrackingRecorderBatchedLive
 ).pipe(Layer.provideMerge(PostgresPortsLive));
 
 const ApiRuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
-  ImageCacheLive,
+  SynchronizedCachesLive,
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive,
-  trackingDomainCacheLayer(),
   TrackingRecorderBatchedLive
 ).pipe(
   Layer.provideMerge(

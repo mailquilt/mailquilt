@@ -1,11 +1,19 @@
 import { PgClient } from "@effect/sql-pg";
-import { RateLimiterMemoryLive, readRateLimiterBackend } from "@repo/core";
+import {
+  RateLimiterMemoryLive,
+  readRateLimiterBackend,
+  readRedisUrl,
+} from "@repo/core";
+import type { RateLimiterBackend } from "@repo/core";
 import { ApiKeysBatchedLive, DatabaseLive, DatabasePortsLive } from "@repo/db";
 import { Config, Duration, Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { CredentialCipherFromEnv } from "./credential-cipher.ts";
 import { makePgBossLive } from "./queue.ts";
+import { RateLimiterRedisLive } from "./rate-limiter-redis.ts";
+import { makeRedisClientLive, OptionalRedisClient } from "./redis.ts";
+import { SendSlotsRedisOverrideLive } from "./send-slots-redis.ts";
 
 const POOL_ACQUIRE_TIMEOUT = Duration.seconds(10);
 
@@ -125,12 +133,38 @@ const PostgresLive = Layer.unwrap(
   )
 );
 
-const RateLimiterBackendOverrideLive = Layer.unwrap(
-  readRateLimiterBackend.pipe(
-    Effect.map((backend) =>
-      backend === "memory" ? RateLimiterMemoryLive : Layer.empty
-    )
-  )
+const resolveRateLimiterOverride = (backend: RateLimiterBackend) => {
+  if (backend === "redis") {
+    return RateLimiterRedisLive;
+  }
+
+  if (backend === "memory") {
+    return RateLimiterMemoryLive;
+  }
+
+  return Layer.empty;
+};
+
+const RedisOverridesLive = Layer.unwrap(
+  Effect.gen(function* resolveRedisOverrides() {
+    const redisUrl = yield* readRedisUrl;
+    const rateLimiterBackend = yield* readRateLimiterBackend;
+
+    if (Option.isNone(redisUrl)) {
+      const noRedis = Layer.succeed(OptionalRedisClient, Option.none());
+
+      return rateLimiterBackend === "memory"
+        ? Layer.mergeAll(noRedis, RateLimiterMemoryLive)
+        : noRedis;
+    }
+
+    const redisClientLayer = makeRedisClientLive(redisUrl.value);
+    const rateLimiterLayer = resolveRateLimiterOverride(rateLimiterBackend);
+
+    return Layer.mergeAll(SendSlotsRedisOverrideLive, rateLimiterLayer).pipe(
+      Layer.provideMerge(redisClientLayer)
+    );
+  })
 );
 
 const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
@@ -139,10 +173,11 @@ const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
 );
 
 /**
- * Builds the Postgres ports, the Queue on pg-boss, and the `SqlClient`
- * sharing one connection pool for the whole process. Supports toggling
- * coalesced API-key `last_used_at` batching (`batchedApiKeys`) and
- * enqueue-only pg-boss (`queueEnqueueOnly`) for split `api`/`worker` modes.
+ * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
+ * when `REDIS_URL` is configured, and the `SqlClient` sharing one connection
+ * pool for the whole process. Supports toggling coalesced API-key
+ * `last_used_at` batching (`batchedApiKeys`) and enqueue-only pg-boss
+ * (`queueEnqueueOnly`) for split `api`/`worker` modes.
  */
 export const makePostgresPortsLive = (options?: {
   readonly batchedApiKeys?: boolean;
@@ -151,23 +186,27 @@ export const makePostgresPortsLive = (options?: {
   const batchedApiKeys = options?.batchedApiKeys ?? true;
   const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
 
-  return Layer.mergeAll(
+  const basePorts = Layer.mergeAll(
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
-    RateLimiterBackendOverrideLive,
     makePgBossLive({ enqueueOnly: queueEnqueueOnly })
-  ).pipe(
+  );
+
+  return RedisOverridesLive.pipe(
+    Layer.provideMerge(basePorts),
     Layer.provideMerge(PostgresLive),
     Layer.provide(CredentialCipherFromEnv)
   );
 };
 
 /**
- * The Postgres ports, the Queue on pg-boss, and the `SqlClient` Better Auth
- * queries through, sharing one connection pool for the whole process.
- * pg-boss keeps a pool of its own for consuming and scheduling. API-key
- * `last_used_at` updates are coalesced in memory and flushed in batches every
- * 60 seconds and on shutdown, and `RATE_LIMITER_BACKEND=memory` opts into the
- * bounded single-replica in-memory rate limiter.
+ * The Postgres ports, the Queue on pg-boss, optional Redis overrides, and the
+ * `SqlClient` Better Auth queries through, sharing one connection pool for the
+ * whole process. pg-boss keeps a pool of its own for consuming and scheduling.
+ * API-key `last_used_at` updates are coalesced in memory and flushed in batches
+ * every 60 seconds and on shutdown. When `REDIS_URL` is unset, zero Redis code
+ * runs (ADR 0022); when `REDIS_URL` is set, `RateLimiter` defaults to Redis
+ * (unless explicitly overridden) and `ProviderConnections` send slots use
+ * atomic Redis Lua pacing with Postgres fallback.
  */
 export const PostgresPortsLive = makePostgresPortsLive();

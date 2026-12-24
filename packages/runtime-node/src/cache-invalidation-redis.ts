@@ -1,0 +1,292 @@
+import { randomUUID } from "node:crypto";
+
+import { ImageCache, TrackingDomainCache } from "@repo/core";
+import type { ImageCacheService, TrackingDomainCacheService } from "@repo/core";
+import { ImageIdSchema, OrganizationIdSchema } from "@repo/domain";
+import {
+  Context,
+  Duration,
+  Effect,
+  Function as Fn,
+  Layer,
+  Option,
+  Schema,
+} from "effect";
+
+import {
+  OptionalRedisClient,
+  REDIS_COMMAND_TIMEOUT_MS,
+  scrubRedisError,
+} from "./redis.ts";
+
+/** Redis Pub/Sub channel for cross-replica `ImageCache` evictions. */
+export const IMAGE_CACHE_EVICT_CHANNEL = "mailquilt:cache:image:evict";
+
+/** Redis Pub/Sub channel for cross-replica `TrackingDomainCache` invalidations. */
+export const TRACKING_CACHE_EVICT_CHANNEL = "mailquilt:cache:tracking:evict";
+
+const ImageEvictMessageSchema = Schema.Struct({
+  imageId: ImageIdSchema,
+  orgId: OrganizationIdSchema,
+  originId: Schema.String,
+});
+
+const TrackingEvictMessageSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("organization"),
+    organizationId: OrganizationIdSchema,
+    originId: Schema.String,
+  }),
+  Schema.Struct({
+    hostname: Schema.String,
+    kind: Schema.Literal("host"),
+    originId: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("clear"),
+    originId: Schema.String,
+  }),
+]);
+
+type CacheInvalidationPayload =
+  | typeof ImageEvictMessageSchema.Type
+  | typeof TrackingEvictMessageSchema.Type;
+
+const decodeImageEvictMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(ImageEvictMessageSchema)
+);
+
+const decodeTrackingEvictMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(TrackingEvictMessageSchema)
+);
+
+/** Optional settings for Redis Pub/Sub cache invalidation layers. */
+export interface RedisCacheInvalidationOptions {
+  readonly commandTimeoutMs?: number;
+  readonly originId?: string;
+}
+
+/**
+ * Wraps `ImageCache` and `TrackingDomainCache` with best-effort cross-replica
+ * invalidation over Redis Pub/Sub when `OptionalRedisClient` is present.
+ *
+ * - When `OptionalRedisClient` is `Option.none()`, returns the underlying
+ *   caches unchanged and executes zero Redis code.
+ * - Messages are tagged with a per-process random `originId` so replicas ignore
+ *   their own echoes.
+ * - Strictly fail-open: subscribe or publish errors log scrubbed warnings and
+ *   never fail requests (local TTLs remain the safety net).
+ */
+export const makeRedisCacheInvalidationLayer = (
+  options?: RedisCacheInvalidationOptions
+) =>
+  Layer.effectContext(
+    Effect.gen(function* buildRedisCacheInvalidation() {
+      const localImageCache = yield* ImageCache;
+      const localTrackingCache = yield* TrackingDomainCache;
+      const maybeRedis = yield* OptionalRedisClient;
+
+      if (Option.isNone(maybeRedis)) {
+        return Context.make(ImageCache, localImageCache).pipe(
+          Context.add(TrackingDomainCache, localTrackingCache)
+        );
+      }
+
+      const connection = maybeRedis.value;
+      const originId = options?.originId ?? randomUUID();
+
+      const commandTimeoutMs =
+        options?.commandTimeoutMs ?? REDIS_COMMAND_TIMEOUT_MS;
+
+      const context = yield* Effect.context<never>();
+      const runFork = Effect.runForkWith(context);
+      let closing = false;
+
+      const handleImageMessage = (raw: string) => {
+        const decoded = decodeImageEvictMessage(raw);
+
+        if (Option.isNone(decoded) || decoded.value.originId === originId) {
+          return;
+        }
+
+        localImageCache.evict(decoded.value.orgId, decoded.value.imageId);
+      };
+
+      const handleTrackingMessage = (raw: string) => {
+        const decoded = decodeTrackingEvictMessage(raw);
+
+        if (Option.isNone(decoded) || decoded.value.originId === originId) {
+          return;
+        }
+
+        if (decoded.value.kind === "organization") {
+          localTrackingCache.invalidateOrganization(
+            decoded.value.organizationId
+          );
+
+          return;
+        }
+
+        if (decoded.value.kind === "host") {
+          localTrackingCache.invalidateHost(decoded.value.hostname);
+
+          return;
+        }
+
+        localTrackingCache.clear();
+      };
+
+      yield* Effect.acquireRelease(
+        connection.openSubscriber().pipe(
+          Effect.flatMap((subscriber) =>
+            Effect.tryPromise({
+              catch: (cause) => cause,
+              try: async () => {
+                await subscriber.subscribe(
+                  IMAGE_CACHE_EVICT_CHANNEL,
+                  (message) => {
+                    handleImageMessage(message);
+                  }
+                );
+
+                await subscriber.subscribe(
+                  TRACKING_CACHE_EVICT_CHANNEL,
+                  (message) => {
+                    handleTrackingMessage(message);
+                  }
+                );
+
+                return subscriber;
+              },
+            }).pipe(
+              Effect.timeoutOrElse({
+                duration: Duration.millis(REDIS_COMMAND_TIMEOUT_MS),
+                orElse: () =>
+                  Effect.fail(
+                    new Error(
+                      `Redis Pub/Sub subscribe timed out after ${REDIS_COMMAND_TIMEOUT_MS}ms`
+                    )
+                  ),
+              }),
+              Effect.onError(() =>
+                Effect.promise(() => subscriber.close().catch(Fn.constVoid))
+              )
+            )
+          ),
+          Effect.map(Option.some),
+          Effect.catch((error) =>
+            Effect.logWarning(
+              "Redis Pub/Sub cache invalidation subscriber failed to start; falling back to local cache TTLs"
+            ).pipe(
+              Effect.annotateLogs({ reason: scrubRedisError(error) }),
+              Effect.as(Option.none())
+            )
+          )
+        ),
+        (maybeSubscriber) =>
+          Effect.promise(async () => {
+            closing = true;
+
+            if (Option.isSome(maybeSubscriber)) {
+              await maybeSubscriber.value.close();
+            }
+          }).pipe(Effect.ignore)
+      );
+
+      const publishBestEffort = (
+        channel: string,
+        payload: CacheInvalidationPayload
+      ) => {
+        if (closing) {
+          return;
+        }
+
+        const serialized = JSON.stringify(payload);
+
+        runFork(
+          Effect.tryPromise({
+            catch: (cause) => cause,
+            try: (signal) => connection.publish(channel, serialized, signal),
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: Duration.millis(commandTimeoutMs),
+              orElse: () =>
+                Effect.fail(
+                  new Error("Redis cache invalidation publish timed out")
+                ),
+            }),
+            Effect.matchEffect({
+              onFailure: (error) =>
+                closing
+                  ? Effect.void
+                  : Effect.logWarning(
+                      "Redis cache invalidation publish failed; relying on local cache TTLs"
+                    ).pipe(
+                      Effect.annotateLogs({
+                        channel,
+                        reason: scrubRedisError(error),
+                      })
+                    ),
+              onSuccess: () => Effect.void,
+            })
+          )
+        );
+      };
+
+      const imageCache: ImageCacheService = {
+        evict: (organizationId, imageId) => {
+          localImageCache.evict(organizationId, imageId);
+          publishBestEffort(IMAGE_CACHE_EVICT_CHANNEL, {
+            imageId,
+            orgId: organizationId,
+            originId,
+          });
+        },
+        get: localImageCache.get,
+        getOrLoad: localImageCache.getOrLoad,
+        maxBytes: localImageCache.maxBytes,
+        maxItemBytes: localImageCache.maxItemBytes,
+        ttlMs: localImageCache.ttlMs,
+      };
+
+      const trackingDomainCache: TrackingDomainCacheService = {
+        clear: () => {
+          localTrackingCache.clear();
+          publishBestEffort(TRACKING_CACHE_EVICT_CHANNEL, {
+            kind: "clear",
+            originId,
+          });
+        },
+        getOrLoadOrgTrackingDomain:
+          localTrackingCache.getOrLoadOrgTrackingDomain,
+        getOrLoadTlsAllowed: localTrackingCache.getOrLoadTlsAllowed,
+        invalidateHost: (hostname) => {
+          localTrackingCache.invalidateHost(hostname);
+          publishBestEffort(TRACKING_CACHE_EVICT_CHANNEL, {
+            hostname,
+            kind: "host",
+            originId,
+          });
+        },
+        invalidateOrganization: (organizationId) => {
+          localTrackingCache.invalidateOrganization(organizationId);
+          publishBestEffort(TRACKING_CACHE_EVICT_CHANNEL, {
+            kind: "organization",
+            organizationId,
+            originId,
+          });
+        },
+      };
+
+      return Context.make(ImageCache, imageCache).pipe(
+        Context.add(TrackingDomainCache, trackingDomainCache)
+      );
+    })
+  );
+
+/**
+ * Default Redis Pub/Sub cache invalidation layer for `all` and `api` replicas.
+ * Mount only in HTTP-serving modes; `worker` mode does not run caches or open
+ * a Pub/Sub subscriber socket.
+ */
+export const RedisCacheInvalidationLive = makeRedisCacheInvalidationLayer();

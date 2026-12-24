@@ -7,8 +7,10 @@ import {
   Effect,
   Layer,
   Option,
+  Redacted,
   Schedule,
 } from "effect";
+import { HttpClientRequest } from "effect/http";
 
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 
@@ -42,7 +44,9 @@ export type RateLimitDecision =
     };
 
 /** Supported storage backends for `RateLimiter`. */
-export type RateLimiterBackend = "postgres" | "memory";
+export type RateLimiterBackend = "postgres" | "memory" | "redis";
+
+const WHITESPACE_PATTERN = /\s/u;
 
 const DEFAULT_MEMORY_MAX_KEYS = 100_000;
 
@@ -67,11 +71,88 @@ export class RateLimiter extends Context.Service<
   }
 >()("@repo/core/RateLimiter") {}
 
-/** Parses and validates `RATE_LIMITER_BACKEND` (`"postgres"` or `"memory"`, defaulting to `"postgres"`). */
-export const parseRateLimiterBackend = (raw: string | undefined) => {
+const REDIS_DB_PATHNAME_PATTERN = /^\/(?:0|[1-9]\d*)?$/u;
+
+const canDecodeUriComponent = (value: string) => {
+  try {
+    decodeURIComponent(value);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Parses and validates optional `REDIS_URL`. Unset or blank disables Redis
+ * (`Option.none()`). Non-empty values must be valid `redis://` or `rediss://`
+ * URLs with a non-empty host, optional non-negative integer DB pathname, and
+ * valid percent-encoded credentials; invalid values die without echoing
+ * credentials.
+ */
+export const parseRedisUrl = (raw: string | undefined) => {
+  const trimmed = raw?.trim() ?? "";
+
+  if (trimmed === "") {
+    return Effect.succeed(Option.none<Redacted.Redacted<string>>());
+  }
+
+  if (WHITESPACE_PATTERN.test(trimmed)) {
+    return Effect.die(
+      new Error("REDIS_URL must be a valid redis:// or rediss:// URL.")
+    );
+  }
+
+  const parsed = HttpClientRequest.toUrl(HttpClientRequest.get(trimmed));
+
+  if (
+    Option.isNone(parsed) ||
+    (parsed.value.protocol !== "redis:" &&
+      parsed.value.protocol !== "rediss:") ||
+    parsed.value.hostname.length === 0 ||
+    (parsed.value.pathname !== "" &&
+      !REDIS_DB_PATHNAME_PATTERN.test(parsed.value.pathname)) ||
+    !canDecodeUriComponent(parsed.value.username) ||
+    !canDecodeUriComponent(parsed.value.password)
+  ) {
+    return Effect.die(
+      new Error("REDIS_URL must be a valid redis:// or rediss:// URL.")
+    );
+  }
+
+  return Effect.succeed(Option.some(Redacted.make(trimmed)));
+};
+
+/** Reads and validates optional `REDIS_URL` from the environment, failing fast on invalid values. */
+export const readRedisUrl = Effect.gen(function* readRedisUrlFromEnv() {
+  const raw = yield* Config.option(Config.Redacted("REDIS_URL")).pipe(
+    Effect.orDie
+  );
+
+  return yield* parseRedisUrl(
+    raw.pipe(Option.map(Redacted.value), Option.getOrUndefined)
+  );
+});
+
+/**
+ * Parses and validates `RATE_LIMITER_BACKEND` (`"postgres"`, `"memory"`, or
+ * `"redis"`). When unset/blank, selects `"redis"` if `REDIS_URL` is configured
+ * and `"postgres"` otherwise. Explicit `"redis"` without `REDIS_URL` fails fast.
+ */
+export const parseRateLimiterBackend = (
+  raw: string | undefined,
+  options?: { readonly hasRedisUrl?: boolean }
+) => {
+  const hasRedisUrl = options?.hasRedisUrl ?? false;
   const trimmed = raw?.trim().toLowerCase() ?? "";
 
-  if (trimmed === "" || trimmed === "postgres") {
+  if (trimmed === "") {
+    return Effect.succeed<RateLimiterBackend>(
+      hasRedisUrl ? "redis" : "postgres"
+    );
+  }
+
+  if (trimmed === "postgres") {
     return Effect.succeed<RateLimiterBackend>("postgres");
   }
 
@@ -79,23 +160,43 @@ export const parseRateLimiterBackend = (raw: string | undefined) => {
     return Effect.succeed<RateLimiterBackend>("memory");
   }
 
+  if (trimmed === "redis") {
+    if (!hasRedisUrl) {
+      return Effect.die(
+        new Error("RATE_LIMITER_BACKEND=redis requires REDIS_URL to be set.")
+      );
+    }
+
+    return Effect.succeed<RateLimiterBackend>("redis");
+  }
+
   return Effect.die(
-    new Error('RATE_LIMITER_BACKEND must be "postgres" or "memory".')
+    new Error('RATE_LIMITER_BACKEND must be "postgres", "memory", or "redis".')
   );
 };
 
-/** Reads and validates `RATE_LIMITER_BACKEND` from the environment, failing fast on invalid values. */
+/**
+ * Reads and validates `REDIS_URL` and `RATE_LIMITER_BACKEND` from the
+ * environment, failing fast on invalid or incompatible values.
+ */
 export const readRateLimiterBackend = Effect.gen(
   function* readBackendFromEnv() {
+    const redisUrl = yield* readRedisUrl;
+
     const raw = yield* Config.option(
       Config.String("RATE_LIMITER_BACKEND")
     ).pipe(Effect.orDie);
 
-    return yield* parseRateLimiterBackend(Option.getOrUndefined(raw));
+    return yield* parseRateLimiterBackend(Option.getOrUndefined(raw), {
+      hasRedisUrl: Option.isSome(redisUrl),
+    });
   }
 );
 
-/** Startup validation layer that fails fast on invalid `RATE_LIMITER_BACKEND` values before boot migrations run. */
+/**
+ * Startup validation layer that fails fast on invalid `REDIS_URL` or
+ * `RATE_LIMITER_BACKEND` values before boot migrations run.
+ */
 export const RateLimiterConfigFromEnv = Layer.effectDiscard(
   readRateLimiterBackend
 );

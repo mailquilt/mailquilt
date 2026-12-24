@@ -235,6 +235,7 @@
         "@repo/typescript-config": "workspace:*",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
+        "testcontainers": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
       },

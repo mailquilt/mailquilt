@@ -19,8 +19,10 @@ import {
   ObservabilityFromEnv,
   PublicPagesUrl,
   PublicUrl,
+  RateLimiterConfigFromEnv,
 } from "@repo/core";
 import {
+  Cause,
   ConfigProvider,
   Effect,
   Exit,
@@ -1756,6 +1758,60 @@ describe("runBootSequence ordering and shutdown finalization", () => {
 
         assert.isTrue(Exit.isFailure(badImageCacheExit));
         assert.isFalse(migratedOnBadImageCache);
+
+        let migratedOnBadRedis = false;
+
+        const badRedisExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnBadRedis = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: RateLimiterConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    REDIS_URL: "http://default:supersecretpw@127.0.0.1:6379",
+                  },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(badRedisExit));
+        assert.isFalse(migratedOnBadRedis);
+
+        if (Exit.isFailure(badRedisExit)) {
+          assert.notInclude(Cause.pretty(badRedisExit.cause), "supersecretpw");
+        }
+
+        let migratedOnRedisBackendWithoutUrl = false;
+
+        const missingRedisUrlExit = yield* runBootSequence({
+          buildPorts: Layer.empty,
+          migrate: Effect.sync(() => {
+            migratedOnRedisBackendWithoutUrl = true;
+          }),
+          run: Effect.void,
+          startServer: Layer.empty,
+          startWorkers: Layer.empty,
+          validateConfig: RateLimiterConfigFromEnv.pipe(
+            Layer.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: { RATE_LIMITER_BACKEND: "redis" },
+                })
+              )
+            )
+          ),
+        }).pipe(Effect.exit);
+
+        assert.isTrue(Exit.isFailure(missingRedisUrlExit));
+        assert.isFalse(migratedOnRedisBackendWithoutUrl);
       })
   );
 });
