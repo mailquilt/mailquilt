@@ -2592,6 +2592,35 @@ export const AutomationsLive = Layer.effect(
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
+      activeTriggerKinds: (kinds) =>
+        Effect.gen(function* queryActiveTriggerKinds() {
+          if (kinds.length === 0) {
+            return new Set<AutomationTrigger["kind"]>();
+          }
+
+          const organization = yield* currentOrganizationId;
+
+          const kindList = sql.join(
+            kinds.map((kind) => sql`${kind}`),
+            sql`, `
+          );
+
+          const { rows } = yield* db
+            .execute<{ readonly kind: AutomationTrigger["kind"] }>(sql`
+              select distinct av.trigger->>'kind' as kind
+              from automations a
+              join automation_versions av
+                on av.organization_id = a.organization_id
+                and av.id = a.published_version_id
+              where a.organization_id = ${organization}
+                and a.status = 'active'
+                and av.trigger->>'kind' in (${kindList})
+            `)
+            .pipe(Effect.orDie);
+
+          return new Set(rows.map((row) => row.kind));
+        }),
+
       enrollMatching: (signal, options, onEnrolled) =>
         Effect.gen(function* enrollContacts() {
           const hopDepth = options.hopDepth ?? 0;
@@ -2602,6 +2631,47 @@ export const AutomationsLive = Layer.effect(
 
           const organization = yield* currentOrganizationId;
 
+          const { rows: candidateRows } = yield* db
+            .execute<ActiveAutomationRow>(sql`
+              select
+                a.id as automation_id,
+                av.id as version_id,
+                av.entry_step_id,
+                av.trigger
+              from automations a
+              join automation_versions av
+                on av.organization_id = a.organization_id
+                and av.id = a.published_version_id
+              where a.organization_id = ${organization}
+                and a.status = 'active'
+                and av.trigger->>'kind' = ${signal.kind}
+            `)
+            .pipe(Effect.orDie);
+
+          let anyCandidateMatches = false;
+
+          for (const row of candidateRows) {
+            if (
+              options.sourceAutomationId !== undefined &&
+              row.automation_id === options.sourceAutomationId
+            ) {
+              continue;
+            }
+
+            const trigger = yield* decodeAutomationTrigger(row.trigger).pipe(
+              Effect.orDie
+            );
+
+            if (matchesTrigger(trigger, signal)) {
+              anyCandidateMatches = true;
+              break;
+            }
+          }
+
+          if (!anyCandidateMatches) {
+            return;
+          }
+
           yield* db
             .transaction(() =>
               Effect.gen(function* enrollTx() {
@@ -2609,7 +2679,6 @@ export const AutomationsLive = Layer.effect(
                   .select({ suspendedAt: organizations.suspendedAt })
                   .from(organizations)
                   .where(eq(organizations.id, organization))
-                  .for("share")
                   .pipe(Effect.orDie);
 
                 if (org === undefined || org.suspendedAt !== null) {
@@ -2644,6 +2713,7 @@ export const AutomationsLive = Layer.effect(
                       and av.id = a.published_version_id
                     where a.organization_id = ${organization}
                       and a.status = 'active'
+                      and av.trigger->>'kind' = ${signal.kind}
                     order by a.id asc
                     for share of a
                   `)

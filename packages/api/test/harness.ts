@@ -32,6 +32,8 @@ import {
   SystemMailerLive,
   TlsAllowConfig,
   TrackingDomainConfig,
+  TrackingRecorderBatchedLive,
+  TrackingRecorderImmediateLive,
   TransactionalMessages,
   UpdateChecker,
   updateCheckerDisabled,
@@ -60,6 +62,7 @@ import type {
   SystemMailer,
   SystemMailerTarget,
   Telemetry,
+  TrackingRecorder,
 } from "@repo/core";
 import type {
   AddressVerifierOutbox,
@@ -183,6 +186,7 @@ type Fakes =
   | InMemoryStorage
   | Telemetry
   | TelemetryOutbox
+  | TrackingRecorder
   | UpdateChecker;
 
 const startPostgres = Effect.acquireRelease(
@@ -311,6 +315,8 @@ interface TestAppOptions {
   readonly billingProvider?: Layer.Layer<BillingProvider>;
   /** Whether object storage is configured (`"in-memory"`, default) or unconfigured (`StorageUnconfigured`). */
   readonly storage?: "in-memory" | "unconfigured";
+  /** Whether `/t/o` and `/t/c` persist immediately (`"immediate"`, default) or via the micro-batched recorder (`"batched"`). */
+  readonly trackingRecorder?: "immediate" | "batched";
 }
 
 /** The instance admin first-run setup makes in tests. */
@@ -487,6 +493,11 @@ export const AppFetchWithClock = Context.Service<
   (input: string | URL | Request, init?: RequestInit) => Effect.Effect<Response>
 >("test/AppFetchWithClock");
 
+const trackingRecorderLayerFor = (mode: TestAppOptions["trackingRecorder"]) =>
+  mode === "batched"
+    ? TrackingRecorderBatchedLive
+    : TrackingRecorderImmediateLive;
+
 /**
  * The whole API assembled as the entry apps assemble it, with a migrated,
  * real Postgres from Testcontainers, the System Mailer outbox (or the real
@@ -612,9 +623,20 @@ export const makeTestApp = (options: TestAppOptions = {}) =>
           )
       );
 
+      const trackingRecorderContext = yield* Layer.build(
+        trackingRecorderLayerFor(options.trackingRecorder).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeedContext(databasePorts),
+              Layer.succeedContext(baseFakes)
+            )
+          )
+        )
+      );
+
       const mergedFakes: Context.Context<Fakes> = Context.merge(
-        baseFakes,
-        laneContext
+        Context.merge(baseFakes, laneContext),
+        trackingRecorderContext
       );
 
       const unconfiguredStorageContext =

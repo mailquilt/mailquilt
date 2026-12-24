@@ -1,28 +1,65 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import {
+  AutomationRunIdSchema,
   CampaignIdSchema,
   ContactIdSchema,
   OrganizationIdSchema,
   renderMergeTagsHtml,
+  StepIdSchema,
+  UserIdSchema,
 } from "@repo/domain";
-import { Effect, Layer, Redacted } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
+import { TestClock } from "effect/testing";
 
+import { Automations } from "./automations-port.ts";
+import {
+  CurrentOrganization,
+  currentOrganizationId,
+} from "./current-organization.ts";
+import { CurrentUser } from "./current-user.ts";
+import { DeploymentMode } from "./deployment-mode.ts";
+import { InstanceAdmin } from "./instance-admin.ts";
+import {
+  suspendOrganization,
+  unsuspendOrganization,
+} from "./organization-suspension.ts";
+import { Organizations, updateTrackingDomain } from "./organizations.ts";
 import { PublicPagesUrl } from "./public-pages-url.ts";
 import { PublicUrl } from "./public-url.ts";
+import { Queue } from "./queue.ts";
+import { SecurityEvents } from "./security-events.ts";
 import { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+import { trackingDomainCacheLayer } from "./tracking-domain-cache.ts";
+import { TrackingDomainConfig } from "./tracking-domain-config.ts";
+import { isTlsDomainAllowed } from "./tracking-domain.ts";
+import {
+  makeTrackingRecorderBatchedLayer,
+  TrackingRecorder,
+} from "./tracking-recorder.ts";
 import {
   clickTrackingUrl,
   injectOpenPixel,
+  isTrackingHostAllowed,
   MAX_TRACKABLE_URL_LENGTH,
   openTrackingUrl,
   parseTrackableUrl,
   rewriteLinksForTracking,
   signClickToken,
   signOpenToken,
+  TrackingEvents,
   trackingOriginFor,
   verifyClickToken,
   verifyOpenToken,
 } from "./tracking.ts";
+import type { RecordedTrackingEvent, TrackingEventInput } from "./tracking.ts";
 
 const TEST_KEYS = Redacted.make(
   "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
@@ -41,9 +78,19 @@ const TestLayer = Layer.mergeAll(
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
 
+const OTHER_ORG_ID = OrganizationIdSchema.make(
+  "org_01h455vb4pex5vsknk084sn02z"
+);
+
 const CAMPAIGN_ID = CampaignIdSchema.make("cmp_01h455vb4pex5vsknk084sn02r");
 
 const CONTACT_ID = ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn02s");
+
+const AUTOMATION_RUN_ID = AutomationRunIdSchema.make(
+  "aur_01h455vb4pex5vsknk084sn02t"
+);
+
+const STEP_ID = StepIdSchema.make("step_send_1");
 
 const TARGET = {
   campaignId: CAMPAIGN_ID,
@@ -51,9 +98,18 @@ const TARGET = {
   organizationId: ORG_ID,
 } as const;
 
+const AUTOMATION_TARGET = {
+  automationRunId: AUTOMATION_RUN_ID,
+  automationStepId: STEP_ID,
+  contactId: CONTACT_ID,
+  organizationId: ORG_ID,
+} as const;
+
 const JS_ALERT_URL = ["javascript", "alert(1)"].join(":");
 
 const JS_VOID_URL = ["javascript", "void(0)"].join(":");
+
+const unused = () => Effect.die("unused in tracking test");
 
 describe("trackable URL validation", () => {
   it("accepts absolute http and https URLs", () => {
@@ -195,6 +251,69 @@ describe("signed open and click tokens", () => {
           const rejected = yield* verifyClickToken(forged).pipe(Effect.flip);
 
           assert.strictEqual(rejected._tag, "InvalidToken");
+        }
+      }).pipe(Effect.provide(TestLayer))
+  );
+
+  it.effect(
+    "parses click token JSON only once for both Campaign and Automation targets and rejects malformed payloads",
+    () =>
+      Effect.gen(function* testSingleParseClickTokens() {
+        const destination = "https://example.com/landing?ref=1";
+
+        const campaignToken = yield* signClickToken({
+          ...TARGET,
+          url: destination,
+        });
+
+        const automationToken = yield* signClickToken({
+          ...AUTOMATION_TARGET,
+          url: destination,
+        });
+
+        const parseSpy = vi.spyOn(JSON, "parse");
+
+        try {
+          const verifiedCampaign = yield* verifyClickToken(campaignToken);
+
+          assert.deepStrictEqual(verifiedCampaign, {
+            ...TARGET,
+            url: destination,
+          });
+          assert.strictEqual(parseSpy.mock.calls.length, 1);
+
+          parseSpy.mockClear();
+
+          const verifiedAutomation = yield* verifyClickToken(automationToken);
+
+          assert.deepStrictEqual(verifiedAutomation, {
+            ...AUTOMATION_TARGET,
+            url: destination,
+          });
+          assert.strictEqual(parseSpy.mock.calls.length, 1);
+        } finally {
+          parseSpy.mockRestore();
+        }
+
+        const tokens = yield* SignedTokens;
+
+        for (const badPayload of [
+          "not-json",
+          JSON.stringify({ organizationId: ORG_ID }),
+          JSON.stringify([ORG_ID, CAMPAIGN_ID, CONTACT_ID]),
+          JSON.stringify([
+            ORG_ID,
+            AUTOMATION_RUN_ID,
+            STEP_ID,
+            CONTACT_ID,
+            destination,
+            "extra",
+          ]),
+        ]) {
+          const signedBad = yield* tokens.sign("track-click", badPayload);
+          const error = yield* verifyClickToken(signedBad).pipe(Effect.flip);
+
+          assert.strictEqual(error._tag, "InvalidToken");
         }
       }).pipe(Effect.provide(TestLayer))
   );
@@ -431,4 +550,508 @@ describe("HTML link rewriting and open pixel injection", () => {
 
     assert.isTrue(appended.startsWith("<p>Hello</p><img src="));
   });
+});
+
+describe("TrackingDomainCache", () => {
+  it.effect(
+    "caches Organization tracking domain and TLS-allow positive/negative lookups with TTL expiration and invalidation",
+    () =>
+      Effect.gen(function* testTrackingDomainCache() {
+        let orgLookups = 0;
+        let tlsLookups = 0;
+        let currentDomain: string | null = "track.acme.example";
+
+        let currentVerifiedAt: DateTime.Utc | null = DateTime.makeUnsafe(
+          "2026-12-20T00:00:00Z"
+        );
+
+        let tlsAllowed = true;
+
+        const fakeOrgs = Layer.succeed(Organizations, {
+          addressCheckSettings: unused(),
+          create: unused,
+          current: unused(),
+          isSuspended: unused(),
+          isVerifiedTrackingDomainAllowed: () =>
+            Effect.sync(() => {
+              tlsLookups += 1;
+
+              return tlsAllowed;
+            }),
+          listAll: unused(),
+          listFor: unused,
+          ownerAlertTargetsForUser: unused,
+          ownerEmails: unused(),
+          remove: unused(),
+          roleOf: unused,
+          saveTrackingDomainCheck: unused,
+          suspend: unused,
+          trackingDomain: Effect.sync(() => {
+            orgLookups += 1;
+
+            return Option.some({
+              domain: currentDomain,
+              verifiedAt: currentVerifiedAt,
+            });
+          }),
+          unsuspend: unused,
+          updateAddressCheckSettings: unused,
+          updateName: unused,
+          updateOnboardingGoal: unused,
+          updatePostalAddress: unused,
+          updateTrackingDomain: unused,
+        });
+
+        const cacheLayer = trackingDomainCacheLayer({
+          maxOrgEntries: 2,
+          maxTlsAllowEntries: 2,
+          orgTtlMs: 15_000,
+          tlsAllowTtlMs: 15_000,
+        });
+
+        const env = Layer.mergeAll(
+          TestLayer,
+          fakeOrgs,
+          cacheLayer,
+          Layer.succeed(DeploymentMode, { hosted: true })
+        );
+
+        yield* Effect.gen(function* runCacheChecks() {
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.strictEqual(orgLookups, 1);
+
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(tlsLookups, 1);
+
+          tlsAllowed = false;
+          assert.isFalse(yield* isTlsDomainAllowed("unknown.acme.example"));
+          assert.isFalse(yield* isTlsDomainAllowed("unknown.acme.example"));
+          assert.strictEqual(tlsLookups, 2);
+
+          currentVerifiedAt = null;
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.strictEqual(orgLookups, 1);
+
+          yield* TestClock.adjust("15 seconds");
+
+          assert.isFalse(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.strictEqual(orgLookups, 2);
+
+          assert.isFalse(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(tlsLookups, 3);
+
+          currentDomain = "links.acme.example";
+          currentVerifiedAt = DateTime.makeUnsafe("2026-12-20T00:01:00Z");
+
+          yield* TestClock.adjust("15 seconds");
+
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "links.acme.example")
+          );
+          assert.strictEqual(orgLookups, 3);
+        }).pipe(Effect.provide(env));
+      })
+  );
+
+  it.effect(
+    "invalidates tracking-domain and TLS-allow caches immediately on updateTrackingDomain, suspendOrganization, and unsuspendOrganization",
+    () =>
+      Effect.gen(function* testCacheInvalidation() {
+        let orgLookups = 0;
+        let tlsLookups = 0;
+        let currentDomain: string | null = "track.acme.example";
+
+        let currentVerifiedAt: DateTime.Utc | null = DateTime.makeUnsafe(
+          "2026-12-20T00:00:00Z"
+        );
+
+        let suspended = false;
+
+        const fakeOrgs = Layer.succeed(Organizations, {
+          addressCheckSettings: unused(),
+          create: unused,
+          current: unused(),
+          isSuspended: unused(),
+          isVerifiedTrackingDomainAllowed: (hostname) =>
+            Effect.sync(() => {
+              tlsLookups += 1;
+
+              return (
+                !suspended &&
+                currentDomain !== null &&
+                currentVerifiedAt !== null &&
+                hostname === currentDomain
+              );
+            }),
+          listAll: unused(),
+          listFor: unused,
+          ownerAlertTargetsForUser: unused,
+          ownerEmails: unused(),
+          remove: unused(),
+          roleOf: unused,
+          saveTrackingDomainCheck: unused,
+          suspend: (organizationId) =>
+            Effect.sync(() => {
+              suspended = true;
+
+              return {
+                changed: true,
+                organization: {
+                  createdAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+                  id: organizationId,
+                  name: "Acme",
+                  postalAddress: null,
+                  suspendedAt: DateTime.makeUnsafe("2026-12-20T00:01:00Z"),
+                  suspendedReason: "Abuse",
+                  trackingDomain: currentDomain,
+                },
+              };
+            }),
+          trackingDomain: Effect.sync(() => {
+            orgLookups += 1;
+
+            return Option.some({
+              domain: currentDomain,
+              verifiedAt: currentVerifiedAt,
+            });
+          }),
+          unsuspend: (organizationId) =>
+            Effect.sync(() => {
+              suspended = false;
+
+              return {
+                changed: true,
+                organization: {
+                  createdAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+                  id: organizationId,
+                  name: "Acme",
+                  postalAddress: null,
+                  suspendedAt: null,
+                  suspendedReason: null,
+                  trackingDomain: currentDomain,
+                },
+              };
+            }),
+          updateAddressCheckSettings: unused,
+          updateName: unused,
+          updateOnboardingGoal: unused,
+          updatePostalAddress: unused,
+          updateTrackingDomain: (nextDomain) =>
+            Effect.sync(() => {
+              currentDomain = nextDomain;
+              currentVerifiedAt = null;
+
+              return {
+                id: ORG_ID,
+                name: "Acme",
+                onboardingGoal: null,
+                postalAddress: null,
+                role: "owner" as const,
+                suspendedAt: null,
+                suspendedReason: null,
+                trackingDomain: currentDomain,
+                trackingDomainLastCheck: null,
+                trackingDomainVerifiedAt: null,
+              };
+            }),
+        });
+
+        const fakeSecurityEvents = Layer.succeed(SecurityEvents, {
+          page: unused,
+          pruneOlderThan: unused,
+          record: () => Effect.void,
+          recordForEmailOrganizations: unused,
+          recordForUserOrganizations: unused,
+          withTransaction: (effect) => effect,
+        });
+
+        const adminUserId = UserIdSchema.make("usr_cache_admin");
+
+        const env = Layer.mergeAll(
+          TestLayer,
+          fakeOrgs,
+          fakeSecurityEvents,
+          trackingDomainCacheLayer({ orgTtlMs: 30_000, tlsAllowTtlMs: 30_000 }),
+          Layer.succeed(DeploymentMode, { hosted: true }),
+          Layer.succeed(TrackingDomainConfig, {
+            cnameTarget: "cname.mailquilt.test",
+          }),
+          Layer.succeed(CurrentOrganization, { id: ORG_ID }),
+          Layer.succeed(CurrentUser, {
+            email: "admin@example.com",
+            id: adminUserId,
+            ipAddress: Option.none(),
+            signedInAt: DateTime.makeUnsafe("2026-12-20T00:00:00Z"),
+          }),
+          Layer.succeed(InstanceAdmin, { id: adminUserId })
+        );
+
+        yield* Effect.gen(function* runInvalidationFlow() {
+          assert.isTrue(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(orgLookups, 1);
+          assert.strictEqual(tlsLookups, 1);
+
+          yield* suspendOrganization(ORG_ID, "Abuse");
+
+          assert.isFalse(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(tlsLookups, 2);
+
+          yield* unsuspendOrganization(ORG_ID);
+
+          assert.isTrue(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(tlsLookups, 3);
+
+          yield* updateTrackingDomain(null);
+
+          assert.isFalse(
+            yield* isTrackingHostAllowed(TARGET, "track.acme.example")
+          );
+          assert.isFalse(yield* isTlsDomainAllowed("track.acme.example"));
+          assert.strictEqual(orgLookups, 2);
+          assert.strictEqual(tlsLookups, 4);
+        }).pipe(Effect.provide(env));
+      })
+  );
+});
+
+describe("TrackingRecorderBatchedLive", () => {
+  it.effect(
+    "enqueues without blocking, flushes on batch size and interval, groups by Organization, skips no-op Automations, caps buffer size, and drains on scope shutdown",
+    () =>
+      Effect.gen(function* testBatchedRecorder() {
+        const flushedBatches: {
+          readonly events: readonly TrackingEventInput[];
+          readonly organizationId: string;
+        }[] = [];
+
+        const activeTriggerChecks: string[] = [];
+        const enrolledSignals: string[] = [];
+
+        const fakeTrackingEvents = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.gen(function* recordFakeBatch() {
+              const organizationId = yield* currentOrganizationId;
+
+              flushedBatches.push({ events: [...events], organizationId });
+
+              return events.map((event) =>
+                event.kind === "open"
+                  ? ({
+                      contactId: event.target.contactId,
+                      kind: "open",
+                      likelyMachineOpen: false,
+                    } satisfies RecordedTrackingEvent)
+                  : ({
+                      contactId: event.target.contactId,
+                      kind: "click",
+                      url: event.target.url,
+                    } satisfies RecordedTrackingEvent)
+              );
+            }),
+          recordClick: unused,
+          recordOpen: unused,
+        });
+
+        const fakeAutomations = Layer.succeed(Automations, {
+          activeTriggerKinds: (kinds) =>
+            Effect.gen(function* checkActive() {
+              const orgId = yield* currentOrganizationId;
+
+              activeTriggerChecks.push(`${orgId}:${kinds.join(",")}`);
+
+              return orgId === ORG_ID
+                ? new Set(["email_opened" as const])
+                : new Set();
+            }),
+          advancePastExecutedStep: unused,
+          archive: unused,
+          claimSendStep: unused,
+          completeExitStep: unused,
+          completeStepAndAdvance: unused,
+          completeWaitStep: unused,
+          create: unused,
+          enrollMatching: (signal) =>
+            Effect.sync(() => {
+              enrolledSignals.push(`${signal.kind}:${signal.contactId}`);
+            }),
+          enterWaitStep: unused,
+          evaluateBranchCondition: unused,
+          executeTagStep: unused,
+          executeUpdateFieldStep: unused,
+          get: unused,
+          getRunSteps: unused,
+          getStepCounts: unused,
+          list: unused,
+          listRuns: unused,
+          loadRun: unused,
+          pause: unused,
+          publish: unused,
+          recordSendStepFailed: unused,
+          recordSendStepSent: unused,
+          releaseSendStepClaim: unused,
+          remove: unused,
+          resume: unused,
+          simulate: unused,
+          update: unused,
+        });
+
+        const fakeQueue = Layer.succeed(Queue, {
+          enqueue: () => Effect.void,
+        });
+
+        const recorderLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 3,
+          flushInterval: "250 millis",
+          maxBufferSize: 4,
+        }).pipe(
+          Layer.provide(fakeTrackingEvents),
+          Layer.provide(fakeAutomations),
+          Layer.provide(fakeQueue)
+        );
+
+        yield* Effect.scoped(
+          Effect.gen(function* runInsideScope() {
+            const context = yield* Layer.build(recorderLayer);
+            const recorder = yield* Effect.provide(TrackingRecorder, context);
+
+            const t1 = DateTime.makeUnsafe("2026-12-20T00:00:01Z");
+
+            yield* recorder.recordOpen(TARGET, {
+              receivedAt: t1,
+              userAgent: "Mozilla/5.0 Chrome/124",
+            });
+            yield* recorder.recordClick(
+              {
+                campaignId: CAMPAIGN_ID,
+                contactId: CONTACT_ID,
+                organizationId: OTHER_ORG_ID,
+                url: "https://example.com/a",
+              },
+              { receivedAt: t1 }
+            );
+
+            assert.strictEqual(flushedBatches.length, 0);
+
+            yield* TestClock.adjust("250 millis");
+
+            assert.strictEqual(flushedBatches.length, 2);
+            assert.strictEqual(flushedBatches[0]?.organizationId, ORG_ID);
+            assert.strictEqual(flushedBatches[1]?.organizationId, OTHER_ORG_ID);
+            assert.strictEqual(activeTriggerChecks.length, 2);
+            assert.deepStrictEqual(enrolledSignals, [
+              `email_opened:${CONTACT_ID}`,
+            ]);
+
+            yield* recorder.recordOpen(TARGET, { receivedAt: t1 });
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/b" },
+              { receivedAt: t1 }
+            );
+            yield* recorder.recordOpen(TARGET, { receivedAt: t1 });
+
+            yield* Effect.yieldNow;
+            yield* recorder.flush;
+
+            assert.strictEqual(flushedBatches.length, 3);
+            assert.strictEqual(flushedBatches[2]?.events.length, 3);
+            assert.strictEqual(enrolledSignals.length, 3);
+
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/shutdown-drain" },
+              { receivedAt: t1 }
+            );
+
+            assert.strictEqual(flushedBatches.length, 3);
+          })
+        );
+
+        assert.strictEqual(flushedBatches.length, 4);
+        assert.strictEqual(flushedBatches[3]?.events.length, 1);
+
+        const releaseFlush = yield* Deferred.make<undefined>();
+        const flushStarted = yield* Deferred.make<undefined>();
+        const overflowBatches: TrackingEventInput[][] = [];
+
+        const slowTracking = Layer.succeed(TrackingEvents, {
+          recordBatch: (events) =>
+            Effect.gen(function* slowBatch() {
+              overflowBatches.push([...events]);
+
+              if (overflowBatches.length === 1) {
+                yield* Deferred.succeed(flushStarted, undefined);
+                yield* Deferred.await(releaseFlush);
+              }
+
+              return [];
+            }),
+          recordClick: unused,
+          recordOpen: unused,
+        });
+
+        const boundedLayer = makeTrackingRecorderBatchedLayer({
+          batchSize: 1,
+          flushInterval: "10 seconds",
+          maxBufferSize: 2,
+        }).pipe(Layer.provide(slowTracking));
+
+        yield* Effect.scoped(
+          Effect.gen(function* testBufferCap() {
+            const context = yield* Layer.build(boundedLayer);
+            const recorder = yield* Effect.provide(TrackingRecorder, context);
+            const now = DateTime.makeUnsafe("2026-12-20T00:00:05Z");
+
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/1" },
+              { receivedAt: now }
+            );
+
+            yield* Deferred.await(flushStarted);
+
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/2-dropped" },
+              { receivedAt: now }
+            );
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/3-kept" },
+              { receivedAt: now }
+            );
+            yield* recorder.recordClick(
+              { ...TARGET, url: "https://example.com/4-kept" },
+              { receivedAt: now }
+            );
+
+            const finishFiber = yield* Effect.forkChild(
+              Deferred.succeed(releaseFlush, undefined)
+            );
+
+            yield* Fiber.join(finishFiber);
+          })
+        );
+
+        const keptUrls = overflowBatches.flatMap((batch) =>
+          batch.map((event) =>
+            event.kind === "click" ? event.target.url : "open"
+          )
+        );
+
+        assert.deepStrictEqual(keptUrls, [
+          "https://example.com/1",
+          "https://example.com/3-kept",
+          "https://example.com/4-kept",
+        ]);
+      })
+  );
 });

@@ -3,10 +3,12 @@ import {
   SignedTokens,
   signedTokensLayer,
   StartScheduledCampaign,
+  TrackingRecorder,
 } from "@repo/core";
 import { cnameRecord, DnsZone } from "@repo/core/testing";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 
 import { API_CSP } from "../src/security-headers.ts";
 import { ownOrganization } from "./accounts.ts";
@@ -14,6 +16,7 @@ import { newList, sentWith } from "./campaign-emails.ts";
 import {
   APP_URL,
   AppFetch,
+  AppFetchWithClock,
   makeTestApp,
   QueueWorker,
   TEST_ENCRYPTION_KEYS,
@@ -728,6 +731,255 @@ layer(makeTestApp({ hosted: true }), { timeout: "2 minutes" })(
 
           yield* worker.deliverAll;
         })
+    );
+  }
+);
+
+layer(makeTestApp({ trackingRecorder: "batched" }), { timeout: "2 minutes" })(
+  "Open and click tracking (micro-batched recorder)",
+  (test) => {
+    test.effect(
+      "returns 200 GIF and 302 redirect immediately with security headers, preserves receivedAt for likely_machine_open, coalesces aggregates, and triggers matching Automations after flush",
+      () =>
+        Effect.gen(function* batchedHttpTrackingFlow() {
+          const now = yield* TestClock.withLive(Clock.currentTimeMillis);
+
+          yield* TestClock.setTime(now);
+
+          const owner = yield* setupOrganization;
+          const { client, params } = owner;
+          const fetchWithClock = yield* AppFetchWithClock;
+          const recorder = yield* TrackingRecorder;
+          const worker = yield* QueueWorker;
+          const sql = yield* SqlClient.SqlClient;
+
+          const humanTag = yield* client.tags.create({
+            params,
+            payload: { name: "Batched Human Open" },
+          });
+
+          const clickTag = yield* client.tags.create({
+            params,
+            payload: { name: "Batched Link Click" },
+          });
+
+          const humanOpenAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_human",
+                steps: [
+                  {
+                    id: "tag_human",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: humanTag.id,
+                  },
+                ],
+                trigger: {
+                  excludeMachineOpens: true,
+                  kind: "email_opened",
+                  reEntry: "once",
+                },
+              },
+              name: "Batched Human Open Trigger",
+            },
+          });
+
+          const clickAuto = yield* client.automations.create({
+            params,
+            payload: {
+              definition: {
+                entryStepId: "tag_click",
+                steps: [
+                  {
+                    id: "tag_click",
+                    kind: "add_tag",
+                    nextStepId: null,
+                    tagId: clickTag.id,
+                  },
+                ],
+                trigger: {
+                  kind: "link_clicked",
+                  reEntry: "once",
+                  url: "https://example.com/batched-article",
+                },
+              },
+              name: "Batched Click Trigger",
+            },
+          });
+
+          yield* client.automations.publish({
+            params: { ...params, automationId: humanOpenAuto.id },
+          });
+          yield* client.automations.publish({
+            params: { ...params, automationId: clickAuto.id },
+          });
+
+          const contact = yield* client.contacts.create({
+            params,
+            payload: {
+              email: "batched@example.com",
+              listIds: [owner.listId],
+            },
+          });
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: "news@acme.example" },
+              html: '<p><a href="https://example.com/batched-article">Read</a></p>',
+              listIds: [owner.listId],
+              providerConnectionId: owner.connectionId,
+              subject: "Batched tracked issue",
+              trackClicks: true,
+              trackOpens: true,
+            },
+          });
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+          yield* worker.deliverAll;
+
+          const [email] = yield* sentWith("Batched tracked issue");
+          const html = email?.html ?? "";
+          const openMatch = TRACK_OPEN_SRC.exec(html);
+          const clickMatches = [...html.matchAll(TRACK_CLICK_HREFS)];
+
+          assert.isNotNull(openMatch);
+          assert.strictEqual(clickMatches.length, 1);
+
+          const openUrl = openMatch?.groups?.src ?? "";
+          const clickUrl = clickMatches[0]?.groups?.href ?? "";
+
+          const machineOpenRes = yield* fetchWithClock(openUrl, {
+            headers: {
+              "user-agent":
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/124.0.0.0",
+            },
+            redirect: "manual",
+          });
+
+          assert.strictEqual(machineOpenRes.status, 200);
+          assert.strictEqual(
+            machineOpenRes.headers.get("content-type"),
+            "image/gif"
+          );
+          assert.strictEqual(
+            machineOpenRes.headers.get("cache-control"),
+            "no-store, no-cache, must-revalidate, private"
+          );
+          assert.strictEqual(
+            machineOpenRes.headers.get("referrer-policy"),
+            "no-referrer"
+          );
+          assert.strictEqual(
+            machineOpenRes.headers.get("content-security-policy"),
+            API_CSP
+          );
+          assert.strictEqual(
+            machineOpenRes.headers.get("x-content-type-options"),
+            "nosniff"
+          );
+          assert.strictEqual(
+            machineOpenRes.headers.get("x-robots-tag"),
+            "noindex"
+          );
+
+          yield* TestClock.adjust("5 seconds");
+          yield* recorder.flush;
+          yield* worker.deliverAll;
+
+          const afterSubTwoSecondOpen = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.deepStrictEqual(afterSubTwoSecondOpen.tags, []);
+
+          const humanOpenRes = yield* fetchWithClock(openUrl, {
+            headers: {
+              "user-agent":
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/124.0.0.0",
+            },
+            redirect: "manual",
+          });
+
+          const clickRes1 = yield* fetchWithClock(clickUrl, {
+            redirect: "manual",
+          });
+
+          const clickRes2 = yield* fetchWithClock(clickUrl, {
+            redirect: "manual",
+          });
+
+          assert.strictEqual(humanOpenRes.status, 200);
+          assert.strictEqual(clickRes1.status, 302);
+          assert.strictEqual(clickRes2.status, 302);
+          assert.strictEqual(
+            clickRes1.headers.get("location"),
+            "https://example.com/batched-article"
+          );
+          assert.strictEqual(
+            clickRes1.headers.get("cache-control"),
+            "no-store"
+          );
+          assert.strictEqual(
+            clickRes1.headers.get("referrer-policy"),
+            "no-referrer"
+          );
+          assert.strictEqual(
+            clickRes1.headers.get("content-security-policy"),
+            API_CSP
+          );
+
+          yield* recorder.flush;
+          yield* worker.deliverAll;
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.opened, 1);
+          assert.strictEqual(report.clicked, 1);
+          assert.deepStrictEqual(
+            report.links.map((link) => ({ ...link })),
+            [
+              {
+                totalClicks: 2,
+                uniqueClicks: 1,
+                url: "https://example.com/batched-article",
+              },
+            ]
+          );
+
+          const refreshedContact = yield* client.contacts.get({
+            params: { ...params, contactId: contact.id },
+          });
+
+          assert.strictEqual(refreshedContact.engagement.opened, 1);
+          assert.strictEqual(refreshedContact.engagement.clicked, 1);
+          assert.deepStrictEqual(
+            refreshedContact.tags.map((tag) => tag.id).toSorted(),
+            [clickTag.id, humanTag.id].toSorted()
+          );
+
+          const rawOpens = yield* sql<{
+            readonly likely_machine_open: boolean;
+          }>`
+            select likely_machine_open
+            from delivery_events
+            where campaign_id = ${campaign.id}
+              and kind = 'opened'
+            order by id asc
+          `;
+
+          assert.deepStrictEqual(rawOpens, [
+            { likely_machine_open: true },
+            { likely_machine_open: false },
+          ]);
+        }).pipe(Effect.provide(TestClock.layer()))
     );
   }
 );

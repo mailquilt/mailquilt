@@ -24,6 +24,7 @@ import { PublicUrl } from "./public-url.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 import { recordSecurityEvent } from "./security-events.ts";
 import { detectDnsHost, DNS_FAILURES } from "./sending-domain-check.ts";
+import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 import {
   normalizeDnsHostname,
   TrackingDomainConfig,
@@ -130,10 +131,18 @@ export const verifyTrackingDomain = Effect.gen(
       config.cnameTarget
     );
 
-    return yield* organizations.saveTrackingDomainCheck(
+    const updated = yield* organizations.saveTrackingDomainCheck(
       organization.trackingDomain,
       check
     );
+
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organization.id);
+    }
+
+    return updated;
   }
 );
 
@@ -286,6 +295,12 @@ export const publishTrackingDomainToCloudflare = (input: {
       Effect.catchTag("InsufficientRole", () => Effect.succeed(organization))
     );
 
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      cache.value.invalidateOrganization(organization.id);
+    }
+
     return {
       actions,
       appliedCount,
@@ -330,6 +345,13 @@ export const isTlsDomainAllowed = (rawDomain: string) =>
     }
 
     const organizations = yield* Organizations;
+    const cache = yield* Effect.serviceOption(TrackingDomainCache);
+
+    if (Option.isSome(cache)) {
+      return yield* cache.value.getOrLoadTlsAllowed(normalized, () =>
+        organizations.isVerifiedTrackingDomainAllowed(normalized)
+      );
+    }
 
     return yield* organizations.isVerifiedTrackingDomainAllowed(normalized);
   });

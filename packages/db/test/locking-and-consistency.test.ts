@@ -6,6 +6,7 @@ import {
   asInstanceAdmin,
   asMemberOf,
   asSignedIn,
+  Automations,
   BillingAccounts,
   Campaigns,
   createCampaign,
@@ -52,6 +53,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { ApiKeysLive } from "../src/api-keys.ts";
+import { AutomationsLive } from "../src/automations.ts";
 import { BillingAccountsLive } from "../src/billing-accounts.ts";
 import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
@@ -1859,6 +1861,214 @@ layer(PostgresLive, { timeout: "2 minutes" })(
             asSignedIn(),
             Effect.provide(repos)
           );
+        })
+    );
+
+    test.effect(
+      "AutomationsLive.enrollMatching takes zero locks on organizations when an Organization has no matching active Automations and avoids FOR SHARE on organizations when enrolling",
+      () =>
+        Effect.gen(function* enrollMatchingAvoidsOrgShareLocks() {
+          const { url } = yield* setupDatabase;
+
+          const contactId = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn09z"
+          );
+
+          const connA = PgClient.layer({ url: Redacted.make(url) });
+          const connB = PgClient.layer({ url: Redacted.make(url) });
+          const databaseB = DatabaseLive.pipe(Layer.provideMerge(connB));
+
+          const sessions = Layer.succeed(Sessions, {
+            currentUser: Effect.succeed(
+              Option.some({
+                email: "owner@example.com",
+                id: OWNER_ID,
+                ipAddress: Option.none(),
+                signedInAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+              })
+            ),
+          });
+
+          const reposB = Layer.mergeAll(
+            connB,
+            sessions,
+            OrganizationsLive.pipe(
+              Layer.provide(databaseB),
+              Layer.provide(SecureRandom.layerWebCrypto)
+            ),
+            RateLimiterLive.pipe(Layer.provide(databaseB)),
+            AutomationsLive.pipe(
+              Layer.provide(databaseB),
+              Layer.provide(SecureRandom.layerWebCrypto)
+            )
+          );
+
+          yield* Effect.gen(function* seedContact() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${contactId}, ${ORG_ID}, 'lockcheck@example.com')
+            `;
+          }).pipe(Effect.provide(connA));
+
+          const orgLocked = yield* Deferred.make<undefined>();
+          const releaseOrgLock = yield* Deferred.make<undefined>();
+
+          const lockFiber = yield* Effect.gen(function* holdOrgExclusiveLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* tx() {
+                yield* sql`
+                  select id from organizations where id = ${ORG_ID} for update
+                `;
+                yield* Deferred.succeed(orgLocked, undefined);
+                yield* Deferred.await(releaseOrgLock);
+              })
+            );
+          }).pipe(Effect.provide(connA), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(orgLocked);
+
+          let enrolledCount = 0;
+
+          yield* Effect.gen(function* runZeroLockEnroll() {
+            const sql = yield* SqlClient.SqlClient;
+            const automations = yield* Automations;
+
+            yield* sql`select set_config('lock_timeout', '200ms', false)`;
+
+            yield* automations.enrollMatching(
+              {
+                contactId,
+                kind: "email_opened",
+                likelyMachineOpen: false,
+              },
+              {},
+              (runs) =>
+                Effect.sync(() => {
+                  enrolledCount += runs.length;
+                })
+            );
+
+            yield* automations.enrollMatching(
+              {
+                contactId,
+                kind: "link_clicked",
+                url: "https://example.com/offer",
+              },
+              {},
+              (runs) =>
+                Effect.sync(() => {
+                  enrolledCount += runs.length;
+                })
+            );
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(reposB),
+            Effect.ensuring(
+              Deferred.succeed(releaseOrgLock, undefined).pipe(
+                Effect.andThen(Fiber.join(lockFiber))
+              )
+            )
+          );
+
+          assert.strictEqual(enrolledCount, 0);
+
+          yield* Effect.gen(function* seedActiveOpenAutomation() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values (
+                'aut_01h455vb4pex5vsknk084sn09z',
+                ${ORG_ID},
+                'Open watcher',
+                'draft',
+                ${JSON.stringify({
+                  entryStepId: "step_exit",
+                  steps: [{ id: "step_exit", kind: "exit" }],
+                  trigger: {
+                    excludeMachineOpens: false,
+                    kind: "email_opened",
+                    reEntry: "once",
+                  },
+                })}::jsonb
+              )
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values (
+                'auv_01h455vb4pex5vsknk084sn09z',
+                ${ORG_ID},
+                'aut_01h455vb4pex5vsknk084sn09z',
+                1,
+                ${JSON.stringify({
+                  excludeMachineOpens: false,
+                  kind: "email_opened",
+                  reEntry: "once",
+                })}::jsonb,
+                'step_exit',
+                ${JSON.stringify([{ id: "step_exit", kind: "exit" }])}::jsonb
+              )
+            `;
+            yield* sql`
+              update automations
+              set status = 'active', published_version_id = 'auv_01h455vb4pex5vsknk084sn09z'
+              where id = 'aut_01h455vb4pex5vsknk084sn09z'
+            `;
+          }).pipe(Effect.provide(connA));
+
+          const orgUpdateLocked = yield* Deferred.make<undefined>();
+          const releaseOrgUpdateLock = yield* Deferred.make<undefined>();
+
+          const orgUpdateFiber = yield* Effect.gen(
+            function* holdOrgNoKeyUpdateLock() {
+              const sql = yield* SqlClient.SqlClient;
+
+              yield* sql.withTransaction(
+                Effect.gen(function* tx() {
+                  yield* sql`
+                    select id from organizations where id = ${ORG_ID} for no key update
+                  `;
+                  yield* Deferred.succeed(orgUpdateLocked, undefined);
+                  yield* Deferred.await(releaseOrgUpdateLock);
+                })
+              );
+            }
+          ).pipe(Effect.provide(connA), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(orgUpdateLocked);
+
+          yield* Effect.gen(function* runEnrollWithoutOrgShareLock() {
+            const automations = yield* Automations;
+
+            yield* automations.enrollMatching(
+              {
+                contactId,
+                kind: "email_opened",
+                likelyMachineOpen: false,
+              },
+              {},
+              (runs) =>
+                Effect.sync(() => {
+                  enrolledCount += runs.length;
+                })
+            );
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(reposB),
+            Effect.ensuring(
+              Deferred.succeed(releaseOrgUpdateLock, undefined).pipe(
+                Effect.andThen(Fiber.join(orgUpdateFiber))
+              )
+            )
+          );
+
+          assert.strictEqual(enrolledCount, 1);
         })
     );
   }

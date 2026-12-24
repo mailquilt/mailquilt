@@ -1,0 +1,239 @@
+import type { OrganizationId } from "@repo/domain";
+import { Cause, Clock, Context, Deferred, Effect, Exit, Layer } from "effect";
+import type { DateTime, Option } from "effect";
+
+const DEFAULT_ORG_CACHE_MAX_ENTRIES = 10_000;
+const DEFAULT_ORG_CACHE_TTL_MS = 15_000;
+const DEFAULT_TLS_ALLOW_CACHE_MAX_ENTRIES = 4096;
+const DEFAULT_TLS_ALLOW_CACHE_TTL_MS = 15_000;
+
+/** An Organization's Tracking Domain hostname and verification timestamp. */
+export interface OrganizationTrackingDomainState {
+  readonly domain: string | null;
+  readonly verifiedAt: DateTime.Utc | null;
+}
+
+/** Optional sizing and TTL configuration for `TrackingDomainCache`. */
+export interface TrackingDomainCacheOptions {
+  readonly maxOrgEntries?: number;
+  readonly maxTlsAllowEntries?: number;
+  readonly orgTtlMs?: number;
+  readonly tlsAllowTtlMs?: number;
+}
+
+interface CacheEntry<V> {
+  readonly expiresAtMs: number;
+  readonly value: V;
+}
+
+type InFlightOutcome<V> =
+  | { readonly kind: "value"; readonly value: V }
+  | { readonly kind: "cause"; readonly cause: Cause.Cause<never> }
+  | { readonly kind: "interrupted" };
+
+interface TtlLruCache<K, V> {
+  readonly clear: () => void;
+  readonly evict: (key: K) => void;
+  readonly getOrLoad: <R>(
+    key: K,
+    load: () => Effect.Effect<V, never, R>
+  ) => Effect.Effect<V, never, R>;
+}
+
+const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
+  const entries = new Map<K, CacheEntry<V>>();
+  const inFlight = new Map<K, Deferred.Deferred<InFlightOutcome<V>>>();
+  let generation = 0;
+
+  const setEntry = (key: K, value: V, expiresAtMs: number) => {
+    if (entries.has(key)) {
+      entries.delete(key);
+    }
+
+    while (entries.size >= maxEntries) {
+      const oldestKey = entries.keys().next().value;
+
+      if (oldestKey === undefined) {
+        break;
+      }
+
+      entries.delete(oldestKey);
+    }
+
+    entries.set(key, { expiresAtMs, value });
+  };
+
+  const getOrLoad: TtlLruCache<K, V>["getOrLoad"] = (key, load) => {
+    if (maxEntries <= 0 || ttlMs <= 0) {
+      return load();
+    }
+
+    return Effect.gen(function* lookupOrLoad() {
+      const now = yield* Clock.currentTimeMillis;
+      const existing = entries.get(key);
+
+      if (existing !== undefined) {
+        if (now < existing.expiresAtMs) {
+          entries.delete(key);
+          entries.set(key, existing);
+
+          return existing.value;
+        }
+
+        entries.delete(key);
+      }
+
+      const pending = inFlight.get(key);
+
+      if (pending !== undefined) {
+        const outcome = yield* Deferred.await(pending);
+
+        if (outcome.kind === "value") {
+          return outcome.value;
+        }
+
+        if (outcome.kind === "cause") {
+          return yield* Effect.failCause(outcome.cause);
+        }
+
+        return yield* getOrLoad(key, load);
+      }
+
+      const startGeneration = generation;
+      const deferred = Deferred.makeUnsafe<InFlightOutcome<V>>();
+
+      inFlight.set(key, deferred);
+
+      return yield* load().pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* finishInFlight() {
+            if (inFlight.get(key) === deferred) {
+              inFlight.delete(key);
+            }
+
+            if (Exit.isSuccess(exit)) {
+              if (generation === startGeneration) {
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                setEntry(key, exit.value, completedAt + ttlMs);
+              }
+
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "value", value: exit.value })
+              );
+
+              return;
+            }
+
+            if (Cause.hasInterruptsOnly(exit.cause)) {
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "interrupted" })
+              );
+
+              return;
+            }
+
+            Deferred.doneUnsafe(
+              deferred,
+              Exit.succeed({ cause: exit.cause, kind: "cause" })
+            );
+          })
+        )
+      );
+    });
+  };
+
+  const evict = (key: K) => {
+    generation += 1;
+    entries.delete(key);
+    inFlight.delete(key);
+  };
+
+  const clear = () => {
+    generation += 1;
+    entries.clear();
+    inFlight.clear();
+  };
+
+  return { clear, evict, getOrLoad };
+};
+
+/**
+ * Bounded per-instance LRU TTL cache with single-flight coalescing for
+ * Organization tracking-domain lookups (`/t/o`, `/t/c`) and reverse-proxy
+ * TLS-allow checks (`/api/internal/tls-allow`).
+ */
+export interface TrackingDomainCacheService {
+  readonly getOrLoadOrgTrackingDomain: <R>(
+    organizationId: OrganizationId,
+    load: () => Effect.Effect<
+      Option.Option<OrganizationTrackingDomainState>,
+      never,
+      R
+    >
+  ) => Effect.Effect<Option.Option<OrganizationTrackingDomainState>, never, R>;
+  readonly getOrLoadTlsAllowed: <R>(
+    hostname: string,
+    load: () => Effect.Effect<boolean, never, R>
+  ) => Effect.Effect<boolean, never, R>;
+  readonly invalidateOrganization: (organizationId: OrganizationId) => void;
+}
+
+/**
+ * Port: short-TTL bounded per-instance cache for tracking host validation and
+ * `/api/internal/tls-allow` positive and negative lookups.
+ */
+export class TrackingDomainCache extends Context.Service<
+  TrackingDomainCache,
+  TrackingDomainCacheService
+>()("@repo/core/TrackingDomainCache") {}
+
+/** Creates a fresh, isolated `TrackingDomainCacheService` instance. */
+export const makeTrackingDomainCache = (
+  options?: TrackingDomainCacheOptions
+) => {
+  const maxOrgEntries = Math.max(
+    0,
+    options?.maxOrgEntries ?? DEFAULT_ORG_CACHE_MAX_ENTRIES
+  );
+
+  const orgTtlMs = Math.max(0, options?.orgTtlMs ?? DEFAULT_ORG_CACHE_TTL_MS);
+
+  const maxTlsAllowEntries = Math.max(
+    0,
+    options?.maxTlsAllowEntries ?? DEFAULT_TLS_ALLOW_CACHE_MAX_ENTRIES
+  );
+
+  const tlsAllowTtlMs = Math.max(
+    0,
+    options?.tlsAllowTtlMs ?? DEFAULT_TLS_ALLOW_CACHE_TTL_MS
+  );
+
+  const orgCache = makeTtlLruCache<
+    OrganizationId,
+    Option.Option<OrganizationTrackingDomainState>
+  >(maxOrgEntries, orgTtlMs);
+
+  const tlsAllowCache = makeTtlLruCache<string, boolean>(
+    maxTlsAllowEntries,
+    tlsAllowTtlMs
+  );
+
+  return {
+    getOrLoadOrgTrackingDomain: (organizationId, load) =>
+      orgCache.getOrLoad(organizationId, load),
+    getOrLoadTlsAllowed: (hostname, load) =>
+      tlsAllowCache.getOrLoad(hostname, load),
+    invalidateOrganization: (organizationId) => {
+      orgCache.evict(organizationId);
+      tlsAllowCache.clear();
+    },
+  } satisfies TrackingDomainCacheService;
+};
+
+/** Layer providing an isolated bounded TTL `TrackingDomainCache`. */
+export const trackingDomainCacheLayer = (
+  options?: TrackingDomainCacheOptions
+) => Layer.sync(TrackingDomainCache, () => makeTrackingDomainCache(options));
