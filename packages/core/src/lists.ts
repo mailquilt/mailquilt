@@ -97,6 +97,12 @@ export class Lists extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /** Lightweight `{ id, name }` projection of every List, oldest first, without subscription count aggregation. */
+    readonly names: Effect.Effect<
+      readonly { readonly id: ListId; readonly name: string }[],
+      never,
+      CurrentOrganization
+    >;
     /** One List. */
     readonly get: (
       id: ListId

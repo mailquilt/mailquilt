@@ -5,7 +5,10 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { members, securityEvents, users } from "./schema.ts";
 
 const decodePage = Schema.decodeUnknownEffect(SecurityEventPage);
@@ -36,41 +39,37 @@ export const SecurityEventsLive = Layer.effect(
 
     return {
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* securityEventPage() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* securityEventPage() {
+            const organization = yield* currentOrganizationId;
 
-                const { items, ...page } = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: securityEvents.id,
-                  matching:
-                    filter.kind === undefined
-                      ? undefined
-                      : eq(securityEvents.kind, filter.kind),
-                  rows: (where, order, limit) =>
-                    db
-                      .select(securityEventColumns)
-                      .from(securityEvents)
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  scope: eq(securityEvents.organizationId, organization),
-                  table: securityEvents,
-                });
+            const { items, ...page } = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: securityEvents.id,
+              matching:
+                filter.kind === undefined
+                  ? undefined
+                  : eq(securityEvents.kind, filter.kind),
+              rows: (where, order, limit) =>
+                db
+                  .select(securityEventColumns)
+                  .from(securityEvents)
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              scope: eq(securityEvents.organizationId, organization),
+              table: securityEvents,
+            });
 
-                return yield* decodePage({
-                  ...page,
-                  events: items.map((row) => ({
-                    ...row,
-                    occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
-                  })),
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodePage({
+              ...page,
+              events: items.map((row) => ({
+                ...row,
+                occurredAt: DateTime.fromDateUnsafe(row.occurredAt),
+              })),
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pruneOlderThan: (cutoff) =>
         Effect.gen(function* pruneSecurityEvents() {

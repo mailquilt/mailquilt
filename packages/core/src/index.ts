@@ -152,6 +152,19 @@ export {
 } from "./event-retention.ts";
 
 export {
+  OPERATIONAL_RETENTION_BATCH_SIZE,
+  OPERATIONAL_RETENTION_FIXED_DAYS,
+  OPERATIONAL_RETENTION_MAX_CHUNKS,
+  OperationalRetention,
+  pruneOperationalRetention,
+} from "./retention.ts";
+
+export type {
+  OperationalRetentionPruneInput,
+  OperationalRetentionPruneResult,
+} from "./retention.ts";
+
+export {
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,

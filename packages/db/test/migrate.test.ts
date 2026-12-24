@@ -800,6 +800,27 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         const plans = yield* Effect.gen(function* explainSoftBounceCounts() {
           const sql = yield* SqlClient.SqlClient;
 
+          yield* sql`insert into organizations (id, name) values ('org_1', 'Soft Bounce Org')`;
+          yield* sql`
+            insert into campaigns (id, organization_id, subject, from_email, html, status)
+            values ('cmp_sb_1', 'org_1', 'SB', 'news@sb.example', '<p>Hi</p>', 'sent')
+          `;
+          yield* sql`
+            insert into campaign_recipients (
+              organization_id, campaign_id, contact_id, email, batch, status, soft_bounced_at
+            )
+            select
+              'org_1',
+              'cmp_sb_1',
+              'cnt_sb_' || g::text,
+              'user' || g::text || '@example.com',
+              0,
+              'sent',
+              now() - make_interval(hours => g)
+            from generate_series(1, 50) as g
+          `;
+          yield* sql`analyze campaign_recipients`;
+
           return yield* sql.withTransaction(
             Effect.gen(function* explainWithSeqScanDisabled() {
               yield* sql`set local enable_seqscan = off`;
@@ -1607,9 +1628,10 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
           `;
 
           const existingContactsIndexes = yield* sql<{
+            readonly indexdef: string;
             readonly indexname: string;
           }>`
-            select indexname
+            select indexname, indexdef
             from pg_indexes
             where schemaname = 'public'
               and tablename = 'contacts'
@@ -1623,26 +1645,91 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
             order by indexname
           `;
 
+          const contractedLegacyIndexes = yield* sql<{
+            readonly indexname: string;
+          }>`
+            select indexname
+            from pg_indexes
+            where schemaname = 'public'
+              and indexname in (
+                'campaign_recipients_campaign_id_batch_idx',
+                'contact_events_organization_id_id_idx',
+                'contact_field_values_organization_id_field_id_idx',
+                'contact_field_values_text_trgm_idx',
+                'contact_tags_organization_id_tag_id_idx',
+                'contacts_address_flags_gin_idx',
+                'contacts_email_trgm_idx',
+                'delivery_events_soft_bounces_idx',
+                'organizations_billing_account_id_idx',
+                'sns_messages_organization_id_expires_at_idx'
+              )
+            order by indexname
+          `;
+
+          const tunedScaleTables = yield* sql<{
+            readonly relname: string;
+            readonly reloptions: readonly string[] | null;
+          }>`
+            select c.relname, c.reloptions
+            from pg_class as c
+            join pg_namespace as n on n.oid = c.relnamespace
+            where n.nspname = 'public'
+              and c.relname in (
+                'campaign_recipients',
+                'contact_engagement',
+                'contact_import_rows',
+                'contacts',
+                'sns_messages',
+                'subscriptions',
+                'transactional_messages'
+              )
+            order by c.relname
+          `;
+
           return {
             childEventIndexes,
-            existingContactsIndexes: existingContactsIndexes.map(
+            contractedLegacyIndexes: contractedLegacyIndexes.map(
               (row) => row.indexname
             ),
+            existingContactsIndexes,
             extensions: extensions.map((row) => row.extname),
             tableOptions,
+            tunedScaleTables,
           };
         }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
         assert.deepStrictEqual(inspection.extensions, ["btree_gin", "pg_trgm"]);
         assert.isAtLeast(inspection.childEventIndexes.length, 4);
-        assert.deepStrictEqual(inspection.existingContactsIndexes, [
-          "contacts_address_flags_gin_idx",
-          "contacts_email_trgm_idx",
-          "contacts_org_address_flags_gin_idx",
-          "contacts_org_email_trgm_idx",
-          "contacts_org_id_flagged_idx",
-        ]);
+        assert.deepStrictEqual(inspection.contractedLegacyIndexes, []);
+        assert.deepStrictEqual(
+          inspection.existingContactsIndexes.map((row) => row.indexname),
+          [
+            "contacts_org_address_flags_gin_idx",
+            "contacts_org_email_trgm_idx",
+            "contacts_org_id_flagged_idx",
+          ]
+        );
+        assert.include(
+          inspection.existingContactsIndexes[0]?.indexdef ?? "",
+          "cardinality(address_flags) > 0"
+        );
         assert.strictEqual(inspection.tableOptions.length, 4);
+        assert.strictEqual(inspection.tunedScaleTables.length, 7);
+
+        for (const table of inspection.tunedScaleTables) {
+          const options = table.reloptions ?? [];
+
+          assert.include(
+            options,
+            "autovacuum_vacuum_scale_factor=0.02",
+            table.relname
+          );
+          assert.include(
+            options,
+            "autovacuum_analyze_scale_factor=0.02",
+            table.relname
+          );
+        }
 
         for (const table of inspection.tableOptions) {
           const options = table.reloptions ?? [];
@@ -1731,6 +1818,522 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         ).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
 
         assert.isTrue(snsPruneUsesIndex);
+      })
+  );
+
+  test.effect(
+    "runs -- mailquilt:no-transaction CONCURRENTLY migrations outside a transaction block, stays idempotent on re-run, and does not record failed non-transactional migrations",
+    () =>
+      Effect.gen(function* verifyNonTransactionalConcurrentlyMigrations() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* migrateFromOneReplica(url);
+
+        const folder = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-concurrent-migration-")
+        );
+
+        try {
+          const setupDir = path.join(folder, "20990110000000_concurrent_setup");
+
+          const concurrentDir = path.join(
+            folder,
+            "20990110000001_concurrent_indexes"
+          );
+
+          mkdirSync(setupDir);
+          mkdirSync(concurrentDir);
+
+          writeFileSync(
+            path.join(setupDir, "migration.sql"),
+            `CREATE TABLE concurrent_mig_test (id integer primary key, tag text not null);--> statement-breakpoint\nCREATE INDEX "concurrent_mig_test_legacy_idx" ON "concurrent_mig_test" ("tag");\n`
+          );
+
+          writeFileSync(
+            path.join(concurrentDir, "migration.sql"),
+            `-- mailquilt:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "concurrent_mig_test_new_idx" ON "concurrent_mig_test" ("tag");--> statement-breakpoint\nDROP INDEX CONCURRENTLY IF EXISTS "concurrent_mig_test_legacy_idx";\n`
+          );
+
+          yield* Effect.all(
+            [
+              migrateFromOneReplica(url, folder),
+              migrateFromOneReplica(url, folder),
+            ],
+            { concurrency: "unbounded" }
+          );
+
+          yield* migrateFromOneReplica(url, folder);
+
+          const inspected = yield* Effect.gen(function* inspectConcurrent() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const indexes = yield* sql<{ readonly indexname: string }>`
+              select indexname
+              from pg_indexes
+              where schemaname = 'public'
+                and tablename = 'concurrent_mig_test'
+              order by indexname
+            `;
+
+            const journalRows = yield* sql<{ readonly name: string }>`
+              select name
+              from drizzle.__drizzle_migrations
+              where name in (
+                '20990110000000_concurrent_setup',
+                '20990110000001_concurrent_indexes'
+              )
+              order by name
+            `;
+
+            const [timeout] = yield* sql<{
+              readonly statement_timeout: string;
+            }>`show statement_timeout`;
+
+            return {
+              indexes: indexes.map((row) => row.indexname),
+              journalRows: journalRows.map((row) => row.name),
+              statementTimeout: timeout?.statement_timeout,
+            };
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(inspected.indexes, [
+            "concurrent_mig_test_new_idx",
+            "concurrent_mig_test_pkey",
+          ]);
+          assert.deepStrictEqual(inspected.journalRows, [
+            "20990110000000_concurrent_setup",
+            "20990110000001_concurrent_indexes",
+          ]);
+          assert.strictEqual(inspected.statementTimeout, "30s");
+
+          const brokenDir = path.join(
+            folder,
+            "20990110000002_concurrent_broken"
+          );
+
+          mkdirSync(brokenDir);
+          writeFileSync(
+            path.join(brokenDir, "migration.sql"),
+            `-- mailquilt:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "concurrent_mig_test_missing_table_idx" ON "no_such_table_for_test" ("id");\n`
+          );
+
+          const failure = yield* migrateFromOneReplica(url, folder).pipe(
+            Effect.flip
+          );
+
+          assert.isDefined(failure);
+
+          const failedJournal = yield* Effect.gen(function* checkNotRecorded() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{ readonly name: string }>`
+              select name
+              from drizzle.__drizzle_migrations
+              where name = '20990110000002_concurrent_broken'
+            `;
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(failedJournal, []);
+        } finally {
+          rmSync(folder, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "clears lock_timeout during non-transactional CONCURRENTLY migrations, recovers INVALID indexes on retry, and restores lock_timeout for subsequent transactional migrations",
+    () =>
+      Effect.gen(function* verifyInvalidIndexRecoveryAndLockTimeout() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* migrateFromOneReplica(url);
+
+        const folder = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-invalid-idx-recovery-")
+        );
+
+        try {
+          yield* Effect.gen(function* seedInvalidIndex() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              create table invalid_idx_recovery_test (
+                id integer primary key,
+                tag text not null
+              )
+            `;
+            yield* sql`
+              create table lock_restore_check (
+                id integer primary key
+              )
+            `;
+            yield* sql`
+              insert into invalid_idx_recovery_test (id, tag)
+              values (1, 'dup'), (2, 'dup')
+            `;
+
+            const failedCreate = yield* sql`
+              create unique index concurrently "invalid_idx_recovery_tag_idx"
+              on invalid_idx_recovery_test (tag)
+            `.pipe(Effect.flip);
+
+            assert.isDefined(failedCreate);
+
+            yield* sql`delete from invalid_idx_recovery_test where id = 2`;
+
+            const [before] = yield* sql<{ readonly indisvalid: boolean }>`
+              select i.indisvalid
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              where n.nspname = 'public'
+                and c.relname = 'invalid_idx_recovery_tag_idx'
+            `;
+
+            assert.strictEqual(before?.indisvalid, false);
+          }).pipe(Effect.provide(client));
+
+          const recoveryDir = path.join(
+            folder,
+            "20990111000000_recover_invalid_index"
+          );
+
+          const verifyRestoredDir = path.join(
+            folder,
+            "20990111000001_verify_lock_timeout_restored"
+          );
+
+          mkdirSync(recoveryDir);
+          mkdirSync(verifyRestoredDir);
+          writeFileSync(
+            path.join(recoveryDir, "migration.sql"),
+            `-- mailquilt:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "invalid_idx_recovery_tag_idx" ON "invalid_idx_recovery_test" ("tag");\n`
+          );
+          writeFileSync(
+            path.join(verifyRestoredDir, "migration.sql"),
+            `DO $$ BEGIN IF current_setting('lock_timeout') <> '100ms' THEN RAISE EXCEPTION 'expected lock_timeout 100ms, got %', current_setting('lock_timeout'); END IF; END $$;\n`
+          );
+
+          const snapshotHeld = yield* Deferred.make<undefined>();
+
+          const reader = yield* Effect.gen(function* holdOpenSnapshot() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* keepSnapshotPastLockTimeout() {
+                yield* sql`select count(*) from invalid_idx_recovery_test`;
+                yield* Deferred.succeed(snapshotHeld, undefined);
+                yield* TestClock.withLive(Effect.sleep(Duration.millis(250)));
+              })
+            );
+          }).pipe(Effect.provide(client), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(snapshotHeld);
+
+          yield* migrateFromOneReplica(url, folder, {
+            lockTimeout: "100ms",
+          });
+
+          yield* Fiber.join(reader);
+
+          const [after] = yield* Effect.gen(function* checkValid() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{ readonly indisvalid: boolean }>`
+              select i.indisvalid
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              where n.nspname = 'public'
+                and c.relname = 'invalid_idx_recovery_tag_idx'
+            `;
+          }).pipe(Effect.provide(client));
+
+          assert.strictEqual(after?.indisvalid, true);
+
+          const blockedDir = path.join(
+            folder,
+            "20990111000002_blocked_transactional"
+          );
+
+          mkdirSync(blockedDir);
+          writeFileSync(
+            path.join(blockedDir, "migration.sql"),
+            `ALTER TABLE lock_restore_check ADD COLUMN extra text;\n`
+          );
+
+          const lockHeld = yield* Deferred.make<undefined>();
+          const releaseLock = yield* Deferred.make<undefined>();
+
+          const locker = yield* Effect.gen(function* holdShareLock() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql.withTransaction(
+              Effect.gen(function* lockTable() {
+                yield* sql`lock table lock_restore_check in access share mode`;
+                yield* Deferred.succeed(lockHeld, undefined);
+                yield* Deferred.await(releaseLock);
+              })
+            );
+          }).pipe(Effect.provide(client), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(lockHeld);
+
+          const lockErr = yield* migrateFromOneReplica(url, folder, {
+            lockTimeout: "100ms",
+          }).pipe(
+            Effect.flip,
+            Effect.ensuring(
+              Deferred.succeed(releaseLock, undefined).pipe(
+                Effect.andThen(Fiber.join(locker))
+              )
+            )
+          );
+
+          assert.strictEqual(lockErr._tag, "SqlError");
+
+          if (lockErr._tag === "SqlError") {
+            assert.match(String(lockErr.reason.cause), /lock timeout/iu);
+          }
+        } finally {
+          rmSync(folder, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "builds partitioned CREATE INDEX CONCURRENTLY via ON ONLY + child CONCURRENTLY + ATTACH PARTITION without holding ACCESS EXCLUSIVE during child builds",
+    () =>
+      Effect.gen(function* verifyPartitionedConcurrentIndex() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        yield* migrateFromOneReplica(url);
+
+        const folder = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-partitioned-concurrent-")
+        );
+
+        try {
+          yield* Effect.gen(function* seedPartitionedTable() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              create table part_concurrent_test (
+                id integer not null,
+                bucket integer not null,
+                tag text
+              ) partition by range (bucket)
+            `;
+            yield* sql`
+              create table part_concurrent_test_p1
+              partition of part_concurrent_test
+              for values from (0) to (100)
+            `;
+            yield* sql`
+              create table part_concurrent_test_p2
+              partition of part_concurrent_test
+              for values from (100) to (200)
+            `;
+            yield* sql`
+              insert into part_concurrent_test (id, bucket, tag)
+              values (1, 10, 'alpha'), (2, 110, 'beta'), (3, 120, null)
+            `;
+          }).pipe(Effect.provide(client));
+
+          const migDir = path.join(
+            folder,
+            "20990112000000_partitioned_concurrent_idx"
+          );
+
+          mkdirSync(migDir);
+          writeFileSync(
+            path.join(migDir, "migration.sql"),
+            `-- mailquilt:no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS "part_concurrent_test_tag_partial_idx" ON "part_concurrent_test" ("bucket", "tag") WHERE "tag" is not null;\n`
+          );
+
+          const lockHeld = yield* Deferred.make<undefined>();
+
+          const concurrentWriter = yield* Effect.gen(
+            function* holdRowExclusiveLockDuringBuild() {
+              const sql = yield* SqlClient.SqlClient;
+
+              yield* sql.withTransaction(
+                Effect.gen(function* keepRowLock() {
+                  // WARNING: ROW EXCLUSIVE conflicts with SHARE/ACCESS EXCLUSIVE (synchronous CREATE INDEX) but allows SHARE UPDATE EXCLUSIVE (CREATE INDEX CONCURRENTLY + ATTACH PARTITION).
+                  yield* sql`lock table part_concurrent_test_p1 in row exclusive mode`;
+                  yield* sql`lock table part_concurrent_test_p2 in row exclusive mode`;
+                  yield* Deferred.succeed(lockHeld, undefined);
+                  yield* TestClock.withLive(Effect.sleep(Duration.millis(200)));
+                })
+              );
+            }
+          ).pipe(Effect.provide(client), Effect.orDie, Effect.forkChild);
+
+          yield* Deferred.await(lockHeld);
+
+          yield* migrateFromOneReplica(url, folder, { lockTimeout: "100ms" });
+          yield* Fiber.join(concurrentWriter);
+          yield* migrateFromOneReplica(url, folder, { lockTimeout: "100ms" });
+
+          const inspected = yield* Effect.gen(function* inspectPartitioned() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [parent] = yield* sql<{
+              readonly indisvalid: boolean;
+              readonly relkind: string;
+            }>`
+              select i.indisvalid, c.relkind::text as relkind
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              where n.nspname = 'public'
+                and c.relname = 'part_concurrent_test_tag_partial_idx'
+            `;
+
+            const children = yield* sql<{
+              readonly indisvalid: boolean;
+              readonly partition_name: string;
+            }>`
+              select
+                tbl.relname as partition_name,
+                ci.indisvalid
+              from pg_inherits as ii
+              join pg_class as pidx on pidx.oid = ii.inhparent
+              join pg_namespace as pidx_ns on pidx_ns.oid = pidx.relnamespace
+              join pg_index as ci on ci.indexrelid = ii.inhrelid
+              join pg_class as tbl on tbl.oid = ci.indrelid
+              where pidx_ns.nspname = 'public'
+                and pidx.relname = 'part_concurrent_test_tag_partial_idx'
+              order by tbl.relname asc
+            `;
+
+            const [deliveryEventsParent] = yield* sql<{
+              readonly indisvalid: boolean;
+              readonly indexdef: string;
+            }>`
+              select i.indisvalid, pi.indexdef
+              from pg_index as i
+              join pg_class as c on c.oid = i.indexrelid
+              join pg_namespace as n on n.oid = c.relnamespace
+              join pg_indexes as pi
+                on pi.schemaname = n.nspname
+               and pi.indexname = c.relname
+              where n.nspname = 'public'
+                and c.relname = 'delivery_events_org_automation_run_step_idx'
+            `;
+
+            return { children, deliveryEventsParent, parent };
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(inspected.parent, {
+            indisvalid: true,
+            relkind: "I",
+          });
+          assert.deepStrictEqual(inspected.children, [
+            { indisvalid: true, partition_name: "part_concurrent_test_p1" },
+            { indisvalid: true, partition_name: "part_concurrent_test_p2" },
+          ]);
+          assert.strictEqual(inspected.deliveryEventsParent?.indisvalid, true);
+          assert.include(
+            inspected.deliveryEventsParent?.indexdef ?? "",
+            "WHERE (automation_run_id IS NOT NULL)"
+          );
+        } finally {
+          rmSync(folder, { force: true, recursive: true });
+        }
+      })
+  );
+
+  test.effect(
+    "backfills automation_step_counts.failed from pre-upgrade failed automation_run_steps rows",
+    () =>
+      Effect.gen(function* verifyAutomationStepCountsFailedBackfill() {
+        const url = yield* emptyDatabase;
+        const client = PgClient.layer({ url: Redacted.make(url) });
+
+        const priorDir = mkdtempSync(
+          path.join(tmpdir(), "mailquilt-failed-backfill-")
+        );
+
+        try {
+          const targetMigration =
+            "20261224093231_retention_columns_partition_indexes_and_storage_tuning";
+
+          for (const name of MIGRATION_NAMES) {
+            if (name < targetMigration) {
+              cpSync(
+                path.join(MIGRATIONS_DIR, name),
+                path.join(priorDir, name),
+                { recursive: true }
+              );
+            }
+          }
+
+          yield* migrateFromOneReplica(url, priorDir);
+
+          yield* Effect.gen(function* seedFailedSteps() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`insert into organizations (id, name) values ('org_bf', 'Backfill Org')`;
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values
+                ('cnt_bf_1', 'org_bf', 'bf1@example.com'),
+                ('cnt_bf_2', 'org_bf', 'bf2@example.com')
+            `;
+            yield* sql`
+              insert into automations (id, organization_id, name, status, draft_definition)
+              values ('aut_bf', 'org_bf', 'Backfill Auto', 'draft', '{}'::jsonb)
+            `;
+            yield* sql`
+              insert into automation_versions (id, organization_id, automation_id, version_number, trigger, entry_step_id, steps)
+              values ('auv_bf', 'org_bf', 'aut_bf', 1, '{}'::jsonb, 'stp_send', '[]'::jsonb)
+            `;
+            yield* sql`
+              insert into automation_runs (id, organization_id, automation_id, version_id, contact_id, status, completed_at)
+              values
+                ('aur_bf_1', 'org_bf', 'aut_bf', 'auv_bf', 'cnt_bf_1', 'failed', now()),
+                ('aur_bf_2', 'org_bf', 'aut_bf', 'auv_bf', 'cnt_bf_2', 'failed', now())
+            `;
+            yield* sql`
+              insert into automation_run_steps (organization_id, run_id, step_id, status)
+              values
+                ('org_bf', 'aur_bf_1', 'stp_send', 'failed'),
+                ('org_bf', 'aur_bf_2', 'stp_send', 'failed'),
+                ('org_bf', 'aur_bf_1', 'stp_other', 'completed')
+            `;
+            yield* sql`
+              insert into automation_step_counts (organization_id, automation_id, version_id, step_id, entered, sent)
+              values ('org_bf', 'aut_bf', 'auv_bf', 'stp_send', 2, 0)
+            `;
+          }).pipe(Effect.provide(client));
+
+          yield* migrateFromOneReplica(url);
+
+          const rows = yield* Effect.gen(function* readBackfilled() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{
+              readonly entered: number;
+              readonly failed: number;
+              readonly step_id: string;
+            }>`
+              select step_id, entered, failed
+              from automation_step_counts
+              where organization_id = 'org_bf'
+              order by step_id
+            `;
+          }).pipe(Effect.provide(client));
+
+          assert.deepStrictEqual(rows, [
+            { entered: 2, failed: 2, step_id: "stp_send" },
+          ]);
+        } finally {
+          rmSync(priorDir, { force: true, recursive: true });
+        }
       })
   );
 });

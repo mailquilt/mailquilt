@@ -43,7 +43,10 @@ import {
   toContactFieldValueRow,
 } from "./contact-field-values.ts";
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { isUniqueConstraintViolation } from "./pg-errors.ts";
 import { requireLists } from "./require-lists.ts";
 import {
@@ -777,7 +780,9 @@ const loadContactsPageWithWhere = (
         id: contacts.id,
         matching,
         rows: (where, order, limit) =>
-          selectHydratedContacts(db, organization)
+          db
+            .select({ id: contacts.id })
+            .from(contacts)
             .where(where)
             .orderBy(order)
             .limit(limit),
@@ -785,8 +790,14 @@ const loadContactsPageWithWhere = (
         table: contacts,
       });
 
+    const hydratedContacts = yield* hydrateContactsByIds(
+      db,
+      organization,
+      items.map((item) => item.id)
+    );
+
     return {
-      contacts: items.map(toHydratedContact),
+      contacts: hydratedContacts,
       next,
       previous,
       start,
@@ -949,6 +960,7 @@ export const ContactsLive = Layer.effect(
                 valueNumber: sql`excluded.value_number`,
                 valueText: sql`excluded.value_text`,
               },
+              setWhere: sql`${contactFieldValues.valueText} is distinct from excluded.value_text or ${contactFieldValues.valueNumber} is distinct from excluded.value_number or ${contactFieldValues.valueDate} is distinct from excluded.value_date or ${contactFieldValues.valueBoolean} is distinct from excluded.value_boolean`,
               target: [
                 contactFieldValues.contactId,
                 contactFieldValues.fieldId,
@@ -1038,38 +1050,34 @@ export const ContactsLive = Layer.effect(
 
     return {
       consentEvents: (id) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* readContactConsentEvents() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* readContactConsentEvents() {
+            const organization = yield* currentOrganizationId;
 
-                const [found] = yield* db
-                  .select({ id: contacts.id })
-                  .from(contacts)
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      eq(contacts.id, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
+            const [found] = yield* db
+              .select({ id: contacts.id })
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.organizationId, organization),
+                  eq(contacts.id, id)
+                )
+              )
+              .pipe(Effect.orDie);
 
-                if (found === undefined) {
-                  return yield* new ContactNotFound();
-                }
+            if (found === undefined) {
+              return yield* new ContactNotFound();
+            }
 
-                const events = yield* loadConsentEventsForContact(
-                  db,
-                  organization,
-                  id
-                );
+            const events = yield* loadConsentEventsForContact(
+              db,
+              organization,
+              id
+            );
 
-                return yield* decodeConsentEvents(events).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeConsentEvents(events).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       create: (
         email,
@@ -1265,155 +1273,137 @@ export const ContactsLive = Layer.effect(
         }),
 
       exportContact: (id) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* readContactGdprExport() {
-                const organization = yield* currentOrganizationId;
-                const contact = yield* loadOneContact(organization, id);
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* readContactGdprExport() {
+            const organization = yield* currentOrganizationId;
+            const contact = yield* loadOneContact(organization, id);
 
-                const [
-                  consentEvents,
-                  deliveryEventsRows,
-                  contactEventsRows,
-                  exportedAt,
-                ] = yield* Effect.all([
-                  loadConsentEventsForContact(db, organization, id),
-                  loadDeliveryEventsForContact(db, organization, id),
-                  loadContactEventsForContact(db, organization, id),
-                  DateTime.now,
-                ]);
+            const [
+              consentEvents,
+              deliveryEventsRows,
+              contactEventsRows,
+              exportedAt,
+            ] = yield* Effect.all([
+              loadConsentEventsForContact(db, organization, id),
+              loadDeliveryEventsForContact(db, organization, id),
+              loadContactEventsForContact(db, organization, id),
+              DateTime.now,
+            ]);
 
-                return yield* decodeContactGdprExport({
-                  consentEvents,
-                  contact,
-                  deliveryEvents: deliveryEventsRows,
-                  events: contactEventsRows,
-                  exportedAt,
-                  organizationId: organization,
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeContactGdprExport({
+              consentEvents,
+              contact,
+              deliveryEvents: deliveryEventsRows,
+              events: contactEventsRows,
+              exportedAt,
+              organizationId: organization,
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       get: (id) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* getContact() {
-                const organization = yield* currentOrganizationId;
+        Effect.gen(function* getContact() {
+          const organization = yield* currentOrganizationId;
 
-                return yield* loadOneContact(organization, id);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+          return yield* loadOneContact(organization, id);
+        }),
 
       exportBatch: (filter, after, limit) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* contactExportBatch() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* contactExportBatch() {
+            const organization = yield* currentOrganizationId;
 
-                const matching = yield* resolveFilterPredicate(
-                  organization,
-                  filter.list === undefined
-                    ? filter
-                    : { ...filter, listId: filter.list }
-                );
+            const matching = yield* resolveFilterPredicate(
+              organization,
+              filter.list === undefined
+                ? filter
+                : { ...filter, listId: filter.list }
+            );
 
-                const cursorCondition =
-                  after === undefined ? undefined : lt(contacts.id, after);
+            const cursorCondition =
+              after === undefined ? undefined : lt(contacts.id, after);
 
-                const fetched = yield* db
-                  .select({
-                    ...contactColumns,
-                    optedOutAt: contacts.optedOutAt,
-                  })
-                  .from(contacts)
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      matching,
-                      cursorCondition
-                    )
-                  )
-                  .orderBy(desc(contacts.id))
-                  .limit(limit + 1)
-                  .pipe(Effect.orDie);
+            const fetched = yield* db
+              .select({
+                ...contactColumns,
+                optedOutAt: contacts.optedOutAt,
+              })
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.organizationId, organization),
+                  matching,
+                  cursorCondition
+                )
+              )
+              .orderBy(desc(contacts.id))
+              .limit(limit + 1)
+              .pipe(Effect.orDie);
 
-                const hasMore = fetched.length > limit;
-                const items = hasMore ? fetched.slice(0, limit) : fetched;
-                const ids = items.map((item) => item.id);
+            const hasMore = fetched.length > limit;
+            const items = hasMore ? fetched.slice(0, limit) : fetched;
+            const ids = items.map((item) => item.id);
 
-                const subscriptionsByContact = yield* subscriptionsOf(
-                  organization,
-                  ids
-                );
+            const subscriptionsByContact = yield* subscriptionsOf(
+              organization,
+              ids
+            );
 
-                const fieldsByContact = yield* fieldValuesOf(organization, ids);
+            const fieldsByContact = yield* fieldValuesOf(organization, ids);
 
-                const lastItem = items.at(-1);
+            const lastItem = items.at(-1);
 
-                const nextCursor =
-                  hasMore && lastItem !== undefined
-                    ? ContactIdSchema.make(lastItem.id)
-                    : null;
+            const nextCursor =
+              hasMore && lastItem !== undefined
+                ? ContactIdSchema.make(lastItem.id)
+                : null;
+
+            return {
+              nextCursor,
+              rows: items.map((item) => {
+                const statusByList = new Map<ListId, SubscriptionStatus>();
+
+                for (const subscription of subscriptionsByContact.get(
+                  item.id
+                ) ?? []) {
+                  statusByList.set(
+                    ListIdSchema.make(subscription.listId),
+                    decodeSubscriptionStatus(subscription.status)
+                  );
+                }
 
                 return {
-                  nextCursor,
-                  rows: items.map((item) => {
-                    const statusByList = new Map<ListId, SubscriptionStatus>();
-
-                    for (const subscription of subscriptionsByContact.get(
-                      item.id
-                    ) ?? []) {
-                      statusByList.set(
-                        ListIdSchema.make(subscription.listId),
-                        decodeSubscriptionStatus(subscription.status)
-                      );
-                    }
-
-                    return {
-                      createdAt: DateTime.fromDateUnsafe(item.createdAt),
-                      email: item.email,
-                      fields: fieldsByContact.get(item.id) ?? {},
-                      optedOutAt: optionalDate(item.optedOutAt),
-                      subscriptions: statusByList,
-                    };
-                  }),
+                  createdAt: DateTime.fromDateUnsafe(item.createdAt),
+                  email: item.email,
+                  fields: fieldsByContact.get(item.id) ?? {},
+                  optedOutAt: optionalDate(item.optedOutAt),
+                  subscriptions: statusByList,
                 };
               }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            };
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       page: (filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* contactPage() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* contactPage() {
+            const organization = yield* currentOrganizationId;
 
-                const matching = yield* resolveFilterPredicate(
-                  organization,
-                  filter
-                );
+            const matching = yield* resolveFilterPredicate(
+              organization,
+              filter
+            );
 
-                const page = yield* loadContactsPageWithWhere(
-                  db,
-                  organization,
-                  matching,
-                  filter
-                );
+            const page = yield* loadContactsPageWithWhere(
+              db,
+              organization,
+              matching,
+              filter
+            );
 
-                return yield* decodePage(page).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodePage(page).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         Effect.gen(function* removeContact() {

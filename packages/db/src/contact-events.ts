@@ -15,7 +15,10 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
-import { newestFirstPage } from "./newest-first-page.ts";
+import {
+  newestFirstPage,
+  withRepeatableReadReadOnly,
+} from "./newest-first-page.ts";
 import { contactEventIdempotency, contactEvents, contacts } from "./schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
@@ -215,60 +218,90 @@ export const ContactEventsLive = Layer.effect(
 
     return {
       listNames: () =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* readEventNames() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* readEventNames() {
+            const organization = yield* currentOrganizationId;
 
-                const { rows: eventRows } = yield* db
-                  .execute<{
-                    readonly last_occurred_at: Date;
-                    readonly name: string;
-                    readonly property_keys: string[] | null;
-                  }>(sql`
-                    with top_events as (
-                      select
-                        name,
-                        max(occurred_at) as last_occurred_at
-                      from contact_events
-                      where organization_id = ${organization}
-                      group by name
-                      order by max(occurred_at) desc, name asc
-                      limit ${MAX_EVENT_NAMES}
-                    ),
-                    recent_keys as (
-                      select
-                        te.name,
-                        array_agg(distinct k.key order by k.key) as property_keys
-                      from top_events te
-                      left join lateral (
-                        select ce.properties
-                        from contact_events ce
-                        where ce.organization_id = ${organization}
-                          and ce.name = te.name
-                        order by ce.occurred_at desc
-                        limit ${RECENT_EVENTS_FOR_KEYS}
-                      ) recent on true
-                      left join lateral jsonb_object_keys(recent.properties) as k(key) on true
-                      where k.key is not null
-                      group by te.name
-                    )
-                    select
-                      te.name,
-                      te.last_occurred_at,
-                      coalesce(rk.property_keys, '{}'::text[]) as property_keys
-                    from top_events te
-                    left join recent_keys rk on rk.name = te.name
-                    order by te.last_occurred_at desc, te.name asc
-                  `)
-                  .pipe(Effect.orDie);
+            const { rows: eventRows } = yield* db
+              .execute<{
+                readonly last_occurred_at: Date;
+                readonly name: string;
+                readonly property_keys: string[] | null;
+              }>(sql`
+                with recursive distinct_names(name) as (
+                  (
+                    select ce.name
+                    from contact_events ce
+                    where ce.organization_id = ${organization}
+                    order by ce.name asc
+                    limit 1
+                  )
+                  union all
+                  (
+                    select next_name.name
+                    from distinct_names dn
+                    cross join lateral (
+                      select ce.name
+                      from contact_events ce
+                      where ce.organization_id = ${organization}
+                        and ce.name > dn.name
+                      order by ce.name asc
+                      limit 1
+                    ) as next_name
+                  )
+                ),
+                event_latest as (
+                  select
+                    dn.name,
+                    latest.occurred_at as last_occurred_at
+                  from distinct_names dn
+                  cross join lateral (
+                    select ce.occurred_at
+                    from contact_events ce
+                    where ce.organization_id = ${organization}
+                      and ce.name = dn.name
+                    order by ce.occurred_at desc
+                    limit 1
+                  ) as latest
+                ),
+                top_events as (
+                  select name, last_occurred_at
+                  from event_latest
+                  order by last_occurred_at desc, name asc
+                  limit ${MAX_EVENT_NAMES}
+                ),
+                recent_keys as (
+                  select
+                    te.name,
+                    array_agg(distinct k.key order by k.key) as property_keys
+                  from top_events te
+                  left join lateral (
+                    select ce.properties
+                    from contact_events ce
+                    where ce.organization_id = ${organization}
+                      and ce.name = te.name
+                    order by ce.occurred_at desc
+                    limit ${RECENT_EVENTS_FOR_KEYS}
+                  ) recent on true
+                  left join lateral jsonb_object_keys(recent.properties) as k(key) on true
+                  where k.key is not null
+                  group by te.name
+                )
+                select
+                  te.name,
+                  te.last_occurred_at,
+                  coalesce(rk.property_keys, '{}'::text[]) as property_keys
+                from top_events te
+                left join recent_keys rk on rk.name = te.name
+                order by te.last_occurred_at desc, te.name asc
+              `)
+              .pipe(Effect.orDie);
 
-                const { rows: webhookRows } = yield* db
-                  .execute<{
-                    readonly name: string | null;
-                    readonly property_keys: string[] | null;
-                  }>(sql`
+            const { rows: webhookRows } = yield* db
+              .execute<{
+                readonly name: string | null;
+                readonly property_keys: string[] | null;
+              }>(sql`
                     select
                       iw.mapping->'event'->>'name' as name,
                       coalesce(
@@ -289,162 +322,145 @@ export const ContactEventsLive = Layer.effect(
                       and iw.mapping->'event' is not null
                       and jsonb_typeof(iw.mapping->'event') = 'object'
                   `)
-                  .pipe(Effect.orDie);
+              .pipe(Effect.orDie);
 
-                const byName = new Map<
-                  string,
-                  { lastOccurredAt: Date | null; propertyKeys: Set<string> }
-                >();
+            const byName = new Map<
+              string,
+              { lastOccurredAt: Date | null; propertyKeys: Set<string> }
+            >();
 
-                for (const row of eventRows) {
-                  const keys = new Set<string>(
-                    Array.isArray(row.property_keys) ? row.property_keys : []
-                  );
+            for (const row of eventRows) {
+              const keys = new Set<string>(
+                Array.isArray(row.property_keys) ? row.property_keys : []
+              );
 
-                  byName.set(row.name, {
-                    lastOccurredAt: row.last_occurred_at,
-                    propertyKeys: keys,
-                  });
+              byName.set(row.name, {
+                lastOccurredAt: row.last_occurred_at,
+                propertyKeys: keys,
+              });
+            }
+
+            for (const row of webhookRows) {
+              if (row.name === null || row.name === "") {
+                continue;
+              }
+
+              let entry = byName.get(row.name);
+
+              if (entry === undefined) {
+                entry = {
+                  lastOccurredAt: null,
+                  propertyKeys: new Set<string>(),
+                };
+                byName.set(row.name, entry);
+              }
+
+              if (Array.isArray(row.property_keys)) {
+                for (const key of row.property_keys) {
+                  entry.propertyKeys.add(key);
+                }
+              }
+            }
+
+            const sorted = [...byName.entries()]
+              .toSorted(([nameA, a], [nameB, b]) => {
+                if (a.lastOccurredAt === null && b.lastOccurredAt !== null) {
+                  return 1;
                 }
 
-                for (const row of webhookRows) {
-                  if (row.name === null || row.name === "") {
-                    continue;
-                  }
+                if (a.lastOccurredAt !== null && b.lastOccurredAt === null) {
+                  return -1;
+                }
 
-                  let entry = byName.get(row.name);
+                if (a.lastOccurredAt !== null && b.lastOccurredAt !== null) {
+                  const diff =
+                    b.lastOccurredAt.getTime() - a.lastOccurredAt.getTime();
 
-                  if (entry === undefined) {
-                    entry = {
-                      lastOccurredAt: null,
-                      propertyKeys: new Set<string>(),
-                    };
-                    byName.set(row.name, entry);
-                  }
-
-                  if (Array.isArray(row.property_keys)) {
-                    for (const key of row.property_keys) {
-                      entry.propertyKeys.add(key);
-                    }
+                  if (diff !== 0) {
+                    return diff;
                   }
                 }
 
-                const sorted = [...byName.entries()]
-                  .toSorted(([nameA, a], [nameB, b]) => {
-                    if (
-                      a.lastOccurredAt === null &&
-                      b.lastOccurredAt !== null
-                    ) {
-                      return 1;
-                    }
+                return nameA.localeCompare(nameB);
+              })
+              .slice(0, MAX_EVENT_NAMES)
+              .map(([name, entry]) => ({
+                lastOccurredAt:
+                  entry.lastOccurredAt === null
+                    ? null
+                    : DateTime.fromDateUnsafe(entry.lastOccurredAt),
+                name,
+                propertyKeys: [...entry.propertyKeys]
+                  .toSorted()
+                  .slice(0, MAX_PROPERTY_KEYS_PER_EVENT),
+              }));
 
-                    if (
-                      a.lastOccurredAt !== null &&
-                      b.lastOccurredAt === null
-                    ) {
-                      return -1;
-                    }
-
-                    if (
-                      a.lastOccurredAt !== null &&
-                      b.lastOccurredAt !== null
-                    ) {
-                      const diff =
-                        b.lastOccurredAt.getTime() - a.lastOccurredAt.getTime();
-
-                      if (diff !== 0) {
-                        return diff;
-                      }
-                    }
-
-                    return nameA.localeCompare(nameB);
-                  })
-                  .slice(0, MAX_EVENT_NAMES)
-                  .map(([name, entry]) => ({
-                    lastOccurredAt:
-                      entry.lastOccurredAt === null
-                        ? null
-                        : DateTime.fromDateUnsafe(entry.lastOccurredAt),
-                    name,
-                    propertyKeys: [...entry.propertyKeys]
-                      .toSorted()
-                      .slice(0, MAX_PROPERTY_KEYS_PER_EVENT),
-                  }));
-
-                return yield* decodeEventNameSummaries(sorted).pipe(
-                  Effect.orDie
-                );
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeEventNameSummaries(sorted).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pageForContact: (contactId, filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* readContactEventsPage() {
-                const organization = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* readContactEventsPage() {
+            const organization = yield* currentOrganizationId;
 
-                const [found] = yield* db
-                  .select({ id: contacts.id })
-                  .from(contacts)
-                  .where(
-                    and(
-                      eq(contacts.organizationId, organization),
-                      eq(contacts.id, contactId)
-                    )
-                  )
-                  .pipe(Effect.orDie);
+            const [found] = yield* db
+              .select({ id: contacts.id })
+              .from(contacts)
+              .where(
+                and(
+                  eq(contacts.organizationId, organization),
+                  eq(contacts.id, contactId)
+                )
+              )
+              .pipe(Effect.orDie);
 
-                if (found === undefined) {
-                  return yield* new ContactNotFound();
-                }
+            if (found === undefined) {
+              return yield* new ContactNotFound();
+            }
 
-                const scope = and(
-                  eq(contactEvents.organizationId, organization),
-                  eq(contactEvents.contactId, contactId)
-                );
+            const scope = and(
+              eq(contactEvents.organizationId, organization),
+              eq(contactEvents.contactId, contactId)
+            );
 
-                if (scope === undefined) {
-                  return yield* Effect.die(
-                    new Error("Expected non-empty contact_events scope")
-                  );
-                }
+            if (scope === undefined) {
+              return yield* Effect.die(
+                new Error("Expected non-empty contact_events scope")
+              );
+            }
 
-                const page = yield* newestFirstPage(db, {
-                  cursor: filter,
-                  id: contactEvents.id,
-                  rows: (where, order, limit) =>
-                    db
-                      .select({
-                        contactId: contactEvents.contactId,
-                        id: contactEvents.id,
-                        name: contactEvents.name,
-                        occurredAt: contactEvents.occurredAt,
-                        properties: contactEvents.properties,
-                        source: contactEvents.source,
-                      })
-                      .from(contactEvents)
-                      .where(where)
-                      .orderBy(order)
-                      .limit(limit),
-                  scope,
-                  table: contactEvents,
-                });
+            const page = yield* newestFirstPage(db, {
+              cursor: filter,
+              id: contactEvents.id,
+              rows: (where, order, limit) =>
+                db
+                  .select({
+                    contactId: contactEvents.contactId,
+                    id: contactEvents.id,
+                    name: contactEvents.name,
+                    occurredAt: contactEvents.occurredAt,
+                    properties: contactEvents.properties,
+                    source: contactEvents.source,
+                  })
+                  .from(contactEvents)
+                  .where(where)
+                  .orderBy(order)
+                  .limit(limit),
+              scope,
+              table: contactEvents,
+            });
 
-                return yield* decodeContactEventPage({
-                  events: page.items.map(toContactEventValue),
-                  next: page.next,
-                  previous: page.previous,
-                  start: page.start,
-                  total: page.total,
-                  totalCapped: page.totalCapped,
-                }).pipe(Effect.orDie);
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* decodeContactEventPage({
+              events: page.items.map(toContactEventValue),
+              next: page.next,
+              previous: page.previous,
+              start: page.start,
+              total: page.total,
+              totalCapped: page.totalCapped,
+            }).pipe(Effect.orDie);
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       pruneExpiredIdempotencyKeys: (now) =>
         Effect.gen(function* pruneKeys() {

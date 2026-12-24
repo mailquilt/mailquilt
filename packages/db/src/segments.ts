@@ -24,6 +24,7 @@ import { SecureRandom } from "effect/crypto";
 
 import { hydrateContactsByIds } from "./contacts.ts";
 import { Database } from "./database.ts";
+import { withRepeatableReadReadOnly } from "./newest-first-page.ts";
 import { campaigns, campaignSegments, segments } from "./schema.ts";
 import {
   compileSegmentDefinition,
@@ -475,48 +476,44 @@ export const SegmentsLive = Layer.effect(
       }),
 
       contacts: (id, filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* loadSegmentContacts() {
-                const organizationId = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* loadSegmentContacts() {
+            const organizationId = yield* currentOrganizationId;
 
-                const [row] = yield* db
-                  .select({ definition: segments.definition })
-                  .from(segments)
-                  .where(
-                    and(
-                      eq(segments.organizationId, organizationId),
-                      eq(segments.id, id)
-                    )
-                  )
-                  .pipe(Effect.orDie);
+            const [row] = yield* db
+              .select({ definition: segments.definition })
+              .from(segments)
+              .where(
+                and(
+                  eq(segments.organizationId, organizationId),
+                  eq(segments.id, id)
+                )
+              )
+              .pipe(Effect.orDie);
 
-                if (row === undefined) {
-                  return yield* new SegmentNotFound();
-                }
+            if (row === undefined) {
+              return yield* new SegmentNotFound();
+            }
 
-                const definition = yield* decodeDefinition(row.definition).pipe(
-                  Effect.orDie
-                );
+            const definition = yield* decodeDefinition(row.definition).pipe(
+              Effect.orDie
+            );
 
-                const fieldsByKey = yield* loadFieldsForSegments(
-                  db,
-                  organizationId,
-                  [definition]
-                );
+            const fieldsByKey = yield* loadFieldsForSegments(
+              db,
+              organizationId,
+              [definition]
+            );
 
-                return yield* evaluateSegmentContactsPage(
-                  db,
-                  organizationId,
-                  definition,
-                  fieldsByKey,
-                  filter
-                );
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* evaluateSegmentContactsPage(
+              db,
+              organizationId,
+              definition,
+              fieldsByKey,
+              filter
+            );
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       create: (draft) =>
         Effect.gen(function* createOrganizationSegment() {
@@ -584,29 +581,25 @@ export const SegmentsLive = Layer.effect(
         }),
 
       preview: (definition, filter) =>
-        db
-          .transaction(
-            () =>
-              Effect.gen(function* previewOrganizationSegment() {
-                const organizationId = yield* currentOrganizationId;
+        withRepeatableReadReadOnly(db, () =>
+          Effect.gen(function* previewOrganizationSegment() {
+            const organizationId = yield* currentOrganizationId;
 
-                const fieldsByKey = yield* validateSegmentReferences(
-                  db,
-                  organizationId,
-                  definition
-                );
+            const fieldsByKey = yield* validateSegmentReferences(
+              db,
+              organizationId,
+              definition
+            );
 
-                return yield* evaluateSegmentContactsPage(
-                  db,
-                  organizationId,
-                  definition,
-                  fieldsByKey,
-                  filter
-                );
-              }),
-            { accessMode: "read only", isolationLevel: "repeatable read" }
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+            return yield* evaluateSegmentContactsPage(
+              db,
+              organizationId,
+              definition,
+              fieldsByKey,
+              filter
+            );
+          })
+        ).pipe(Effect.catchTag("SqlError", Effect.die)),
 
       remove: (id) =>
         db

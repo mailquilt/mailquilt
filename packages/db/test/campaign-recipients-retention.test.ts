@@ -717,13 +717,8 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                     c.id,
                     coalesce(c.sent_at, c.updated_at)::text as terminal_at
                   from campaigns as c
-                  cross join lateral (
-                    select 1
-                    from campaign_recipients as r
-                    where r.campaign_id = c.id
-                    limit 1
-                  ) as has_recipients
                   where c.status in ('sent', 'cancelled')
+                    and c.recipients_pruned_at is null
                     and coalesce(c.sent_at, c.updated_at) < ${cutoffIso}::timestamptz
                   order by coalesce(c.sent_at, c.updated_at) asc, c.id asc
                   limit 500
@@ -774,22 +769,13 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               ),
               `Expected campaigns_terminal_retention_idx in plan: ${JSON.stringify(selectRoot)}`
             );
-            assert.isTrue(
-              selectNodes.some(
-                (node) =>
-                  node["Relation Name"] === "campaign_recipients" &&
-                  (node["Node Type"] === "Index Scan" ||
-                    node["Node Type"] === "Index Only Scan")
-              ),
-              `Expected index scan on campaign_recipients in select plan: ${JSON.stringify(selectRoot)}`
-            );
             assert.isFalse(
               selectNodes.some(
                 (node) =>
                   node["Node Type"] === "Seq Scan" &&
-                  node["Relation Name"] === "campaign_recipients"
+                  node["Relation Name"] === "campaigns"
               ),
-              `Unexpected Seq Scan on campaign_recipients: ${JSON.stringify(selectRoot)}`
+              `Unexpected Seq Scan on campaigns: ${JSON.stringify(selectRoot)}`
             );
 
             assert.isDefined(deleteRoot);

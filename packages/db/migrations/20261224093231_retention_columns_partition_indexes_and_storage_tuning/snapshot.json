@@ -1,0 +1,298 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "46276a48-4cf6-4b73-a227-462d68790c12",
+  "prevIds": ["6ed0c454-96f2-46ba-98e2-57cc6b4ff27d"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_runs",
+        "history_pruned_at"
+      ],
+      "writes": [
+        "s|col|public.automation_runs.history_pruned_at",
+        "n|col|public.automation_runs.history_pruned_at",
+        "e|col|public.automation_runs.history_pruned_at"
+      ],
+      "reads": ["n|tbl|public.automation_runs", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "automation_step_counts",
+        "failed"
+      ],
+      "writes": [
+        "s|col|public.automation_step_counts.failed",
+        "n|col|public.automation_step_counts.failed",
+        "e|col|public.automation_step_counts.failed"
+      ],
+      "reads": ["n|tbl|public.automation_step_counts", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "recipients_pruned_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.recipients_pruned_at",
+        "n|col|public.campaigns.recipients_pruned_at",
+        "e|col|public.campaigns.recipients_pruned_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "campaigns",
+        "link_clicks_pruned_at"
+      ],
+      "writes": [
+        "s|col|public.campaigns.link_clicks_pruned_at",
+        "n|col|public.campaigns.link_clicks_pruned_at",
+        "e|col|public.campaigns.link_clicks_pruned_at"
+      ],
+      "reads": ["n|tbl|public.campaigns", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "contact_imports",
+        "skipped_rows_pruned_at"
+      ],
+      "writes": [
+        "s|col|public.contact_imports.skipped_rows_pruned_at",
+        "n|col|public.contact_imports.skipped_rows_pruned_at",
+        "e|col|public.contact_imports.skipped_rows_pruned_at"
+      ],
+      "reads": ["n|tbl|public.contact_imports", "n|sch|public"]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "automation_runs"],
+      "writes": [
+        "s|ck|public.automation_runs.automation_runs_history_pruned_at_check",
+        "n|ck|public.automation_runs.automation_runs_history_pruned_at_check",
+        "e|ck|public.automation_runs.automation_runs_history_pruned_at_check",
+        "n|con|public.automation_runs.automation_runs_history_pruned_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_runs",
+        "n|sch|public",
+        "n|col|public.automation_runs.history_pruned_at",
+        "n|col|public.automation_runs.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_recipients_pruned_at_check",
+        "n|ck|public.campaigns.campaigns_recipients_pruned_at_check",
+        "e|ck|public.campaigns.campaigns_recipients_pruned_at_check",
+        "n|con|public.campaigns.campaigns_recipients_pruned_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.recipients_pruned_at",
+        "n|col|public.campaigns.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "campaigns"],
+      "writes": [
+        "s|ck|public.campaigns.campaigns_link_clicks_pruned_at_check",
+        "n|ck|public.campaigns.campaigns_link_clicks_pruned_at_check",
+        "e|ck|public.campaigns.campaigns_link_clicks_pruned_at_check",
+        "n|con|public.campaigns.campaigns_link_clicks_pruned_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.campaigns",
+        "n|sch|public",
+        "n|col|public.campaigns.link_clicks_pruned_at",
+        "n|col|public.campaigns.status"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "contact_imports"],
+      "writes": [
+        "s|ck|public.contact_imports.contact_imports_skipped_rows_pruned_at_check",
+        "n|ck|public.contact_imports.contact_imports_skipped_rows_pruned_at_check",
+        "e|ck|public.contact_imports.contact_imports_skipped_rows_pruned_at_check",
+        "n|con|public.contact_imports.contact_imports_skipped_rows_pruned_at_check"
+      ],
+      "reads": [
+        "n|tbl|public.contact_imports",
+        "n|sch|public",
+        "n|col|public.contact_imports.skipped_rows_pruned_at",
+        "n|col|public.contact_imports.status"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": ["table", "public", "automation_step_counts"],
+      "writes": [
+        "s|ck|public.automation_step_counts.automation_step_counts_non_negative_check"
+      ],
+      "reads": [
+        "n|tbl|public.automation_step_counts",
+        "n|sch|public",
+        "n|col|public.automation_step_counts.entered",
+        "n|col|public.automation_step_counts.waiting",
+        "n|col|public.automation_step_counts.sent",
+        "n|col|public.automation_step_counts.failed",
+        "n|col|public.automation_step_counts.exited",
+        "e|col|public.automation_step_counts.entered",
+        "e|col|public.automation_step_counts.waiting",
+        "e|col|public.automation_step_counts.sent",
+        "e|col|public.automation_step_counts.exited"
+      ],
+      "sqlHash": "51df80997668f146"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "history_pruned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_step_counts",
+        "name": "failed",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "recipients_pruned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "link_clicks_pruned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "skipped_rows_pruned_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "automation_runs",
+        "name": "automation_runs_history_pruned_at_check",
+        "value": "\"history_pruned_at\" is null or \"status\" in ('completed', 'exited', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_recipients_pruned_at_check",
+        "value": "\"recipients_pruned_at\" is null or \"status\" in ('sent', 'cancelled')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaigns",
+        "name": "campaigns_link_clicks_pruned_at_check",
+        "value": "\"link_clicks_pruned_at\" is null or \"status\" in ('sent', 'cancelled')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_imports",
+        "name": "contact_imports_skipped_rows_pruned_at_check",
+        "value": "\"skipped_rows_pruned_at\" is null or \"status\" in ('completed', 'failed')",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"automation_step_counts\",\"automation_step_counts_non_negative_check\"]",
+      "set": {
+        "value": "\"entered\" >= 0 and \"waiting\" >= 0 and \"sent\" >= 0 and \"failed\" >= 0 and \"exited\" >= 0"
+      }
+    }
+  ]
+}

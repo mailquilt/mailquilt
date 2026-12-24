@@ -422,11 +422,11 @@ const compileAddressFlagPredicate: PredicateCompiler<"address_flag"> = (
   { contactAlias }
 ) => {
   if (predicate.operator === "has") {
-    return sql`${contactAlias}.address_flags @> array[${predicate.flag}]::text[]`;
+    return sql`(cardinality(${contactAlias}.address_flags) > 0 and ${contactAlias}.address_flags @> array[${predicate.flag}]::text[])`;
   }
 
   if (predicate.operator === "not_has") {
-    return sql`not (${contactAlias}.address_flags @> array[${predicate.flag}]::text[])`;
+    return sql`not (cardinality(${contactAlias}.address_flags) > 0 and ${contactAlias}.address_flags @> array[${predicate.flag}]::text[])`;
   }
 
   if (predicate.operator === "any_flag") {
@@ -479,10 +479,47 @@ const compileEventPredicate: PredicateCompiler<"event"> = (
     : sql`not exists ${subquery}`;
 };
 
-const compilePositiveContactIdSelect = (
-  predicate: SegmentPredicate,
+const compilePositiveFieldContactIdSelect = (
+  predicate: Extract<SegmentPredicate, { readonly kind: "field" }>,
   { fieldsByKey, organizationId }: SegmentCompileContext
 ) => {
+  const field = fieldsByKey.get(predicate.fieldKey);
+
+  if (field === undefined) {
+    return;
+  }
+
+  if (predicate.operator === "is_set") {
+    return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id}`;
+  }
+
+  if (
+    predicate.operator === "is_empty" ||
+    predicate.operator === "neq" ||
+    !("value" in predicate)
+  ) {
+    return;
+  }
+
+  const valueClause = compileFieldComparisonValue(
+    field.type,
+    predicate.operator,
+    predicate.value
+  );
+
+  if (valueClause === undefined) {
+    return;
+  }
+
+  return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id} and ${valueClause}`;
+};
+
+const compilePositiveContactIdSelect = (
+  predicate: SegmentPredicate,
+  context: SegmentCompileContext
+) => {
+  const { organizationId } = context;
+
   if (predicate.kind === "tag" && predicate.operator === "has") {
     return sql`select ct.contact_id from contact_tags ct where ct.organization_id = ${organizationId} and ct.tag_id = ${predicate.tagId}`;
   }
@@ -495,35 +532,7 @@ const compilePositiveContactIdSelect = (
   }
 
   if (predicate.kind === "field") {
-    const field = fieldsByKey.get(predicate.fieldKey);
-
-    if (field === undefined) {
-      return;
-    }
-
-    if (predicate.operator === "is_set") {
-      return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id}`;
-    }
-
-    if (
-      predicate.operator === "is_empty" ||
-      predicate.operator === "neq" ||
-      !("value" in predicate)
-    ) {
-      return;
-    }
-
-    const valueClause = compileFieldComparisonValue(
-      field.type,
-      predicate.operator,
-      predicate.value
-    );
-
-    if (valueClause === undefined) {
-      return;
-    }
-
-    return sql`select cfv.contact_id from contact_field_values cfv where cfv.organization_id = ${organizationId} and cfv.field_id = ${field.id} and ${valueClause}`;
+    return compilePositiveFieldContactIdSelect(predicate, context);
   }
 
   if (predicate.kind === "engagement") {
@@ -540,6 +549,32 @@ const compilePositiveContactIdSelect = (
     const conditions = compileEventConditions(predicate, organizationId);
 
     return sql`select ce.contact_id from contact_events ce where ${sql.join(conditions, sql` and `)}`;
+  }
+
+  if (
+    predicate.kind === "address_flag" &&
+    (predicate.operator === "has" || predicate.operator === "any_flag")
+  ) {
+    const flagCondition =
+      predicate.operator === "has"
+        ? sql`cardinality(c_af.address_flags) > 0 and c_af.address_flags @> array[${predicate.flag}]::text[]`
+        : sql`cardinality(c_af.address_flags) > 0`;
+
+    return sql`select c_af.id as contact_id from contacts c_af where c_af.organization_id = ${organizationId} and ${flagCondition}`;
+  }
+
+  if (
+    predicate.kind === "email" &&
+    (predicate.operator === "eq" ||
+      predicate.operator === "contains" ||
+      predicate.operator === "ends_with")
+  ) {
+    const emailCondition = compileEmailPredicate(predicate, {
+      ...context,
+      contactAlias: sql.raw("c_em"),
+    });
+
+    return sql`select c_em.id as contact_id from contacts c_em where c_em.organization_id = ${organizationId} and ${emailCondition}`;
   }
 };
 
@@ -830,43 +865,86 @@ export const campaignRecipientsSql = ({
     organizationId,
   };
 
-  const targetBranches: SQL[] = [];
+  const targetCount = (listIds.length > 0 ? 1 : 0) + targetSegments.length;
 
-  if (listIds.length > 0) {
+  let targetClause: SQL;
+
+  if (targetCount === 0) {
+    targetClause = sql`false`;
+  } else if (listIds.length > 0 && targetSegments.length === 0) {
     const listParams = sql.join(
       listIds.map((id) => sql`${id}`),
       sql`, `
     );
 
-    targetBranches.push(sql`exists (
+    targetClause = sql`exists (
       select 1 from subscriptions s
       where s.organization_id = c.organization_id
         and s.contact_id = c.id
         and s.status = 'subscribed'
         and s.list_id in (${listParams})
-    )`);
-  }
+    )`;
+  } else if (listIds.length === 0 && targetSegments.length === 1) {
+    const [singleSegment] = targetSegments;
 
-  if (targetSegments.length > 0) {
-    const compiledTargets = targetSegments.map((definition) =>
-      compileSegmentDefinition(definition, compileContext)
-    );
+    targetClause =
+      singleSegment === undefined
+        ? sql`false`
+        : sql`(${compileSegmentDefinition(singleSegment, compileContext)} and exists (
+            select 1 from subscriptions s
+            where s.organization_id = c.organization_id
+              and s.contact_id = c.id
+              and s.status = 'subscribed'
+          ))`;
+  } else {
+    const unionBranches: SQL[] = [];
 
-    const anySegmentMatches = sql`(${sql.join(compiledTargets, sql` or `)})`;
+    if (listIds.length > 0) {
+      const listParams = sql.join(
+        listIds.map((id) => sql`${id}`),
+        sql`, `
+      );
+
+      unionBranches.push(sql`
+        select s.contact_id
+        from subscriptions s
+        where s.organization_id = ${organizationId}
+          and s.status = 'subscribed'
+          and s.list_id in (${listParams})
+      `);
+    }
+
+    const segmentAlias = sql.raw("tc");
+
+    const segmentContext: SegmentCompileContext = {
+      contactAlias: segmentAlias,
+      fieldsByKey,
+      organizationId,
+    };
 
     // WARNING: consent gate — even for Segment-only Campaigns, every matched Contact must hold at least one `subscribed` Subscription.
-    targetBranches.push(sql`(${anySegmentMatches} and exists (
-      select 1 from subscriptions s
-      where s.organization_id = c.organization_id
-        and s.contact_id = c.id
-        and s.status = 'subscribed'
-    ))`);
-  }
+    for (const definition of targetSegments) {
+      unionBranches.push(sql`
+        select tc.id as contact_id
+        from contacts tc
+        where tc.organization_id = ${organizationId}
+          and tc.opted_out_at is null
+          and ${compileSegmentDefinition(definition, segmentContext)}
+          and exists (
+            select 1 from subscriptions s
+            where s.organization_id = tc.organization_id
+              and s.contact_id = tc.id
+              and s.status = 'subscribed'
+          )
+      `);
+    }
 
-  const targetClause =
-    targetBranches.length === 0
-      ? sql`false`
-      : sql`(${sql.join(targetBranches, sql` or `)})`;
+    targetClause = sql`exists (
+      select 1
+      from (${sql.join(unionBranches, sql` union `)}) as _campaign_targets
+      where _campaign_targets.contact_id = c.id
+    )`;
+  }
 
   const exclusionClauses: SQL[] = [];
 
@@ -885,13 +963,11 @@ export const campaignRecipientsSql = ({
   }
 
   if (applyExclusions && excludedSegments.length > 0) {
-    const compiledExclusions = excludedSegments.map((definition) =>
-      compileSegmentDefinition(definition, compileContext)
-    );
-
-    exclusionClauses.push(
-      sql`not (${sql.join(compiledExclusions, sql` or `)})`
-    );
+    for (const definition of excludedSegments) {
+      exclusionClauses.push(
+        sql`not (${compileSegmentDefinition(definition, compileContext)})`
+      );
+    }
   }
 
   const exclusionSql =
