@@ -1,4 +1,4 @@
-import type { UserId } from "@repo/domain";
+import type { OrganizationId, UserId } from "@repo/domain";
 import {
   InvalidPassword,
   PasswordNotSet,
@@ -9,6 +9,7 @@ import {
 import { Context, DateTime, Duration, Effect, Option, Redacted } from "effect";
 
 import { CurrentUser } from "./current-user.ts";
+import type { PrefetchedOrganizationAccess } from "./current-user.ts";
 import { consumeRateLimit } from "./rate-limiter.ts";
 
 /** Per-user limit for password step-up confirmation attempts. */
@@ -22,7 +23,7 @@ const STEP_UP_IP_LIMIT = {
   window: Duration.minutes(15),
 } as const;
 
-/** An active Better Auth session row joined with its owning user. */
+/** An active Better Auth session row joined with its owning user and optional Organization access. */
 export interface ActiveAccountSession {
   readonly sessionId: string;
   readonly token: string;
@@ -32,6 +33,7 @@ export interface ActiveAccountSession {
   readonly userId: UserId;
   readonly email: string;
   readonly instanceAdmin: boolean;
+  readonly organizationAccess?: PrefetchedOrganizationAccess | undefined;
 }
 
 /** Port: reads linked auth methods, active sessions, and refreshes a session's `created_at` after step-up confirmation. */
@@ -40,6 +42,11 @@ export class AccountSessions extends Context.Service<
   {
     readonly findActiveByToken?: (
       token: string
+    ) => Effect.Effect<Option.Option<ActiveAccountSession>>;
+    readonly findActiveByTokenForOrganization?: (
+      token: string,
+      organizationId: OrganizationId,
+      options?: { readonly checkBillingReadOnly?: boolean | undefined }
     ) => Effect.Effect<Option.Option<ActiveAccountSession>>;
     readonly getStepUpAuthMethods: (userId: UserId) => Effect.Effect<{
       readonly hasPassword: boolean;

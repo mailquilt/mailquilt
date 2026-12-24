@@ -1,4 +1,4 @@
-import { Effect, Exit, Schema, Scope } from "effect";
+import { Effect, Exit, Scope } from "effect";
 import type { SqlClient, SqlConnection } from "effect/sql";
 import {
   CamelCasePlugin,
@@ -12,10 +12,10 @@ import type { DatabaseConnection, Driver, QueryResult } from "kysely";
 
 type RunPromise = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-const RawResult = Schema.Struct({
-  rowCount: Schema.Number,
-  rows: Schema.Array(Schema.Unknown),
-});
+interface PgRawQueryResult<R> {
+  readonly rowCount: number | null;
+  readonly rows: R[];
+}
 
 const toKyselyConnection = (
   reserved: SqlConnection.Connection,
@@ -23,17 +23,16 @@ const toKyselyConnection = (
 ) =>
   ({
     executeQuery: <R>(query: CompiledQuery) =>
-      runPromise(
-        reserved
-          .executeRaw(query.sql, query.parameters)
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RawResult)))
-      ).then(
-        (raw) =>
-          ({
-            numAffectedRows: BigInt(raw.rowCount),
-            // SAFETY: Kysely types rows by the query it compiled; Postgres returns the columns that query selects.
-            rows: raw.rows as R[],
-          }) satisfies QueryResult<R>
+      runPromise(reserved.executeRaw(query.sql, query.parameters)).then(
+        (raw) => {
+          // SAFETY: @effect/sql-pg's executeRaw returns node-postgres QueryResult ({ rows, rowCount }) directly, and Kysely types rows by the query it compiled.
+          const result = raw as PgRawQueryResult<R>;
+
+          return {
+            numAffectedRows: BigInt(result.rowCount ?? result.rows.length),
+            rows: result.rows,
+          } satisfies QueryResult<R>;
+        }
       ),
     // oxlint-disable-next-line require-yield -- Kysely requires an async iterator; Better Auth never streams.
     async *streamQuery() {

@@ -4,8 +4,12 @@ import {
   ApiKeyIdSchema,
   ApiKeyNotFound,
   ApiKeyScopeSchema,
+  BillingAccountIdSchema,
+  BillingStatusSchema,
   newApiKeyId,
   OrganizationIdSchema,
+  organizationLimitFor,
+  PlanSchema,
 } from "@repo/domain";
 import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import {
@@ -22,9 +26,11 @@ import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { requireActingRole } from "./require-acting-role.ts";
-import { apiKeys } from "./schema.ts";
+import { apiKeys, billingAccounts, organizations } from "./schema.ts";
 
 const DEFAULT_LAST_USED_FLUSH_INTERVAL = Duration.seconds(60);
+
+const LAST_USED_SHUTDOWN_FLUSH_TIMEOUT = Duration.seconds(3);
 
 const MAX_PENDING_LAST_USED_ENTRIES = 50_000;
 
@@ -39,6 +45,10 @@ const decodeActiveApiKey = Schema.decodeUnknownEffect(
     scopes: Schema.Array(ApiKeyScopeSchema),
   })
 );
+
+const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
+
+const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
 
 interface ApiKeyRow {
   readonly id: string;
@@ -209,7 +219,18 @@ const makeApiKeysLive = (options?: {
           )
         );
 
-        yield* Effect.addFinalizer(() => flushPendingLastUsed);
+        yield* Effect.addFinalizer(() =>
+          flushPendingLastUsed.pipe(
+            Effect.timeoutOption(LAST_USED_SHUTDOWN_FLUSH_TIMEOUT),
+            Effect.flatMap((completed) =>
+              Option.isNone(completed)
+                ? Effect.logWarning(
+                    "Timed out flushing coalesced API key last_used_at updates during shutdown"
+                  )
+                : Effect.void
+            )
+          )
+        );
       }
 
       return {
@@ -264,11 +285,31 @@ const makeApiKeysLive = (options?: {
           Effect.gen(function* findActiveApiKeyByHash() {
             const [row] = yield* db
               .select({
+                billingAccountId: organizations.billingAccountId,
+                billingExtraOrganizations: billingAccounts.extraOrganizations,
+                billingId: billingAccounts.id,
+                billingPlan: billingAccounts.plan,
+                billingStatus: billingAccounts.status,
                 id: apiKeys.id,
                 organizationId: apiKeys.organizationId,
+                rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                  select count(*)::int
+                  from organizations as sibling
+                  where sibling.billing_account_id = ${organizations.billingAccountId}
+                    and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+                ) end`,
                 scopes: apiKeys.scopes,
+                suspendedAt: organizations.suspendedAt,
               })
               .from(apiKeys)
+              .innerJoin(
+                organizations,
+                eq(organizations.id, apiKeys.organizationId)
+              )
+              .leftJoin(
+                billingAccounts,
+                eq(billingAccounts.id, organizations.billingAccountId)
+              )
               .where(
                 and(eq(apiKeys.tokenHash, tokenHash), isNull(apiKeys.revokedAt))
               )
@@ -280,8 +321,41 @@ const makeApiKeysLive = (options?: {
             }
 
             const decoded = yield* decodeActiveApiKey(row).pipe(Effect.orDie);
+            let billingReadOnly = false;
 
-            return Option.some(decoded);
+            if (row.billingId !== null && row.billingStatus !== null) {
+              if (row.billingStatus === "read_only") {
+                billingReadOnly = true;
+              } else {
+                const status = yield* decodeBillingStatus(
+                  row.billingStatus
+                ).pipe(Effect.orDie);
+
+                if (status !== "trialing" && status !== "beta") {
+                  const plan = yield* decodeBillingPlan(row.billingPlan).pipe(
+                    Effect.orDie
+                  );
+
+                  const limit = organizationLimitFor(
+                    plan,
+                    row.billingExtraOrganizations ?? 0,
+                    status
+                  );
+
+                  billingReadOnly = Number(row.rankIndex) >= limit;
+                }
+              }
+            }
+
+            return Option.some({
+              ...decoded,
+              billingAccountId:
+                row.billingAccountId === null
+                  ? null
+                  : BillingAccountIdSchema.make(row.billingAccountId),
+              billingReadOnly,
+              suspended: row.suspendedAt !== null,
+            });
           }),
 
         list: Effect.gen(function* listOrganizationApiKeys() {

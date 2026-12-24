@@ -472,5 +472,7 @@ export class Automations extends Context.Service<
       readonly runId: AutomationRunId;
       readonly stepId: StepId;
     }) => Effect.Effect<void, never, CurrentOrganization>;
+    /** Drains any buffered `automation_step_counts` deltas to Postgres. No-op when unbatched. */
+    readonly flushStepCounts?: Effect.Effect<void>;
   }
 >()("@repo/core/Automations") {}

@@ -349,6 +349,36 @@ export const asMemberOf =
   <A, E, R>(effect: Effect.Effect<A, E, R>) => {
     const checked = Effect.gen(function* asMember() {
       const user = yield* CurrentUser;
+      const prefetched = user.organizationAccess;
+
+      if (
+        prefetched !== undefined &&
+        prefetched.organizationId === organizationId
+      ) {
+        if (prefetched.role === null) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(prefetched.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            billingReadOnly: prefetched.billingReadOnly,
+            id: organizationId,
+            suspended: prefetched.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: prefetched.role,
+          })
+        );
+      }
+
       const organizations = yield* Organizations;
 
       if (organizations.accessOf !== undefined) {
@@ -449,6 +479,40 @@ export const asWritableMemberOf =
       }
 
       const user = yield* CurrentUser;
+      const prefetched = user.organizationAccess;
+
+      if (
+        prefetched !== undefined &&
+        prefetched.organizationId === organizationId &&
+        (!hosted || prefetched.billingReadOnly !== undefined)
+      ) {
+        if (prefetched.role === null) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(prefetched.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        if (hosted && prefetched.billingReadOnly === true) {
+          return yield* new BillingAccountReadOnly();
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            billingReadOnly: prefetched.billingReadOnly,
+            id: organizationId,
+            suspended: prefetched.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: prefetched.role,
+          })
+        );
+      }
 
       const access = yield* organizations.accessOf(user.id, organizationId, {
         checkBillingReadOnly: hosted,
@@ -471,6 +535,7 @@ export const asWritableMemberOf =
 
       return yield* effect.pipe(
         Effect.provideService(CurrentOrganization, {
+          billingReadOnly: access.value.billingReadOnly,
           id: organizationId,
           suspended: access.value.suspended,
         }),

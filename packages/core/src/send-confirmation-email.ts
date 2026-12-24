@@ -9,8 +9,9 @@ import { Schema } from "effect";
 export class SendConfirmationEmail extends Schema.TaggedClass<SendConfirmationEmail>()(
   "SendConfirmationEmail",
   {
-    organizationId: OrganizationIdSchema,
-    listId: ListIdSchema,
+    bulk: Schema.optionalKey(Schema.Boolean),
     contactId: ContactIdSchema,
+    listId: ListIdSchema,
+    organizationId: OrganizationIdSchema,
   }
 ) {}

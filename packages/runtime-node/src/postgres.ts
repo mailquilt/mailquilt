@@ -7,6 +7,8 @@ import {
 import type { RateLimiterBackend } from "@repo/core";
 import {
   ApiKeysBatchedLive,
+  AutomationsBatchedLive,
+  BillingAccountsBatchedLive,
   ContactEventPartitionsLive,
   DatabaseLive,
   DatabasePortsLive,
@@ -130,24 +132,52 @@ const BatchedApiKeysOverrideLive = ApiKeysBatchedLive.pipe(
   Layer.provide(SecureRandom.layerWebCrypto)
 );
 
+const BatchedAutomationsOverrideLive = AutomationsBatchedLive.pipe(
+  Layer.provide(DatabaseLive),
+  Layer.provide(SecureRandom.layerWebCrypto)
+);
+
+/**
+ * Batched `BillingAccounts` repository override backed by the shared Postgres
+ * `PgClient`. Layered above `SystemMailer` in the server entrypoint so
+ * coalesced background usage flushes deliver 80%/100% owner alert emails.
+ */
+export const BillingAccountsBatchedOverrideLive =
+  BillingAccountsBatchedLive.pipe(
+    Layer.provide(DatabaseLive),
+    Layer.provide(SecureRandom.layerWebCrypto)
+  );
+
 /**
  * Builds the Postgres ports, the Queue on pg-boss, optional Redis overrides
  * when `REDIS_URL` is configured, optional direct-connection partition
  * maintenance when `DATABASE_DIRECT_URL` is configured, and the `SqlClient`
  * sharing one connection pool for the whole process. Supports toggling
- * coalesced API-key `last_used_at` batching (`batchedApiKeys`) and
- * enqueue-only pg-boss (`queueEnqueueOnly`) for split `api`/`worker` modes.
+ * coalesced API-key `last_used_at` batching (`batchedApiKeys`), 500ms
+ * coalesced hot-row counters (`batchedCounters` for `automation_step_counts`
+ * and `batchedBillingAccounts` for `billing_usage_periods` plus bounded 20s
+ * billing guard cache), and enqueue-only pg-boss (`queueEnqueueOnly`) for split
+ * `api`/`worker` modes.
  */
 export const makePostgresPortsLive = (options?: {
   readonly batchedApiKeys?: boolean;
+  readonly batchedBillingAccounts?: boolean;
+  readonly batchedCounters?: boolean;
   readonly queueEnqueueOnly?: boolean;
 }) => {
   const batchedApiKeys = options?.batchedApiKeys ?? true;
+  const batchedCounters = options?.batchedCounters ?? true;
+
+  const batchedBillingAccounts =
+    options?.batchedBillingAccounts ?? batchedCounters;
+
   const queueEnqueueOnly = options?.queueEnqueueOnly ?? false;
 
   const basePorts = Layer.mergeAll(
     DatabasePortsLive,
     batchedApiKeys ? BatchedApiKeysOverrideLive : Layer.empty,
+    batchedCounters ? BatchedAutomationsOverrideLive : Layer.empty,
+    batchedBillingAccounts ? BillingAccountsBatchedOverrideLive : Layer.empty,
     makeDirectPartitionsOverrideLive(queueEnqueueOnly),
     makePgBossLive({ enqueueOnly: queueEnqueueOnly })
   );

@@ -342,6 +342,7 @@ export const sendConfirmationEmail = (
       opened.value.connection.emailsPerMinute === null;
 
     const rate = yield* sendingRateOf(opened.value);
+
     let waited = false;
     let shouldReloadCredentials = false;
 
@@ -366,12 +367,14 @@ export const sendConfirmationEmail = (
       if (DateTime.isGreaterThan(slot.value, reserved)) {
         const waitDuration = DateTime.distance(reserved, slot.value);
 
-        yield* Effect.sleep(waitDuration);
-        waited = true;
-        shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
-          waitDuration,
-          CREDENTIAL_RELOAD_WAIT_THRESHOLD
-        );
+        if (Duration.toMillis(waitDuration) > 0) {
+          yield* Effect.sleep(waitDuration);
+          waited = true;
+          shouldReloadCredentials = Duration.isGreaterThanOrEqualTo(
+            waitDuration,
+            CREDENTIAL_RELOAD_WAIT_THRESHOLD
+          );
+        }
       }
     }
 

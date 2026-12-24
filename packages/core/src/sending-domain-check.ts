@@ -437,16 +437,39 @@ const acceptStandbyRotationKeys = (
   return [resolveStandbyKey(first), ...rest.map(resolveStandbyKey)] as const;
 };
 
+/** Options for `checkSendingDomainDns`. */
+export interface CheckSendingDomainDnsOptions {
+  readonly existingHost?:
+    | {
+        readonly dnsHost: DnsHost;
+        readonly dnsZoneApex: string | null;
+      }
+    | undefined;
+  readonly skipDnsHostDetection?: boolean | undefined;
+}
+
 /**
  * Checks a Sending Domain's DNS now: each DKIM selector's key, DMARC's
  * policy, SPF on the return path or else the domain, and the return path's
  * alignment and MX records. A name with no records is a result; a lookup
  * that fails, such as a timeout, fails the whole check.
  */
-export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
+export const checkSendingDomainDns = (
+  domain: SendingDomainToCheck,
+  options?: CheckSendingDomainDnsOptions
+) =>
   Effect.gen(function* checkDns() {
     const [firstSelector, ...otherSelectors] = domain.dkimSelectors;
     const spfName = domain.returnPath ?? domain.domain;
+
+    const resolveHostDetection = options?.skipDnsHostDetection
+      ? Effect.succeed(
+          options.existingHost ?? {
+            dnsHost: "unknown" as const,
+            dnsZoneApex: null,
+          }
+        )
+      : detectDnsHost(domain.domain);
 
     // WARNING: lookups run one at a time, as some networks drop DNS queries sent at once over UDP and each lost one waits out its timeout.
     const { dkim, dmarc, hostDetection, spf, hasMx } = yield* Effect.all({
@@ -459,7 +482,7 @@ export const checkSendingDomainDns = (domain: SendingDomainToCheck) =>
         domain.returnPath === null
           ? Effect.succeed(false)
           : hasMxRecords(domain.returnPath),
-      hostDetection: detectDnsHost(domain.domain),
+      hostDetection: resolveHostDetection,
       spf: txtRecords(spfName).pipe(
         Effect.map((records) => spfCheckOf(spfName, records))
       ),

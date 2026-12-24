@@ -1,6 +1,11 @@
-import { AccountSessions, asSignedIn, Sessions } from "@repo/core";
-import { UserIdSchema } from "@repo/domain";
-import { DateTime, Effect, Layer, Option, Redacted } from "effect";
+import {
+  AccountSessions,
+  asSignedIn,
+  DeploymentMode,
+  Sessions,
+} from "@repo/core";
+import { OrganizationIdSchema, UserIdSchema } from "@repo/domain";
+import { DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 import { resolveBetterAuth } from "./better-auth.ts";
@@ -9,6 +14,24 @@ import { attachRateLimitHeaders } from "./rate-limit-headers.ts";
 import { verifySignedSessionCookie } from "./session-cookie.ts";
 
 const READ_ONLY_METHODS = new Set(["GET", "HEAD"]);
+
+const ORG_SCOPED_PATH =
+  /^\/api\/organizations\/(?<organizationId>org_[0-9a-z]+)(?:\/|$)/u;
+
+const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
+
+const organizationIdFromUrl = (url: string) => {
+  const queryIndex = url.indexOf("?");
+  const pathname = queryIndex === -1 ? url : url.slice(0, queryIndex);
+  const match = ORG_SCOPED_PATH.exec(pathname);
+  const raw = match?.groups?.organizationId;
+
+  if (raw === undefined) {
+    return Option.none();
+  }
+
+  return decodeOrganizationId(raw);
+};
 
 const clientIpFromHeaderOrPeer = (
   request: HttpServerRequest.HttpServerRequest,
@@ -27,49 +50,87 @@ const isCrossOriginWrite = (
   request.headers.origin !== undefined &&
   request.headers.origin !== appOrigin;
 
-const BetterAuthSessionsLive = Layer.effect(
-  Sessions,
-  Effect.gen(function* betterAuthSessions() {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const config = yield* AuthConfig;
-    const accountSessions = yield* Effect.serviceOption(AccountSessions);
+const makeBetterAuthSessions = Effect.gen(function* betterAuthSessions() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const config = yield* AuthConfig;
+  const accountSessions = yield* Effect.serviceOption(AccountSessions);
+  const deploymentMode = yield* Effect.serviceOption(DeploymentMode);
 
-    const authContext =
-      yield* Effect.context<Effect.Services<typeof resolveBetterAuth>>();
+  const authContext =
+    yield* Effect.context<Effect.Services<typeof resolveBetterAuth>>();
 
-    return {
-      currentUser: Effect.gen(function* resolveSessionUser() {
-        if (request.headers.authorization !== undefined) {
-          return Option.none();
-        }
+  const hosted = Option.isSome(deploymentMode) && deploymentMode.value.hosted;
 
-        if (isCrossOriginWrite(request, config.appUrl)) {
-          yield* Effect.logWarning("Refused a cross-origin write").pipe(
-            Effect.annotateLogs({
-              expectedOrigin: config.appUrl,
-              receivedOrigin: request.headers.origin,
-            })
-          );
+  return {
+    currentUser: Effect.gen(function* resolveSessionUser() {
+      if (request.headers.authorization !== undefined) {
+        return Option.none();
+      }
 
-          return Option.none();
-        }
-
-        const verifiedToken = verifySignedSessionCookie(
-          request.headers.cookie,
-          Redacted.value(config.secret)
+      if (isCrossOriginWrite(request, config.appUrl)) {
+        yield* Effect.logWarning("Refused a cross-origin write").pipe(
+          Effect.annotateLogs({
+            expectedOrigin: config.appUrl,
+            receivedOrigin: request.headers.origin,
+          })
         );
 
-        if (Option.isNone(verifiedToken)) {
-          return Option.none();
+        return Option.none();
+      }
+
+      const verifiedToken = verifySignedSessionCookie(
+        request.headers.cookie,
+        Redacted.value(config.secret)
+      );
+
+      if (Option.isNone(verifiedToken)) {
+        return Option.none();
+      }
+
+      if (Option.isSome(accountSessions)) {
+        const orgId = organizationIdFromUrl(request.url);
+
+        let active:
+          | Option.Option<
+              Effect.Success<
+                NonNullable<
+                  AccountSessions["Service"]["findActiveByToken"]
+                > extends (...args: never[]) => infer Out
+                  ? Out
+                  : never
+              > extends Option.Option<infer Session>
+                ? Session
+                : never
+            >
+          | undefined;
+
+        if (
+          Option.isSome(orgId) &&
+          Object.hasOwn(
+            accountSessions.value,
+            "findActiveByTokenForOrganization"
+          ) &&
+          accountSessions.value.findActiveByTokenForOrganization !== undefined
+        ) {
+          active =
+            yield* accountSessions.value.findActiveByTokenForOrganization(
+              verifiedToken.value,
+              orgId.value,
+              {
+                checkBillingReadOnly:
+                  hosted && !READ_ONLY_METHODS.has(request.method),
+              }
+            );
+        } else if (
+          Object.hasOwn(accountSessions.value, "findActiveByToken") &&
+          accountSessions.value.findActiveByToken !== undefined
+        ) {
+          active = yield* accountSessions.value.findActiveByToken(
+            verifiedToken.value
+          );
         }
 
-        const findActiveByToken = Option.isSome(accountSessions)
-          ? accountSessions.value.findActiveByToken
-          : undefined;
-
-        if (findActiveByToken !== undefined) {
-          const active = yield* findActiveByToken(verifiedToken.value);
-
+        if (active !== undefined) {
           if (Option.isNone(active)) {
             return Option.none();
           }
@@ -79,34 +140,35 @@ const BetterAuthSessionsLive = Layer.effect(
             id: active.value.userId,
             instanceAdmin: active.value.instanceAdmin,
             ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+            organizationAccess: active.value.organizationAccess,
             sessionId: active.value.sessionId,
             signedInAt: active.value.createdAt,
           });
         }
+      }
 
-        const auth = yield* resolveBetterAuth.pipe(Effect.provide(authContext));
+      const auth = yield* resolveBetterAuth.pipe(Effect.provide(authContext));
 
-        const session = yield* auth.getSessionEffect({
-          headers: new Headers(Object.entries(request.headers)),
-          query: { disableRefresh: true },
-        });
+      const session = yield* auth.getSessionEffect({
+        headers: new Headers(Object.entries(request.headers)),
+        query: { disableRefresh: true },
+      });
 
-        if (session === null) {
-          return Option.none();
-        }
+      if (session === null) {
+        return Option.none();
+      }
 
-        return Option.some({
-          email: session.user.email,
-          id: UserIdSchema.make(session.user.id),
-          instanceAdmin: session.user.instanceAdmin,
-          ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
-          sessionId: session.session.id,
-          signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
-        });
-      }),
-    };
-  })
-);
+      return Option.some({
+        email: session.user.email,
+        id: UserIdSchema.make(session.user.id),
+        instanceAdmin: session.user.instanceAdmin,
+        ipAddress: clientIpFromHeaderOrPeer(request, config.clientIpHeader),
+        sessionId: session.session.id,
+        signedInAt: DateTime.fromDateUnsafe(session.session.createdAt),
+      });
+    }),
+  };
+});
 
 /**
  * Runs `effect` as the signed-in person, read from the request's Better Auth
@@ -118,5 +180,5 @@ const BetterAuthSessionsLive = Layer.effect(
 export const signedIn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     asSignedIn(attachRateLimitHeaders),
-    Effect.provide(BetterAuthSessionsLive)
+    Effect.provideServiceEffect(Sessions, makeBetterAuthSessions)
   );

@@ -77,6 +77,20 @@ export interface QueuedTransactionalMessage {
   readonly toEmail: string;
 }
 
+/** Lightweight Transactional Message metadata loaded before slot wait and claim. */
+export interface QueuedTransactionalMessageMetadata {
+  readonly claimedAt: DateTime.Utc | null;
+  readonly id: TransactionalMessageId;
+  readonly providerConnectionId: ProviderConnectionId | null;
+  readonly status: TransactionalMessageStatus;
+}
+
+/** Result of atomically claiming a Transactional Message and returning its payload in one statement. */
+export interface TransactionalClaimWithPayloadResult {
+  readonly message?: QueuedTransactionalMessage | undefined;
+  readonly outcome: TransactionalClaimResult;
+}
+
 /** Outcome of atomically claiming a queued Transactional Message for delivery. */
 export type TransactionalClaimResult =
   | "claimed"
@@ -167,6 +181,14 @@ export class TransactionalMessages extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /** Loads only delivery scheduling metadata without reading TOASTed `html`/`text` columns. */
+    readonly loadMetadataForDelivery?: (
+      id: TransactionalMessageId
+    ) => Effect.Effect<
+      Option.Option<QueuedTransactionalMessageMetadata>,
+      never,
+      CurrentOrganization
+    >;
     /**
      * Atomically moves a `queued` message to `sending` (when the Organization
      * is not suspended and the recipient is not bounce/complaint Suppressed),
@@ -179,6 +201,21 @@ export class TransactionalMessages extends Context.Service<
       staleBefore: DateTime.Utc,
       options?: { readonly onlyIfSending?: boolean }
     ) => Effect.Effect<TransactionalClaimResult, never, CurrentOrganization>;
+    /**
+     * Same as `claim`, returning the claimed message's delivery payload via
+     * `UPDATE ... RETURNING` so the worker avoids reading TOASTed bodies until
+     * a send claim actually succeeds.
+     */
+    readonly claimWithPayload?: (
+      id: TransactionalMessageId,
+      now: DateTime.Utc,
+      staleBefore: DateTime.Utc,
+      options?: { readonly onlyIfSending?: boolean }
+    ) => Effect.Effect<
+      TransactionalClaimWithPayloadResult,
+      never,
+      CurrentOrganization
+    >;
     /** Marks a claimed message `sent` with the Provider's message ID. */
     readonly recordSent: (
       id: TransactionalMessageId,
@@ -347,6 +384,71 @@ const buildOutgoingTransactionalEmail = (
     return email;
   });
 
+const supportsSlimTransactionalClaim = (
+  messages: TransactionalMessages["Service"]
+) =>
+  Object.hasOwn(messages, "loadMetadataForDelivery") &&
+  Object.hasOwn(messages, "claimWithPayload") &&
+  messages.loadMetadataForDelivery !== undefined &&
+  messages.claimWithPayload !== undefined;
+
+interface DeliveryTarget {
+  readonly loadedFull: QueuedTransactionalMessage | undefined;
+  readonly meta: QueuedTransactionalMessageMetadata;
+}
+
+const loadDeliveryTarget = (
+  messages: TransactionalMessages["Service"],
+  messageId: TransactionalMessageId,
+  useSlimClaim: boolean
+) =>
+  Effect.gen(function* loadTarget() {
+    if (useSlimClaim && messages.loadMetadataForDelivery !== undefined) {
+      const loaded = yield* messages.loadMetadataForDelivery(messageId);
+
+      if (Option.isNone(loaded)) {
+        return Option.none<DeliveryTarget>();
+      }
+
+      return Option.some<DeliveryTarget>({
+        loadedFull: undefined,
+        meta: loaded.value,
+      });
+    }
+
+    const loaded = yield* messages.loadForDelivery(messageId);
+
+    if (Option.isNone(loaded)) {
+      return Option.none<DeliveryTarget>();
+    }
+
+    return Option.some<DeliveryTarget>({
+      loadedFull: loaded.value,
+      meta: loaded.value,
+    });
+  });
+
+const claimDeliveryRow = (
+  messages: TransactionalMessages["Service"],
+  id: TransactionalMessageId,
+  claimTime: DateTime.Utc,
+  staleBefore: DateTime.Utc,
+  useSlimClaim: boolean,
+  loadedFull: QueuedTransactionalMessage | undefined
+) =>
+  Effect.gen(function* claimRow() {
+    if (useSlimClaim && messages.claimWithPayload !== undefined) {
+      return yield* messages.claimWithPayload(id, claimTime, staleBefore);
+    }
+
+    const outcome = yield* messages.claim(id, claimTime, staleBefore);
+
+    return {
+      message: loadedFull,
+      outcome,
+    } satisfies TransactionalClaimWithPayloadResult;
+  });
+
 /**
  * Delivers one queued Transactional Message (`trx_…`) through `sendThrough`
  * (ADR 0015), honoring `send_slots` throttling (ADR 0018) and at-most-once
@@ -363,23 +465,29 @@ export const deliverTransactionalMessage = (
     }
 
     const messages = yield* TransactionalMessages;
-    const loaded = yield* messages.loadForDelivery(message.messageId);
+    const useSlimClaim = supportsSlimTransactionalClaim(messages);
 
-    if (Option.isNone(loaded)) {
+    const target = yield* loadDeliveryTarget(
+      messages,
+      message.messageId,
+      useSlimClaim
+    );
+
+    if (Option.isNone(target)) {
       return;
     }
 
-    const row = loaded.value;
+    const { loadedFull, meta: rowMeta } = target.value;
 
-    if (row.status === "sent" || row.status === "failed") {
+    if (rowMeta.status === "sent" || rowMeta.status === "failed") {
       return;
     }
 
-    if (row.status === "sending") {
+    if (rowMeta.status === "sending") {
       const now = yield* DateTime.now;
       const staleBefore = DateTime.subtractDuration(now, CLAIM_EXPIRY);
 
-      const state = yield* messages.claim(row.id, now, staleBefore, {
+      const state = yield* messages.claim(rowMeta.id, now, staleBefore, {
         onlyIfSending: true,
       });
 
@@ -392,11 +500,11 @@ export const deliverTransactionalMessage = (
       }
     }
 
-    if (row.providerConnectionId === null) {
-      return yield* claimAndFail(row.id, CONNECTION_REMOVED_FAILURE);
+    if (rowMeta.providerConnectionId === null) {
+      return yield* claimAndFail(rowMeta.id, CONNECTION_REMOVED_FAILURE);
     }
 
-    if (!(yield* ensureSoftBufferOrFail(row.id))) {
+    if (!(yield* ensureSoftBufferOrFail(rowMeta.id))) {
       return;
     }
 
@@ -419,10 +527,10 @@ export const deliverTransactionalMessage = (
         })
       );
 
-    const initial = yield* loadConnection(row.providerConnectionId);
+    const initial = yield* loadConnection(rowMeta.providerConnectionId);
 
     if (initial._tag === "unavailable") {
-      return yield* claimAndFail(row.id, initial.failure);
+      return yield* claimAndFail(rowMeta.id, initial.failure);
     }
 
     const rate = yield* sendingRateOf(initial.opened);
@@ -430,7 +538,7 @@ export const deliverTransactionalMessage = (
     const slotOutcome = yield* waitForTransactionalSendSlot(
       initial.opened.connection.id,
       rate,
-      row.id
+      rowMeta.id
     );
 
     if (slotOutcome._tag === "aborted") {
@@ -441,20 +549,28 @@ export const deliverTransactionalMessage = (
 
     const claimTime = yield* DateTime.now;
     const staleBefore = DateTime.subtractDuration(claimTime, CLAIM_EXPIRY);
-    const claimed = yield* messages.claim(row.id, claimTime, staleBefore);
+
+    const { message: row, outcome: claimed } = yield* claimDeliveryRow(
+      messages,
+      rowMeta.id,
+      claimTime,
+      staleBefore,
+      useSlimClaim,
+      loadedFull
+    );
 
     if (claimed === "still_sending") {
       return yield* new BatchStillSending();
     }
 
-    if (claimed !== "claimed") {
+    if (claimed !== "claimed" || row === undefined) {
       return;
     }
 
     let active = initial.opened;
 
     if (shouldReloadCredentials) {
-      const reloaded = yield* loadConnection(row.providerConnectionId);
+      const reloaded = yield* loadConnection(rowMeta.providerConnectionId);
 
       if (reloaded._tag === "unavailable") {
         yield* messages.recordFailed(

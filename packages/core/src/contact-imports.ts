@@ -543,6 +543,7 @@ export const processContactImport = (
             pending.map(
               ({ contactId, listId }) =>
                 new SendConfirmationEmail({
+                  bulk: true,
                   contactId,
                   listId,
                   organizationId: message.organizationId,

@@ -352,6 +352,11 @@ export const resumeAutomation = (id: AutomationId) =>
       Effect.gen(function* scheduleResumedRuns() {
         const immediate: AdvanceAutomationRun[] = [];
 
+        const scheduled: {
+          readonly at: DateTime.Utc;
+          readonly message: AdvanceAutomationRun;
+        }[] = [];
+
         for (const run of resumedRuns) {
           const msg = new AdvanceAutomationRun({
             expectedStepId: run.currentStepId,
@@ -361,9 +366,22 @@ export const resumeAutomation = (id: AutomationId) =>
           });
 
           if (run.wakeAt !== null && DateTime.isGreaterThan(run.wakeAt, now)) {
-            yield* scheduler.schedule(msg, run.wakeAt);
+            scheduled.push({ at: run.wakeAt, message: msg });
           } else {
             immediate.push(msg);
+          }
+        }
+
+        if (scheduled.length > 0) {
+          if (
+            Object.hasOwn(scheduler, "scheduleMany") &&
+            scheduler.scheduleMany !== undefined
+          ) {
+            yield* scheduler.scheduleMany(scheduled);
+          } else {
+            for (const entry of scheduled) {
+              yield* scheduler.schedule(entry.message, entry.at);
+            }
           }
         }
 

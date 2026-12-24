@@ -16,9 +16,15 @@ export { MailgunProviderLive } from "./mailgun.ts";
 
 export { migrateOnBoot } from "./migrate.ts";
 
-export { DatabasePoolConfigFromEnv } from "./database-config.ts";
+export {
+  DatabasePoolConfigFromEnv,
+  warnIfDirectUrlMissingForPooledMode,
+} from "./database-config.ts";
 
-export { makePostgresPortsLive, PostgresPortsLive } from "./postgres.ts";
+export {
+  BillingAccountsBatchedOverrideLive,
+  makePostgresPortsLive,
+} from "./postgres.ts";
 
 export { PostmarkProviderLive } from "./postmark.ts";
 

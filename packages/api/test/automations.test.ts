@@ -3327,6 +3327,15 @@ layer(TestApp, { timeout: "3 minutes" })(
               (${params.organizationId}, ${runBId}, 'send_1', 'completed', null)
           `;
 
+          yield* sql`
+            update automation_step_counts
+            set failed = 1
+            where organization_id = ${params.organizationId}
+              and automation_id = ${automation.id}
+              and version_id = ${versionId}
+              and step_id = 'send_1'
+          `;
+
           const filteredByWait = yield* client.automations.listRuns({
             params: { ...params, automationId: automation.id },
             query: { stepId: "wait_1" },
