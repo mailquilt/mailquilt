@@ -70,6 +70,8 @@ export type { RequiredApiKeyScope } from "./api-keys.ts";
 
 export {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE,
+  CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS,
   Campaigns,
   cancelCampaign,
   cancelCampaignSchedule,
@@ -85,6 +87,7 @@ export {
   listCampaigns,
   pauseCampaign,
   previewCampaign,
+  pruneExpiredCampaignRecipients,
   resumeCampaign,
   scheduleCampaign,
   SEND_BATCH_SIZE,
@@ -141,7 +144,11 @@ export {
   PARTITION_MONTHS_AHEAD,
 } from "./delivery-events.ts";
 
-export { EventRetention, EventRetentionFromEnv } from "./event-retention.ts";
+export {
+  EventRetention,
+  eventRetentionCutoff,
+  EventRetentionFromEnv,
+} from "./event-retention.ts";
 
 export {
   Queue,

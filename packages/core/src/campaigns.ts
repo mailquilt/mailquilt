@@ -80,6 +80,7 @@ import { notifyOwnersCampaignAutoPaused } from "./delivery-feedback.ts";
 import type { AutoPausedCampaign } from "./delivery-feedback.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
 import { EvaluateCampaignSample } from "./evaluate-campaign-sample.ts";
+import { EventRetention, eventRetentionCutoff } from "./event-retention.ts";
 import { verifySignupAddress } from "./integrations.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import type { MailgunProvider } from "./mailgun-provider.ts";
@@ -132,6 +133,24 @@ export const SEND_BATCH_SIZE = 100;
 
 /** Maximum number of in-flight batch jobs kept queued per Campaign (ADR 0027). */
 export const CAMPAIGN_DISPATCH_WINDOW_SIZE = 4;
+
+/** How many expired `campaign_recipients` rows one maintenance chunk deletes. */
+export const CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE = 5000;
+
+/** Maximum chunks deleted per daily maintenance run (200 × 5,000 = 1,000,000 rows). */
+export const CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS = 200;
+
+/** Optional chunking overrides for `Campaigns.pruneExpiredRecipients`. */
+export interface PruneExpiredRecipientsOptions {
+  readonly chunkSize?: number | undefined;
+  readonly maxChunks?: number | undefined;
+}
+
+/** Outcome of one bounded daily `campaign_recipients` retention pass. */
+export interface PrunedCampaignRecipientsResult {
+  readonly deleted: number;
+  readonly reachedLimit: boolean;
+}
 
 /** Which page of Campaigns to list (ADR 0008). */
 export interface CampaignFilter {
@@ -515,6 +534,18 @@ export class Campaigns extends Context.Service<
       never,
       CurrentOrganization
     >;
+    /**
+     * Prunes per-recipient delivery rows in `campaign_recipients` belonging to
+     * terminal (`sent` or `cancelled`) Campaigns finished strictly before
+     * `before`, in bounded `FOR UPDATE SKIP LOCKED` chunks across all
+     * Organizations while keeping `campaigns`, `campaign_totals`,
+     * `campaign_link_clicks`, `contact_engagement`, `contacts`, and
+     * `suppressions` intact.
+     */
+    readonly pruneExpiredRecipients: (
+      before: DateTime.Utc,
+      options?: PruneExpiredRecipientsOptions
+    ) => Effect.Effect<PrunedCampaignRecipientsResult>;
   }
 >()("@repo/core/Campaigns") {}
 
@@ -2195,3 +2226,50 @@ export const handleQueueMessage = (message: QueueMessage, attempt: number) =>
 
     return yield* startScheduledCampaign(message);
   });
+
+/**
+ * Daily retention cleanup: prunes per-recipient `campaign_recipients` rows
+ * belonging to terminal (`sent` or `cancelled`) Campaigns finished strictly
+ * before the UTC month cutoff of `EVENT_RETENTION_MONTHS`, skipping completely
+ * when retention is `"forever"`. Aggregate counts (`campaign_totals`,
+ * `campaign_link_clicks`, `contact_engagement`) and the `campaigns` rows
+ * themselves remain intact.
+ */
+export const pruneExpiredCampaignRecipients = Effect.gen(
+  function* pruneExpiredRecipients() {
+    const { window } = yield* EventRetention;
+
+    if (window === "forever") {
+      return 0;
+    }
+
+    const campaigns = yield* Campaigns;
+    const now = yield* DateTime.now;
+    const cutoff = eventRetentionCutoff(now, window);
+    const result = yield* campaigns.pruneExpiredRecipients(cutoff);
+
+    if (result.reachedLimit) {
+      yield* Effect.logWarning(
+        `Pruned ${result.deleted} expired campaign recipient rows before reaching the per-run maintenance chunk cap; remaining backlog will continue on the next daily run`
+      ).pipe(
+        Effect.annotateLogs({
+          cutoff: DateTime.formatIso(cutoff),
+          deleted: result.deleted,
+          retentionMonths: window,
+        })
+      );
+    } else if (result.deleted > 0) {
+      yield* Effect.logInfo(
+        `Pruned ${result.deleted} expired campaign recipient row${result.deleted === 1 ? "" : "s"} older than ${window} month${window === 1 ? "" : "s"}`
+      ).pipe(
+        Effect.annotateLogs({
+          cutoff: DateTime.formatIso(cutoff),
+          deleted: result.deleted,
+          retentionMonths: window,
+        })
+      );
+    }
+
+    return result.deleted;
+  }
+);

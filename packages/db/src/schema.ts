@@ -1285,6 +1285,9 @@ export const campaigns = pgTable(
       table.organizationId,
       table.providerConnectionId
     ),
+    index("campaigns_terminal_retention_idx")
+      .on(sql`coalesce(${table.sentAt}, ${table.updatedAt})`, table.id)
+      .where(sql`${table.status} in ('sent', 'cancelled')`),
     // WARNING: the migration narrows this to `on delete set null (provider_connection_id)`, which Drizzle can't declare; a regenerated migration would null `organization_id` too.
     foreignKey({
       columns: [table.organizationId, table.providerConnectionId],

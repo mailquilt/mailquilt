@@ -1540,7 +1540,11 @@ const workerPorts = (overrides?: {
 }) =>
   Layer.mergeAll(
     consumerPorts(
-      overrides?.campaigns ?? Layer.mock(Campaigns, {}),
+      overrides?.campaigns ??
+        Layer.mock(Campaigns, {
+          pruneExpiredRecipients: () =>
+            Effect.succeed({ deleted: 0, reachedLimit: false }),
+        }),
       overrides?.contactImports,
       overrides?.deliveryFeedback
     ),
@@ -1884,6 +1888,7 @@ describe("QueueWorkersLive and maintenance", () => {
       Effect.gen(function* independentMaintenance() {
         const { layer: loggerLayer, lines } = recordingLogger();
         const maintainedContactEvents = yield* Ref.make(false);
+        const prunedCampaignRecipients = yield* Ref.make(false);
         const prunedIdempotency = yield* Ref.make(false);
         const prunedWebhookSamples = yield* Ref.make(false);
         const prunedWebhookDeliveries = yield* Ref.make(false);
@@ -1915,6 +1920,13 @@ describe("QueueWorkersLive and maintenance", () => {
             Ref.set(prunedIdempotency, true).pipe(Effect.as(0)),
         });
 
+        const workingCampaigns = Layer.mock(Campaigns, {
+          pruneExpiredRecipients: () =>
+            Ref.set(prunedCampaignRecipients, true).pipe(
+              Effect.as({ deleted: 0, reachedLimit: false })
+            ),
+        });
+
         const workingSecurity = Layer.mock(SecurityEvents, {
           pruneOlderThan: () =>
             Ref.set(prunedSecurity, true).pipe(Effect.as(0)),
@@ -1941,6 +1953,7 @@ describe("QueueWorkersLive and maintenance", () => {
         const exit = yield* runMaintenanceJob("maint-1").pipe(
           Effect.provide(
             workerPorts({
+              campaigns: workingCampaigns,
               contactEventPartitions: workingContactEventPartitions,
               contactEvents: workingContactEvents,
               contactImports: workingImports,
@@ -1956,6 +1969,7 @@ describe("QueueWorkersLive and maintenance", () => {
 
         assert.isTrue(Exit.isFailure(exit));
         assert.isTrue(yield* Ref.get(maintainedContactEvents));
+        assert.isTrue(yield* Ref.get(prunedCampaignRecipients));
         assert.isTrue(yield* Ref.get(prunedIdempotency));
         assert.isTrue(yield* Ref.get(prunedSecurity));
         assert.isTrue(yield* Ref.get(prunedImports));
@@ -1974,6 +1988,56 @@ describe("QueueWorkersLive and maintenance", () => {
           "maintainDeliveryEventPartitions"
         );
         assert.include(entry.annotations.reason ?? "", "lock timeout");
+        assert.notInclude(line, "s3cr3t");
+      })
+  );
+
+  vitestIt.effect(
+    "fails the maintenance job and logs a scrubbed error when campaign_recipients pruning fails",
+    () =>
+      Effect.gen(function* failingCampaignRecipientPrune() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+        const prunedSnsMessages = yield* Ref.make(false);
+
+        const failingCampaigns = Layer.mock(Campaigns, {
+          pruneExpiredRecipients: () =>
+            Effect.die(
+              new Error(
+                "statement timeout on postgres://admin:s3cr3t@db.internal:5432/mailquilt"
+              )
+            ),
+        });
+
+        const workingDeliveryFeedback = Layer.mock(DeliveryFeedback, {
+          pruneExpiredMessages: () =>
+            Ref.set(prunedSnsMessages, true).pipe(Effect.as(0)),
+        });
+
+        const exit = yield* runMaintenanceJob("maint-recipients-fail").pipe(
+          Effect.provide(
+            workerPorts({
+              campaigns: failingCampaigns,
+              deliveryFeedback: workingDeliveryFeedback,
+            })
+          ),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isFailure(exit));
+        assert.isTrue(yield* Ref.get(prunedSnsMessages));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+        assert.strictEqual(entry.level, "ERROR");
+        assert.strictEqual(entry.annotations.jobId, "maint-recipients-fail");
+        assert.strictEqual(entry.annotations.queue, MAINTENANCE_QUEUE);
+        assert.strictEqual(
+          entry.annotations.task,
+          "pruneExpiredCampaignRecipients"
+        );
+        assert.include(entry.annotations.reason ?? "", "statement timeout");
         assert.notInclude(line, "s3cr3t");
       })
   );
