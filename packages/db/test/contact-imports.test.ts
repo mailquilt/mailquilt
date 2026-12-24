@@ -1230,5 +1230,82 @@ layer(PostgresLive, { timeout: "2 minutes" })(
       // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database to verify duplicate-email counts in a single import batch.
       30_000
     );
+
+    test.effect(
+      "discards a pending_mapping import by deleting staged rows in bounded batches before removing the import row",
+      () =>
+        Effect.gen(function* verifyBatchedDiscard() {
+          const { observerPg, repos } = yield* setupContactImportsDatabase;
+
+          const stagedRowCount = 5500;
+          const csv = `email,name\n${buildCsvLines(1, stagedRowCount)}`;
+
+          const staged = yield* Effect.gen(function* stageAndDiscard() {
+            const contactImports = yield* ContactImports;
+
+            const created = yield* contactImports.createFromStream(
+              "large-discard.csv",
+              Stream.make(new TextEncoder().encode(csv))
+            );
+
+            return created;
+          }).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          const [beforeCounts] = yield* Effect.gen(function* countBefore() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{
+              readonly imports: number;
+              readonly staged_rows: number;
+            }>`
+              select
+                (select count(*)::int from contact_imports where id = ${staged.id}) as imports,
+                (select count(*)::int from contact_import_rows where import_id = ${staged.id}) as staged_rows
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(beforeCounts, {
+            imports: 1,
+            staged_rows: stagedRowCount,
+          });
+
+          const [discardResult, secondDiscardError] = yield* Effect.gen(
+            function* discardTwice() {
+              const contactImports = yield* ContactImports;
+
+              yield* contactImports.discard(staged.id);
+
+              const second = yield* contactImports
+                .discard(staged.id)
+                .pipe(Effect.flip);
+
+              return ["ok", second._tag] as const;
+            }
+          ).pipe(runAsOrgOwner, Effect.provide(repos));
+
+          assert.strictEqual(discardResult, "ok");
+          assert.strictEqual(secondDiscardError, "ContactImportNotFound");
+
+          const [afterCounts] = yield* Effect.gen(function* countAfter() {
+            const sql = yield* SqlClient.SqlClient;
+
+            return yield* sql<{
+              readonly imports: number;
+              readonly staged_rows: number;
+            }>`
+              select
+                (select count(*)::int from contact_imports where id = ${staged.id}) as imports,
+                (select count(*)::int from contact_import_rows where import_id = ${staged.id}) as staged_rows
+            `;
+          }).pipe(Effect.provide(observerPg));
+
+          assert.deepStrictEqual(afterCounts, {
+            imports: 0,
+            staged_rows: 0,
+          });
+        }),
+      // oxlint-disable-next-line landmines-testing/no-flake-masking -- creates a fresh migrated Postgres database and stages 5,500 rows to exercise multi-batch staged-row deletion during discard.
+      30_000
+    );
   }
 );

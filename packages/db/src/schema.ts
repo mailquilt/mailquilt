@@ -567,7 +567,20 @@ export const contacts = pgTable(
       "gin",
       sql`lower(${table.email}) gin_trgm_ops`
     ),
+    index("contacts_org_email_trgm_idx").using(
+      "gin",
+      table.organizationId,
+      sql`lower(${table.email}) gin_trgm_ops`
+    ),
     index("contacts_address_flags_gin_idx").using("gin", table.addressFlags),
+    index("contacts_org_address_flags_gin_idx").using(
+      "gin",
+      table.organizationId,
+      table.addressFlags
+    ),
+    index("contacts_org_id_flagged_idx")
+      .on(table.organizationId, table.id)
+      .where(sql`cardinality(${table.addressFlags}) > 0`),
     check(
       "contacts_address_flags_valid_check",
       sql`${table.addressFlags} <@ array['disposable', 'no_mx', 'role', 'vendor-invalid', 'vendor-catch-all', 'vendor-unknown']::text[]`
@@ -799,6 +812,12 @@ export const subscriptions = pgTable(
     ),
     index("subscriptions_organization_id_contact_id_idx").on(
       table.organizationId,
+      table.contactId
+    ),
+    index("subscriptions_organization_id_list_id_status_contact_id_idx").on(
+      table.organizationId,
+      table.listId,
+      table.status,
       table.contactId
     ),
     foreignKey({
@@ -1467,6 +1486,23 @@ export const campaignRecipients = pgTable(
     index("campaign_recipients_soft_bounces_idx")
       .on(table.organizationId, sql`lower(${table.email})`, table.softBouncedAt)
       .where(sql`${table.softBouncedAt} is not null`),
+    index("campaign_recipients_org_campaign_batch_active_idx")
+      .on(table.organizationId, table.campaignId, table.batch)
+      .where(sql`${table.status} in ('queued', 'sending')`),
+    index("campaign_recipients_org_campaign_sample_active_idx")
+      .on(table.organizationId, table.campaignId)
+      .where(
+        sql`${table.isSample} and ${table.status} in ('queued', 'sending')`
+      ),
+    index("campaign_recipients_org_campaign_hard_bounced_idx")
+      .on(table.organizationId, table.campaignId, table.contactId)
+      .where(sql`${table.hardBouncedAt} is not null`),
+    index("campaign_recipients_org_campaign_complained_idx")
+      .on(table.organizationId, table.campaignId, table.contactId)
+      .where(sql`${table.complainedAt} is not null`),
+    index("campaign_recipients_org_campaign_failed_idx")
+      .on(table.organizationId, table.campaignId, table.contactId)
+      .where(sql`${table.status} = 'failed'`),
     foreignKey({
       columns: [table.organizationId, table.campaignId],
       foreignColumns: [campaigns.organizationId, campaigns.id],
@@ -1638,6 +1674,10 @@ export const contactEngagement = pgTable(
     updatedAt: updatedAt(),
   },
   (table) => [
+    index("contact_engagement_organization_id_contact_id_idx").on(
+      table.organizationId,
+      table.contactId
+    ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
       foreignColumns: [contacts.organizationId, contacts.id],
@@ -2325,6 +2365,12 @@ export const contactEvents = pgTable(
     index("contact_events_organization_id_id_idx").on(
       table.organizationId,
       table.id
+    ),
+    index("contact_events_org_name_occurred_at_contact_id_idx").on(
+      table.organizationId,
+      table.name,
+      table.occurredAt,
+      table.contactId
     ),
     foreignKey({
       columns: [table.organizationId, table.contactId],
