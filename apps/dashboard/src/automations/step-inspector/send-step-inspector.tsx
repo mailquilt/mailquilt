@@ -1,0 +1,730 @@
+import { Button, Input, Switch } from "@cloudflare/kumo";
+import { loadBlocksDocument } from "@mailquilt/core";
+import type { BlocksDocument } from "@mailquilt/editor";
+import {
+  CampaignSubject,
+  MailAddress,
+  SenderNameInput,
+  TemplateDocument,
+} from "@repo/domain";
+import type {
+  AutomationId,
+  AutomationSendStep,
+  ContactField,
+  Organization,
+  ProviderConnectionId,
+} from "@repo/domain";
+import { Link } from "@tanstack/react-router";
+import { Option, Predicate, Schema } from "effect";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import { LabeledSelect } from "../../audience/labeled-select.tsx";
+import { EyeIcon, PencilSimpleIcon } from "../../icons/icons.tsx";
+import type { useDialog } from "../../layout/action-dialog.tsx";
+import { sendingDomainStatusForEmail } from "../automation-dag.ts";
+import type { AutomationLookup } from "../automation-dag.ts";
+import {
+  SendStepEmailEditorDialog,
+  SendStepPreviewDialog,
+  SendStepTemplatePickerDialog,
+  SendStepTestDialog,
+} from "../send-email-dialogs.tsx";
+import {
+  INPUT_CLASS,
+  resolveAutomationDefaultConnection,
+  toSelectRecord,
+} from "./shared.tsx";
+
+const DEFAULT_PROVIDER_SENTINEL = "__org_default__";
+
+const decodeSubject = Schema.decodeUnknownOption(CampaignSubject);
+
+const decodeMail = Schema.decodeUnknownOption(MailAddress);
+
+const decodeSenderName = Schema.decodeUnknownOption(SenderNameInput);
+
+const decodeTemplateDocument = Schema.decodeUnknownOption(TemplateDocument);
+
+export const loadStepDocument = (step: AutomationSendStep) => {
+  if (step.document === null) {
+    return null;
+  }
+
+  const loaded = loadBlocksDocument(step.document);
+
+  return loaded.ok ? loaded.document : null;
+};
+
+export const encodeStepDocument = (document: BlocksDocument | null) =>
+  document === null ? null : Option.getOrNull(decodeTemplateDocument(document));
+
+const sendStepValidationMessage = ({
+  fromEmailValid,
+  fromNameValid,
+  replyToValid,
+  subjectValid,
+}: {
+  readonly fromEmailValid: boolean;
+  readonly fromNameValid: boolean;
+  readonly replyToValid: boolean;
+  readonly subjectValid: boolean;
+}) => {
+  if (!subjectValid) {
+    return "Enter a subject line before saving.";
+  }
+
+  if (!fromNameValid) {
+    return "Enter a valid sender name before saving.";
+  }
+
+  if (!fromEmailValid) {
+    return "Enter a valid From address before saving.";
+  }
+
+  if (!replyToValid) {
+    return "Enter a valid Reply-to address before saving.";
+  }
+
+  return null;
+};
+
+const SendingDomainHint = ({
+  domainsCount,
+  domainStatus,
+  errorId,
+  fromEmailValid,
+}: {
+  readonly domainsCount: number;
+  readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
+  readonly errorId: string;
+  readonly fromEmailValid: boolean;
+}) => {
+  if (!fromEmailValid) {
+    return (
+      <p className="text-xs text-kumo-danger" id={errorId} role="alert">
+        Enter a valid email address.
+      </p>
+    );
+  }
+
+  if (domainStatus.status === "ready") {
+    return (
+      <p className="text-xs text-kumo-subtle">
+        Sending domain {domainStatus.domain} is ready.
+      </p>
+    );
+  }
+
+  if (domainStatus.domain !== "" && domainsCount > 0) {
+    return (
+      <p className="text-xs text-kumo-danger">
+        Sending domain {domainStatus.domain} cannot send yet.{" "}
+        <Link
+          className="underline underline-offset-2 hover:text-kumo-strong"
+          to="/domains"
+        >
+          Check DNS records
+        </Link>
+      </p>
+    );
+  }
+
+  return null;
+};
+
+const SendStepProviderAndTracking = ({
+  dependentBranches,
+  lookup,
+  onChange,
+  providerItems,
+  readOnly,
+  step,
+}: {
+  readonly dependentBranches: {
+    readonly clicks: boolean;
+    readonly opens: boolean;
+  };
+  readonly lookup: AutomationLookup;
+  readonly onChange: (next: AutomationSendStep) => void;
+  readonly providerItems: Record<string, string>;
+  readonly readOnly: boolean;
+  readonly step: AutomationSendStep;
+}) => (
+  <>
+    <div className="flex flex-col gap-1.5">
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={providerItems}
+        label="Provider connection"
+        onValueChange={(value) => {
+          if (!Predicate.isString(value)) {
+            return;
+          }
+
+          if (value === DEFAULT_PROVIDER_SENTINEL) {
+            onChange({ ...step, providerConnectionId: null });
+
+            return;
+          }
+
+          const found = lookup.connections.find((c) => c.id === value);
+
+          if (found !== undefined) {
+            onChange({
+              ...step,
+              providerConnectionId: found.id,
+            });
+          }
+        }}
+        value={step.providerConnectionId ?? DEFAULT_PROVIDER_SENTINEL}
+      >
+        <LabeledSelect.Option value={DEFAULT_PROVIDER_SENTINEL}>
+          {providerItems[DEFAULT_PROVIDER_SENTINEL]}
+        </LabeledSelect.Option>
+        {lookup.connections.map((conn) => (
+          <LabeledSelect.Option key={conn.id} value={conn.id}>
+            {conn.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+      <p className="text-xs text-kumo-subtle">
+        Override this automation’s provider connection for this email only.
+      </p>
+    </div>
+
+    <div className="flex flex-col divide-y divide-kumo-hairline">
+      <div className="flex flex-col gap-1.5 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-kumo-strong">
+              Track link clicks
+            </p>
+            <p className="text-xs text-kumo-subtle">
+              Required for downstream click branch steps.
+            </p>
+          </div>
+          <Switch
+            aria-label="Track link clicks"
+            checked={step.trackClicks}
+            disabled={readOnly}
+            onCheckedChange={(checked) =>
+              onChange({ ...step, trackClicks: checked })
+            }
+          />
+        </div>
+        {!step.trackClicks && dependentBranches.clicks ? (
+          <p className="text-xs text-kumo-danger" role="alert">
+            A downstream branch checks clicks on this email and will always take
+            the No path while click tracking is off.
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1.5 py-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-kumo-strong">Track opens</p>
+            <p className="text-xs text-kumo-subtle">
+              Uses a tracking pixel. Apple Mail may preload it.
+            </p>
+          </div>
+          <Switch
+            aria-label="Track opens"
+            checked={step.trackOpens}
+            disabled={readOnly}
+            onCheckedChange={(checked) =>
+              onChange({ ...step, trackOpens: checked })
+            }
+          />
+        </div>
+        {!step.trackOpens && dependentBranches.opens ? (
+          <p className="text-xs text-kumo-danger" role="alert">
+            A downstream branch checks opens on this email and will always take
+            the No path while open tracking is off.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  </>
+);
+
+const SendStepSenderFields = ({
+  domainsCount,
+  domainStatus,
+  fromEmailText,
+  fromEmailValid,
+  fromNameText,
+  fromNameValid,
+  onFromEmailChange,
+  onFromNameChange,
+  onReplyToChange,
+  readOnly,
+  replyToText,
+  replyToValid,
+}: {
+  readonly domainsCount: number;
+  readonly domainStatus: ReturnType<typeof sendingDomainStatusForEmail>;
+  readonly fromEmailText: string;
+  readonly fromEmailValid: boolean;
+  readonly fromNameText: string;
+  readonly fromNameValid: boolean;
+  readonly onFromEmailChange: (raw: string) => void;
+  readonly onFromNameChange: (raw: string) => void;
+  readonly onReplyToChange: (raw: string) => void;
+  readonly readOnly: boolean;
+  readonly replyToText: string;
+  readonly replyToValid: boolean;
+}) => {
+  const fromNameId = useId();
+  const fromNameLabelId = useId();
+  const fromNameErrorId = useId();
+  const fromEmailId = useId();
+  const fromEmailLabelId = useId();
+  const fromEmailErrorId = useId();
+  const replyToId = useId();
+  const replyToLabelId = useId();
+  const replyToErrorId = useId();
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={fromNameId}
+            id={fromNameLabelId}
+          >
+            From name
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <Input
+          aria-describedby={fromNameValid ? undefined : fromNameErrorId}
+          aria-invalid={!fromNameValid || undefined}
+          aria-labelledby={fromNameLabelId}
+          className={`${INPUT_CLASS} ${fromNameValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fromNameId}
+          onChange={(event) => onFromNameChange(event.target.value)}
+          placeholder="Fernhill Coffee"
+          value={fromNameText}
+        />
+        {fromNameValid ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={fromNameErrorId}
+            role="alert"
+          >
+            Enter a valid sender name before publishing.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={fromEmailId}
+          id={fromEmailLabelId}
+        >
+          From address
+        </label>
+        <Input
+          aria-describedby={fromEmailValid ? undefined : fromEmailErrorId}
+          aria-invalid={!fromEmailValid || undefined}
+          aria-labelledby={fromEmailLabelId}
+          className={`${INPUT_CLASS} ${fromEmailValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fromEmailId}
+          onChange={(event) => onFromEmailChange(event.target.value)}
+          placeholder="hello@example.com"
+          type="email"
+          value={fromEmailText}
+        />
+        <SendingDomainHint
+          domainsCount={domainsCount}
+          domainStatus={domainStatus}
+          errorId={fromEmailErrorId}
+          fromEmailValid={fromEmailValid}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <label
+            className="text-base font-medium text-kumo-strong"
+            htmlFor={replyToId}
+            id={replyToLabelId}
+          >
+            Reply-to address
+          </label>
+          <span className="text-xs text-kumo-subtle">Optional</span>
+        </div>
+        <Input
+          aria-describedby={replyToValid ? undefined : replyToErrorId}
+          aria-invalid={!replyToValid || undefined}
+          aria-labelledby={replyToLabelId}
+          className={`${INPUT_CLASS} ${replyToValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={replyToId}
+          onChange={(event) => onReplyToChange(event.target.value)}
+          placeholder="replies@example.com"
+          type="email"
+          value={replyToText}
+        />
+        {replyToValid ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={replyToErrorId}
+            role="alert"
+          >
+            Enter a valid reply-to email address.
+          </p>
+        )}
+      </div>
+    </>
+  );
+};
+
+export const SendStepInspectorBody = ({
+  automationProviderConnectionId,
+  copiedTemplateName,
+  dependentBranches,
+  lookup,
+  onChange,
+  onOpenEditor,
+  onOpenPreview,
+  onOpenTemplatePicker,
+  onOpenTestSend,
+  onValidationErrorChange,
+  readOnly,
+  step,
+}: {
+  readonly automationProviderConnectionId?: ProviderConnectionId | null;
+  readonly copiedTemplateName: string | undefined;
+  readonly dependentBranches: {
+    readonly clicks: boolean;
+    readonly opens: boolean;
+  };
+  readonly lookup: AutomationLookup;
+  readonly onChange: (next: AutomationSendStep) => void;
+  readonly onOpenEditor: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenPreview: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTemplatePicker: (trigger: HTMLButtonElement | null) => void;
+  readonly onOpenTestSend: (trigger: HTMLButtonElement | null) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly readOnly: boolean;
+  readonly step: AutomationSendStep;
+}) => {
+  const subjectId = useId();
+  const subjectLabelId = useId();
+  const subjectErrorId = useId();
+
+  const editBtnRef = useRef<HTMLButtonElement>(null);
+  const templateBtnRef = useRef<HTMLButtonElement>(null);
+  const previewBtnRef = useRef<HTMLButtonElement>(null);
+  const testBtnRef = useRef<HTMLButtonElement>(null);
+
+  const [subjectText, setSubjectText] = useState<string>(step.subject);
+  const [fromNameText, setFromNameText] = useState<string>(step.fromName ?? "");
+  const [fromEmailText, setFromEmailText] = useState<string>(step.fromEmail);
+  const [replyToText, setReplyToText] = useState<string>(step.replyTo ?? "");
+
+  const subjectValid = Option.isSome(decodeSubject(subjectText));
+
+  const fromNameValid =
+    fromNameText.trim() === "" || Option.isSome(decodeSenderName(fromNameText));
+
+  const fromEmailValid = Option.isSome(decodeMail(fromEmailText));
+
+  const replyToValid =
+    replyToText.trim() === "" || Option.isSome(decodeMail(replyToText));
+
+  const validationError = sendStepValidationMessage({
+    fromEmailValid,
+    fromNameValid,
+    replyToValid,
+    subjectValid,
+  });
+
+  useEffect(() => {
+    onValidationErrorChange(validationError);
+  }, [onValidationErrorChange, validationError]);
+
+  const domainStatus = useMemo(
+    () => sendingDomainStatusForEmail(fromEmailText, lookup.domains),
+    [fromEmailText, lookup.domains]
+  );
+
+  const defaultConn = resolveAutomationDefaultConnection(
+    lookup,
+    automationProviderConnectionId
+  );
+
+  const providerItems = useMemo(
+    () =>
+      toSelectRecord([
+        [
+          DEFAULT_PROVIDER_SENTINEL,
+          defaultConn === undefined
+            ? "Automation default"
+            : `Automation default: ${defaultConn.name}`,
+        ],
+        ...lookup.connections.map((conn) => [conn.id, conn.name] as const),
+      ]),
+    [defaultConn, lookup.connections]
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={subjectId}
+          id={subjectLabelId}
+        >
+          Subject
+        </label>
+        <Input
+          aria-describedby={subjectValid ? undefined : subjectErrorId}
+          aria-invalid={!subjectValid || undefined}
+          aria-labelledby={subjectLabelId}
+          className={`${INPUT_CLASS} ${subjectValid ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={subjectId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setSubjectText(raw);
+            const parsed = decodeSubject(raw);
+
+            if (Option.isSome(parsed)) {
+              onChange({ ...step, subject: parsed.value });
+            }
+          }}
+          placeholder="Enter a subject line"
+          value={subjectText}
+        />
+        {subjectValid ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={subjectErrorId}
+            role="alert"
+          >
+            Enter a subject line before publishing.
+          </p>
+        )}
+      </div>
+
+      <SendStepSenderFields
+        domainsCount={lookup.domains.length}
+        domainStatus={domainStatus}
+        fromEmailText={fromEmailText}
+        fromEmailValid={fromEmailValid}
+        fromNameText={fromNameText}
+        fromNameValid={fromNameValid}
+        onFromEmailChange={(raw) => {
+          setFromEmailText(raw);
+          const parsed = decodeMail(raw);
+
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, fromEmail: parsed.value });
+          }
+        }}
+        onFromNameChange={(raw) => {
+          setFromNameText(raw);
+
+          if (raw.trim() === "") {
+            onChange({ ...step, fromName: null });
+
+            return;
+          }
+
+          const parsed = decodeSenderName(raw);
+
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, fromName: parsed.value });
+          }
+        }}
+        onReplyToChange={(raw) => {
+          setReplyToText(raw);
+
+          if (raw.trim() === "") {
+            onChange({ ...step, replyTo: null });
+
+            return;
+          }
+
+          const parsed = decodeMail(raw);
+
+          if (Option.isSome(parsed)) {
+            onChange({ ...step, replyTo: parsed.value });
+          }
+        }}
+        readOnly={readOnly}
+        replyToText={replyToText}
+        replyToValid={replyToValid}
+      />
+
+      <div className="flex flex-col gap-2.5 border-y border-kumo-hairline py-3.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-sm font-medium text-kumo-strong">
+            Email content
+          </span>
+          {copiedTemplateName === undefined ? null : (
+            <span className="text-xs text-kumo-subtle">
+              Copied from {copiedTemplateName}
+            </span>
+          )}
+        </div>
+        <p className="text-xs leading-relaxed text-kumo-subtle">
+          This step owns its own copy of the email content. Editing it will not
+          change any template.
+        </p>
+
+        <div className="flex flex-col gap-2">
+          {readOnly ? null : (
+            <Button
+              className="w-full justify-center"
+              onClick={() => onOpenEditor(editBtnRef.current)}
+              ref={editBtnRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <PencilSimpleIcon aria-hidden="true" className="size-4" />
+              Edit email
+            </Button>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {readOnly ? null : (
+              <Button
+                className="w-full justify-center px-2.5"
+                onClick={() => onOpenTemplatePicker(templateBtnRef.current)}
+                ref={templateBtnRef}
+                size="sm"
+                type="button"
+                variant="secondary"
+              >
+                Copy template
+              </Button>
+            )}
+            <Button
+              className={`w-full justify-center px-2.5 ${readOnly ? "col-span-2" : ""}`}
+              onClick={() => onOpenPreview(previewBtnRef.current)}
+              ref={previewBtnRef}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <EyeIcon aria-hidden="true" className="size-4" />
+              Preview
+            </Button>
+          </div>
+          <Button
+            className="w-full justify-center"
+            onClick={() => onOpenTestSend(testBtnRef.current)}
+            ref={testBtnRef}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Send test
+          </Button>
+        </div>
+      </div>
+
+      <SendStepProviderAndTracking
+        dependentBranches={dependentBranches}
+        lookup={lookup}
+        onChange={onChange}
+        providerItems={providerItems}
+        readOnly={readOnly}
+        step={step}
+      />
+    </div>
+  );
+};
+
+export const SendStepModalSuite = ({
+  automationId,
+  document,
+  editorOpen,
+  fields,
+  onCloseEditor,
+  onSaveEditor,
+  onTemplatePicked,
+  organization,
+  previewDialog,
+  step,
+  subDialogTriggerRef,
+  templateDialog,
+  testDialog,
+}: {
+  readonly automationId: AutomationId;
+  readonly document: BlocksDocument | null;
+  readonly editorOpen: boolean;
+  readonly fields: readonly ContactField[];
+  readonly onCloseEditor: () => void;
+  readonly onSaveEditor: (next: {
+    readonly document: BlocksDocument | null;
+    readonly html: string;
+    readonly text: string | null;
+  }) => void;
+  readonly onTemplatePicked: (copied: {
+    readonly document: BlocksDocument | null;
+    readonly html: string;
+    readonly subject: string | null;
+    readonly templateName: string;
+    readonly text: string | null;
+  }) => void;
+  readonly organization: Organization;
+  readonly previewDialog: ReturnType<typeof useDialog>;
+  readonly step: AutomationSendStep;
+  readonly subDialogTriggerRef: React.RefObject<HTMLElement | null>;
+  readonly templateDialog: ReturnType<typeof useDialog>;
+  readonly testDialog: ReturnType<typeof useDialog>;
+}) => (
+  <>
+    <SendStepTemplatePickerDialog
+      finalFocus={subDialogTriggerRef}
+      key={templateDialog.key}
+      onExited={templateDialog.handleExited}
+      onOpenChange={templateDialog.handleOpenChange}
+      onPicked={onTemplatePicked}
+      open={templateDialog.open}
+      organization={organization}
+    />
+
+    <SendStepPreviewDialog
+      finalFocus={subDialogTriggerRef}
+      key={previewDialog.key}
+      onExited={previewDialog.handleExited}
+      onOpenChange={previewDialog.handleOpenChange}
+      open={previewDialog.open}
+      organization={organization}
+      step={step}
+    />
+
+    <SendStepTestDialog
+      automationId={automationId}
+      finalFocus={subDialogTriggerRef}
+      key={testDialog.key}
+      onExited={testDialog.handleExited}
+      onOpenChange={testDialog.handleOpenChange}
+      open={testDialog.open}
+      organization={organization}
+      step={step}
+    />
+
+    <SendStepEmailEditorDialog
+      fields={fields}
+      finalFocus={subDialogTriggerRef}
+      initialDocument={document}
+      key={step.id}
+      onClose={onCloseEditor}
+      onSave={onSaveEditor}
+      open={editorOpen}
+      organization={organization}
+      step={step}
+    />
+  </>
+);

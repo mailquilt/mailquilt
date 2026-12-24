@@ -1,0 +1,940 @@
+import { Banner, Button, Input } from "@cloudflare/kumo";
+import { EventPropertyKey } from "@repo/domain";
+import type {
+  AutomationDefinition,
+  AutomationSendStep,
+  AutomationStep,
+  BranchComparisonOperator,
+  EventName,
+  EventNameSummary,
+} from "@repo/domain";
+import { Option, Predicate, Schema } from "effect";
+import { useEffect, useId, useMemo, useState } from "react";
+
+import { LabeledSelect } from "../../audience/labeled-select.tsx";
+import type { SearchablePickerOption } from "../../layout/searchable-picker.tsx";
+import {
+  BRANCH_OPERATOR_LABELS,
+  earlierSendStepsFor,
+} from "../automation-dag.ts";
+import type {
+  AutomationLookup,
+  BranchConditionKind,
+} from "../automation-dag.ts";
+import {
+  BOOLEAN_VALUE_ITEMS,
+  INPUT_CLASS,
+  InspectorSearchableField,
+  isValidHttpUrl,
+  MppWarningBanner,
+  OpenDetectionRadioGroup,
+  parseTypedFieldValue,
+  PLACEHOLDER_TAG_ID,
+  QuickPickSuggestions,
+  starterFieldValue,
+  toSelectRecord,
+} from "./shared.tsx";
+
+const BRANCH_CONDITION_LABELS: Record<BranchConditionKind, string> = {
+  clicked_step: "Clicked a link in an earlier email",
+  event_property: "Event property matches",
+  field_value: "Contact field matches",
+  has_tag: "Contact has tag",
+  opened_step: "Opened an earlier email",
+};
+
+const BRANCH_CONDITION_KINDS: readonly BranchConditionKind[] = [
+  "clicked_step",
+  "opened_step",
+  "has_tag",
+  "field_value",
+  "event_property",
+];
+
+const BRANCH_OPERATORS: readonly BranchComparisonOperator[] = [
+  "eq",
+  "neq",
+  "contains",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "is_set",
+  "is_empty",
+];
+
+const decodePropertyKey = Schema.decodeUnknownOption(EventPropertyKey);
+
+const isBranchConditionKind = (value: string): value is BranchConditionKind =>
+  BRANCH_CONDITION_KINDS.some((kind) => kind === value);
+
+const isBranchOperator = (value: string): value is BranchComparisonOperator =>
+  BRANCH_OPERATORS.some((op) => op === value);
+
+const operatorNeedsValue = (operator: BranchComparisonOperator) =>
+  operator !== "is_set" && operator !== "is_empty";
+
+const parseEventPropertyScalar = (raw: string) => {
+  const trimmed = raw.trim();
+
+  if (trimmed === "true") {
+    return true;
+  }
+
+  if (trimmed === "false") {
+    return false;
+  }
+
+  if (trimmed !== "" && Number.isFinite(Number(trimmed))) {
+    return Number(trimmed);
+  }
+
+  return raw;
+};
+
+const validPropertyKeysForEvent = (
+  eventNames: readonly EventNameSummary[],
+  triggerEventName: typeof EventName.Type | undefined
+) => {
+  if (triggerEventName === undefined) {
+    return [];
+  }
+
+  const matched = eventNames.find((entry) => entry.name === triggerEventName);
+
+  if (matched === undefined) {
+    return [];
+  }
+
+  const keys: string[] = [];
+
+  for (const key of matched.propertyKeys) {
+    if (Option.isSome(decodePropertyKey(key))) {
+      keys.push(key);
+    }
+  }
+
+  return keys;
+};
+
+const BranchFieldValueConditionControl = ({
+  condition,
+  fieldItems,
+  lookup,
+  onChange,
+  onErrorChange,
+  readOnly,
+  step,
+}: {
+  readonly condition: Extract<
+    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+    { readonly kind: "field_value" }
+  >;
+  readonly fieldItems: Record<string, string>;
+  readonly lookup: AutomationLookup;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onErrorChange: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+}) => {
+  const fieldValId = useId();
+  const fieldValLabelId = useId();
+  const fieldValErrorId = useId();
+
+  const [fieldValText, setFieldValText] = useState(
+    condition.value === null ? "" : String(condition.value)
+  );
+
+  const [fieldValError, setFieldValError] = useState<string | undefined>();
+
+  const selectedField = lookup.fields.find(
+    (item) => item.key === condition.fieldKey
+  );
+
+  if (lookup.fields.length === 0) {
+    return (
+      <p className="text-sm text-kumo-subtle">
+        No custom fields yet. Create a custom field under Contacts first.
+      </p>
+    );
+  }
+
+  const renderValueField = () => {
+    if (!operatorNeedsValue(condition.operator)) {
+      return null;
+    }
+
+    if (selectedField?.type === "boolean") {
+      return (
+        <LabeledSelect
+          className="w-full"
+          disabled={readOnly}
+          items={BOOLEAN_VALUE_ITEMS}
+          label="Value"
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") {
+              setFieldValError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, value: value === "true" },
+              });
+            }
+          }}
+          value={condition.value === true ? "true" : "false"}
+        >
+          <LabeledSelect.Option value="true">Yes</LabeledSelect.Option>
+          <LabeledSelect.Option value="false">No</LabeledSelect.Option>
+        </LabeledSelect>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={fieldValId}
+          id={fieldValLabelId}
+        >
+          Value
+        </label>
+        <Input
+          aria-describedby={
+            fieldValError === undefined ? undefined : fieldValErrorId
+          }
+          aria-invalid={fieldValError !== undefined || undefined}
+          aria-labelledby={fieldValLabelId}
+          className={`${INPUT_CLASS} ${fieldValError === undefined ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={fieldValId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setFieldValText(raw);
+            const parsed = parseTypedFieldValue(selectedField, raw);
+
+            if (!parsed.ok) {
+              setFieldValError(parsed.error);
+              onErrorChange(parsed.error);
+
+              return;
+            }
+
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+            onChange({
+              ...step,
+              condition: { ...condition, value: parsed.value },
+            });
+          }}
+          placeholder={
+            selectedField?.type === "date" ? "YYYY-MM-DD" : "Enter value"
+          }
+          type={selectedField?.type === "date" ? "date" : "text"}
+          value={fieldValText}
+        />
+        {fieldValError === undefined ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={fieldValErrorId}
+            role="alert"
+          >
+            {fieldValError}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={fieldItems}
+        label="Contact field"
+        onValueChange={(value) => {
+          const found = lookup.fields.find((item) => item.key === value);
+
+          if (found !== undefined) {
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+
+            const nextVal = operatorNeedsValue(condition.operator)
+              ? starterFieldValue(found)
+              : null;
+
+            setFieldValText(nextVal === null ? "" : String(nextVal));
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                fieldKey: found.key,
+                value: nextVal,
+              },
+            });
+          }
+        }}
+        value={condition.fieldKey}
+      >
+        {lookup.fields.map((item) => (
+          <LabeledSelect.Option key={item.id} value={item.key}>
+            {item.name}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={BRANCH_OPERATOR_LABELS}
+        label="Operator"
+        onValueChange={(value) => {
+          if (Predicate.isString(value) && isBranchOperator(value)) {
+            setFieldValError(undefined);
+            onErrorChange(undefined);
+
+            const nextVal = operatorNeedsValue(value)
+              ? (condition.value ?? starterFieldValue(selectedField))
+              : null;
+
+            setFieldValText(nextVal === null ? "" : String(nextVal));
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                operator: value,
+                value: nextVal,
+              },
+            });
+          }
+        }}
+        value={condition.operator}
+      >
+        {BRANCH_OPERATORS.map((op) => (
+          <LabeledSelect.Option key={op} value={op}>
+            {BRANCH_OPERATOR_LABELS[op]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      {renderValueField()}
+    </>
+  );
+};
+
+const BranchEventPropertyConditionControl = ({
+  condition,
+  eventNames,
+  onChange,
+  onErrorChange,
+  readOnly,
+  step,
+  triggerEventName,
+}: {
+  readonly condition: Extract<
+    Extract<AutomationStep, { readonly kind: "branch" }>["condition"],
+    { readonly kind: "event_property" }
+  >;
+  readonly eventNames: readonly EventNameSummary[];
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onErrorChange: (message: string | undefined) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly triggerEventName: typeof EventName.Type | undefined;
+}) => {
+  const propKeyId = useId();
+  const propKeyLabelId = useId();
+  const propKeyErrorId = useId();
+  const propValId = useId();
+  const propValLabelId = useId();
+
+  const [propKeyText, setPropKeyText] = useState(String(condition.propertyKey));
+  const [propKeyError, setPropKeyError] = useState<string | undefined>();
+
+  const [propValText, setPropValText] = useState(
+    condition.value === null ? "" : String(condition.value)
+  );
+
+  const propertySuggestions = useMemo(
+    () => validPropertyKeysForEvent(eventNames, triggerEventName),
+    [eventNames, triggerEventName]
+  );
+
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-base font-medium text-kumo-strong"
+          htmlFor={propKeyId}
+          id={propKeyLabelId}
+        >
+          Property name
+        </label>
+        <Input
+          aria-describedby={
+            propKeyError === undefined ? undefined : propKeyErrorId
+          }
+          aria-invalid={propKeyError !== undefined || undefined}
+          aria-labelledby={propKeyLabelId}
+          className={`${INPUT_CLASS} font-mono ${propKeyError === undefined ? "" : "!ring-kumo-danger"}`}
+          disabled={readOnly}
+          id={propKeyId}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setPropKeyText(raw);
+            const parsed = decodePropertyKey(raw);
+
+            if (Option.isSome(parsed)) {
+              setPropKeyError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, propertyKey: parsed.value },
+              });
+            } else {
+              const message =
+                "Use letters, numbers, dots, underscores, or hyphens.";
+
+              setPropKeyError(message);
+              onErrorChange(message);
+            }
+          }}
+          placeholder="plan"
+          spellCheck={false}
+          value={propKeyText}
+        />
+        <QuickPickSuggestions
+          activeValue={propKeyText}
+          disabled={readOnly}
+          label="Known properties"
+          onSelect={(key) => {
+            const parsed = decodePropertyKey(key);
+
+            if (Option.isSome(parsed)) {
+              setPropKeyText(key);
+              setPropKeyError(undefined);
+              onErrorChange(undefined);
+              onChange({
+                ...step,
+                condition: { ...condition, propertyKey: parsed.value },
+              });
+            }
+          }}
+          suggestions={propertySuggestions}
+        />
+        {propKeyError === undefined ? null : (
+          <p
+            className="text-xs text-kumo-danger"
+            id={propKeyErrorId}
+            role="alert"
+          >
+            {propKeyError}
+          </p>
+        )}
+      </div>
+
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={BRANCH_OPERATOR_LABELS}
+        label="Operator"
+        onValueChange={(value) => {
+          if (Predicate.isString(value) && isBranchOperator(value)) {
+            onChange({
+              ...step,
+              condition: {
+                ...condition,
+                operator: value,
+                value: operatorNeedsValue(value)
+                  ? (condition.value ?? "")
+                  : null,
+              },
+            });
+          }
+        }}
+        value={condition.operator}
+      >
+        {BRANCH_OPERATORS.map((op) => (
+          <LabeledSelect.Option key={op} value={op}>
+            {BRANCH_OPERATOR_LABELS[op]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      {operatorNeedsValue(condition.operator) ? (
+        <div className="flex flex-col gap-1.5">
+          <label
+            className="text-sm font-medium text-kumo-strong"
+            htmlFor={propValId}
+            id={propValLabelId}
+          >
+            Value
+          </label>
+          <Input
+            aria-labelledby={propValLabelId}
+            className={INPUT_CLASS}
+            disabled={readOnly}
+            id={propValId}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setPropValText(raw);
+              onChange({
+                ...step,
+                condition: {
+                  ...condition,
+                  value: parseEventPropertyScalar(raw),
+                },
+              });
+            }}
+            value={propValText}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+};
+
+const MissingSendTrackingBanner = ({
+  onEnableSendTracking,
+  readOnly,
+  targetSend,
+  trackingKind,
+}: {
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
+  ) => void;
+  readonly readOnly: boolean;
+  readonly targetSend: AutomationSendStep | undefined;
+  readonly trackingKind: "clicks" | "opens";
+}) => {
+  if (targetSend === undefined) {
+    return null;
+  }
+
+  const disabled =
+    trackingKind === "clicks"
+      ? !targetSend.trackClicks
+      : !targetSend.trackOpens;
+
+  if (!disabled) {
+    return null;
+  }
+
+  const targetLabel =
+    targetSend.subject.trim() === "" ? "this email" : `“${targetSend.subject}”`;
+
+  const kindWord = trackingKind === "clicks" ? "Click" : "Open";
+
+  return (
+    <Banner role="alert" variant="alert">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <p className="text-xs leading-relaxed">
+          {kindWord} tracking is off on {targetLabel}, so every contact will
+          take the No path.
+        </p>
+        {!readOnly && onEnableSendTracking !== undefined ? (
+          <Button
+            onClick={() => onEnableSendTracking(targetSend, trackingKind)}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Turn on {kindWord.toLowerCase()} tracking
+          </Button>
+        ) : null}
+      </div>
+    </Banner>
+  );
+};
+
+const BranchConditionFields = ({
+  earlierSends,
+  eventNames,
+  lookup,
+  onChange,
+  onEnableSendTracking,
+  onValidationErrorChange,
+  readOnly,
+  step,
+  triggerEventName,
+}: {
+  readonly earlierSends: readonly AutomationSendStep[];
+  readonly eventNames: readonly EventNameSummary[];
+  readonly lookup: AutomationLookup;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
+  ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+  readonly triggerEventName: typeof EventName.Type | undefined;
+}) => {
+  const urlId = useId();
+  const urlLabelId = useId();
+  const urlErrorId = useId();
+  const { condition } = step;
+
+  const [clickedUrlText, setClickedUrlText] = useState(
+    condition.kind === "clicked_step" ? (condition.url ?? "") : ""
+  );
+
+  const [activeError, setActiveError] = useState<string | undefined>();
+  const [prevConditionKind, setPrevConditionKind] = useState(condition.kind);
+
+  if (prevConditionKind !== condition.kind) {
+    setPrevConditionKind(condition.kind);
+    setActiveError(undefined);
+    setClickedUrlText(
+      condition.kind === "clicked_step" ? (condition.url ?? "") : ""
+    );
+  }
+
+  useEffect(() => {
+    onValidationErrorChange(activeError ?? null);
+  }, [activeError, onValidationErrorChange]);
+
+  const sendItems = useMemo(
+    () =>
+      toSelectRecord(
+        earlierSends.map(
+          (s) =>
+            [
+              s.id,
+              s.subject.trim() === "" ? "Untitled email" : s.subject,
+            ] as const
+        )
+      ),
+    [earlierSends]
+  );
+
+  const tagOptions = useMemo<readonly SearchablePickerOption[]>(
+    () => lookup.tags.map((item) => ({ id: item.id, label: item.name })),
+    [lookup.tags]
+  );
+
+  const fieldItems = useMemo(
+    () =>
+      toSelectRecord(
+        lookup.fields.map((item) => [item.key, item.name] as const)
+      ),
+    [lookup.fields]
+  );
+
+  if (condition.kind === "clicked_step" || condition.kind === "opened_step") {
+    if (earlierSends.length === 0) {
+      return (
+        <p className="text-sm text-kumo-danger" role="alert">
+          Add a Send email step before this branch to check clicks or opens.
+        </p>
+      );
+    }
+
+    const targetSend = earlierSends.find((s) => s.id === condition.stepId);
+    const trackingKind = condition.kind === "clicked_step" ? "clicks" : "opens";
+
+    return (
+      <>
+        <LabeledSelect
+          className="w-full"
+          disabled={readOnly}
+          items={sendItems}
+          label="Email to check"
+          onValueChange={(value) => {
+            const found = earlierSends.find((s) => s.id === value);
+
+            if (found !== undefined) {
+              onChange({
+                ...step,
+                condition: { ...condition, stepId: found.id },
+              });
+            }
+          }}
+          value={condition.stepId}
+        >
+          {earlierSends.map((send) => (
+            <LabeledSelect.Option key={send.id} value={send.id}>
+              {sendItems[send.id]}
+            </LabeledSelect.Option>
+          ))}
+        </LabeledSelect>
+
+        <MissingSendTrackingBanner
+          onEnableSendTracking={onEnableSendTracking}
+          readOnly={readOnly}
+          targetSend={targetSend}
+          trackingKind={trackingKind}
+        />
+
+        {condition.kind === "clicked_step" ? (
+          <div className="flex flex-col gap-1.5">
+            <label
+              className="text-base font-medium text-kumo-strong"
+              htmlFor={urlId}
+              id={urlLabelId}
+            >
+              Specific link URL (optional)
+            </label>
+            <Input
+              aria-describedby={
+                activeError === undefined ? undefined : urlErrorId
+              }
+              aria-invalid={activeError !== undefined || undefined}
+              aria-labelledby={urlLabelId}
+              className={`${INPUT_CLASS} ${activeError === undefined ? "" : "!ring-kumo-danger"}`}
+              disabled={readOnly}
+              id={urlId}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setClickedUrlText(raw);
+                const trimmed = raw.trim();
+
+                if (trimmed === "") {
+                  setActiveError(undefined);
+                  onChange({
+                    ...step,
+                    condition: { ...condition, url: null },
+                  });
+                } else if (isValidHttpUrl(trimmed)) {
+                  setActiveError(undefined);
+                  onChange({
+                    ...step,
+                    condition: { ...condition, url: trimmed },
+                  });
+                } else {
+                  setActiveError("Enter a valid http:// or https:// URL.");
+                }
+              }}
+              placeholder="Any tracked link"
+              type="url"
+              value={clickedUrlText}
+            />
+            {activeError === undefined ? null : (
+              <p
+                className="text-xs text-kumo-danger"
+                id={urlErrorId}
+                role="alert"
+              >
+                {activeError}
+              </p>
+            )}
+          </div>
+        ) : (
+          <OpenDetectionRadioGroup
+            disabled={readOnly}
+            excludeMachineOpens={condition.excludeMachineOpens}
+            onChange={(excludeMachineOpens) =>
+              onChange({
+                ...step,
+                condition: { ...condition, excludeMachineOpens },
+              })
+            }
+          />
+        )}
+      </>
+    );
+  }
+
+  if (condition.kind === "has_tag") {
+    if (lookup.tags.length === 0) {
+      return (
+        <p className="text-sm text-kumo-subtle">
+          No tags yet. Create a tag under Contacts first.
+        </p>
+      );
+    }
+
+    return (
+      <InspectorSearchableField
+        disabled={readOnly}
+        emptyMessage="No tags match."
+        itemPlural="tags"
+        itemSingular="tag"
+        label="Tag"
+        onSelect={(value) => {
+          const found = lookup.tags.find((item) => item.id === value);
+
+          if (found !== undefined) {
+            onChange({
+              ...step,
+              condition: { kind: "has_tag", tagId: found.id },
+            });
+          }
+        }}
+        options={tagOptions}
+        placeholder="Choose a tag"
+        searchPlaceholder="Filter tags…"
+        value={condition.tagId}
+      />
+    );
+  }
+
+  if (condition.kind === "field_value") {
+    return (
+      <BranchFieldValueConditionControl
+        condition={condition}
+        fieldItems={fieldItems}
+        lookup={lookup}
+        onChange={onChange}
+        onErrorChange={setActiveError}
+        readOnly={readOnly}
+        step={step}
+      />
+    );
+  }
+
+  return (
+    <BranchEventPropertyConditionControl
+      condition={condition}
+      eventNames={eventNames}
+      onChange={onChange}
+      onErrorChange={setActiveError}
+      readOnly={readOnly}
+      step={step}
+      triggerEventName={triggerEventName}
+    />
+  );
+};
+
+export const BranchStepInspectorBody = ({
+  definition,
+  eventNames,
+  lookup,
+  onChange,
+  onEnableSendTracking,
+  onValidationErrorChange,
+  readOnly,
+  step,
+}: {
+  readonly definition: AutomationDefinition;
+  readonly eventNames: readonly EventNameSummary[];
+  readonly lookup: AutomationLookup;
+  readonly onChange: (
+    next: Extract<AutomationStep, { readonly kind: "branch" }>
+  ) => void;
+  readonly onEnableSendTracking?: (
+    targetSend: AutomationSendStep,
+    kind: "clicks" | "opens"
+  ) => void;
+  readonly onValidationErrorChange: (message: string | null) => void;
+  readonly readOnly: boolean;
+  readonly step: Extract<AutomationStep, { readonly kind: "branch" }>;
+}) => {
+  const earlierSends = useMemo(
+    () => earlierSendStepsFor(definition, step.id),
+    [definition, step.id]
+  );
+
+  const handleConditionKindChange = (nextKind: BranchConditionKind) => {
+    const fallbackSendId = earlierSends.at(-1)?.id ?? step.id;
+
+    if (nextKind === "clicked_step") {
+      onChange({
+        ...step,
+        condition: { kind: "clicked_step", stepId: fallbackSendId, url: null },
+      });
+
+      return;
+    }
+
+    if (nextKind === "opened_step") {
+      onChange({
+        ...step,
+        condition: {
+          excludeMachineOpens: true,
+          kind: "opened_step",
+          stepId: fallbackSendId,
+        },
+      });
+
+      return;
+    }
+
+    if (nextKind === "has_tag") {
+      onChange({
+        ...step,
+        condition: {
+          kind: "has_tag",
+          tagId: lookup.tags.at(0)?.id ?? PLACEHOLDER_TAG_ID,
+        },
+      });
+
+      return;
+    }
+
+    if (nextKind === "field_value") {
+      onChange({
+        ...step,
+        condition: {
+          fieldKey: lookup.fields.at(0)?.key ?? "custom_field",
+          kind: "field_value",
+          operator: "is_set",
+          value: null,
+        },
+      });
+
+      return;
+    }
+
+    onChange({
+      ...step,
+      condition: {
+        kind: "event_property",
+        operator: "is_set",
+        propertyKey: "plan",
+        value: null,
+      },
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <LabeledSelect
+        className="w-full"
+        disabled={readOnly}
+        items={BRANCH_CONDITION_LABELS}
+        label="Condition"
+        onValueChange={(value) => {
+          if (Predicate.isString(value) && isBranchConditionKind(value)) {
+            handleConditionKindChange(value);
+          }
+        }}
+        value={step.condition.kind}
+      >
+        {BRANCH_CONDITION_KINDS.map((kind) => (
+          <LabeledSelect.Option key={kind} value={kind}>
+            {BRANCH_CONDITION_LABELS[kind]}
+          </LabeledSelect.Option>
+        ))}
+      </LabeledSelect>
+
+      {step.condition.kind === "opened_step" ? (
+        <MppWarningBanner kind="branch" />
+      ) : null}
+
+      <BranchConditionFields
+        earlierSends={earlierSends}
+        eventNames={eventNames}
+        lookup={lookup}
+        onChange={onChange}
+        onEnableSendTracking={onEnableSendTracking}
+        onValidationErrorChange={onValidationErrorChange}
+        readOnly={readOnly}
+        step={step}
+        triggerEventName={
+          definition.trigger.kind === "event_recorded"
+            ? definition.trigger.eventName
+            : undefined
+        }
+      />
+    </div>
+  );
+};
