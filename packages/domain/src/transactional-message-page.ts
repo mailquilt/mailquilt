@@ -18,4 +18,5 @@ export class TransactionalMessagePage extends Schema.Class<TransactionalMessageP
   previous: Schema.NullOr(TransactionalMessageIdSchema),
   start: Count,
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}

@@ -1,5 +1,6 @@
 import { assert, layer } from "@effect/vitest";
 import {
+  CONTACT_IMPORT_BATCH_SIZE,
   CONTACT_IMPORT_FAILED_MESSAGE,
   ContactImports,
   pruneAbandonedContactImports,
@@ -472,15 +473,18 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
           payload: { key: "tier", name: "Tier", type: "text" },
         });
 
+        const uniqueCount = CONTACT_IMPORT_BATCH_SIZE + 20;
+        const skippedCount = 60;
+        const totalRows = uniqueCount + 1 + skippedCount;
         const lines: string[] = ["email,tier"];
 
-        for (let index = 1; index <= 520; index += 1) {
+        for (let index = 1; index <= uniqueCount; index += 1) {
           lines.push(`user${index}@example.com,bronze`);
         }
 
         lines.push("USER1@example.com,gold");
 
-        for (let index = 1; index <= 60; index += 1) {
+        for (let index = 1; index <= skippedCount; index += 1) {
           lines.push(`invalid-row-${index},silver`);
         }
 
@@ -490,7 +494,7 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
           query: { filename: "large.csv" },
         });
 
-        assert.strictEqual(uploaded.totalRows, 581);
+        assert.strictEqual(uploaded.totalRows, totalRows);
 
         yield* client.contactImports.start({
           params: { ...params, importId: uploaded.id },
@@ -507,10 +511,10 @@ layer(TestApp, { timeout: "120 seconds" })("Contact CSV imports", (it) => {
         });
 
         assert.strictEqual(completed.status, "completed");
-        assert.strictEqual(completed.processedRows, 581);
-        assert.strictEqual(completed.createdCount, 520);
+        assert.strictEqual(completed.processedRows, totalRows);
+        assert.strictEqual(completed.createdCount, uniqueCount);
         assert.strictEqual(completed.updatedCount, 1);
-        assert.strictEqual(completed.skippedCount, 60);
+        assert.strictEqual(completed.skippedCount, skippedCount);
 
         const user1Page = yield* client.contacts.list({
           params,

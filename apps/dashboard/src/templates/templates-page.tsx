@@ -415,6 +415,7 @@ export const TemplatesPage = ({
               shown={page.data.templates.length}
               start={page.data.start}
               total={page.data.total}
+              totalCapped={page.data.totalCapped}
             />
           )
         }

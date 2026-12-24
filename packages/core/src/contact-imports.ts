@@ -65,7 +65,7 @@ export type ImportEmailEvaluationOutcome =
   | { readonly reason: AddressFlag; readonly status: "blocked" };
 
 /** Number of CSV data rows staged or imported per set-based database batch. */
-export const CONTACT_IMPORT_BATCH_SIZE = 500;
+export const CONTACT_IMPORT_BATCH_SIZE = 2000;
 
 /**
  * Maximum number of batches processed in one queue delivery before

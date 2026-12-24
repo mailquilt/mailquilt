@@ -145,6 +145,16 @@ layer(TelemetryDbTestLive, { timeout: "2 minutes" })(
             assert.isFalse(read.value.hasTwoFactorUsers);
           }
 
+          yield* sql`analyze contacts`;
+
+          const analyzedRead = yield* snapshot.read;
+
+          assert.isTrue(Option.isSome(analyzedRead));
+
+          if (Option.isSome(analyzedRead)) {
+            assert.strictEqual(analyzedRead.value.contactCount, 1);
+          }
+
           yield* sql`update instance set telemetry_enabled = false where id = true`;
           assert.isTrue(Option.isNone(yield* snapshot.read));
         })

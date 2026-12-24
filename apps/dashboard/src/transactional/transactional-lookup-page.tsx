@@ -606,6 +606,7 @@ const TransactionalPageBody = ({
             shown={displayedMessages.length}
             start={shown.start}
             total={shown.total}
+            totalCapped={shown.totalCapped}
           />
         }
         label="Transactional messages"

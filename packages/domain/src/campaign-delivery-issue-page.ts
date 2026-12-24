@@ -13,4 +13,5 @@ export class CampaignDeliveryIssuePage extends Schema.Class<CampaignDeliveryIssu
   previous: Schema.NullOr(ContactIdSchema),
   start: Count,
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}

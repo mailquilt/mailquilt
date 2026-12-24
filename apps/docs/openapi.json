@@ -24706,6 +24706,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           }
         },
         "required": ["items", "next", "previous", "start", "total"],
@@ -25148,6 +25151,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "start": {
             "type": "integer",
@@ -25593,6 +25599,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           }
         },
         "required": ["messages", "next", "previous", "start", "total"],
@@ -25940,6 +25949,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "versions": {
             "type": "array",
@@ -27372,6 +27384,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           }
         },
         "required": ["issues", "next", "previous", "start", "total"],
@@ -27650,6 +27665,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "start": {
             "type": "integer",
@@ -28298,6 +28316,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "start": {
             "type": "integer",
@@ -29647,6 +29668,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -30866,6 +30890,9 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "totalCapped": {
+            "type": "boolean"
+          },
           "start": {
             "type": "integer",
             "minimum": 0,
@@ -30964,6 +30991,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           }
         },
         "required": ["events", "next", "previous", "start", "total"],
@@ -31429,6 +31459,9 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "totalCapped": {
+            "type": "boolean"
+          },
           "start": {
             "type": "integer",
             "minimum": 0,
@@ -31484,6 +31517,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "start": {
             "type": "integer",
@@ -31958,6 +31994,9 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "totalCapped": {
+            "type": "boolean"
           },
           "start": {
             "type": "integer",

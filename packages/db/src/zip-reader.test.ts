@@ -1,12 +1,14 @@
 import { crc32, deflateRawSync } from "node:zlib";
 
-import { Predicate } from "effect";
+import { Effect, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  extractZipEntries,
+  inspectZipArchive,
   looksLikeZipArchive,
   MAX_ZIP_ENTRIES,
+  MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+  streamZipEntry,
 } from "./zip-reader.ts";
 
 const UNIX_VERSION_MADE_BY = 3 * 256 + 20;
@@ -110,8 +112,58 @@ const buildSyntheticZip = (entries: readonly SyntheticZipEntry[]) => {
   return archive;
 };
 
-describe("safe ZIP archive reader", () => {
-  it("extracts stored and deflated CSV entries while skipping ignored files and __MACOSX metadata", () => {
+const extractAllViaStream = (
+  archive: Uint8Array,
+  shouldExtract: (name: string) => boolean
+) =>
+  Effect.runPromise(
+    Effect.gen(function* streamAll() {
+      const inspected = inspectZipArchive(archive, shouldExtract);
+
+      if (!inspected.ok) {
+        return inspected;
+      }
+
+      const entries: { readonly data: Uint8Array; readonly name: string }[] =
+        [];
+
+      let remaining = MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES;
+
+      for (const entry of inspected.entries) {
+        const chunks: Uint8Array[] = [];
+        let length = 0;
+
+        const streamed = yield* streamZipEntry(entry, remaining, (chunk) =>
+          Effect.sync(() => {
+            chunks.push(new Uint8Array(chunk));
+            length += chunk.byteLength;
+
+            return "continue" as const;
+          })
+        );
+
+        if (!streamed.ok) {
+          return streamed;
+        }
+
+        const merged = new Uint8Array(length);
+        let offset = 0;
+
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+
+        remaining -= streamed.bytesRead;
+        entries.push({ data: merged, name: entry.name });
+      }
+
+      return { entries, ok: true as const };
+    })
+  );
+
+describe("safe streaming ZIP archive reader", () => {
+  it("streams stored and deflated CSV entries while skipping ignored files and __MACOSX metadata", async () => {
     const zip = buildSyntheticZip([
       {
         compress: true,
@@ -137,7 +189,10 @@ describe("safe ZIP archive reader", () => {
 
     expect(looksLikeZipArchive(zip)).toBeTruthy();
 
-    const result = extractZipEntries(zip, (name) => name.endsWith(".csv"));
+    const result = await extractAllViaStream(zip, (name) =>
+      name.endsWith(".csv")
+    );
+
     const decoder = new TextDecoder();
 
     expect(result).toStrictEqual({
@@ -173,7 +228,7 @@ describe("safe ZIP archive reader", () => {
       "C:subscribed_members.csv",
     ].map(
       (badName) =>
-        extractZipEntries(
+        inspectZipArchive(
           buildSyntheticZip([
             { content: "Email Address\na@example.com\n", name: badName },
           ]),
@@ -198,7 +253,7 @@ describe("safe ZIP archive reader", () => {
     ]);
 
     expect(
-      extractZipEntries(zip, (name) => name.endsWith(".csv"))
+      inspectZipArchive(zip, (name) => name.endsWith(".csv"))
     ).toStrictEqual({
       detail: expect.stringContaining("symbolic link"),
       ok: false,
@@ -215,7 +270,7 @@ describe("safe ZIP archive reader", () => {
     ]);
 
     expect(
-      extractZipEntries(zip, (name) => name.endsWith(".csv"))
+      inspectZipArchive(zip, (name) => name.endsWith(".csv"))
     ).toStrictEqual({
       detail: expect.stringContaining("nested archive"),
       ok: false,
@@ -229,14 +284,14 @@ describe("safe ZIP archive reader", () => {
     }));
 
     expect(
-      extractZipEntries(buildSyntheticZip(entries), () => true)
+      inspectZipArchive(buildSyntheticZip(entries), () => true)
     ).toStrictEqual({
       detail: expect.stringContaining(String(MAX_ZIP_ENTRIES)),
       ok: false,
     });
   });
 
-  it("blocks high-ratio zip bombs and lying uncompressed size headers", () => {
+  it("blocks high-ratio zip bombs and aborts lying bombs mid-stream before full inflation", async () => {
     const bombBytes = new Uint8Array(2 * 1024 * 1024);
     bombBytes.fill(0x41);
 
@@ -248,7 +303,7 @@ describe("safe ZIP archive reader", () => {
       },
     ]);
 
-    expect(extractZipEntries(honestBomb, () => true)).toStrictEqual({
+    expect(inspectZipArchive(honestBomb, () => true)).toStrictEqual({
       detail: expect.stringContaining("compression ratio"),
       ok: false,
     });
@@ -262,10 +317,77 @@ describe("safe ZIP archive reader", () => {
       },
     ]);
 
-    expect(extractZipEntries(lyingBomb, () => true).ok).toBeFalsy();
+    const inspected = inspectZipArchive(lyingBomb, () => true);
+
+    expect(inspected.ok).toBeTruthy();
+
+    let deliveredBytes = 0;
+    const [firstEntry] = inspected.ok ? inspected.entries : [];
+
+    const streamed =
+      firstEntry === undefined
+        ? { ok: false as const }
+        : await Effect.runPromise(
+            streamZipEntry(
+              firstEntry,
+              MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+              (chunk) =>
+                Effect.sync(() => {
+                  deliveredBytes += chunk.byteLength;
+
+                  return "continue" as const;
+                })
+            )
+          );
+
+    expect(streamed.ok).toBeFalsy();
+    expect(deliveredBytes).toBeLessThan(512 * 1024);
   });
 
-  it("rejects password-protected entries and CRC-32 mismatches", () => {
+  it("supports early stop for prefix header inspection without inflating the whole entry", async () => {
+    const lines = ["Email Address,Name"];
+
+    for (let index = 0; index < 15_000; index += 1) {
+      lines.push(`user${index}@example.com,User ${index}`);
+    }
+
+    const zip = buildSyntheticZip([
+      {
+        compress: true,
+        content: `${lines.join("\n")}\n`,
+        name: "subscribed_members.csv",
+      },
+    ]);
+
+    const inspected = inspectZipArchive(zip, () => true);
+
+    expect(inspected.ok).toBeTruthy();
+
+    let bytesSeen = 0;
+    const [firstEntry] = inspected.ok ? inspected.entries : [];
+
+    const result =
+      firstEntry === undefined
+        ? { bytesRead: 0, ok: false as const }
+        : await Effect.runPromise(
+            streamZipEntry(
+              firstEntry,
+              MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES,
+              (chunk) =>
+                Effect.sync(() => {
+                  bytesSeen += chunk.byteLength;
+
+                  return "stop" as const;
+                })
+            )
+          );
+
+    expect(result.ok).toBeTruthy();
+    expect(bytesSeen).toBeGreaterThan(0);
+    expect(bytesSeen).toBeLessThan(256 * 1024);
+  });
+
+  it("rejects password-protected entries and CRC-32 mismatches", async () => {
     const encrypted = buildSyntheticZip([
       {
         content: "Email Address\na@example.com\n",
@@ -274,7 +396,7 @@ describe("safe ZIP archive reader", () => {
       },
     ]);
 
-    expect(extractZipEntries(encrypted, () => true).ok).toBeFalsy();
+    expect(inspectZipArchive(encrypted, () => true).ok).toBeFalsy();
 
     const badCrc = buildSyntheticZip([
       {
@@ -284,7 +406,9 @@ describe("safe ZIP archive reader", () => {
       },
     ]);
 
-    expect(extractZipEntries(badCrc, () => true)).toStrictEqual({
+    await expect(
+      extractAllViaStream(badCrc, () => true)
+    ).resolves.toStrictEqual({
       detail: expect.stringContaining("CRC-32"),
       ok: false,
     });

@@ -2071,6 +2071,7 @@ export const SecurityLogTab = ({
               shown={page.events.length}
               start={page.start}
               total={page.total}
+              totalCapped={page.totalCapped}
             />
           ) : undefined
         }

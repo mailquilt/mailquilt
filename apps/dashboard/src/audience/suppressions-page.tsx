@@ -686,6 +686,7 @@ export const SuppressionsPage = ({
               shown={shown.suppressions.length}
               start={shown.start}
               total={shown.total}
+              totalCapped={shown.totalCapped}
             />
           }
           label="Suppressions"

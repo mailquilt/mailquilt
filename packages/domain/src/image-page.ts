@@ -10,4 +10,5 @@ export class ImagePage extends Schema.Class<ImagePage>("ImagePage")({
   previous: Schema.NullOr(ImageIdSchema),
   start: Schema.Int,
   total: Schema.Int,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}

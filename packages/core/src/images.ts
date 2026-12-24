@@ -57,6 +57,7 @@ export interface ImageRecordPage {
   readonly previous: ImageId | null;
   readonly start: number;
   readonly total: number;
+  readonly totalCapped?: boolean | undefined;
 }
 
 /** Cursor pagination filter for listing an Organization's images. */
@@ -295,6 +296,7 @@ export const listImages = (filter: ImageFilter) =>
       previous: page.previous,
       start: page.start,
       total: page.total,
+      totalCapped: page.totalCapped ?? false,
     });
   });
 

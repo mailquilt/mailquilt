@@ -18,4 +18,5 @@ export class ContactEventPage extends Schema.Class<ContactEventPage>(
   previous: Schema.NullOr(EventIdSchema),
   start: Count,
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
 }) {}

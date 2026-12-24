@@ -11,6 +11,7 @@ import { TemplateSummary } from "./template-summary.ts";
 export class TemplatePage extends Schema.Class<TemplatePage>("TemplatePage")({
   templates: Schema.Array(TemplateSummary),
   total: Count,
+  totalCapped: Schema.optionalKey(Schema.Boolean),
   start: Count,
   previous: Schema.NullOr(TemplateIdSchema),
   next: Schema.NullOr(TemplateIdSchema),

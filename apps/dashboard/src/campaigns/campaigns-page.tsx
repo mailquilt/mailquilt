@@ -462,6 +462,7 @@ export const CampaignsPage = ({
             shown={shown.campaigns.length}
             start={shown.start}
             total={shown.total}
+            totalCapped={shown.totalCapped}
           />
         }
         label="Campaigns"

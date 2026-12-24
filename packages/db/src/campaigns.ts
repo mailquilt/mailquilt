@@ -882,6 +882,250 @@ const toCompletedSummary = (
   };
 };
 
+const CAMPAIGN_SNAPSHOT_CHUNK_SIZE = 20_000;
+
+const SAMPLE_FIRST_SATURATION_RECIPIENTS = Math.ceil(
+  SAMPLE_FIRST_MAX_SIZE / SAMPLE_FIRST_RATE
+);
+
+interface SampleSnapshotResult {
+  readonly batchesToEnqueue: number;
+  readonly recipients: number;
+  readonly sampleSize: number | null;
+}
+
+const snapshotRecipientsInChunks = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  recipientsQuery: SQL,
+  batchSize: number,
+  initialBatchOffset: number
+) =>
+  Effect.gen(function* insertChunks() {
+    let offset = 0;
+    let lastContactId: string | null = null;
+
+    for (;;) {
+      const keysetClause: SQL =
+        lastContactId === null ? sql`` : sql`where r.id > ${lastContactId}`;
+
+      const result = yield* db
+        .execute<{
+          readonly inserted_count: number;
+          readonly last_contact_id: string | null;
+        }>(sql`
+          with chunk as (
+            select r.id, r.email
+            from (${recipientsQuery}) as r
+            ${keysetClause}
+            order by r.id asc
+            limit ${CAMPAIGN_SNAPSHOT_CHUNK_SIZE}
+          ),
+          inserted as (
+            insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
+            select
+              ${organization},
+              ${campaignId},
+              c.id,
+              c.email,
+              (${initialBatchOffset} + ((${offset} + row_number() over (order by c.id) - 1) / ${batchSize})::int)
+            from chunk as c
+            returning contact_id
+          )
+          select
+            count(*)::int as inserted_count,
+            max(contact_id) as last_contact_id
+          from inserted
+        `)
+        .pipe(Effect.orDie);
+
+      const [row] = result.rows;
+      const insertedCount = row?.inserted_count ?? 0;
+
+      offset += insertedCount;
+      lastContactId = row?.last_contact_id ?? null;
+
+      if (
+        insertedCount < CAMPAIGN_SNAPSHOT_CHUNK_SIZE ||
+        lastContactId === null
+      ) {
+        break;
+      }
+    }
+
+    return offset;
+  });
+
+const snapshotSampleFirstRecipients = (
+  db: EffectPgDatabase,
+  organization: OrganizationId,
+  campaignId: CampaignId,
+  recipientsQuery: SQL,
+  batchSize: number
+) =>
+  Effect.gen(function* insertSampleFirst() {
+    const probe = yield* db
+      .execute<{ readonly bounded_count: number }>(sql`
+        select count(*)::int as bounded_count
+        from (
+          select 1
+          from (${recipientsQuery}) as r
+          limit ${SAMPLE_FIRST_SATURATION_RECIPIENTS}
+        ) as probe
+      `)
+      .pipe(Effect.orDie);
+
+    const boundedCount = probe.rows[0]?.bounded_count ?? 0;
+
+    if (boundedCount === 0) {
+      return {
+        batchesToEnqueue: 0,
+        recipients: 0,
+        sampleSize: null,
+      } satisfies SampleSnapshotResult;
+    }
+
+    if (boundedCount < SAMPLE_FIRST_MIN_RECIPIENTS) {
+      const recipients = yield* snapshotRecipientsInChunks(
+        db,
+        organization,
+        campaignId,
+        recipientsQuery,
+        batchSize,
+        0
+      );
+
+      return {
+        batchesToEnqueue: Math.ceil(recipients / batchSize),
+        recipients,
+        sampleSize: null,
+      } satisfies SampleSnapshotResult;
+    }
+
+    const targetSampleSize = Math.min(
+      SAMPLE_FIRST_MAX_SIZE,
+      Math.max(
+        SAMPLE_FIRST_MIN_SIZE,
+        Math.round(boundedCount * SAMPLE_FIRST_RATE)
+      )
+    );
+
+    const sampleBatches = Math.ceil(targetSampleSize / batchSize);
+
+    if (boundedCount < SAMPLE_FIRST_SATURATION_RECIPIENTS) {
+      const snapshot = yield* db
+        .execute<{
+          readonly last_sample_batch: number;
+          readonly recipients: number;
+          readonly sample_size: number;
+        }>(sql`
+          with ranked as (
+            select
+              r.id,
+              r.email,
+              row_number() over (
+                order by hashtextextended(r.id || ':' || ${campaignId}, 0), r.id
+              ) as rn
+            from (${recipientsQuery}) as r
+          ),
+          snapshot as (
+            insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
+            select
+              ${organization},
+              ${campaignId},
+              id,
+              email,
+              case
+                when rn <= ${targetSampleSize}
+                  then ((rn - 1) / ${batchSize})::int
+                else (${sampleBatches} + ((rn - ${targetSampleSize} - 1) / ${batchSize})::int)
+              end,
+              (rn <= ${targetSampleSize})
+            from ranked
+            order by id asc
+            returning batch, is_sample
+          )
+          select
+            count(*)::int as recipients,
+            count(*) filter (where is_sample)::int as sample_size,
+            coalesce(max(batch) filter (where is_sample), -1)::int as last_sample_batch
+          from snapshot
+        `)
+        .pipe(Effect.orDie);
+
+      const [row] = snapshot.rows;
+      const recipients = row?.recipients ?? 0;
+      const actualSampleSize = row?.sample_size ?? 0;
+
+      return {
+        batchesToEnqueue:
+          actualSampleSize > 0
+            ? (row?.last_sample_batch ?? -1) + 1
+            : Math.ceil(recipients / batchSize),
+        recipients,
+        sampleSize: actualSampleSize > 0 ? actualSampleSize : null,
+      } satisfies SampleSnapshotResult;
+    }
+
+    const recipients = yield* snapshotRecipientsInChunks(
+      db,
+      organization,
+      campaignId,
+      recipientsQuery,
+      batchSize,
+      sampleBatches
+    );
+
+    const picked = yield* db
+      .execute<{
+        readonly last_sample_batch: number;
+        readonly sample_size: number;
+      }>(sql`
+        with top_sample as (
+          select contact_id
+          from ${campaignRecipients}
+          where organization_id = ${organization}
+            and campaign_id = ${campaignId}
+          order by hashtextextended(contact_id || ':' || ${campaignId}, 0), contact_id
+          limit ${targetSampleSize}
+        ),
+        picked as (
+          select
+            contact_id,
+            row_number() over () as rn
+          from top_sample
+        ),
+        updated as (
+          update ${campaignRecipients} as cr
+          set
+            is_sample = true,
+            batch = ((p.rn - 1) / ${batchSize})::int
+          from picked as p
+          where cr.organization_id = ${organization}
+            and cr.campaign_id = ${campaignId}
+            and cr.contact_id = p.contact_id
+          returning cr.batch
+        )
+        select
+          count(*)::int as sample_size,
+          coalesce(max(batch), -1)::int as last_sample_batch
+        from updated
+      `)
+      .pipe(Effect.orDie);
+
+    const actualSampleSize = picked.rows[0]?.sample_size ?? 0;
+
+    return {
+      batchesToEnqueue:
+        actualSampleSize > 0
+          ? (picked.rows[0]?.last_sample_batch ?? -1) + 1
+          : Math.ceil(recipients / batchSize),
+      recipients,
+      sampleSize: actualSampleSize > 0 ? actualSampleSize : null,
+    } satisfies SampleSnapshotResult;
+  });
+
 /**
  * An Organization's Campaigns in Postgres, with the Contacts each one goes
  * to and its delivery events. Every query is scoped to the
@@ -2887,94 +3131,33 @@ export const CampaignsLive = Layer.effect(
                 { applyExclusions: true }
               );
 
-              let recipients = 0;
-              let sampleSize: number | null = null;
-              let batchesToEnqueue = 0;
-
-              if (useSampleFirst) {
-                const snapshot = yield* db
-                  .execute<{
-                    readonly last_batch: number;
-                    readonly last_sample_batch: number;
-                    readonly recipients: number;
-                    readonly sample_size: number;
-                  }>(sql`
-                    with eligible as (
-                      select r.id, r.email,
-                        row_number() over (order by random()) as rn,
-                        count(*) over ()::int as total_count
-                      from (${recipientsQuery}) as r
-                    ),
-                    sized as (
-                      select id, email, rn,
-                        case
-                          when total_count >= ${SAMPLE_FIRST_MIN_RECIPIENTS}
-                            then least(
-                              ${SAMPLE_FIRST_MAX_SIZE},
-                              greatest(
-                                ${SAMPLE_FIRST_MIN_SIZE},
-                                round(total_count * ${SAMPLE_FIRST_RATE}::numeric)::int
-                              )
-                            )
-                          else 0
-                        end as sample_count
-                      from eligible
-                    ),
-                    snapshot as (
-                      insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch, is_sample)
-                      select
-                        ${organization},
-                        ${id},
-                        id,
-                        email,
-                        case
-                          when sample_count > 0 and rn <= sample_count
-                            then ((rn - 1) / ${batchSize})::int
-                          when sample_count > 0
-                            then (ceil(sample_count::numeric / ${batchSize})::int + ((rn - sample_count - 1) / ${batchSize})::int)
-                          else ((rn - 1) / ${batchSize})::int
-                        end,
-                        (sample_count > 0 and rn <= sample_count)
-                      from sized
-                      returning batch, is_sample
+              const snapshot = useSampleFirst
+                ? yield* snapshotSampleFirstRecipients(
+                    db,
+                    organization,
+                    id,
+                    recipientsQuery,
+                    batchSize
+                  )
+                : yield* snapshotRecipientsInChunks(
+                    db,
+                    organization,
+                    id,
+                    recipientsQuery,
+                    batchSize,
+                    0
+                  ).pipe(
+                    Effect.map(
+                      (count) =>
+                        ({
+                          batchesToEnqueue: Math.ceil(count / batchSize),
+                          recipients: count,
+                          sampleSize: null,
+                        }) satisfies SampleSnapshotResult
                     )
-                    select
-                      count(*)::int as recipients,
-                      count(*) filter (where is_sample)::int as sample_size,
-                      coalesce(max(batch) filter (where is_sample), -1)::int as last_sample_batch,
-                      coalesce(max(batch), -1)::int as last_batch
-                    from snapshot
-                  `)
-                  .pipe(Effect.orDie);
+                  );
 
-                const [row] = snapshot.rows;
-
-                recipients = row?.recipients ?? 0;
-
-                if (row !== undefined && row.sample_size > 0) {
-                  sampleSize = row.sample_size;
-                  batchesToEnqueue = row.last_sample_batch + 1;
-                } else {
-                  batchesToEnqueue =
-                    row === undefined ? 0 : Math.max(0, row.last_batch + 1);
-                }
-              } else {
-                const snapshot = yield* db
-                  .execute<{ readonly recipients: number }>(sql`
-                    with snapshot as (
-                      insert into ${campaignRecipients} (organization_id, campaign_id, contact_id, email, batch)
-                      select ${organization}, ${id}, r.id, r.email,
-                        (row_number() over (order by r.id) - 1) / ${batchSize}
-                      from (${recipientsQuery}) as r
-                      returning 1
-                    )
-                    select count(*)::int as recipients from snapshot
-                  `)
-                  .pipe(Effect.orDie);
-
-                recipients = snapshot.rows[0]?.recipients ?? 0;
-                batchesToEnqueue = Math.ceil(recipients / batchSize);
-              }
+              const { batchesToEnqueue, recipients, sampleSize } = snapshot;
 
               if (recipients === 0) {
                 return yield* new NoSubscribedContacts();
