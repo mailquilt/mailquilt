@@ -68,13 +68,9 @@ export class SesNotifications extends Context.Service<
 const requireSesConnection = (id: ProviderConnectionId) =>
   Effect.gen(function* sesConnection() {
     const connections = yield* ProviderConnections;
-    const all = yield* connections.all;
+    const exists = yield* connections.existsSesConnection(id);
 
-    if (
-      !all.some(
-        (connection) => connection.id === id && connection.provider === "ses"
-      )
-    ) {
+    if (!exists) {
       return yield* new ProviderConnectionNotFound();
     }
   });
@@ -160,13 +156,9 @@ export const receiveSesNotification = (
     const setupSessions = yield* ProviderSetupSessions;
     const now = yield* DateTime.now;
 
-    const hasActiveConnection = yield* requireSesConnection(
-      target.providerConnectionId
-    ).pipe(
-      inOrganizationOf(target),
-      Effect.as(true),
-      Effect.catchTag("ProviderConnectionNotFound", () => Effect.succeed(false))
-    );
+    const hasActiveConnection = yield* connections
+      .existsSesConnection(target.providerConnectionId)
+      .pipe(inOrganizationOf(target));
 
     const activeSetupSession = hasActiveConnection
       ? Option.none()

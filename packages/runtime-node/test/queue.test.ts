@@ -131,6 +131,9 @@ import {
   POLL_SMTP_BOUNCES_QUEUE,
   POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
+  PRUNE_SNS_MESSAGES_QUEUE,
+  PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+  PRUNE_SNS_MESSAGES_QUEUE_OPTIONS,
   QueueWorkersLive,
   readQueueConfig,
   reindexPgBossIndexes,
@@ -832,6 +835,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [LEGACY_MESSAGES_QUEUE]: false,
           [MAINTENANCE_QUEUE]: false,
           [POLL_SMTP_BOUNCES_QUEUE]: false,
+          [PRUNE_SNS_MESSAGES_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: true,
         });
@@ -847,6 +851,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           [LEGACY_MESSAGES_QUEUE]: false,
           [MAINTENANCE_QUEUE]: false,
           [POLL_SMTP_BOUNCES_QUEUE]: false,
+          [PRUNE_SNS_MESSAGES_QUEUE]: false,
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: false,
           [TRANSACTIONAL_QUEUE]: false,
         });
@@ -1183,14 +1188,18 @@ const recordingLogger = () => {
 
 const consumerPorts = (
   campaigns: Layer.Layer<Campaigns>,
-  contactImports?: Layer.Layer<ContactImports>
+  contactImports?: Layer.Layer<ContactImports>,
+  deliveryFeedback?: Layer.Layer<DeliveryFeedback>
 ) =>
   Layer.mergeAll(
     campaigns,
     Layer.mock(AddressVerifier, {}),
     Layer.mock(BillingAccounts, {}),
     Layer.mock(Confirmations, {}),
-    Layer.mock(DeliveryFeedback, {}),
+    deliveryFeedback ??
+      Layer.mock(DeliveryFeedback, {
+        pruneExpiredMessages: () => Effect.succeed(0),
+      }),
     Layer.mock(ImapClient, {}),
     Layer.mock(SmtpBounceMailboxes, {
       listDueForPolling: () => Effect.succeed([]),
@@ -1526,6 +1535,7 @@ const workerPorts = (overrides?: {
   readonly contactEventPartitions?: Layer.Layer<ContactEventPartitions>;
   readonly contactEvents?: Layer.Layer<ContactEvents>;
   readonly contactImports?: Layer.Layer<ContactImports>;
+  readonly deliveryFeedback?: Layer.Layer<DeliveryFeedback>;
   readonly incomingWebhooks?: Layer.Layer<IncomingWebhooks>;
   readonly onboardingEmails?: Layer.Layer<OnboardingEmails>;
   readonly partitions?: Layer.Layer<DeliveryEventPartitions>;
@@ -1534,7 +1544,8 @@ const workerPorts = (overrides?: {
   Layer.mergeAll(
     consumerPorts(
       overrides?.campaigns ?? Layer.mock(Campaigns, {}),
-      overrides?.contactImports
+      overrides?.contactImports,
+      overrides?.deliveryFeedback
     ),
     overrides?.partitions ??
       Layer.mock(DeliveryEventPartitions, {
@@ -1553,6 +1564,7 @@ const workerPorts = (overrides?: {
     overrides?.incomingWebhooks ??
       Layer.mock(IncomingWebhooks, {
         pruneExpiredSamples: () => Effect.succeed(0),
+        pruneOverflowDeliveries: Effect.succeed(0),
       }),
     overrides?.onboardingEmails ?? Layer.mock(OnboardingEmails, {}),
     Layer.succeed(OperatorPostalAddress, { address: Option.none() }),
@@ -1667,10 +1679,13 @@ describe("QueueWorkersLive and maintenance", () => {
           `work:${POLL_SMTP_BOUNCES_QUEUE}`,
           `work:${LEGACY_MESSAGES_QUEUE}`,
           `work:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
+          `work:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `work:${MAINTENANCE_QUEUE}`,
           `schedule:${SMTP_BOUNCE_SCHEDULER_QUEUE}`,
+          `schedule:${PRUNE_SNS_MESSAGES_QUEUE}`,
           `schedule:${MAINTENANCE_QUEUE}`,
           `offWork:${MAINTENANCE_QUEUE}:worker-${MAINTENANCE_QUEUE}:false`,
+          `offWork:${PRUNE_SNS_MESSAGES_QUEUE}:worker-${PRUNE_SNS_MESSAGES_QUEUE}:false`,
           `offWork:${SMTP_BOUNCE_SCHEDULER_QUEUE}:worker-${SMTP_BOUNCE_SCHEDULER_QUEUE}:false`,
           `offWork:${LEGACY_MESSAGES_QUEUE}:worker-${LEGACY_MESSAGES_QUEUE}:false`,
           `offWork:${POLL_SMTP_BOUNCES_QUEUE}:worker-${POLL_SMTP_BOUNCES_QUEUE}:false`,
@@ -1705,6 +1720,10 @@ describe("QueueWorkersLive and maintenance", () => {
             burstWhenBatchFull: true,
             localConcurrency: POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY,
           },
+          [PRUNE_SNS_MESSAGES_QUEUE]: {
+            burstWhenBatchFull: true,
+            localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+          },
           [SMTP_BOUNCE_SCHEDULER_QUEUE]: {
             burstWhenBatchFull: true,
             localConcurrency: SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY,
@@ -1718,6 +1737,11 @@ describe("QueueWorkersLive and maintenance", () => {
           {
             cron: "*/2 * * * *",
             name: SMTP_BOUNCE_SCHEDULER_QUEUE,
+            options: { missed: "once" },
+          },
+          {
+            cron: "*/15 * * * *",
+            name: PRUNE_SNS_MESSAGES_QUEUE,
             options: { missed: "once" },
           },
           {
@@ -1867,6 +1891,8 @@ describe("QueueWorkersLive and maintenance", () => {
         const maintainedContactEvents = yield* Ref.make(false);
         const prunedIdempotency = yield* Ref.make(false);
         const prunedWebhookSamples = yield* Ref.make(false);
+        const prunedWebhookDeliveries = yield* Ref.make(false);
+        const prunedSnsMessages = yield* Ref.make(false);
         const prunedSecurity = yield* Ref.make(false);
         const prunedImports = yield* Ref.make(false);
 
@@ -1907,6 +1933,14 @@ describe("QueueWorkersLive and maintenance", () => {
         const workingIncomingWebhooks = Layer.mock(IncomingWebhooks, {
           pruneExpiredSamples: () =>
             Ref.set(prunedWebhookSamples, true).pipe(Effect.as(0)),
+          pruneOverflowDeliveries: Ref.set(prunedWebhookDeliveries, true).pipe(
+            Effect.as(0)
+          ),
+        });
+
+        const workingDeliveryFeedback = Layer.mock(DeliveryFeedback, {
+          pruneExpiredMessages: () =>
+            Ref.set(prunedSnsMessages, true).pipe(Effect.as(0)),
         });
 
         const exit = yield* runMaintenanceJob("maint-1").pipe(
@@ -1915,6 +1949,7 @@ describe("QueueWorkersLive and maintenance", () => {
               contactEventPartitions: workingContactEventPartitions,
               contactEvents: workingContactEvents,
               contactImports: workingImports,
+              deliveryFeedback: workingDeliveryFeedback,
               incomingWebhooks: workingIncomingWebhooks,
               partitions: failingPartitions,
               securityEvents: workingSecurity,
@@ -1930,6 +1965,8 @@ describe("QueueWorkersLive and maintenance", () => {
         assert.isTrue(yield* Ref.get(prunedSecurity));
         assert.isTrue(yield* Ref.get(prunedImports));
         assert.isTrue(yield* Ref.get(prunedWebhookSamples));
+        assert.isTrue(yield* Ref.get(prunedWebhookDeliveries));
+        assert.isTrue(yield* Ref.get(prunedSnsMessages));
         assert.strictEqual(lines.length, 1);
 
         const [line = ""] = lines;
@@ -2049,6 +2086,11 @@ describe("QueueWorkersLive and maintenance", () => {
           created.find((entry) => entry.name === SMTP_BOUNCE_SCHEDULER_QUEUE)
             ?.options,
           SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
+        );
+        assert.deepStrictEqual(
+          created.find((entry) => entry.name === PRUNE_SNS_MESSAGES_QUEUE)
+            ?.options,
+          PRUNE_SNS_MESSAGES_QUEUE_OPTIONS
         );
         assert.deepStrictEqual(
           created.find((entry) => entry.name === LEGACY_MESSAGES_QUEUE)

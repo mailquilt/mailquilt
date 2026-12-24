@@ -165,8 +165,6 @@ export {
   verifySmtpFeedbackToken,
 } from "./smtp-feedback-token.ts";
 
-export type { DeliveryFeedbackTarget } from "./smtp-feedback-token.ts";
-
 export { ImapClient } from "./imap-client.ts";
 
 export type { ImapConnectionSettings, ImapFetchInput } from "./imap-client.ts";
@@ -677,10 +675,14 @@ export type {
   TransactionalClaimResult,
 } from "./transactional-messages.ts";
 
-export { DeliveryFeedback } from "./delivery-feedback.ts";
+export {
+  DeliveryFeedback,
+  pruneExpiredSnsMessages,
+} from "./delivery-feedback.ts";
 
 export type {
   AutoPausedCampaign,
+  DeliveryFeedbackBatchItem,
   ProviderFeedback,
   ProviderFeedbackKind,
   ProviderUnsubscribe,
@@ -732,6 +734,7 @@ export {
   listIncomingWebhookDeliveries,
   listIncomingWebhookSamples,
   pruneExpiredIncomingWebhookSamples,
+  pruneOverflowIncomingWebhookDeliveries,
   receiveIncomingWebhook,
   rotateIncomingWebhookSecret,
   updateIncomingWebhook,

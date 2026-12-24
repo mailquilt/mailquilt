@@ -330,11 +330,16 @@ describe("smtp notifications webhook", () => {
                   Effect.succeed(Option.some(SIGNING_SECRET)),
               }),
               Layer.mock(DeliveryFeedback, {
-                record: (message, feedback) =>
+                recordBatch: (items) =>
                   Effect.sync(() => {
-                    recorded.push({ feedback, id: message.id });
+                    for (const item of items) {
+                      recorded.push({
+                        feedback: item.feedback,
+                        id: item.message.id,
+                      });
+                    }
 
-                    return Option.none();
+                    return [];
                   }),
               }),
               Layer.mock(Organizations, {}),

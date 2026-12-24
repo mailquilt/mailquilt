@@ -43,9 +43,10 @@ import type {
   OrganizationId,
   TypedContactFieldValue,
 } from "@repo/domain";
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Redacted } from "effect";
 import {
+  Clock,
   DateTime,
   Effect,
   Layer,
@@ -77,6 +78,18 @@ import {
 } from "./schema.ts";
 
 const PRUNE_BATCH_SIZE = 5000;
+
+const LAST_RECEIVED_THROTTLE_SECONDS = 60;
+
+const SECRET_CACHE_TTL_MS = 15_000;
+
+const MAX_CACHED_SECRETS = 256;
+
+const lastReceivedNeedsUpdate = () =>
+  or(
+    isNull(incomingWebhooks.lastReceivedAt),
+    sql`${incomingWebhooks.lastReceivedAt} < now() - make_interval(secs => ${LAST_RECEIVED_THROTTLE_SECONDS})`
+  );
 
 const decodeAuthMode = Schema.decodeUnknownEffect(
   IncomingWebhookAuthModeSchema
@@ -288,6 +301,84 @@ export const IncomingWebhooksLive = Layer.effect(
     const db = yield* Database;
     const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
+
+    const openedSecretCache = new Map<
+      string,
+      {
+        readonly expiresAtMs: number;
+        readonly secret: Redacted.Redacted<string>;
+      }
+    >();
+
+    const invalidateWebhookSecrets = (
+      organization: OrganizationId,
+      id: string
+    ) => {
+      const prefix = `${organization}:${id}:`;
+
+      for (const key of openedSecretCache.keys()) {
+        if (key.startsWith(prefix)) {
+          openedSecretCache.delete(key);
+        }
+      }
+    };
+
+    const openWebhookSecretCached = (
+      organization: OrganizationId,
+      id: string,
+      keyVersion: number,
+      sealedValue: string
+    ) =>
+      Effect.gen(function* openCachedSecret() {
+        const cacheKey = `${organization}:${id}:${keyVersion}:${sealedValue}`;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const cached = openedSecretCache.get(cacheKey);
+
+        if (cached !== undefined) {
+          if (nowMs < cached.expiresAtMs) {
+            openedSecretCache.delete(cacheKey);
+            openedSecretCache.set(cacheKey, cached);
+
+            return Option.some(cached.secret);
+          }
+
+          openedSecretCache.delete(cacheKey);
+        }
+
+        const opened = yield* cipher
+          .open(
+            {
+              keyVersion,
+              value: sealedValue,
+            },
+            sealedFor(organization, id)
+          )
+          .pipe(
+            Effect.map(Option.some),
+            Effect.catchTag("CredentialsUnreadable", () =>
+              Effect.logWarning(
+                "An incoming webhook signing secret could not be opened"
+              ).pipe(Effect.as(Option.none<Redacted.Redacted<string>>()))
+            )
+          );
+
+        if (Option.isSome(opened)) {
+          if (openedSecretCache.size >= MAX_CACHED_SECRETS) {
+            const oldest = openedSecretCache.keys().next().value;
+
+            if (oldest !== undefined) {
+              openedSecretCache.delete(oldest);
+            }
+          }
+
+          openedSecretCache.set(cacheKey, {
+            expiresAtMs: nowMs + SECRET_CACHE_TTL_MS,
+            secret: opened.value,
+          });
+        }
+
+        return opened;
+      });
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
 
@@ -689,6 +780,11 @@ export const IncomingWebhooksLive = Layer.effect(
         Effect.gen(function* applyWebhookMapping() {
           const organization = yield* currentOrganizationId;
 
+          const deliveryId =
+            input.delivery === undefined
+              ? undefined
+              : yield* withRandom(newIncomingWebhookDeliveryId);
+
           yield* db
             .transaction(() =>
               Effect.gen(function* applyInsideTransaction() {
@@ -698,7 +794,8 @@ export const IncomingWebhooksLive = Layer.effect(
                   .where(
                     and(
                       eq(incomingWebhooks.organizationId, organization),
-                      eq(incomingWebhooks.id, input.webhookId)
+                      eq(incomingWebhooks.id, input.webhookId),
+                      lastReceivedNeedsUpdate()
                     )
                   )
                   .pipe(Effect.orDie);
@@ -730,44 +827,56 @@ export const IncomingWebhooksLive = Layer.effect(
                   .for("no key update")
                   .pipe(Effect.orDie);
 
-                if (contact === undefined) {
-                  return;
+                if (contact !== undefined) {
+                  yield* upsertContactFields(
+                    organization,
+                    contact.id,
+                    input.customFields
+                  );
+
+                  yield* subscribeContactToMappedList({
+                    contactId: contact.id,
+                    email: input.email,
+                    listId: input.listId,
+                    onPending: input.onPending,
+                    optedOutAt: contact.optedOutAt,
+                    organization,
+                  });
+
+                  yield* attachMappedTags(
+                    organization,
+                    contact.id,
+                    input.tagIds,
+                    input.dynamicTagName
+                  );
+
+                  if (input.event !== null) {
+                    const eventId = yield* withRandom(newEventId);
+
+                    yield* db
+                      .insert(contactEvents)
+                      .values({
+                        contactId: contact.id,
+                        id: eventId,
+                        name: input.event.name,
+                        organizationId: organization,
+                        properties: input.event.properties,
+                        source: "incoming-webhook",
+                      })
+                      .pipe(Effect.orDie);
+                  }
                 }
 
-                yield* upsertContactFields(
-                  organization,
-                  contact.id,
-                  input.customFields
-                );
-
-                yield* subscribeContactToMappedList({
-                  contactId: contact.id,
-                  email: input.email,
-                  listId: input.listId,
-                  onPending: input.onPending,
-                  optedOutAt: contact.optedOutAt,
-                  organization,
-                });
-
-                yield* attachMappedTags(
-                  organization,
-                  contact.id,
-                  input.tagIds,
-                  input.dynamicTagName
-                );
-
-                if (input.event !== null) {
-                  const eventId = yield* withRandom(newEventId);
-
+                if (input.delivery !== undefined && deliveryId !== undefined) {
                   yield* db
-                    .insert(contactEvents)
+                    .insert(incomingWebhookDeliveries)
                     .values({
-                      contactId: contact.id,
-                      id: eventId,
-                      name: input.event.name,
+                      detail: input.delivery.detail,
+                      httpStatus: input.delivery.httpStatus,
+                      id: deliveryId,
                       organizationId: organization,
-                      properties: input.event.properties,
-                      source: "incoming-webhook",
+                      outcome: input.delivery.outcome,
+                      webhookId: input.webhookId,
                     })
                     .pipe(Effect.orDie);
                 }
@@ -1027,22 +1136,12 @@ export const IncomingWebhooksLive = Layer.effect(
             return Option.none<IncomingWebhookWithSecret>();
           }
 
-          const opened = yield* cipher
-            .open(
-              {
-                keyVersion: row.secretKeyVersion,
-                value: row.secretSealed,
-              },
-              sealedFor(organization, row.id)
-            )
-            .pipe(
-              Effect.map(Option.some),
-              Effect.catchTag("CredentialsUnreadable", () =>
-                Effect.logWarning(
-                  "An incoming webhook signing secret could not be opened"
-                ).pipe(Effect.as(Option.none<Redacted.Redacted<string>>()))
-              )
-            );
+          const opened = yield* openWebhookSecretCached(
+            organization,
+            row.id,
+            row.secretKeyVersion,
+            row.secretSealed
+          );
 
           if (Option.isNone(opened)) {
             return Option.none<IncomingWebhookWithSecret>();
@@ -1100,43 +1199,71 @@ export const IncomingWebhooksLive = Layer.effect(
           }
         }),
 
+      pruneOverflowDeliveries: Effect.gen(function* pruneDeliveries() {
+        let totalDeleted = 0;
+
+        for (;;) {
+          const { rows } = yield* db
+            .execute<{ readonly deleted: number }>(sql`
+              with overflowing_webhooks as (
+                select organization_id, webhook_id
+                from incoming_webhook_deliveries
+                group by organization_id, webhook_id
+                having count(*) > ${MAX_INCOMING_WEBHOOK_DELIVERIES}
+              ),
+              ranked as (
+                select
+                  d.id,
+                  row_number() over (
+                    partition by d.organization_id, d.webhook_id
+                    order by d.received_at desc, d.id desc
+                  ) as rn
+                from incoming_webhook_deliveries as d
+                inner join overflowing_webhooks as o
+                  on d.organization_id = o.organization_id
+                 and d.webhook_id = o.webhook_id
+              ),
+              doomed as (
+                select id
+                from ranked
+                where rn > ${MAX_INCOMING_WEBHOOK_DELIVERIES}
+                limit ${PRUNE_BATCH_SIZE}
+              ),
+              removed as (
+                delete from incoming_webhook_deliveries as d
+                using doomed
+                where d.id = doomed.id
+                returning 1
+              )
+              select count(*)::int as deleted from removed
+            `)
+            .pipe(Effect.orDie);
+
+          const deleted = rows[0]?.deleted ?? 0;
+          totalDeleted += deleted;
+
+          if (deleted < PRUNE_BATCH_SIZE) {
+            return totalDeleted;
+          }
+        }
+      }),
+
       recordDelivery: (input) =>
         Effect.gen(function* recordWebhookDelivery() {
           const organization = yield* currentOrganizationId;
           const deliveryId = yield* withRandom(newIncomingWebhookDeliveryId);
 
           yield* db
-            .transaction(() =>
-              Effect.gen(function* insertAndCapDelivery() {
-                yield* db
-                  .insert(incomingWebhookDeliveries)
-                  .values({
-                    detail: input.detail,
-                    httpStatus: input.httpStatus,
-                    id: deliveryId,
-                    organizationId: organization,
-                    outcome: input.outcome,
-                    webhookId: input.webhookId,
-                  })
-                  .pipe(Effect.orDie);
-
-                yield* db
-                  .execute(sql`
-                    with overflow as (
-                      select id
-                      from incoming_webhook_deliveries
-                      where organization_id = ${organization}
-                        and webhook_id = ${input.webhookId}
-                      order by received_at desc, id desc
-                      offset ${MAX_INCOMING_WEBHOOK_DELIVERIES}
-                    )
-                    delete from incoming_webhook_deliveries
-                    where id in (select id from overflow)
-                  `)
-                  .pipe(Effect.orDie);
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
+            .insert(incomingWebhookDeliveries)
+            .values({
+              detail: input.detail,
+              httpStatus: input.httpStatus,
+              id: deliveryId,
+              organizationId: organization,
+              outcome: input.outcome,
+              webhookId: input.webhookId,
+            })
+            .pipe(Effect.orDie);
         }),
 
       recordSample: (input) =>
@@ -1154,7 +1281,8 @@ export const IncomingWebhooksLive = Layer.effect(
                     .where(
                       and(
                         eq(incomingWebhooks.organizationId, organization),
-                        eq(incomingWebhooks.id, input.webhookId)
+                        eq(incomingWebhooks.id, input.webhookId),
+                        lastReceivedNeedsUpdate()
                       )
                     )
                     .pipe(Effect.orDie);
@@ -1223,6 +1351,8 @@ export const IncomingWebhooksLive = Layer.effect(
                   return yield* new IncomingWebhookNotFound();
                 }
 
+                invalidateWebhookSecrets(organization, id);
+
                 return yield* toStoredWebhook(deleted, 0);
               })
             )
@@ -1285,6 +1415,8 @@ export const IncomingWebhooksLive = Layer.effect(
                 if (updated === undefined) {
                   return yield* new IncomingWebhookNotFound();
                 }
+
+                invalidateWebhookSecrets(organization, id);
 
                 const counts = yield* loadSampleCounts(organization, [
                   updated.id,
@@ -1394,6 +1526,8 @@ export const IncomingWebhooksLive = Layer.effect(
                 if (updated === undefined) {
                   return yield* new IncomingWebhookNotFound();
                 }
+
+                invalidateWebhookSecrets(organization, id);
 
                 const counts = yield* loadSampleCounts(organization, [
                   updated.id,

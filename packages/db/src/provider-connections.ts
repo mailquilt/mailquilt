@@ -31,6 +31,7 @@ import {
 } from "@repo/domain";
 import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import {
+  Clock,
   DateTime,
   Duration,
   Effect,
@@ -276,6 +277,17 @@ const inOrganization = (organization: OrganizationId, id: string) =>
 const sealedFor = (organization: OrganizationId, id: string) =>
   `provider_connections:${organization}:${id}`;
 
+const SMTP_WEBHOOK_SECRET_CACHE_TTL_MS = 15_000;
+
+const MAX_CACHED_SMTP_WEBHOOK_SECRETS = 256;
+
+const smtpSecretCacheKey = (
+  organization: OrganizationId,
+  id: string,
+  keyVersion: number,
+  sealedValue: string
+) => `${organization}:${id}:${keyVersion}:${sealedValue}`;
+
 const smtpWebhookSealedFor = (organization: OrganizationId, id: string) =>
   `provider_connections_smtp_webhook:${organization}:${id}`;
 
@@ -498,6 +510,50 @@ export const ProviderConnectionsLive = Layer.effect(
     const db = yield* Database;
     const cipher = yield* CredentialCipher;
     const random = yield* SecureRandom.SecureRandom;
+
+    const smtpWebhookSecretCache = new Map<
+      string,
+      {
+        readonly expiresAtMs: number;
+        readonly secret: Redacted.Redacted<string>;
+      }
+    >();
+
+    const invalidateSmtpWebhookSecret = (
+      organization: OrganizationId,
+      id: string
+    ) => {
+      const prefix = `${organization}:${id}:`;
+
+      for (const key of smtpWebhookSecretCache.keys()) {
+        if (key.startsWith(prefix)) {
+          smtpWebhookSecretCache.delete(key);
+        }
+      }
+    };
+
+    const setCachedSmtpWebhookSecret = (
+      key: string,
+      secret: Redacted.Redacted<string>,
+      nowMs: number
+    ) => {
+      if (smtpWebhookSecretCache.has(key)) {
+        smtpWebhookSecretCache.delete(key);
+      } else if (
+        smtpWebhookSecretCache.size >= MAX_CACHED_SMTP_WEBHOOK_SECRETS
+      ) {
+        const oldest = smtpWebhookSecretCache.keys().next().value;
+
+        if (oldest !== undefined) {
+          smtpWebhookSecretCache.delete(oldest);
+        }
+      }
+
+      smtpWebhookSecretCache.set(key, {
+        expiresAtMs: nowMs + SMTP_WEBHOOK_SECRET_CACHE_TTL_MS,
+        secret,
+      });
+    };
 
     // WARNING: every change to which connection is the Organization's default for Campaigns, a delete included, locks `organizations` with `no key update` first, so two at once can't both find none and fail on the index's one default, nor a create miss a default being deleted.
     const sealedColumns = (
@@ -920,6 +976,25 @@ export const ProviderConnectionsLive = Layer.effect(
           return yield* toConnectionFromJoined(row);
         }),
 
+      existsSesConnection: (id) =>
+        Effect.gen(function* checkSesConnectionExists() {
+          const organization = yield* currentOrganizationId;
+
+          const [row] = yield* db
+            .select({ id: providerConnections.id })
+            .from(providerConnections)
+            .where(
+              and(
+                inOrganization(organization, id),
+                eq(providerConnections.provider, "ses")
+              )
+            )
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          return row !== undefined;
+        }),
+
       create: (connection) =>
         Effect.gen(function* createOrganizationConnection() {
           const organization = yield* currentOrganizationId;
@@ -1136,7 +1211,7 @@ export const ProviderConnectionsLive = Layer.effect(
           const organization = yield* currentOrganizationId;
           const actorId = yield* currentUserId;
 
-          return yield* db
+          const result = yield* db
             .transaction(() =>
               Effect.gen(function* removeConnection() {
                 yield* requireActingRole(
@@ -1169,6 +1244,10 @@ export const ProviderConnectionsLive = Layer.effect(
               })
             )
             .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          invalidateSmtpWebhookSecret(organization, id);
+
+          return result;
         }),
 
       markSesSnsConfirmed: (id, at) =>
@@ -1437,6 +1516,8 @@ export const ProviderConnectionsLive = Layer.effect(
                       )
                     )
                     .pipe(Effect.orDie);
+
+                  invalidateSmtpWebhookSecret(organization, id);
 
                   return yield* toConnection(updated, null);
                 }
@@ -1862,6 +1943,8 @@ export const ProviderConnectionsLive = Layer.effect(
                   );
                 }
 
+                invalidateSmtpWebhookSecret(organization, id);
+
                 return decoded;
               })
             )
@@ -1948,6 +2031,8 @@ export const ProviderConnectionsLive = Layer.effect(
                   );
                 }
 
+                invalidateSmtpWebhookSecret(organization, id);
+
                 return decoded;
               })
             )
@@ -1980,6 +2065,27 @@ export const ProviderConnectionsLive = Layer.effect(
             return Option.none<Redacted.Redacted<string>>();
           }
 
+          const cacheKey = smtpSecretCacheKey(
+            organization,
+            id,
+            row.smtpWebhookSecretKeyVersion,
+            row.smtpWebhookSecret
+          );
+
+          const nowMs = yield* Clock.currentTimeMillis;
+          const cached = smtpWebhookSecretCache.get(cacheKey);
+
+          if (cached !== undefined) {
+            if (nowMs < cached.expiresAtMs) {
+              smtpWebhookSecretCache.delete(cacheKey);
+              smtpWebhookSecretCache.set(cacheKey, cached);
+
+              return Option.some(cached.secret);
+            }
+
+            smtpWebhookSecretCache.delete(cacheKey);
+          }
+
           const opened = yield* cipher.open(
             {
               keyVersion: row.smtpWebhookSecretKeyVersion,
@@ -1987,6 +2093,8 @@ export const ProviderConnectionsLive = Layer.effect(
             },
             smtpWebhookSealedFor(organization, id)
           );
+
+          setCachedSmtpWebhookSecret(cacheKey, opened, nowMs);
 
           return Option.some(opened);
         }),

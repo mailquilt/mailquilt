@@ -55,7 +55,9 @@ import {
   pruneExpiredIncomingWebhookSamples,
   pruneExpiredSecurityEvents,
   pruneExpiredSetupSessions,
+  pruneExpiredSnsMessages,
   pruneExpiredTransactionalIdempotencyKeys,
+  pruneOverflowIncomingWebhookDeliveries,
   Queue,
   QUEUE_RETRIES,
   QUEUE_RETRY_DELAY_SECONDS,
@@ -104,6 +106,8 @@ export const POLL_SMTP_BOUNCES_QUEUE = "poll-smtp-bounces";
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE = "schedule-smtp-bounce-polls";
 
+export const PRUNE_SNS_MESSAGES_QUEUE = "prune-sns-messages";
+
 /**
  * Legacy v0.3.0 queue kept as a drain-only worker so pre-upgrade in-flight or
  * scheduled jobs complete cleanly across zero-downtime upgrades.
@@ -127,6 +131,8 @@ export const CAMPAIGN_QUEUE_GROUP_CONCURRENCY = 2;
 export const POLL_SMTP_BOUNCES_QUEUE_CONCURRENCY = 2;
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE_CONCURRENCY = 1;
+
+export const PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY = 1;
 
 export const LEGACY_MESSAGES_QUEUE_CONCURRENCY = 1;
 
@@ -162,6 +168,8 @@ const HEARTBEAT_SECONDS = 30;
 const EVERY_DAY_AT_3_UTC = "0 3 * * *";
 
 const EVERY_TWO_MINUTES = "*/2 * * * *";
+
+const EVERY_FIFTEEN_MINUTES = "*/15 * * * *";
 
 export const TRANSACTIONAL_QUEUE_OPTIONS = {
   expireInSeconds: TRANSACTIONAL_EXPIRES_IN_SECONDS,
@@ -217,6 +225,14 @@ export const POLL_SMTP_BOUNCES_QUEUE_OPTIONS = {
 };
 
 export const SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS = {
+  heartbeatSeconds: HEARTBEAT_SECONDS,
+  retryBackoff: true,
+  retryDelay: QUEUE_RETRY_DELAY_SECONDS,
+  retryDelayMax: queueRetryDelaySeconds(QUEUE_RETRIES),
+  retryLimit: QUEUE_RETRIES,
+};
+
+export const PRUNE_SNS_MESSAGES_QUEUE_OPTIONS = {
   heartbeatSeconds: HEARTBEAT_SECONDS,
   retryBackoff: true,
   retryDelay: QUEUE_RETRY_DELAY_SECONDS,
@@ -705,6 +721,7 @@ const toUpdateQueueOptions = (
     | typeof MAINTENANCE_QUEUE_OPTIONS
     | typeof POLL_SMTP_BOUNCES_QUEUE_OPTIONS
     | typeof SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS
+    | typeof PRUNE_SNS_MESSAGES_QUEUE_OPTIONS
 ) =>
   "policy" in options
     ? {
@@ -763,6 +780,7 @@ export const acquireBoss = <T extends BossLifecycle>(
         [CAMPAIGN_QUEUE, { ...CAMPAIGN_QUEUE_OPTIONS, notify: listenNotify }],
         [POLL_SMTP_BOUNCES_QUEUE, POLL_SMTP_BOUNCES_QUEUE_OPTIONS],
         [SMTP_BOUNCE_SCHEDULER_QUEUE, SMTP_BOUNCE_SCHEDULER_QUEUE_OPTIONS],
+        [PRUNE_SNS_MESSAGES_QUEUE, PRUNE_SNS_MESSAGES_QUEUE_OPTIONS],
         [LEGACY_MESSAGES_QUEUE, CAMPAIGN_QUEUE_OPTIONS],
         [MAINTENANCE_QUEUE, MAINTENANCE_QUEUE_OPTIONS],
       ] as const,
@@ -1437,6 +1455,18 @@ export const runMaintenanceJob = (jobId: string) =>
       pruneExpiredIncomingWebhookSamples
     );
 
+    const webhookDeliveriesFailure = yield* runMaintenanceTask(
+      "pruneOverflowIncomingWebhookDeliveries",
+      jobId,
+      pruneOverflowIncomingWebhookDeliveries
+    );
+
+    const snsMessagesFailure = yield* runMaintenanceTask(
+      "pruneExpiredSnsMessages",
+      jobId,
+      pruneExpiredSnsMessages
+    );
+
     const billingLifecycleFailure = yield* runMaintenanceTask(
       "maintainBillingLifecycle",
       jobId,
@@ -1485,6 +1515,14 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(webhookSamplesFailure)) {
       return yield* Effect.failCause(webhookSamplesFailure.value);
+    }
+
+    if (Option.isSome(webhookDeliveriesFailure)) {
+      return yield* Effect.failCause(webhookDeliveriesFailure.value);
+    }
+
+    if (Option.isSome(snsMessagesFailure)) {
+      return yield* Effect.failCause(snsMessagesFailure.value);
     }
 
     if (Option.isSome(billingLifecycleFailure)) {
@@ -1680,6 +1718,49 @@ export const makeQueueWorkersLive = (options?: {
       yield* Effect.acquireRelease(
         Effect.promise(() =>
           boss.work(
+            PRUNE_SNS_MESSAGES_QUEUE,
+            workOptionsFor({
+              burstWhenBatchFull: true,
+              localConcurrency: PRUNE_SNS_MESSAGES_QUEUE_CONCURRENCY,
+              pollingIntervalSeconds: options?.pollingIntervalSeconds,
+            }),
+            async (jobs) => {
+              await Promise.all(
+                jobs.map((job) =>
+                  run(
+                    withQueueJobMetrics(
+                      PRUNE_SNS_MESSAGES_QUEUE,
+                      pruneExpiredSnsMessages.pipe(
+                        Effect.tapCause((cause) =>
+                          Effect.logError(
+                            "Failed to prune expired SNS replay messages"
+                          ).pipe(
+                            Effect.annotateLogs({
+                              jobId: job.id,
+                              queue: PRUNE_SNS_MESSAGES_QUEUE,
+                              reason: failureReason(cause),
+                            })
+                          )
+                        ),
+                        Effect.asVoid
+                      )
+                    ),
+                    { signal: job.signal }
+                  )
+                )
+              );
+            }
+          )
+        ),
+        (id) =>
+          Effect.promise(() =>
+            boss.offWork(PRUNE_SNS_MESSAGES_QUEUE, { id, wait: false })
+          ).pipe(Effect.ignore)
+      );
+
+      yield* Effect.acquireRelease(
+        Effect.promise(() =>
+          boss.work(
             MAINTENANCE_QUEUE,
             workOptionsFor({
               burstWhenBatchFull: true,
@@ -1709,6 +1790,12 @@ export const makeQueueWorkersLive = (options?: {
 
       yield* Effect.promise(() =>
         boss.schedule(SMTP_BOUNCE_SCHEDULER_QUEUE, EVERY_TWO_MINUTES, null, {
+          missed: "once",
+        })
+      );
+
+      yield* Effect.promise(() =>
+        boss.schedule(PRUNE_SNS_MESSAGES_QUEUE, EVERY_FIFTEEN_MINUTES, null, {
           missed: "once",
         })
       );

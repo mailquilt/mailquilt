@@ -3,11 +3,21 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { assert, layer } from "@effect/vitest";
 import { SignedTokens, signedTokensLayer } from "@repo/core";
 import {
+  QueueInbox,
   RECORDING_SENDGRID_WEBHOOK_ID,
   SendGridOutbox,
+  SystemMailerOutbox,
 } from "@repo/core/testing";
-import { SendFailed, SendGridWebhookPublicKey } from "@repo/domain";
+import {
+  campaignAutoPausedEmailSubject,
+  newContactId,
+  newSubscriptionId,
+  SendFailed,
+  SendGridWebhookPublicKey,
+} from "@repo/domain";
 import { Duration, Effect, Redacted, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { API_CSP, DEFAULT_REFERRER_POLICY } from "../src/security-headers.ts";
@@ -525,6 +535,255 @@ layer(TestApp, { timeout: Duration.minutes(2) })(
           assert.strictEqual(failedInspect._tag, "SendFailed");
 
           yield* TestClock.adjust(Duration.seconds(1));
+        })
+    );
+
+    it.effect(
+      "processes a 100-event SendGrid webhook batch atomically with exact totals, engagement, suppressions, and at-most-once auto-pause",
+      () =>
+        Effect.gen(function* hundredEventSendGridBatch() {
+          const owner = yield* ownOrganization;
+          const { client, params } = owner;
+          const org = yield* client.organizations.get({ params });
+
+          const outbox = yield* SendGridOutbox;
+          const inbox = yield* QueueInbox;
+          const worker = yield* QueueWorker;
+          const mailerOutbox = yield* SystemMailerOutbox;
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* outbox.setWebhookSetupResult({
+            reason: null,
+            webhookConfigured: true,
+            webhookId: RECORDING_SENDGRID_WEBHOOK_ID,
+            webhookPublicKey: Redacted.make(outbox.defaultPublicKeyBase64),
+          });
+
+          const domain = "sgbatch.example";
+
+          yield* client.organizations.updatePostalAddress({
+            params,
+            payload: { postalAddress: "14 Mill Lane\nBristol BS1 4XE" },
+          });
+
+          yield* addReadySendingDomain(owner, domain);
+
+          const connection = yield* client.providerConnections.create({
+            params,
+            payload: {
+              credentials: { apiKey: Redacted.make("test-sg-batch100") },
+              from: { email: `news@${domain}` },
+              name: "SendGrid Batch 100",
+              provider: "sendgrid",
+            },
+          });
+
+          const list = yield* client.lists.create({
+            params,
+            payload: { name: "SendGrid 100 Batch List" },
+          });
+
+          const seededIds = yield* Effect.forEach(
+            Array.from({ length: 150 }, (_, idx) => idx),
+            (idx) =>
+              Effect.gen(function* makeIds() {
+                const contactId = yield* newContactId;
+                const subscriptionId = yield* newSubscriptionId;
+
+                return {
+                  contactId,
+                  email: `sgbatch-${idx}@example.test`,
+                  subscriptionId,
+                };
+              })
+          ).pipe(Effect.provide(SecureRandom.layerWebCrypto));
+
+          for (const row of seededIds) {
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values (${row.contactId}, ${params.organizationId}, ${row.email})
+            `;
+            yield* sql`
+              insert into subscriptions (id, organization_id, list_id, contact_id, status, consent_source, consented_at)
+              values (${row.subscriptionId}, ${params.organizationId}, ${list.id}, ${row.contactId}, 'subscribed', 'api', now())
+            `;
+          }
+
+          const subject = "SendGrid 100-Event Batch Campaign";
+
+          const campaign = yield* client.campaigns.create({
+            params,
+            payload: {
+              excludedListIds: [],
+              from: { email: `news@${domain}` },
+              html: "<p>Hello batch</p>",
+              listIds: [list.id],
+              providerConnectionId: connection.id,
+              sampleFirst: false,
+              subject,
+            },
+          });
+
+          const sentBefore = (yield* outbox.sent).length;
+
+          yield* client.campaigns.send({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          const queuedJobs = yield* inbox.takeAll;
+
+          assert.isAtLeast(queuedJobs.length, 2);
+
+          if (queuedJobs[0] !== undefined) {
+            yield* TestClock.withLive(worker.deliver(queuedJobs[0]));
+          }
+
+          const sentEmails = (yield* outbox.sent).slice(sentBefore);
+
+          assert.strictEqual(sentEmails.length, 100);
+
+          const sentRows = yield* sql<{
+            readonly contact_id: string;
+            readonly email: string;
+            readonly provider_message_id: string;
+          }>`
+            select contact_id, email, provider_message_id
+            from campaign_recipients
+            where organization_id = ${params.organizationId}
+              and campaign_id = ${campaign.id}
+              and provider_message_id is not null
+            order by email asc
+          `;
+
+          assert.strictEqual(sentRows.length, 100);
+
+          const { url: webhookUrl } =
+            yield* client.providerConnections.sendGridNotificationsUrl({
+              params: { ...params, providerConnectionId: connection.id },
+            });
+
+          const events = sentRows.map((row, idx) => {
+            if (idx < 6) {
+              return {
+                event: "bounce",
+                sg_event_id: `sg_batch100_hard_${idx}`,
+                sg_message_id: `${row.provider_message_id}.filter.0`,
+                status: "5.1.1",
+                type: "bounce",
+              };
+            }
+
+            if (idx < 10) {
+              return {
+                event: "spamreport",
+                sg_event_id: `sg_batch100_spam_${idx}`,
+                sg_message_id: `${row.provider_message_id}.filter.0`,
+              };
+            }
+
+            if (idx < 20) {
+              return {
+                event: "bounce",
+                sg_event_id: `sg_batch100_soft_${idx}`,
+                sg_message_id: `${row.provider_message_id}.filter.0`,
+                status: "4.2.2",
+                type: "blocked",
+              };
+            }
+
+            return {
+              event: "delivered",
+              sg_event_id: `sg_batch100_del_${idx}`,
+              sg_message_id: `${row.provider_message_id}.filter.0`,
+            };
+          });
+
+          assert.strictEqual(events.length, 100);
+
+          const alertsBefore = (yield* mailerOutbox.sent).length;
+          const timestampHeader = String(Math.floor(Date.now() / 1000));
+          const payloadBytes = new TextEncoder().encode(JSON.stringify(events));
+
+          const signature = yield* outbox.signWebhook(
+            timestampHeader,
+            payloadBytes
+          );
+
+          const status = yield* postSendGridWebhook(webhookUrl, payloadBytes, {
+            signature,
+            timestamp: timestampHeader,
+          });
+
+          assert.strictEqual(status, 200);
+
+          const replayStatus = yield* postSendGridWebhook(
+            webhookUrl,
+            payloadBytes,
+            {
+              signature,
+              timestamp: timestampHeader,
+            }
+          );
+
+          assert.strictEqual(replayStatus, 200);
+
+          const report = yield* client.campaigns.report({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(report.hardBounced, 6);
+          assert.strictEqual(report.softBounced, 10);
+          assert.strictEqual(report.bounced, 16);
+          assert.strictEqual(report.complained, 4);
+
+          const paused = yield* client.campaigns.get({
+            params: { ...params, campaignId: campaign.id },
+          });
+
+          assert.strictEqual(paused.status, "paused");
+          assert.strictEqual(paused.pauseReason, "complaint-rate");
+
+          const alerts = (yield* mailerOutbox.sent)
+            .slice(alertsBefore)
+            .filter(
+              (email) =>
+                email.subject === campaignAutoPausedEmailSubject(org.name) &&
+                email.text.includes(subject)
+            );
+
+          assert.strictEqual(alerts.length, 1);
+
+          const [eventCounts] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count
+            from delivery_events
+            where organization_id = ${params.organizationId}
+              and campaign_id = ${campaign.id}
+              and kind in ('bounced', 'soft-bounced', 'complained')
+          `;
+
+          assert.strictEqual(eventCounts?.count, 20);
+
+          const [engagementCounts] = yield* sql<{
+            readonly bounced: number;
+            readonly complained: number;
+          }>`
+            select
+              coalesce(sum(bounced_count), 0)::int as bounced,
+              coalesce(sum(complained_count), 0)::int as complained
+            from contact_engagement
+            where organization_id = ${params.organizationId}
+          `;
+
+          assert.strictEqual(engagementCounts?.bounced, 16);
+          assert.strictEqual(engagementCounts?.complained, 4);
+
+          const [suppressionCounts] = yield* sql<{ readonly count: number }>`
+            select count(*)::int as count
+            from suppressions
+            where organization_id = ${params.organizationId}
+          `;
+
+          assert.strictEqual(suppressionCounts?.count, 10);
         })
     );
   }

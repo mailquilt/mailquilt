@@ -291,6 +291,13 @@ export class ProviderConnections extends Context.Service<
       ProviderConnectionNotFound,
       CurrentOrganization
     >;
+    /**
+     * Checks whether an Amazon SES Provider Connection with `id` exists in the
+     * current Organization without joining bounce mailboxes or decoding settings.
+     */
+    readonly existsSesConnection: (
+      id: ProviderConnectionId
+    ) => Effect.Effect<boolean, never, CurrentOrganization>;
     /** The Organization's default Provider Connection for Transactional Messages, if one is set. */
     readonly defaultForTransactional: Effect.Effect<
       Option.Option<ProviderConnection>,

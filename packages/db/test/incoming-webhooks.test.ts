@@ -225,5 +225,211 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           assert.isTrue(Option.isNone(loaded));
         })
     );
+
+    test.effect(
+      "throttles last_received_at updates to 60s, records delivery inside applyMapping, and prunes overflow deliveries in maintenance",
+      () =>
+        Effect.gen(function* verifyThrottleAndDeliveryPruning() {
+          const { pg, repos } = yield* setupDatabase;
+
+          const webhook = yield* Effect.gen(function* createMappedHook() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.create({
+              authHeader: null,
+              authMode: "shared-secret",
+              captureMode: false,
+              enabled: true,
+              mapping: {
+                ...EMPTY_INCOMING_WEBHOOK_MAPPING,
+                emailPath: "email",
+              },
+              name: "Throttled Hook",
+              secret: Redacted.make("secret-throttle"),
+            });
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          const firstTimestamp = yield* Effect.gen(function* firstDelivery() {
+            const webhooks = yield* IncomingWebhooks;
+
+            yield* webhooks.applyMapping({
+              customFields: {},
+              delivery: {
+                detail: "Mapped payload applied to contact.",
+                httpStatus: 200,
+                outcome: "processed",
+              },
+              dynamicTagName: null,
+              email: "first@example.com",
+              event: null,
+              listId: null,
+              onPending: () => Effect.void,
+              tagIds: [],
+              webhookId: webhook.id,
+            });
+
+            const afterFirst = yield* webhooks.get(webhook.id);
+
+            assert.isNotNull(afterFirst.lastReceivedAt);
+
+            return afterFirst.lastReceivedAt;
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          yield* Effect.gen(function* backdateWithinWindow() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              update incoming_webhooks
+              set last_received_at = now() - interval '30 seconds'
+              where id = ${webhook.id}
+            `;
+          }).pipe(Effect.provide(pg));
+
+          const pinnedTimestamp = yield* Effect.gen(function* readPinned() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return (yield* webhooks.get(webhook.id)).lastReceivedAt;
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          assert.isNotNull(firstTimestamp);
+          assert.isNotNull(pinnedTimestamp);
+
+          const afterThrottled = yield* Effect.gen(function* secondDelivery() {
+            const webhooks = yield* IncomingWebhooks;
+
+            yield* webhooks.applyMapping({
+              customFields: {},
+              delivery: {
+                detail: "Mapped payload applied to contact.",
+                httpStatus: 200,
+                outcome: "processed",
+              },
+              dynamicTagName: null,
+              email: "second@example.com",
+              event: null,
+              listId: null,
+              onPending: () => Effect.void,
+              tagIds: [],
+              webhookId: webhook.id,
+            });
+
+            return (yield* webhooks.get(webhook.id)).lastReceivedAt;
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          assert.deepStrictEqual(afterThrottled, pinnedTimestamp);
+
+          yield* Effect.gen(function* backdatePastWindow() {
+            const sql = yield* SqlClient.SqlClient;
+
+            yield* sql`
+              update incoming_webhooks
+              set last_received_at = now() - interval '65 seconds'
+              where id = ${webhook.id}
+            `;
+          }).pipe(Effect.provide(pg));
+
+          const afterWindow = yield* Effect.gen(function* thirdDelivery() {
+            const webhooks = yield* IncomingWebhooks;
+
+            for (let index = 0; index < 23; index += 1) {
+              yield* webhooks.applyMapping({
+                customFields: {},
+                delivery: {
+                  detail: `Delivery ${index}`,
+                  httpStatus: 200,
+                  outcome: "processed",
+                },
+                dynamicTagName: null,
+                email: `user-${index}@example.com`,
+                event: null,
+                listId: null,
+                onPending: () => Effect.void,
+                tagIds: [],
+                webhookId: webhook.id,
+              });
+            }
+
+            return (yield* webhooks.get(webhook.id)).lastReceivedAt;
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          assert.isNotNull(afterWindow);
+
+          if (afterWindow !== null && pinnedTimestamp !== null) {
+            assert.isTrue(
+              DateTime.toEpochMillis(afterWindow) >
+                DateTime.toEpochMillis(pinnedTimestamp)
+            );
+          }
+
+          const rawCountBeforePrune = yield* Effect.gen(function* countRaw() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [row] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from incoming_webhook_deliveries
+              where webhook_id = ${webhook.id}
+            `;
+
+            return row?.count ?? 0;
+          }).pipe(Effect.provide(pg));
+
+          assert.strictEqual(rawCountBeforePrune, 25);
+
+          const prunedCount = yield* Effect.gen(function* runPrune() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.pruneOverflowDeliveries;
+          }).pipe(Effect.provide(repos));
+
+          assert.strictEqual(prunedCount, 5);
+
+          const rawCountAfterPrune = yield* Effect.gen(function* countAfter() {
+            const sql = yield* SqlClient.SqlClient;
+
+            const [row] = yield* sql<{ readonly count: number }>`
+              select count(*)::int as count
+              from incoming_webhook_deliveries
+              where webhook_id = ${webhook.id}
+            `;
+
+            return row?.count ?? 0;
+          }).pipe(Effect.provide(pg));
+
+          assert.strictEqual(rawCountAfterPrune, 20);
+
+          const listed = yield* Effect.gen(function* listAfterPrune() {
+            const webhooks = yield* IncomingWebhooks;
+
+            return yield* webhooks.listDeliveries(webhook.id);
+          }).pipe(
+            asMemberOf(ORG_ID, "admin"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
+
+          assert.strictEqual(listed.length, 20);
+          assert.strictEqual(listed[0]?.detail, "Delivery 22");
+        })
+    );
   }
 );
