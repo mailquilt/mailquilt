@@ -102,8 +102,6 @@ import type {
   BamEvent,
   BamStatusSummary,
   ConstructorOptions,
-  Job as BossJob,
-  JobResult,
   Warning,
   WorkOptions,
 } from "pg-boss";
@@ -157,8 +155,6 @@ export const CAMPAIGN_QUEUE_GROUP_CONCURRENCY = 2;
 export const MIN_QUEUE_CONCURRENCY = 1;
 
 export const MAX_QUEUE_CONCURRENCY = 64;
-
-export const QUEUE_WORKER_BATCH_SIZE = 10;
 
 export const QUEUE_INSERT_CHUNK_SIZE = 500;
 
@@ -1960,20 +1956,14 @@ export const runMaintenanceJob = (jobId: string) =>
   });
 
 const workOptionsFor = (options: {
-  readonly batchSize?: number | undefined;
   readonly burstWhenBatchFull?: boolean | undefined;
   readonly localConcurrency: number;
   readonly localGroupConcurrency?: number | undefined;
-  readonly perJobResults?: boolean | undefined;
   readonly pollingIntervalSeconds?: number | undefined;
 }) => {
   const resolved: WorkOptions = {
     localConcurrency: options.localConcurrency,
   };
-
-  if (options.batchSize !== undefined) {
-    resolved.batchSize = options.batchSize;
-  }
 
   if (options.burstWhenBatchFull !== undefined) {
     resolved.burstWhenBatchFull = options.burstWhenBatchFull;
@@ -1981,10 +1971,6 @@ const workOptionsFor = (options: {
 
   if (options.localGroupConcurrency !== undefined) {
     resolved.localGroupConcurrency = options.localGroupConcurrency;
-  }
-
-  if (options.perJobResults !== undefined) {
-    resolved.perJobResults = options.perJobResults;
   }
 
   if (options.pollingIntervalSeconds !== undefined) {
@@ -2055,39 +2041,12 @@ export const makeQueueWorkersLive = (options?: {
       yield* createDeliveryEventPartitions;
       yield* createContactEventPartitions;
 
-      const runPerJobBatch = (
-        jobs: readonly BossJob<unknown>[],
-        queueName: string
-      ) =>
-        Promise.all(
-          jobs.map(async (job) => {
-            try {
-              await run(consumeQueueJobs([job], queueName), {
-                signal: job.signal,
-              });
-
-              return {
-                id: job.id,
-                status: "completed" as const,
-              } satisfies JobResult;
-            } catch (error) {
-              return {
-                id: job.id,
-                output: { reason: failureReason(Cause.fail(error)) },
-                status: "failed" as const,
-              } satisfies JobResult;
-            }
-          })
-        );
-
       const registerMessageWorker = (
         queueName: string,
         workerOptions: {
-          readonly batchSize?: number;
           readonly burstWhenBatchFull?: boolean;
           readonly localConcurrency: number;
           readonly localGroupConcurrency?: number;
-          readonly perJobResults?: boolean;
         }
       ) =>
         Effect.acquireRelease(
@@ -2099,10 +2058,6 @@ export const makeQueueWorkersLive = (options?: {
                 pollingIntervalSeconds: options?.pollingIntervalSeconds,
               }),
               async (jobs) => {
-                if (workerOptions.perJobResults) {
-                  return runPerJobBatch(jobs, queueName);
-                }
-
                 await Promise.all(
                   jobs.map((job) =>
                     run(consumeQueueJobs([job], queueName), {
@@ -2119,25 +2074,22 @@ export const makeQueueWorkersLive = (options?: {
             ).pipe(Effect.ignore)
         );
 
+      // WARNING: keep batchSize at default 1 on localGroupConcurrency queues with NOTIFY; pg-boss restores excess jobs without sending NOTIFY and skips burst mode whenever fetchedCount < batchSize, stranding restored jobs for notifyPollingIntervalSeconds (30s).
       yield* registerMessageWorker(TRANSACTIONAL_QUEUE, {
-        batchSize: QUEUE_WORKER_BATCH_SIZE,
         burstWhenBatchFull: true,
         localConcurrency: concurrency.transactional,
         localGroupConcurrency: Math.min(
           TRANSACTIONAL_QUEUE_GROUP_CONCURRENCY,
           concurrency.transactional
         ),
-        perJobResults: true,
       });
       yield* registerMessageWorker(AUTOMATION_QUEUE, {
-        batchSize: QUEUE_WORKER_BATCH_SIZE,
         burstWhenBatchFull: true,
         localConcurrency: concurrency.automation,
         localGroupConcurrency: Math.min(
           AUTOMATION_QUEUE_GROUP_CONCURRENCY,
           concurrency.automation
         ),
-        perJobResults: true,
       });
       yield* registerMessageWorker(CAMPAIGN_SCALE_QUEUE, {
         burstWhenBatchFull: true,
