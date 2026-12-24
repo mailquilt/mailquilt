@@ -4,8 +4,12 @@ import { Drawer } from "@cloudflare/kumo/primitives/drawer";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { XIcon } from "../icons/icons.tsx";
+import {
+  DESKTOP,
+  isDesktopNow,
+  isReachableFocusTarget,
+} from "./dialog-helpers.ts";
 
-const DESKTOP = "(min-width: 640px)";
 const WIDE_DESKTOP = "(min-width: 1024px)";
 
 const subscribeToMedia = (queryString: string, onChange: () => void) => {
@@ -21,7 +25,6 @@ const subscribeToDesktop = (onChange: () => void) =>
 const subscribeToWideDesktop = (onChange: () => void) =>
   subscribeToMedia(WIDE_DESKTOP, onChange);
 
-const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
 const isWideDesktopNow = () => window.matchMedia(WIDE_DESKTOP).matches;
 const isFalseWhilePrerendering = () => false;
 
@@ -35,14 +38,6 @@ const DISMISSALS_HELD_WHILE_BUSY = new Set([
 ]);
 
 const SHEET_MOTION = "mq-sheet-motion";
-
-const isReachableFocusTarget = (
-  target: HTMLElement | null
-): target is HTMLElement =>
-  target !== null &&
-  target.isConnected &&
-  target.closest("[inert]") === null &&
-  !target.matches(":disabled");
 
 const resolveFinalFocus = (target: HTMLElement | null) =>
   isReachableFocusTarget(target)

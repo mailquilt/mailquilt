@@ -8,7 +8,11 @@ import {
   useSyncExternalStore,
 } from "react";
 
-const DESKTOP = "(min-width: 640px)";
+import {
+  DESKTOP,
+  isDesktopNow,
+  isReachableFocusTarget,
+} from "./dialog-helpers.ts";
 
 const subscribeToDesktop = (onChange: () => void) => {
   const query = window.matchMedia(DESKTOP);
@@ -16,8 +20,6 @@ const subscribeToDesktop = (onChange: () => void) => {
 
   return () => query.removeEventListener("change", onChange);
 };
-
-const isDesktopNow = () => window.matchMedia(DESKTOP).matches;
 
 const isDesktopWhilePrerendering = () => false;
 
@@ -34,14 +36,6 @@ const actionOf = (formId: string) =>
   document.querySelector<HTMLButtonElement>(
     `button[form="${CSS.escape(formId)}"]`
   );
-
-const isReachableFocusTarget = (
-  target: HTMLElement | null
-): target is HTMLElement =>
-  target !== null &&
-  target.isConnected &&
-  target.closest("[inert]") === null &&
-  !target.matches(":disabled");
 
 const resolveFinalFocus = (target: HTMLElement | null) =>
   isReachableFocusTarget(target)

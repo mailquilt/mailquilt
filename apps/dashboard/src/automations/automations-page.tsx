@@ -63,6 +63,7 @@ import {
   usePauseAutomation,
   useResumeAutomation,
 } from "./automations-api.ts";
+import { isValidHttpUrl } from "./step-inspector/shared.tsx";
 
 const DESCRIPTION =
   "Multi-step flows that respond to triggers and send email through your own provider.";
@@ -97,19 +98,6 @@ const TRIGGER_KINDS: readonly TriggerKind[] = [
   "link_clicked",
   "email_opened",
 ];
-
-const isValidHttpUrl = (value: string) => {
-  try {
-    const parsed = new URL(value);
-
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.hostname !== ""
-    );
-  } catch {
-    return false;
-  }
-};
 
 const decodeEventName = Schema.decodeUnknownOption(EventName);
 const decodeListId = Schema.decodeUnknownOption(ListIdSchema);

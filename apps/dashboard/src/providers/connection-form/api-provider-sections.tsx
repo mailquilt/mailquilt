@@ -10,7 +10,6 @@ import { Schema } from "effect";
 
 import { PasswordField } from "../../auth/password-field.tsx";
 import { FormField } from "../../forms/form-field.tsx";
-import type { SavedConnection } from "../connection-form.tsx";
 import type { DiscoveredSendingDomain } from "../provider-assistants.tsx";
 import {
   MailgunVerifyAndDiscover,
@@ -47,6 +46,7 @@ import {
 import type {
   ConnectionFormApi,
   ConnectionFormValues,
+  SavedConnection,
 } from "./types-and-validation.ts";
 
 const OptionalMailgunVerify = ({

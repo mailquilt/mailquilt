@@ -1,6 +1,7 @@
 import {
   CampaignHtml,
   CampaignSubject,
+  escapeHtml,
   EventName,
   ListIdSchema,
   MailAddress,
@@ -109,14 +110,6 @@ export const FLAT_AUTOMATION_BLUEPRINTS: readonly AutomationBlueprintMeta[] =
 export const findAutomationBlueprint = (id: AutomationBlueprintId) =>
   FLAT_AUTOMATION_BLUEPRINTS.find((item) => item.id === id) ??
   WELCOME_SERIES_META;
-
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 
 const MAX_SUBJECT_LENGTH = 200;
 
