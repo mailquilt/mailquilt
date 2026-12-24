@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Predicate } from "effect";
 import {
   Headers as HttpHeaders,
   HttpEffect,
@@ -39,6 +39,10 @@ const isHttpsRequest = (url: string, forwardedProto: string | undefined) => {
     if (firstProto === "https") {
       return true;
     }
+  }
+
+  if (url.length < 6 || url.slice(0, 6).toLowerCase() !== "https:") {
+    return false;
   }
 
   const parsed = URL.parse(url);
@@ -154,22 +158,19 @@ export const hasUnsafeRequestTarget = (url: string) => {
   return false;
 };
 
-const NodeIncomingMessageUrl = Schema.Struct({
-  url: Schema.String,
-});
-
-const decodeNodeIncomingMessageUrl = Schema.decodeUnknownOption(
-  NodeIncomingMessageUrl
-);
-
 const rawNodeSourceUrl = (request: HttpServerRequest.HttpServerRequest) => {
-  if (typeof Request !== "undefined" && request.source instanceof Request) {
+  const { source } = request;
+
+  if (
+    (typeof Request !== "undefined" && source instanceof Request) ||
+    !Predicate.isObject(source) ||
+    !("url" in source) ||
+    !Predicate.isString(source.url)
+  ) {
     return null;
   }
 
-  const parsed = decodeNodeIncomingMessageUrl(request.source);
-
-  return Option.isSome(parsed) ? parsed.value.url : null;
+  return source.url;
 };
 
 const requestTargetFromOriginalUrl = (
@@ -201,6 +202,56 @@ const requestTargetFromOriginalUrl = (
   return candidate;
 };
 
+interface CachedRequestUrlMeta {
+  readonly normalizedUrlPathname: string;
+  readonly originalUrl: string;
+  readonly requestPathname: string;
+  readonly unsafe: boolean;
+  readonly url: string;
+}
+
+const requestUrlMetaCache = new WeakMap<
+  HttpServerRequest.HttpServerRequest,
+  CachedRequestUrlMeta
+>();
+
+const getRequestUrlMeta = (request: HttpServerRequest.HttpServerRequest) => {
+  const cached = requestUrlMetaCache.get(request);
+
+  if (
+    cached !== undefined &&
+    cached.url === request.url &&
+    cached.originalUrl === request.originalUrl
+  ) {
+    return cached;
+  }
+
+  const originalTarget = requestTargetFromOriginalUrl(request);
+
+  const unsafe =
+    hasUnsafeRequestTarget(request.url) ||
+    (originalTarget !== null && hasUnsafeRequestTarget(originalTarget));
+
+  const normalizedUrlPathname = extractNormalizedPathname(request.url);
+
+  const requestPathname =
+    originalTarget === null
+      ? normalizedUrlPathname
+      : extractNormalizedPathname(originalTarget);
+
+  const meta: CachedRequestUrlMeta = {
+    normalizedUrlPathname,
+    originalUrl: request.originalUrl,
+    requestPathname,
+    unsafe,
+    url: request.url,
+  };
+
+  requestUrlMetaCache.set(request, meta);
+
+  return meta;
+};
+
 /**
  * Returns `true` when either the current `request.url` or the original
  * unsliced request target (for prefixed router handlers) fails origin-form or
@@ -208,15 +259,7 @@ const requestTargetFromOriginalUrl = (
  */
 export const hasUnsafeRequest = (
   request: HttpServerRequest.HttpServerRequest
-) => {
-  if (hasUnsafeRequestTarget(request.url)) {
-    return true;
-  }
-
-  const originalTarget = requestTargetFromOriginalUrl(request);
-
-  return originalTarget !== null && hasUnsafeRequestTarget(originalTarget);
-};
+) => getRequestUrlMeta(request).unsafe;
 
 /**
  * Extracts and normalizes a request URL pathname across `FindMyWay` and static
@@ -244,10 +287,7 @@ export const extractNormalizedPathname = (url: string) => {
  */
 export const extractRequestPathname = (
   request: HttpServerRequest.HttpServerRequest
-) =>
-  extractNormalizedPathname(
-    requestTargetFromOriginalUrl(request) ?? request.url
-  );
+) => getRequestUrlMeta(request).requestPathname;
 
 export const matchesPathPrefix = (pathname: string, prefix: string) =>
   pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -311,8 +351,10 @@ const addSecurityHeaders = (
   response: HttpServerResponse.HttpServerResponse
 ) => {
   const existing = response.headers;
-  const pathname = extractNormalizedPathname(request.url);
-  const unsafeTarget = hasUnsafeRequest(request);
+
+  const { normalizedUrlPathname: pathname, unsafe: unsafeTarget } =
+    getRequestUrlMeta(request);
+
   const tokenPublic = isTokenPublicRequest(request.url, pathname);
   const tokenDashboard = isTokenDashboardRequest(request.url, pathname);
   const additions: Record<string, string> = {};

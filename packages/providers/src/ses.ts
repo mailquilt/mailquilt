@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 import { SendDeferred, SesProvider, SesSetupConfig } from "@repo/core";
 import type {
@@ -18,7 +18,6 @@ import {
   DomainName,
   SendFailed,
 } from "@repo/domain";
-import { AwsV4Signer } from "aws4fetch";
 import {
   Clock,
   Duration,
@@ -356,6 +355,266 @@ const MAX_RATE_CACHE_ENTRIES = 256;
 
 const MAX_ROLE_CACHE_ENTRIES = 256;
 
+const MAX_SIGNING_KEY_CACHE_ENTRIES = 256;
+
+const MAX_DRAIN_BYTES = 64 * 1024;
+
+const EMPTY_SHA256_HEX =
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+const UNSIGNABLE_SIGV4_HEADERS = new Set([
+  "authorization",
+  "content-type",
+  "content-length",
+  "user-agent",
+  "presigned-expires",
+  "expect",
+  "x-amzn-trace-id",
+  "range",
+  "connection",
+]);
+
+const RFC3986_EXTRA = /[!'()*]/gu;
+
+const DATETIME_SEPARATORS = /[:-]|\.\d{3}/gu;
+
+const MULTIPLE_SLASHES = /\/+/gu;
+
+const COLLAPSE_WHITESPACE = /\s+/gu;
+
+const encodeRfc3986 = (value: string) =>
+  value.replaceAll(
+    RFC3986_EXTRA,
+    (ch) => `%${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}`
+  );
+
+const sha256Hex = (data: string) =>
+  data.length === 0
+    ? EMPTY_SHA256_HEX
+    : createHash("sha256").update(data, "utf-8").digest("hex");
+
+const hmacSha256Raw = (key: string | Uint8Array, data: string) =>
+  createHmac("sha256", key).update(data, "utf-8").digest();
+
+const assertValidHeaderValue = (value: string, label: string) => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index) ?? 0;
+
+    if (code > 0xff || code === 0x7f || (code < 0x20 && code !== 0x09)) {
+      throw new TypeError(`Invalid HTTP header value for ${label}`);
+    }
+  }
+};
+
+interface CachedSigningKey {
+  readonly dateStamp: string;
+  readonly key: Buffer;
+}
+
+const getOrDeriveSigningKey = (
+  cache: Map<string, CachedSigningKey>,
+  input: {
+    readonly accessKeyId: string;
+    readonly dateStamp: string;
+    readonly region: string;
+    readonly secretAccessKey: string;
+    readonly service: string;
+  }
+) => {
+  const keyHash = hashCacheKey(
+    "sigv4",
+    input.accessKeyId,
+    input.secretAccessKey,
+    input.region,
+    input.service,
+    input.dateStamp
+  );
+
+  const cached = cache.get(keyHash);
+
+  if (cached !== undefined) {
+    cache.delete(keyHash);
+    cache.set(keyHash, cached);
+
+    return cached.key;
+  }
+
+  const kDate = hmacSha256Raw(`AWS4${input.secretAccessKey}`, input.dateStamp);
+  const kRegion = hmacSha256Raw(kDate, input.region);
+  const kService = hmacSha256Raw(kRegion, input.service);
+  const kSigning = hmacSha256Raw(kService, "aws4_request");
+
+  setBounded(
+    cache,
+    keyHash,
+    { dateStamp: input.dateStamp, key: kSigning },
+    MAX_SIGNING_KEY_CACHE_ENTRIES,
+    (entry) => entry.dateStamp !== input.dateStamp
+  );
+
+  return kSigning;
+};
+
+const signAwsV4Request = (
+  signingKeyCache: Map<string, CachedSigningKey>,
+  input: {
+    readonly accessKeyId: string;
+    readonly body?: string | undefined;
+    readonly datetime?: string | undefined;
+    readonly headers?: Readonly<Record<string, string>> | undefined;
+    readonly method: "GET" | "POST" | "PUT";
+    readonly region: string;
+    readonly secretAccessKey: string;
+    readonly service: "ses" | "sts";
+    readonly sessionToken?: string | undefined;
+    readonly url: string;
+  }
+) => {
+  assertValidHeaderValue(input.accessKeyId, "accessKeyId");
+
+  if (input.sessionToken !== undefined) {
+    assertValidHeaderValue(input.sessionToken, "sessionToken");
+  }
+
+  const parsedUrl = new URL(input.url);
+
+  const datetime =
+    input.datetime ??
+    new Date().toISOString().replaceAll(DATETIME_SEPARATORS, "");
+
+  const dateStamp = datetime.slice(0, 8);
+  const normalizedHeaders = new Map<string, string>();
+
+  if (input.headers !== undefined) {
+    for (const [rawKey, rawValue] of Object.entries(input.headers)) {
+      const lowerKey = rawKey.toLowerCase();
+
+      if (lowerKey === "host") {
+        continue;
+      }
+
+      assertValidHeaderValue(rawValue, lowerKey);
+      normalizedHeaders.set(lowerKey, rawValue.trim());
+    }
+  }
+
+  normalizedHeaders.set("x-amz-date", datetime);
+
+  if (input.sessionToken !== undefined && input.sessionToken !== "") {
+    normalizedHeaders.set("x-amz-security-token", input.sessionToken);
+  }
+
+  const signableHeaders = ["host", ...normalizedHeaders.keys()]
+    .filter((header) => !UNSIGNABLE_SIGV4_HEADERS.has(header))
+    .toSorted();
+
+  const signedHeaders = signableHeaders.join(";");
+
+  const canonicalHeaders = signableHeaders
+    .map(
+      (header) =>
+        `${header}:${
+          header === "host"
+            ? parsedUrl.host
+            : (normalizedHeaders.get(header) ?? "").replaceAll(
+                COLLAPSE_WHITESPACE,
+                " "
+              )
+        }`
+    )
+    .join("\n");
+
+  const encodedPath = encodeRfc3986(
+    encodeURIComponent(
+      parsedUrl.pathname.replaceAll(MULTIPLE_SLASHES, "/")
+    ).replaceAll("%2F", "/")
+  );
+
+  const encodedSearch = [...parsedUrl.searchParams]
+    .flatMap(([key, value]) =>
+      key === ""
+        ? []
+        : [
+            [
+              encodeRfc3986(encodeURIComponent(key)),
+              encodeRfc3986(encodeURIComponent(value)),
+            ] as const,
+          ]
+    )
+    .toSorted(([k1, v1], [k2, v2]) => {
+      if (k1 !== k2) {
+        return k1 < k2 ? -1 : 1;
+      }
+
+      if (v1 !== v2) {
+        return v1 < v2 ? -1 : 1;
+      }
+
+      return 0;
+    })
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+
+  const bodyHash =
+    normalizedHeaders.get("x-amz-content-sha256") ??
+    sha256Hex(input.body ?? "");
+
+  const canonicalRequest = [
+    input.method,
+    encodedPath,
+    encodedSearch,
+    `${canonicalHeaders}\n`,
+    signedHeaders,
+    bodyHash,
+  ].join("\n");
+
+  const credentialString = `${dateStamp}/${input.region}/${input.service}/aws4_request`;
+
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    datetime,
+    credentialString,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kSigning = getOrDeriveSigningKey(signingKeyCache, {
+    accessKeyId: input.accessKeyId,
+    dateStamp,
+    region: input.region,
+    secretAccessKey: input.secretAccessKey,
+    service: input.service,
+  });
+
+  const signature = createHmac("sha256", kSigning)
+    .update(stringToSign, "utf-8")
+    .digest("hex");
+
+  const authorization = `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${credentialString}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+
+  assertValidHeaderValue(authorization, "authorization");
+  normalizedHeaders.set("authorization", authorization);
+
+  return Object.fromEntries(normalizedHeaders.entries());
+};
+
+const drainResponse = (response: HttpClientResponse.HttpClientResponse) => {
+  if (response.status === 204 || response.headers["content-length"] === "0") {
+    return Effect.void;
+  }
+
+  let drained = 0;
+
+  return response.stream.pipe(
+    Stream.takeWhile((chunk) => {
+      drained += chunk.byteLength;
+
+      return drained <= MAX_DRAIN_BYTES;
+    }),
+    Stream.runDrain,
+    Effect.ignore
+  );
+};
+
 interface CachedRoleCredentials {
   readonly accessKeyId: string;
   readonly expiresAtMs: number;
@@ -470,11 +729,10 @@ interface SigningCredentials {
 }
 
 /**
- * Sends through Amazon SES's v2 API, each request signed with the
- * connection's access key (or STS-assumed IAM role session credentials on
- * hosted installs) by `aws4fetch`, which uses Web Crypto and Effect's
- * `HttpClient`. Requests go only to AWS's own SES/STS endpoints for the
- * connection's Region.
+ * Sends through Amazon SES's v2 API, each request signed synchronously with
+ * `node:crypto` SigV4 (using a bounded per-day `kSigning` cache) and sent
+ * through Effect's `HttpClient`. Requests go only to AWS's own SES/STS
+ * endpoints for the connection's Region.
  */
 export const sesProviderLayer = Layer.effect(
   SesProvider,
@@ -482,6 +740,7 @@ export const sesProviderLayer = Layer.effect(
     const http = yield* HttpClient.HttpClient;
     const setupConfig = yield* Effect.serviceOption(SesSetupConfig);
     const roleCache = new Map<string, CachedRoleCredentials>();
+    const signingKeyCache = new Map<string, CachedSigningKey>();
 
     const roleInFlight = new Map<
       string,
@@ -549,10 +808,10 @@ export const sesProviderLayer = Layer.effect(
               Version: "2011-06-15",
             }).toString();
 
-            const signed = yield* Effect.tryPromise({
+            const headers = yield* Effect.try({
               catch: () => SIGNING_FAILED,
               try: () =>
-                new AwsV4Signer({
+                signAwsV4Request(signingKeyCache, {
                   accessKeyId: Redacted.value(baseCredentials.accessKeyId),
                   body,
                   headers: {
@@ -566,10 +825,8 @@ export const sesProviderLayer = Layer.effect(
                   ),
                   service: "sts",
                   url: stsUrl,
-                }).sign(),
+                }),
             });
-
-            const headers = Object.fromEntries(signed.headers.entries());
 
             const response = yield* http
               .execute(
@@ -692,28 +949,24 @@ export const sesProviderLayer = Layer.effect(
         const url = `${endpoint(settings)}${path}`;
         const creds = yield* resolveSigningCredentials(settings);
 
-        const signerOptions: ConstructorParameters<typeof AwsV4Signer>[0] = {
-          accessKeyId: creds.accessKeyId,
-          body: json ?? null,
-          headers:
-            json === undefined ? {} : { "content-type": "application/json" },
-          method,
-          region: settings.account.region,
-          secretAccessKey: creds.secretAccessKey,
-          service: "ses",
-          url,
-        };
-
-        if (creds.sessionToken !== undefined) {
-          signerOptions.sessionToken = creds.sessionToken;
-        }
-
-        const signed = yield* Effect.tryPromise({
+        const headers = yield* Effect.try({
           catch: () => SIGNING_FAILED,
-          try: () => new AwsV4Signer(signerOptions).sign(),
+          try: () =>
+            signAwsV4Request(signingKeyCache, {
+              accessKeyId: creds.accessKeyId,
+              body: json,
+              headers:
+                json === undefined
+                  ? undefined
+                  : { "content-type": "application/json" },
+              method,
+              region: settings.account.region,
+              secretAccessKey: creds.secretAccessKey,
+              service: "ses",
+              sessionToken: creds.sessionToken,
+              url,
+            }),
         });
-
-        const headers = Object.fromEntries(signed.headers.entries());
 
         const unsent = HttpClientRequest.make(method)(url).pipe(
           HttpClientRequest.setHeaders(headers)
@@ -984,10 +1237,7 @@ export const sesProviderLayer = Layer.effect(
                     return Effect.succeed(response);
                   }
 
-                  return response.stream.pipe(
-                    Stream.take(1),
-                    Stream.runDrain,
-                    Effect.ignore,
+                  return drainResponse(response).pipe(
                     Effect.andThen(HttpClientResponse.filterStatusOk(response))
                   );
                 }),
@@ -1028,10 +1278,7 @@ export const sesProviderLayer = Layer.effect(
               return Effect.succeed(response);
             }
 
-            return response.stream.pipe(
-              Stream.take(1),
-              Stream.runDrain,
-              Effect.ignore,
+            return drainResponse(response).pipe(
               Effect.andThen(HttpClientResponse.filterStatusOk(response))
             );
           }),

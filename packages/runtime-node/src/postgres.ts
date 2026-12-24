@@ -31,17 +31,30 @@ const DIRECT_PARTITIONS_POOL_MAX = 2;
 
 const DIRECT_PARTITIONS_POOL_MIN = 0;
 
+const PREPARED_STATEMENT_CACHE_SIZE = 512;
+
 const PostgresLive = Layer.unwrap(
   readDatabasePoolConfig.pipe(
-    Effect.map(({ maxConnections, minConnections, prepare }) =>
-      PgClient.layerConfig({
+    Effect.map(({ maxConnections, minConnections, prepare }) => {
+      const baseConfig = {
         acquireTimeout: Config.succeed(POOL_ACQUIRE_TIMEOUT),
         maxConnections: Config.succeed(maxConnections),
         minConnections: Config.succeed(minConnections),
         prepare: Config.succeed(prepare),
         url: Config.Redacted("DATABASE_URL"),
-      })
-    )
+      };
+
+      if (prepare) {
+        return PgClient.layerConfig({
+          ...baseConfig,
+          preparedStatementCacheSize: Config.succeed(
+            PREPARED_STATEMENT_CACHE_SIZE
+          ),
+        });
+      }
+
+      return PgClient.layerConfig(baseConfig);
+    })
   )
 );
 

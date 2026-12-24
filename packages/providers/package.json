@@ -26,7 +26,6 @@
   "dependencies": {
     "@repo/core": "workspace:*",
     "@repo/domain": "workspace:*",
-    "aws4fetch": "catalog:",
     "effect": "catalog:",
     "nodemailer": "catalog:"
   },
@@ -34,6 +33,7 @@
     "@effect/vitest": "catalog:",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "catalog:",
+    "aws4fetch": "catalog:",
     "testcontainers": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

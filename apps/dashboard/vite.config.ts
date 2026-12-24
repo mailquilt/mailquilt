@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
@@ -18,6 +20,101 @@ const PUBLIC_PAGES_STYLESHEET = "public-pages.css";
 
 const PUBLIC_PAGES_SOURCE =
   "../../packages/api/src/public-pages/public-pages.css";
+
+const PRECOMPRESS_MIN_BYTES = 1024;
+
+const PRECOMPRESS_EXTENSIONS = new Set([".js", ".css", ".svg", ".json"]);
+
+const BROTLI_BUILD_QUALITY = 9;
+
+const GZIP_BUILD_LEVEL = 9;
+
+const precompressDirectory = async (dir: string) => {
+  let entries: readonly Dirent[];
+
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  const tasks: Promise<void>[] = [];
+
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+
+    if (entry.isDirectory()) {
+      tasks.push(precompressDirectory(fullPath));
+      continue;
+    }
+
+    if (!entry.isFile()) {
+      continue;
+    }
+
+    const ext = path.extname(entry.name).toLowerCase();
+
+    if (!PRECOMPRESS_EXTENSIONS.has(ext)) {
+      continue;
+    }
+
+    tasks.push(
+      (async () => {
+        const raw = await readFile(fullPath);
+
+        if (raw.byteLength < PRECOMPRESS_MIN_BYTES) {
+          return;
+        }
+
+        const br = brotliCompressSync(raw, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: BROTLI_BUILD_QUALITY },
+        });
+
+        const gz = gzipSync(raw, { level: GZIP_BUILD_LEVEL });
+        const writes: Promise<void>[] = [];
+
+        if (br.byteLength < raw.byteLength) {
+          writes.push(writeFile(`${fullPath}.br`, br));
+        }
+
+        if (gz.byteLength < raw.byteLength) {
+          writes.push(writeFile(`${fullPath}.gz`, gz));
+        }
+
+        if (writes.length > 0) {
+          await Promise.all(writes);
+        }
+      })()
+    );
+  }
+
+  await Promise.all(tasks);
+};
+
+const precompressAssets = () =>
+  ({
+    buildApp: {
+      handler: async (builder) => {
+        const clientEnv = builder.environments.client;
+
+        if (!clientEnv) {
+          throw new Error(
+            "mailquilt-precompress-assets: missing Vite client environment"
+          );
+        }
+
+        const clientDir = path.resolve(
+          builder.config.root,
+          clientEnv.config.build.outDir
+        );
+
+        await precompressDirectory(path.join(clientDir, "assets"));
+      },
+      order: "post",
+    },
+    enforce: "post",
+    name: "mailquilt-precompress-assets",
+  }) satisfies Plugin;
 
 const externalizeRuntimeInlineScripts = () =>
   ({
@@ -175,6 +272,7 @@ const config = defineConfig({
     viteReact(),
     publicPagesStylesheet(),
     externalizeRuntimeInlineScripts(),
+    precompressAssets(),
   ],
   server: {
     port: 3001,

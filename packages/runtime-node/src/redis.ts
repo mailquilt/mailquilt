@@ -1,9 +1,9 @@
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
+import type { RedisClientType } from "@redis/client";
 import { readRedisUrl, scrubLogText } from "@repo/core";
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
-import { createClient } from "redis";
-import type { RedisClientType } from "redis";
+import { Context, Effect, Layer, Option, Predicate, Redacted } from "effect";
 
 const REDIS_CONNECT_TIMEOUT_MS = 5000;
 
@@ -28,20 +28,32 @@ interface RedisEvalOptions {
   readonly keys: readonly string[];
 }
 
-const RedisEvalScalarSchema = Schema.Union([
-  Schema.String,
-  Schema.Number,
-  Schema.Null,
-]);
+type RedisEvalScalar = string | number | null;
 
-const RedisEvalReplySchema = Schema.Union([
-  RedisEvalScalarSchema,
-  Schema.Array(RedisEvalScalarSchema),
-]);
+export type RedisEvalReply = RedisEvalScalar | readonly RedisEvalScalar[];
 
-export type RedisEvalReply = typeof RedisEvalReplySchema.Type;
+const isRedisEvalScalar = (value: unknown): value is RedisEvalScalar =>
+  Predicate.isString(value) || Predicate.isNumber(value) || value === null;
 
-const decodeEvalReply = Schema.decodeUnknownSync(RedisEvalReplySchema);
+const isRedisEvalReply = (value: unknown): value is RedisEvalReply =>
+  isRedisEvalScalar(value) ||
+  (Array.isArray(value) && value.every(isRedisEvalScalar));
+
+const scriptShaCache = new Map<string, string>();
+
+const sha1OfScript = (script: string) => {
+  const cached = scriptShaCache.get(script);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const sha = createHash("sha1").update(script, "utf-8").digest("hex");
+
+  scriptShaCache.set(script, sha);
+
+  return sha;
+};
 
 /** Dedicated Redis Pub/Sub subscriber handle. */
 export interface RedisSubscriberHandle {
@@ -55,6 +67,11 @@ export interface RedisSubscriberHandle {
 /** Scoped Redis command connection and Pub/Sub subscriber factory. */
 export interface RedisConnection {
   readonly eval: (
+    script: string,
+    options: RedisEvalOptions,
+    signal: AbortSignal
+  ) => Promise<RedisEvalReply>;
+  readonly evalSha: (
     script: string,
     options: RedisEvalOptions,
     signal: AbortSignal
@@ -234,6 +251,12 @@ const acquireRedisConnection = (
     let hasConnected = false;
     let closing = false;
 
+    const { createClient } = yield* Effect.tryPromise({
+      catch: (cause) =>
+        new Error(`Failed to load @redis/client: ${scrubRedisError(cause)}`),
+      try: () => import("@redis/client"),
+    }).pipe(Effect.orDie);
+
     const client = createClient({
       disableOfflineQueue: true,
       pingInterval: pingIntervalMs,
@@ -341,7 +364,43 @@ const acquireRedisConnection = (
           keys: [...evalOptions.keys],
         });
 
-        return decodeEvalReply(reply);
+        if (!isRedisEvalReply(reply)) {
+          throw new Error("Unexpected Redis eval reply shape");
+        }
+
+        return reply;
+      },
+      evalSha: async (script, evalOptions, signal) => {
+        const sha = sha1OfScript(script);
+
+        const args = {
+          arguments: [...evalOptions.arguments],
+          keys: [...evalOptions.keys],
+        };
+
+        try {
+          const reply = await client.withAbortSignal(signal).evalSha(sha, args);
+
+          if (!isRedisEvalReply(reply)) {
+            throw new Error("Unexpected Redis eval reply shape");
+          }
+
+          return reply;
+        } catch (error) {
+          if (!(error instanceof Error && error.message.includes("NOSCRIPT"))) {
+            throw error;
+          }
+
+          const reply = await client.withAbortSignal(signal).eval(script, args);
+
+          if (!isRedisEvalReply(reply)) {
+            throw new Error("Unexpected Redis eval reply shape", {
+              cause: error,
+            });
+          }
+
+          return reply;
+        }
       },
       openSubscriber,
       publish: (channel, message, signal) =>

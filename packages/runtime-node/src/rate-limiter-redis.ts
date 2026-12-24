@@ -1,6 +1,6 @@
 import { RateLimiter } from "@repo/core";
 import type { RateLimitDecision, RateLimitRule } from "@repo/core";
-import { Duration, Effect, Layer, Option, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Predicate } from "effect";
 
 import {
   OptionalRedisClient,
@@ -13,25 +13,17 @@ export const RATE_LIMIT_KEY_PREFIX = "mailquilt:rl:";
 
 const RATE_LIMIT_LUA = `
 local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  return {1, tonumber(ARGV[1])}
+end
 local ttl = redis.call('PTTL', KEYS[1])
-if count == 1 or ttl <= 0 then
+if ttl <= 0 then
   redis.call('PEXPIRE', KEYS[1], ARGV[1])
   ttl = tonumber(ARGV[1])
 end
 return {count, ttl}
 `;
-
-const NumericReplySchema = Schema.Union([
-  Schema.Finite,
-  Schema.FiniteFromString,
-]);
-
-const RateLimitReplySchema = Schema.Tuple([
-  NumericReplySchema,
-  NumericReplySchema,
-]);
-
-const decodeRateLimitReply = Schema.decodeUnknownOption(RateLimitReplySchema);
 
 const failClosedDecision = (rule: RateLimitRule) =>
   ({
@@ -42,16 +34,29 @@ const failClosedDecision = (rule: RateLimitRule) =>
     retryAfter: Duration.seconds(1),
   }) satisfies RateLimitDecision;
 
-const parseRateLimitReply = (reply: RedisEvalReply) => {
-  const decoded = decodeRateLimitReply(reply);
+const parseFiniteReplyNumber = (value: string | number | null | undefined) => {
+  if (Predicate.isNumber(value)) {
+    return Number.isFinite(value) ? value : null;
+  }
 
-  if (Option.isNone(decoded)) {
+  if (Predicate.isString(value) && value.trim() !== "") {
+    const parsed = Number(value);
+
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+};
+
+const parseRateLimitReply = (reply: RedisEvalReply) => {
+  if (!Array.isArray(reply) || reply.length !== 2) {
     return null;
   }
 
-  const [count, pttlMs] = decoded.value;
+  const count = parseFiniteReplyNumber(reply[0]);
+  const pttlMs = parseFiniteReplyNumber(reply[1]);
 
-  if (count < 1) {
+  if (count === null || pttlMs === null || count < 1) {
     return null;
   }
 
@@ -77,7 +82,7 @@ export const makeRateLimiterRedis = (
     return Effect.tryPromise({
       catch: (cause) => cause,
       try: (signal) =>
-        connection.eval(
+        connection.evalSha(
           RATE_LIMIT_LUA,
           {
             arguments: [String(windowMs)],

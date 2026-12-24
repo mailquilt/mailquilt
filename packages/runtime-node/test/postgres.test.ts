@@ -549,6 +549,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
             return {
               ...result,
               prepareConfig: pg.config.prepare,
+              preparedStatementCacheSize: pg.config.preparedStatementCacheSize,
             };
           }).pipe(
             Effect.provide(
@@ -561,6 +562,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
         const unprepared = yield* runAndCountPrepared("false");
 
         assert.strictEqual(unprepared.prepareConfig, false);
+        assert.isUndefined(unprepared.preparedStatementCacheSize);
         assert.strictEqual(unprepared.first, 42);
         assert.strictEqual(unprepared.second, 42);
         assert.strictEqual(unprepared.preparedCount, 0);
@@ -568,6 +570,7 @@ layer(PostgresLive, { timeout: "2 minutes" })("Node Postgres ports", (it) => {
         const prepared = yield* runAndCountPrepared("true");
 
         assert.strictEqual(prepared.prepareConfig, true);
+        assert.strictEqual(prepared.preparedStatementCacheSize, 512);
         assert.strictEqual(prepared.first, 42);
         assert.strictEqual(prepared.second, 42);
         assert.isAbove(prepared.preparedCount, 0);
