@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Option } from "effect";
+import { Config, Context, DateTime, Effect, Layer, Option } from "effect";
 
 /** How many months of raw delivery events are kept by default before their partitions drop. */
 export const DEFAULT_EVENT_RETENTION_MONTHS = 13;
@@ -42,7 +42,20 @@ export const parseEventRetention = (raw: string | undefined) => {
     : Option.none<EventRetentionWindow>();
 };
 
-/** How long this install keeps raw delivery event partitions. */
+/**
+ * Computes the UTC start-of-month cutoff matching `monthly-partitions.ts`:
+ * `date_trunc('month', now AT TIME ZONE 'UTC') - make_interval(months => months)`.
+ * Rows strictly older than this instant fall outside the configured retention window.
+ */
+export const eventRetentionCutoff = (now: DateTime.Utc, months: number) => {
+  const utc = DateTime.toDateUtc(now);
+
+  return DateTime.makeUnsafe(
+    Date.UTC(utc.getUTCFullYear(), utc.getUTCMonth() - months, 1, 0, 0, 0, 0)
+  );
+};
+
+/** How long this install keeps raw delivery event partitions and per-recipient campaign rows. */
 export class EventRetention extends Context.Service<
   EventRetention,
   { readonly window: EventRetentionWindow }

@@ -6,6 +6,8 @@ import type {
 } from "@repo/core";
 import {
   CAMPAIGN_DISPATCH_WINDOW_SIZE,
+  CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE,
+  CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS,
   CampaignChanged,
   Campaigns,
   currentOrganizationId,
@@ -108,6 +110,109 @@ const decodeReport = Schema.decodeUnknownEffect(CampaignReport);
 const decodeDeliveryIssuePage = Schema.decodeUnknownEffect(
   CampaignDeliveryIssuePage
 );
+
+const EXPIRED_CAMPAIGN_WINDOW_SIZE = 500;
+
+const sqlTextArray = (values: readonly string[]) =>
+  sql`array[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `
+  )}]::text[]`;
+
+interface ExpiredCampaignCursor {
+  readonly id: string;
+  readonly terminalAt: string;
+}
+
+interface ExpiredCampaignRow {
+  readonly id: string;
+  readonly terminal_at: string;
+}
+
+interface PruneChunkRow {
+  readonly deleted: number;
+  readonly last_campaign_id: string | null;
+}
+
+const findExpiredTerminalCampaignWindow = (
+  db: EffectPgDatabase,
+  cutoff: string,
+  cursor: ExpiredCampaignCursor | null
+) => {
+  const cursorClause =
+    cursor === null
+      ? sql``
+      : sql`and (coalesce(c.sent_at, c.updated_at), c.id) > (${cursor.terminalAt}::timestamptz, ${cursor.id}::text)`;
+
+  return db
+    .execute<ExpiredCampaignRow>(sql`
+      select
+        c.id,
+        coalesce(c.sent_at, c.updated_at)::text as terminal_at
+      from campaigns as c
+      cross join lateral (
+        select 1
+        from campaign_recipients as r
+        where r.campaign_id = c.id
+        limit 1
+      ) as has_recipients
+      where c.status in ('sent', 'cancelled')
+        and coalesce(c.sent_at, c.updated_at) < ${cutoff}::timestamptz
+        ${cursorClause}
+      order by coalesce(c.sent_at, c.updated_at) asc, c.id asc
+      limit ${EXPIRED_CAMPAIGN_WINDOW_SIZE}
+    `)
+    .pipe(
+      Effect.map((result) => result.rows),
+      Effect.orDie
+    );
+};
+
+const deleteExpiredRecipientChunk = (
+  db: EffectPgDatabase,
+  campaignIds: readonly string[],
+  minCampaignId: string | null,
+  chunkSize: number
+) => {
+  const minCampaignClause =
+    minCampaignId === null ? sql`` : sql`and campaign_id >= ${minCampaignId}`;
+
+  return db
+    .execute<PruneChunkRow>(sql`
+      with doomed as (
+        select campaign_id, contact_id
+        from campaign_recipients
+        where campaign_id = any(${sqlTextArray(campaignIds)})
+          ${minCampaignClause}
+        order by campaign_id asc, contact_id asc
+        limit ${chunkSize}
+        for update skip locked
+      ),
+      removed as (
+        delete from campaign_recipients as r
+        using doomed as d
+        where r.campaign_id = d.campaign_id
+          and r.contact_id = d.contact_id
+        returning r.campaign_id
+      )
+      select
+        count(*)::int as deleted,
+        max(campaign_id) as last_campaign_id
+      from removed
+    `)
+    .pipe(
+      Effect.map((result) => result.rows),
+      Effect.orDie
+    );
+};
+
+const requirePositiveInteger = (value: number, label: string) => {
+  if (!Number.isInteger(value) || value < 1) {
+    return Effect.die(new Error(`${label} must be at least 1`));
+  }
+
+  return Effect.void;
+};
 
 const issuePredicateFor = (type: CampaignDeliveryIssueType) => {
   if (type === "hard-bounce") {
@@ -3410,6 +3515,80 @@ export const CampaignsLive = Layer.effect(
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      pruneExpiredRecipients: (before, options) =>
+        Effect.gen(function* pruneExpiredRecipients() {
+          const chunkSize =
+            options?.chunkSize ?? CAMPAIGN_RECIPIENT_PRUNE_BATCH_SIZE;
+
+          const maxChunks =
+            options?.maxChunks ?? CAMPAIGN_RECIPIENT_PRUNE_MAX_CHUNKS;
+
+          yield* requirePositiveInteger(
+            chunkSize,
+            "campaign recipient prune chunkSize"
+          );
+          yield* requirePositiveInteger(
+            maxChunks,
+            "campaign recipient prune maxChunks"
+          );
+
+          const cutoff = DateTime.formatIso(before);
+          let totalDeleted = 0;
+          let chunksExecuted = 0;
+          let cursor: ExpiredCampaignCursor | null = null;
+
+          for (;;) {
+            const campaignRows: readonly ExpiredCampaignRow[] =
+              yield* findExpiredTerminalCampaignWindow(db, cutoff, cursor);
+
+            if (campaignRows.length === 0) {
+              return { deleted: totalDeleted, reachedLimit: false };
+            }
+
+            const windowCampaignIds = campaignRows.map((row) => row.id);
+            const lastWindowRow = campaignRows.at(-1);
+            let minCampaignId: string | null = null;
+
+            for (;;) {
+              if (chunksExecuted >= maxChunks) {
+                return { deleted: totalDeleted, reachedLimit: true };
+              }
+
+              const rows: readonly PruneChunkRow[] =
+                yield* deleteExpiredRecipientChunk(
+                  db,
+                  windowCampaignIds,
+                  minCampaignId,
+                  chunkSize
+                );
+
+              const deleted = rows[0]?.deleted ?? 0;
+              const lastCampaignId = rows[0]?.last_campaign_id ?? null;
+
+              totalDeleted += deleted;
+              chunksExecuted += 1;
+
+              if (deleted < chunkSize || lastCampaignId === null) {
+                break;
+              }
+
+              minCampaignId = lastCampaignId;
+            }
+
+            if (
+              campaignRows.length < EXPIRED_CAMPAIGN_WINDOW_SIZE ||
+              lastWindowRow === undefined
+            ) {
+              return { deleted: totalDeleted, reachedLimit: false };
+            }
+
+            cursor = {
+              id: lastWindowRow.id,
+              terminalAt: lastWindowRow.terminal_at,
+            };
+          }
+        }),
     };
   })
 );

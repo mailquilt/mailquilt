@@ -103,6 +103,7 @@ describe("schema and migrations sync", () => {
       "campaign_recipients_soft_bounces_idx",
       "campaign_segments_organization_id_segment_id_idx",
       "campaigns_provider_connection_idx",
+      "campaigns_terminal_retention_idx",
       "confirmation_deliveries_organization_id_contact_id_idx",
       "confirmation_deliveries_soft_bounces_idx",
       "contact_consent_events_organization_id_contact_id_idx",

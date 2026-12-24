@@ -103,7 +103,7 @@ Set both variables in a pair, or leave both unset. On invite-only installs, OAut
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` and `contact_events` partitions before the daily 03:00 UTC maintenance job drops them, or `forever` to keep all partitions. Campaign totals and Contact engagement summaries never expire. |
+| `EVENT_RETENTION_MONTHS` | `13` | Number of months (`1`–`1200`) to keep raw monthly `delivery_events` and `contact_events` partitions and per-recipient `campaign_recipients` rows from completed or cancelled Campaigns before the daily 03:00 UTC maintenance job drops or prunes them, or `forever` to keep them all. Aggregate Campaign totals, per-link click counts, and Contact engagement summaries never expire. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Unset | Base `http://` or `https://` URL of an OTLP/HTTP collector (for example `http://otel-collector:4318`). Exports traces to `/v1/traces` and logs to `/v1/logs` while keeping structured JSON logs on stdout. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Unset | Comma-separated `key=value` headers sent to the OTLP collector (URL-encode spaces, e.g. `Authorization=Bearer%20<token>`). |
 | `OTEL_SERVICE_NAME` | `mailquilt` | OpenTelemetry `service.name` resource attribute. |

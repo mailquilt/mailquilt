@@ -51,6 +51,7 @@ import {
   maintainDeliveryEventPartitions,
   maintainOnboardingLifecycleEmails,
   pruneAbandonedContactImports,
+  pruneExpiredCampaignRecipients,
   pruneExpiredContactEventIdempotencyKeys,
   pruneExpiredIncomingWebhookSamples,
   pruneExpiredRateLimits,
@@ -1421,6 +1422,12 @@ export const runMaintenanceJob = (jobId: string) =>
       maintainContactEventPartitions
     );
 
+    const campaignRecipientsFailure = yield* runMaintenanceTask(
+      "pruneExpiredCampaignRecipients",
+      jobId,
+      pruneExpiredCampaignRecipients
+    );
+
     const idempotencyKeysFailure = yield* runMaintenanceTask(
       "pruneExpiredContactEventIdempotencyKeys",
       jobId,
@@ -1505,6 +1512,10 @@ export const runMaintenanceJob = (jobId: string) =>
 
     if (Option.isSome(contactEventPartitionsFailure)) {
       return yield* Effect.failCause(contactEventPartitionsFailure.value);
+    }
+
+    if (Option.isSome(campaignRecipientsFailure)) {
+      return yield* Effect.failCause(campaignRecipientsFailure.value);
     }
 
     if (Option.isSome(idempotencyKeysFailure)) {
