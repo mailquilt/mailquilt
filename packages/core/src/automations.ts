@@ -963,6 +963,8 @@ const executeSendStep = (
     const claim = yield* automations.claimSendStep({
       automationId: run.automationId,
       contactId: run.contactId,
+      loadContactFields:
+        step.html.includes("{{") || step.subject.includes("{{"),
       runId: run.runId,
       stepId: step.id,
       trigger: run.trigger,

@@ -591,8 +591,6 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
           Ref.update(completionOrder, (items) => [...items, label]);
 
         const fairnessCampaigns = Layer.mock(Campaigns, {
-          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
-          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: (id) =>
             Effect.gen(function* handleBatch() {
               if (id === largeCampaignId) {
@@ -612,8 +610,11 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
                 yield* Deferred.await(releaseProBatches);
               }
 
-              // SAFETY: empty recipients triggers settleBatch directly without external providers.
-              return Option.some({ recipients: [] } as never);
+              // SAFETY: empty recipients with status "sending" triggers settleBatch directly without external providers.
+              return Option.some({
+                recipients: [],
+                status: "sending",
+              } as never);
             }),
           settleBatch: (
             id,
@@ -1245,8 +1246,6 @@ describe("Node queue consumer", () => {
         const { layer: loggerLayer, lines } = recordingLogger();
 
         const databaseDown = Layer.mock(Campaigns, {
-          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
-          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Effect.die(
               new Error(
@@ -1294,12 +1293,10 @@ describe("Node queue consumer", () => {
         const { layer: loggerLayer, lines } = recordingLogger();
 
         const stillSending = Layer.mock(Campaigns, {
-          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
-          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Effect.succeed(
               // SAFETY: sendCampaignBatch returns early when recipients is empty and only calls settleBatch.
-              Option.some({ recipients: [] } as never)
+              Option.some({ recipients: [], status: "sending" } as never)
             ),
           settleBatch: () => Effect.succeed({ unsettled: true }),
         });
@@ -1765,8 +1762,6 @@ describe("QueueWorkersLive and maintenance", () => {
         const fakeBoss = recordingBoss(handlers);
 
         const slowCampaigns = Layer.mock(Campaigns, {
-          // SAFETY: sendCampaignBatch only checks campaign.status before loading queuedBatch.
-          get: () => Effect.succeed({ status: "sending" } as never),
           queuedBatch: () =>
             Deferred.succeed(started, undefined).pipe(
               Effect.andThen(Effect.never),

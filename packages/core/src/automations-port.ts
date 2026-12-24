@@ -404,6 +404,7 @@ export class Automations extends Context.Service<
     readonly claimSendStep: (input: {
       readonly automationId: AutomationId;
       readonly contactId: ContactId;
+      readonly loadContactFields?: boolean;
       readonly runId: AutomationRunId;
       readonly stepId: StepId;
       readonly trigger: AutomationTrigger;

@@ -140,6 +140,7 @@ const makeCorePorts = (
       removeSmtpWebhookSecret: () => Effect.die("unused"),
       saveSmtpWebhookSecret: () => Effect.die("unused"),
       takeSendSlot: () => Effect.die("unused"),
+      takeSendSlots: () => Effect.die("unused"),
       update: () => Effect.die("unused"),
       updateMailgunWebhookConfig: () => Effect.die("unused"),
       updatePostmarkWebhookConfig: () => Effect.die("unused"),

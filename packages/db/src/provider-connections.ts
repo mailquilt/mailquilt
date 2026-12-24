@@ -1296,6 +1296,33 @@ export const ProviderConnectionsLive = Layer.effect(
           );
         }).pipe(Effect.orDie),
 
+      // WARNING: reserves `leasedCount` slots atomically in one row lock so cross-process sending rate strictly stays within ADR 0018 while amortizing Postgres `send_slots` contention.
+      takeSendSlots: (id, interval, count, now) =>
+        Effect.gen(function* takeSendSlots() {
+          const organization = yield* currentOrganizationId;
+          const leasedCount = Math.max(1, Math.trunc(count));
+          const totalStep = sql`${Duration.toMillis(interval) * leasedCount}::float8 * interval '1 millisecond'`;
+          const from = sql`${DateTime.formatIso(now)}::timestamptz`;
+
+          const { rows } = yield* db.execute<{
+            readonly firstSlot: number;
+          }>(sql`
+            insert into ${sendSlots} (organization_id, provider_connection_id, next_at)
+            select organization_id, id, ${from} + ${totalStep}
+            from ${providerConnections}
+            where organization_id = ${organization} and id = ${id}
+            for key share
+            on conflict (organization_id, provider_connection_id) do update
+            set next_at = greatest(${sendSlots.nextAt}, ${from}) + ${totalStep}
+            returning (extract(epoch from next_at - ${totalStep}) * 1000)::float8 as "firstSlot"
+          `);
+
+          return Option.map(Option.fromUndefinedOr(rows[0]), (row) => ({
+            count: leasedCount,
+            firstSlot: DateTime.makeUnsafe(row.firstSlot),
+          }));
+        }).pipe(Effect.orDie),
+
       update: (id, changes) =>
         Effect.gen(function* updateConnection() {
           const organization = yield* currentOrganizationId;

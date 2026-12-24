@@ -199,6 +199,7 @@ describe(sendConfirmationEmail, () => {
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
+          takeSendSlots: unused,
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
@@ -297,6 +298,7 @@ describe(sendConfirmationEmail, () => {
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 5 }))),
+          takeSendSlots: unused,
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
@@ -383,6 +385,7 @@ describe(sendConfirmationEmail, () => {
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
+          takeSendSlots: unused,
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
@@ -463,6 +466,7 @@ describe(sendConfirmationEmail, () => {
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(DateTime.add(now, { seconds: 2 }))),
+          takeSendSlots: unused,
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,
@@ -549,6 +553,7 @@ describe(sendConfirmationEmail, () => {
           saveSmtpWebhookSecret: unused,
           takeSendSlot: (_id, _interval, now) =>
             Effect.succeed(Option.some(now)),
+          takeSendSlots: unused,
           update: unused,
           updateMailgunWebhookConfig: unused,
           updatePostmarkWebhookConfig: unused,

@@ -7,9 +7,13 @@ import {
   OrganizationIdSchema,
   ProviderConnectionIdSchema,
   ProviderConnectionNotFound,
+  renderMergeTagsHtml,
+  renderMergeTagsSubject,
   SendingDomain,
   SendingDomainIdSchema,
   SmtpConnection,
+  withFooterHtml,
+  withFooterText,
 } from "@repo/domain";
 import type { CampaignStatus, MissedScheduleReason } from "@repo/domain";
 import {
@@ -28,6 +32,10 @@ import { AddressVerifier } from "./address-verifier.ts";
 import { Automations } from "./automations.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import {
+  compileCampaignTemplate,
+  renderCompiledCampaignEmail,
+} from "./campaign-render.ts";
+import {
   Campaigns,
   handleQueueMessage,
   resumeCampaign,
@@ -44,6 +52,7 @@ import { ImapClient } from "./imap-client.ts";
 import { Integrations } from "./integrations.ts";
 import { MailgunProvider } from "./mailgun-provider.ts";
 import { Organizations } from "./organizations.ts";
+import { plainTextOf } from "./plain-text.ts";
 import { PostmarkProvider } from "./postmark-provider.ts";
 import { ProviderConnections } from "./provider-connections.ts";
 import type { ProviderConnectionWithCredentials } from "./provider.ts";
@@ -62,6 +71,11 @@ import { SmtpBounceMailboxes } from "./smtp-bounce-mailboxes.ts";
 import { SmtpProvider } from "./smtp-provider.ts";
 import { StartScheduledCampaign } from "./start-scheduled-campaign.ts";
 import { SystemMailer } from "./system-mailer.ts";
+import {
+  injectOpenPixel,
+  openTrackingUrl,
+  rewriteLinksForTracking,
+} from "./tracking.ts";
 import { TransactionalMessages } from "./transactional-messages.ts";
 
 const ORG_ID = OrganizationIdSchema.make("org_01h455vb4pex5vsknk084sn02q");
@@ -152,18 +166,22 @@ const makeCampaign = (
     trackOpens: false,
   });
 
-const makeBatch = () =>
+const makeBatch = (status: CampaignStatus = "sending") =>
   ({
     from: { email: "news@acme.example", name: "Acme" },
     html: "<p>Hello</p>",
     organizationName: "Acme",
     postalAddress: "123 Main St",
     providerConnectionId: CONN_ID,
-    recipients: [
-      { contactId: CONTACT_1, email: "ada@example.com", fields: {} },
-      { contactId: CONTACT_2, email: "grace@example.com", fields: {} },
-    ],
+    recipients:
+      status === "sending"
+        ? [
+            { contactId: CONTACT_1, email: "ada@example.com", fields: {} },
+            { contactId: CONTACT_2, email: "grace@example.com", fields: {} },
+          ]
+        : [],
     replyTo: null,
+    status,
     subject: "Hello",
     trackClicks: false,
     trackingDomain: null,
@@ -373,6 +391,7 @@ describe("campaign sending and resume reliability", () => {
                 cancel: unused,
                 cancelSchedule: unused,
                 claim: unused,
+                claimBatch: unused,
                 countRecipients: unused,
                 create: unused,
                 delete: unused,
@@ -385,8 +404,10 @@ describe("campaign sending and resume reliability", () => {
                 page: unused,
                 pause: unused,
                 putBack: unused,
+                putBackBatch: unused,
                 queuedBatch: unused,
                 recordOutcome: unused,
+                recordOutcomesBatch: unused,
                 report: unused,
                 resume: () => {
                   resumeCalls += 1;
@@ -447,6 +468,7 @@ describe("campaign sending and resume reliability", () => {
     () =>
       Effect.gen(function* skipsNonSendingBatch() {
         for (const status of ["paused", "cancelled"] as const) {
+          let getCalls = 0;
           let queuedBatchCalls = 0;
           let credentialLoads = 0;
           let slotTakes = 0;
@@ -460,24 +482,31 @@ describe("campaign sending and resume reliability", () => {
                   cancel: unused,
                   cancelSchedule: unused,
                   claim: unused,
+                  claimBatch: unused,
                   countRecipients: unused,
                   create: unused,
                   delete: unused,
                   deliveryIssues: unused,
                   duplicate: unused,
                   evaluateSample: unused,
-                  get: () => Effect.succeed(makeCampaign(status)),
+                  get: () => {
+                    getCalls += 1;
+
+                    return Effect.succeed(makeCampaign(status));
+                  },
                   missSchedule: unused,
                   overview: unused,
                   page: unused,
                   pause: unused,
                   putBack: unused,
+                  putBackBatch: unused,
                   queuedBatch: () => {
                     queuedBatchCalls += 1;
 
-                    return Effect.succeed(Option.some(makeBatch()));
+                    return Effect.succeed(Option.some(makeBatch(status)));
                   },
                   recordOutcome: unused,
+                  recordOutcomesBatch: unused,
                   report: unused,
                   resume: unused,
                   schedule: unused,
@@ -502,6 +531,11 @@ describe("campaign sending and resume reliability", () => {
                   removeSmtpWebhookSecret: unused,
                   saveSmtpWebhookSecret: unused,
                   takeSendSlot: () => {
+                    slotTakes += 1;
+
+                    return Effect.succeed(Option.none());
+                  },
+                  takeSendSlots: () => {
                     slotTakes += 1;
 
                     return Effect.succeed(Option.none());
@@ -547,7 +581,8 @@ describe("campaign sending and resume reliability", () => {
             )
           );
 
-          assert.strictEqual(queuedBatchCalls, 0);
+          assert.strictEqual(getCalls, 0);
+          assert.strictEqual(queuedBatchCalls, 1);
           assert.strictEqual(credentialLoads, 0);
           assert.strictEqual(slotTakes, 0);
           assert.strictEqual(settleCalls, status === "paused" ? 1 : 0);
@@ -572,22 +607,37 @@ describe("campaign sending and resume reliability", () => {
                 cancel: unused,
                 cancelSchedule: unused,
                 claim: () => Effect.succeed("consents" as const),
+                claimBatch: (_id, contactIds) =>
+                  Effect.succeed(
+                    new Map(
+                      contactIds.map(
+                        (contactId) => [contactId, "consents" as const] as const
+                      )
+                    )
+                  ),
                 countRecipients: unused,
                 create: unused,
                 delete: unused,
                 deliveryIssues: unused,
                 duplicate: unused,
                 evaluateSample: unused,
-                get: () => Effect.succeed(makeCampaign("sending")),
+                get: unused,
                 missSchedule: unused,
                 overview: unused,
                 page: unused,
                 pause: unused,
                 putBack: unused,
+                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: (_id, outcome) =>
                   Effect.sync(() => {
                     outcomes.push(outcome);
+
+                    return Option.none();
+                  }),
+                recordOutcomesBatch: (_id, batchOutcomes) =>
+                  Effect.sync(() => {
+                    outcomes.push(...batchOutcomes);
 
                     return Option.none();
                   }),
@@ -623,6 +673,7 @@ describe("campaign sending and resume reliability", () => {
                     Option.some(DateTime.add(now, { seconds: 5 }))
                   );
                 },
+                takeSendSlots: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
@@ -707,20 +758,30 @@ describe("campaign sending and resume reliability", () => {
                 cancel: unused,
                 cancelSchedule: unused,
                 claim: () => Effect.succeed("consents" as const),
+                claimBatch: (_id, contactIds) =>
+                  Effect.succeed(
+                    new Map(
+                      contactIds.map(
+                        (contactId) => [contactId, "consents" as const] as const
+                      )
+                    )
+                  ),
                 countRecipients: unused,
                 create: unused,
                 delete: unused,
                 deliveryIssues: unused,
                 duplicate: unused,
                 evaluateSample: unused,
-                get: () => Effect.succeed(makeCampaign("sending")),
+                get: unused,
                 missSchedule: unused,
                 overview: unused,
                 page: unused,
                 pause: unused,
                 putBack: unused,
+                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
+                recordOutcomesBatch: () => Effect.succeed(Option.none()),
                 report: unused,
                 resume: unused,
                 schedule: unused,
@@ -753,6 +814,7 @@ describe("campaign sending and resume reliability", () => {
                     Option.some(DateTime.add(now, { seconds: 5 }))
                   );
                 },
+                takeSendSlots: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
@@ -828,20 +890,30 @@ describe("campaign sending and resume reliability", () => {
                 cancel: unused,
                 cancelSchedule: unused,
                 claim: () => Effect.succeed("consents" as const),
+                claimBatch: (_id, contactIds) =>
+                  Effect.succeed(
+                    new Map(
+                      contactIds.map(
+                        (contactId) => [contactId, "consents" as const] as const
+                      )
+                    )
+                  ),
                 countRecipients: unused,
                 create: unused,
                 delete: unused,
                 deliveryIssues: unused,
                 duplicate: unused,
                 evaluateSample: unused,
-                get: () => Effect.succeed(makeCampaign("sending")),
+                get: unused,
                 missSchedule: unused,
                 overview: unused,
                 page: unused,
                 pause: unused,
                 putBack: unused,
+                putBackBatch: unused,
                 queuedBatch: () => Effect.succeed(Option.some(makeBatch())),
                 recordOutcome: () => Effect.succeed(Option.none()),
+                recordOutcomesBatch: () => Effect.succeed(Option.none()),
                 report: unused,
                 resume: unused,
                 schedule: unused,
@@ -870,6 +942,7 @@ describe("campaign sending and resume reliability", () => {
                     )
                   );
                 },
+                takeSendSlots: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
@@ -1001,6 +1074,7 @@ describe("campaign sending and resume reliability", () => {
             cancel: unused,
             cancelSchedule: unused,
             claim: unused,
+            claimBatch: unused,
             countRecipients: unused,
             create: unused,
             delete: unused,
@@ -1013,8 +1087,10 @@ describe("campaign sending and resume reliability", () => {
             page: unused,
             pause: unused,
             putBack: unused,
+            putBackBatch: unused,
             queuedBatch: unused,
             recordOutcome: unused,
+            recordOutcomesBatch: unused,
             report: unused,
             resume: unused,
             schedule: () => {
@@ -1099,6 +1175,7 @@ describe("campaign sending and resume reliability", () => {
                 removeSmtpWebhookSecret: unused,
                 saveSmtpWebhookSecret: unused,
                 takeSendSlot: unused,
+                takeSendSlots: unused,
                 update: unused,
                 updateMailgunWebhookConfig: unused,
                 updatePostmarkWebhookConfig: unused,
@@ -1136,6 +1213,7 @@ describe("campaign sending and resume reliability", () => {
                 cancel: unused,
                 cancelSchedule: unused,
                 claim: unused,
+                claimBatch: unused,
                 countRecipients: unused,
                 create: unused,
                 delete: unused,
@@ -1161,8 +1239,10 @@ describe("campaign sending and resume reliability", () => {
                 page: unused,
                 pause: unused,
                 putBack: unused,
+                putBackBatch: unused,
                 queuedBatch: unused,
                 recordOutcome: unused,
+                recordOutcomesBatch: unused,
                 report: unused,
                 resume: unused,
                 schedule: unused,
@@ -1184,5 +1264,290 @@ describe("campaign sending and resume reliability", () => {
 
         assert.deepStrictEqual(missedReasons, ["no-sending-domain"]);
       })
+  );
+
+  it.effect(
+    "probes the first recipient then leases send slots and claims/records micro-batches of 4 for fast SMTP connections",
+    () =>
+      Effect.gen(function* smtpMicroBatchLeasing() {
+        const contactIds = [
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn021"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn022"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn023"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn024"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn025"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn026"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn027"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn028"),
+          ContactIdSchema.make("cnt_01h455vb4pex5vsknk084sn029"),
+        ];
+
+        let singleSlotCalls = 0;
+        const leasedCounts: number[] = [];
+        const claimedBatchSizes: number[] = [];
+        const recordedBatchSizes: number[] = [];
+        let activeSends = 0;
+        let maxActiveSends = 0;
+
+        const fastSmtp: ProviderConnectionWithCredentials = {
+          connection: new SmtpConnection({
+            bounceMailbox: null,
+            createdAt: CREATED_AT,
+            defaultForCampaigns: true,
+            defaultForTransactional: true,
+            emailsPerMinute: 600,
+            from: { email: "news@acme.example", name: "Acme" },
+            id: CONN_ID,
+            name: "Fast SMTP",
+            provider: "smtp",
+            signsIn: false,
+            smtp: { host: "smtp.example.com", port: 587, security: "starttls" },
+            webhookConfigured: false,
+          }),
+          credentials: Option.none(),
+          provider: "smtp",
+        };
+
+        const batch: CampaignBatch = {
+          ...makeBatch(),
+          recipients: contactIds.map((contactId, index) => ({
+            contactId,
+            email: `user${index}@example.com`,
+            fields: {},
+          })),
+        };
+
+        const fiber = yield* handleQueueMessage(BATCH_MESSAGE, 1).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              commonBatchLayers,
+              Layer.succeed(Campaigns, {
+                cancel: unused,
+                cancelSchedule: unused,
+                claim: unused,
+                claimBatch: (_id, ids) =>
+                  Effect.sync(() => {
+                    claimedBatchSizes.push(ids.length);
+
+                    return new Map(
+                      ids.map(
+                        (contactId) => [contactId, "consents" as const] as const
+                      )
+                    );
+                  }),
+                countRecipients: unused,
+                create: unused,
+                delete: unused,
+                deliveryIssues: unused,
+                duplicate: unused,
+                evaluateSample: unused,
+                get: unused,
+                missSchedule: unused,
+                overview: unused,
+                page: unused,
+                pause: unused,
+                putBack: unused,
+                putBackBatch: unused,
+                queuedBatch: () => Effect.succeed(Option.some(batch)),
+                recordOutcome: unused,
+                recordOutcomesBatch: (_id, outcomes) =>
+                  Effect.sync(() => {
+                    recordedBatchSizes.push(outcomes.length);
+
+                    return Option.none();
+                  }),
+                report: unused,
+                resume: unused,
+                schedule: unused,
+                settleBatch: () => Effect.succeed({ unsettled: false }),
+                startSending: unused,
+                update: unused,
+              }),
+              Layer.succeed(ProviderConnections, {
+                all: unusedEffect,
+                create: unused,
+                defaultForTransactional: unusedEffect,
+                existsSesConnection: unused,
+                get: unused,
+                makeCampaignDefault: unused,
+                makeTransactionalDefault: unused,
+                markSesSnsConfirmed: unused,
+                remove: unused,
+                removeSmtpWebhookSecret: unused,
+                saveSmtpWebhookSecret: unused,
+                takeSendSlot: (_id, _interval, now) =>
+                  Effect.sync(() => {
+                    singleSlotCalls += 1;
+
+                    return Option.some(now);
+                  }),
+                takeSendSlots: (_id, _interval, count, now) =>
+                  Effect.sync(() => {
+                    leasedCounts.push(count);
+
+                    return Option.some({ count, firstSlot: now });
+                  }),
+                update: unused,
+                updateMailgunWebhookConfig: unused,
+                updatePostmarkWebhookConfig: unused,
+                updateSendGridWebhookConfig: unused,
+                withCredentials: () => Effect.succeed(fastSmtp),
+                withSmtpWebhookSecret: unused,
+              }),
+              Layer.succeed(SmtpProvider, {
+                send: () =>
+                  Effect.gen(function* simulatedSend() {
+                    activeSends += 1;
+                    maxActiveSends = Math.max(maxActiveSends, activeSends);
+                    yield* Effect.sleep("50 millis");
+                    activeSends -= 1;
+
+                    return { messageId: "msg-fast" };
+                  }),
+                verify: unused,
+              }),
+              Layer.succeed(SesProvider, {
+                createDomainIdentity: unused,
+                inspect: unused,
+                maxSendRate: unused,
+                send: unused,
+              }),
+              Layer.succeed(MailgunProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(PostmarkProvider, {
+                configureWebhooks: unused,
+                createBroadcastStream: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              }),
+              Layer.succeed(SendGridProvider, {
+                configureWebhooks: unused,
+                inspect: unused,
+                send: unused,
+                verifyWebhook: unused,
+              })
+            )
+          ),
+          Effect.forkChild
+        );
+
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(fiber);
+
+        assert.strictEqual(singleSlotCalls, 1);
+        assert.deepStrictEqual(leasedCounts, [4, 4]);
+        assert.deepStrictEqual(claimedBatchSizes, [1, 4, 4]);
+        assert.deepStrictEqual(recordedBatchSizes, [1, 4, 4]);
+        assert.isAtMost(maxActiveSends, 4);
+      })
+  );
+
+  it.effect(
+    "produces byte-identical HTML, subject, and plain text from pre-compiled templates for both static and merge-tag Campaigns",
+    () =>
+      Effect.gen(function* precompiledTemplateParity() {
+        const cases = [
+          {
+            fields: {},
+            html: '<html><body><p>Read <a href="https://example.com/news?a=1&amp;b=2">our update</a> or <a href="https://pages.acme.example/unsubscribe?token=keep">unsub</a>.</p></body></html>',
+            subject: "Weekly digest",
+          },
+          {
+            fields: { first_name: "Ada <3 & Co" },
+            html: '<html><body><p>Hello {{ first_name | default: "friend" }}, visit <a href="https://example.com/docs">Docs</a>!</p></body></html>',
+            subject: "Welcome {{ first_name | 'friend' }}",
+          },
+          {
+            fields: { first_name: "" },
+            html: '<html><body><p>Hi {{ first_name }}! Visit <a href="https://example.com/docs">Docs</a></p></body></html>',
+            subject: "Plain subject",
+          },
+          {
+            fields: { code: "abc123", first_name: "Ada" },
+            html: '<html><body><p>Hi {{ first_name }}, open <a href="https://example.com/r/{{ code }}">your link</a>.</p></body></html>',
+            subject: "Invite for {{ first_name }}",
+          },
+        ];
+
+        for (const testCase of cases) {
+          const compiled = yield* compileCampaignTemplate({
+            canTrack: true,
+            html: testCase.html,
+            subject: testCase.subject,
+            trackClicks: true,
+            trackingDomain: null,
+            trackOpens: true,
+          });
+
+          const unsubscribe = "https://pages.acme.example/unsubscribe?token=u1";
+          const preferences = "https://pages.acme.example/preferences?token=p1";
+          const addressLine = "Acme, 123 Main St";
+
+          const actual = yield* renderCompiledCampaignEmail(compiled, {
+            addressLine,
+            campaignId: CAMPAIGN_ID,
+            contactId: CONTACT_1,
+            email: "ada@example.com",
+            fields: testCase.fields,
+            organizationId: ORG_ID,
+            preferencesUrl: preferences,
+            unsubscribeUrl: unsubscribe,
+          });
+
+          const mergeContext = {
+            email: "ada@example.com",
+            fields: testCase.fields,
+          };
+
+          let expectedBody = testCase.html.includes("{{")
+            ? renderMergeTagsHtml(testCase.html, mergeContext)
+            : testCase.html;
+
+          const expectedText = withFooterText(plainTextOf(expectedBody), {
+            addressLine,
+            preferencesUrl: preferences,
+            unsubscribeUrl: unsubscribe,
+          });
+
+          expectedBody = yield* rewriteLinksForTracking(expectedBody, {
+            campaignId: CAMPAIGN_ID,
+            contactId: CONTACT_1,
+            organizationId: ORG_ID,
+            trackingDomain: null,
+          });
+
+          const expectedOpenUrl = yield* openTrackingUrl(
+            {
+              campaignId: CAMPAIGN_ID,
+              contactId: CONTACT_1,
+              organizationId: ORG_ID,
+            },
+            null
+          );
+
+          const expectedHtml = injectOpenPixel(
+            withFooterHtml(expectedBody, {
+              addressLine,
+              preferencesUrl: preferences,
+              unsubscribeUrl: unsubscribe,
+            }),
+            expectedOpenUrl
+          );
+
+          const expectedSubject = renderMergeTagsSubject(
+            testCase.subject,
+            mergeContext
+          );
+
+          assert.strictEqual(actual.subject, expectedSubject);
+          assert.strictEqual(actual.html, expectedHtml);
+          assert.strictEqual(actual.text, expectedText);
+        }
+      }).pipe(Effect.provide(commonBatchLayers))
   );
 });

@@ -478,6 +478,26 @@ export class ProviderConnections extends Context.Service<
       interval: Duration.Duration,
       now: DateTime.Utc
     ) => Effect.Effect<Option.Option<DateTime.Utc>, never, CurrentOrganization>;
+    /**
+     * Reserves `count` consecutive send slots starting no earlier than `now`
+     * in a single `send_slots` upsert (`next_at = greatest(next_at, now) + count * interval`),
+     * strictly preserving ADR 0018 cross-process sending rates while cutting
+     * row-lock round-trips by `count`x. Returns `None` once the connection is
+     * deleted.
+     */
+    readonly takeSendSlots: (
+      id: ProviderConnectionId,
+      interval: Duration.Duration,
+      count: number,
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      Option.Option<{
+        readonly count: number;
+        readonly firstSlot: DateTime.Utc;
+      }>,
+      never,
+      CurrentOrganization
+    >;
   }
 >()("@repo/core/ProviderConnections") {}
 
