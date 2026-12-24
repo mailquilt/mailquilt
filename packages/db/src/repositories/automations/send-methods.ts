@@ -1,0 +1,948 @@
+import { currentOrganizationId } from "@repo/core";
+import type { Automations, SendStepClaimResult } from "@repo/core";
+import type { AutomationTrigger, StepId } from "@repo/domain";
+import { and, eq, sql } from "drizzle-orm";
+import type { EffectPgDatabase } from "drizzle-orm/effect-postgres";
+import { DateTime, Effect } from "effect";
+import type { SecureRandom } from "effect/crypto";
+
+import { groupContactFieldValuesByContact } from "../../helpers/contact-field-values.ts";
+import { suppressAddressForFeedback } from "../../helpers/suppression-rules.ts";
+import {
+  automationRunSteps,
+  contactFields,
+  contactFieldValues,
+} from "../../schema.ts";
+import { toNullableUtc } from "./shared.ts";
+import type { StepCountDelta } from "./step-counts.ts";
+import { advanceRunCursor } from "./step-counts.ts";
+
+const STALE_SEND_CLAIM_MS = 120_000;
+
+interface ClaimSendSnapshot {
+  readonly automation_status: string | null;
+  readonly contact_email: string | null;
+  readonly contact_id: string | null;
+  readonly contact_opted_out_at: Date | null;
+  readonly existing_step_executed_at: Date | null;
+  readonly existing_step_status: string | null;
+  readonly has_trigger_list_sub: boolean;
+  readonly is_suppressed: boolean;
+  readonly org_name: string;
+  readonly org_postal_address: string | null;
+  readonly org_suspended_at: Date | null;
+  readonly org_tracking_domain: string | null;
+  readonly org_tracking_domain_verified_at: Date | null;
+  readonly run_current_step_id: string | null;
+  readonly run_status: string | null;
+  readonly subscribed_count: number;
+  readonly total_sub_count: number;
+}
+
+const isSendStepConsented = (
+  snapshot: ClaimSendSnapshot,
+  trigger: AutomationTrigger
+) => {
+  if (snapshot.contact_opted_out_at !== null || snapshot.is_suppressed) {
+    return false;
+  }
+
+  if (trigger.kind === "list_joined") {
+    return snapshot.has_trigger_list_sub;
+  }
+
+  if (snapshot.subscribed_count >= 1) {
+    return true;
+  }
+
+  return trigger.kind === "event_recorded" && snapshot.total_sub_count === 0;
+};
+
+const evaluateClaimSendSnapshot = (
+  snapshot: ClaimSendSnapshot | undefined,
+  stepId: StepId,
+  trigger: AutomationTrigger,
+  nowMs: number
+) => {
+  if (snapshot === undefined || snapshot.org_suspended_at !== null) {
+    return { _tag: "return", result: { _tag: "suspended" } as const } as const;
+  }
+
+  if (
+    snapshot.run_status !== "running" ||
+    snapshot.automation_status !== "active" ||
+    snapshot.run_current_step_id !== stepId
+  ) {
+    return {
+      _tag: "return",
+      result: { _tag: "not_runnable" } as const,
+    } as const;
+  }
+
+  if (
+    snapshot.existing_step_status === "completed" ||
+    snapshot.existing_step_status === "skipped"
+  ) {
+    return {
+      _tag: "return",
+      result: { _tag: "already_executed" } as const,
+    } as const;
+  }
+
+  if (snapshot.existing_step_status === "failed") {
+    return {
+      _tag: "return",
+      result: { _tag: "not_runnable" } as const,
+    } as const;
+  }
+
+  if (snapshot.existing_step_status !== null) {
+    const isStale =
+      snapshot.existing_step_executed_at !== null &&
+      nowMs - snapshot.existing_step_executed_at.getTime() >
+        STALE_SEND_CLAIM_MS;
+
+    return isStale
+      ? ({ _tag: "fail_stale" } as const)
+      : ({ _tag: "return", result: { _tag: "in_flight" } as const } as const);
+  }
+
+  if (snapshot.contact_id === null || snapshot.contact_email === null) {
+    return {
+      _tag: "return",
+      result: { _tag: "not_runnable" } as const,
+    } as const;
+  }
+
+  if (!isSendStepConsented(snapshot, trigger)) {
+    return { _tag: "block_consent" } as const;
+  }
+
+  return {
+    _tag: "proceed",
+    contactEmail: snapshot.contact_email,
+    snapshot,
+  } as const;
+};
+
+export const makeSendMethods = (deps: {
+  readonly applyStepCountDelta: (
+    delta: StepCountDelta,
+    committedDeltas: StepCountDelta[]
+  ) => Effect.Effect<void>;
+  readonly coalesceStepCounts: boolean;
+  readonly db: EffectPgDatabase;
+  readonly random: SecureRandom.SecureRandom["Service"];
+  readonly withCommittedStepCounts: <A, E, R>(
+    run: (committedDeltas: StepCountDelta[]) => Effect.Effect<A, E, R>
+  ) => Effect.Effect<A, E, R>;
+}) => {
+  const {
+    applyStepCountDelta,
+    coalesceStepCounts,
+    db,
+    random,
+    withCommittedStepCounts,
+  } = deps;
+
+  return {
+    claimSendStep: (input) =>
+      withCommittedStepCounts((committedDeltas) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* claimSendTx() {
+              const organization = yield* currentOrganizationId;
+
+              const triggerListId =
+                input.trigger.kind === "list_joined"
+                  ? input.trigger.listId
+                  : null;
+
+              // WARNING: `org` locks `organizations for share` first and `run_row` locks `automation_runs for update` second, preserving exact lock order while collapsing org, run, existing-step, contact, suppression, and subscription consent reads into one statement.
+              const { rows: snapshotRows } = yield* db
+                .execute<ClaimSendSnapshot>(sql`
+                  with org as materialized (
+                    select
+                      id,
+                      name,
+                      postal_address,
+                      suspended_at,
+                      tracking_domain,
+                      tracking_domain_verified_at
+                    from organizations
+                    where id = ${organization}
+                    for share
+                  ),
+                  run_row as materialized (
+                    select
+                      ar.status,
+                      ar.current_step_id,
+                      a.status as automation_status
+                    from automation_runs ar
+                    join automations a
+                      on a.organization_id = ar.organization_id
+                      and a.id = ar.automation_id
+                    where ar.organization_id = ${organization}
+                      and ar.id = ${input.runId}
+                      and exists (select 1 from org where suspended_at is null)
+                    for update of ar
+                  )
+                  select
+                    o.name as org_name,
+                    o.postal_address as org_postal_address,
+                    o.suspended_at as org_suspended_at,
+                    o.tracking_domain as org_tracking_domain,
+                    o.tracking_domain_verified_at as org_tracking_domain_verified_at,
+                    r.status as run_status,
+                    r.current_step_id as run_current_step_id,
+                    r.automation_status,
+                    rs.status as existing_step_status,
+                    rs.executed_at as existing_step_executed_at,
+                    c.id as contact_id,
+                    c.email as contact_email,
+                    c.opted_out_at as contact_opted_out_at,
+                    case
+                      when c.id is null or c.opted_out_at is not null then false
+                      else exists (
+                        select 1
+                        from suppressions s
+                        where s.organization_id = ${organization}
+                          and lower(s.email) = lower(c.email)
+                      )
+                    end as is_suppressed,
+                    case
+                      when c.id is null or ${triggerListId}::text is null then false
+                      else exists (
+                        select 1
+                        from subscriptions sub
+                        where sub.organization_id = ${organization}
+                          and sub.contact_id = c.id
+                          and sub.list_id = ${triggerListId}
+                          and sub.status = 'subscribed'
+                      )
+                    end as has_trigger_list_sub,
+                    coalesce(sub_counts.total_count, 0)::int as total_sub_count,
+                    coalesce(sub_counts.subscribed_count, 0)::int as subscribed_count
+                  from org o
+                  left join run_row r on true
+                  left join automation_run_steps rs
+                    on rs.organization_id = ${organization}
+                    and rs.run_id = ${input.runId}
+                    and rs.step_id = ${input.stepId}
+                  left join contacts c
+                    on c.organization_id = ${organization}
+                    and c.id = ${input.contactId}
+                  left join lateral (
+                    select
+                      count(*)::int as total_count,
+                      (count(*) filter (where status = 'subscribed'))::int as subscribed_count
+                    from subscriptions sub
+                    where ${triggerListId}::text is null
+                      and c.id is not null
+                      and sub.organization_id = ${organization}
+                      and sub.contact_id = c.id
+                  ) sub_counts on true
+                `)
+                .pipe(Effect.orDie);
+
+              const [snapshot] = snapshotRows;
+              const now = yield* DateTime.now;
+
+              const decision = evaluateClaimSendSnapshot(
+                snapshot,
+                input.stepId,
+                input.trigger,
+                DateTime.toEpochMillis(now)
+              );
+
+              if (decision._tag === "return") {
+                return decision.result satisfies SendStepClaimResult;
+              }
+
+              if (decision._tag === "fail_stale") {
+                yield* db
+                  .execute(sql`
+                    update automation_run_steps
+                    set status = 'failed',
+                      detail = 'Send attempt timed out before provider confirmation.',
+                      executed_at = now()
+                    where organization_id = ${organization}
+                      and run_id = ${input.runId}
+                      and step_id = ${input.stepId}
+                      and status = 'waiting'
+                  `)
+                  .pipe(Effect.orDie);
+
+                yield* applyStepCountDelta(
+                  {
+                    automationId: input.automationId,
+                    enteredDelta: 1,
+                    exitedDelta: 1,
+                    failedDelta: 1,
+                    organizationId: organization,
+                    stepId: input.stepId,
+                    versionId: input.versionId,
+                  },
+                  committedDeltas
+                );
+
+                yield* db
+                  .execute(sql`
+                    update automation_runs
+                    set status = 'failed',
+                      current_step_id = null,
+                      wake_at = null,
+                      completed_at = now(),
+                      updated_at = now()
+                    where organization_id = ${organization}
+                      and id = ${input.runId}
+                      and status = 'running'
+                  `)
+                  .pipe(Effect.orDie);
+
+                return {
+                  _tag: "not_runnable",
+                } satisfies SendStepClaimResult;
+              }
+
+              if (decision._tag === "block_consent") {
+                const inserted = yield* db
+                  .insert(automationRunSteps)
+                  .values({
+                    detail:
+                      "Contact no longer consents, opted out, or is suppressed.",
+                    organizationId: organization,
+                    runId: input.runId,
+                    status: "skipped",
+                    stepId: input.stepId,
+                  })
+                  .onConflictDoNothing({
+                    target: [
+                      automationRunSteps.runId,
+                      automationRunSteps.stepId,
+                    ],
+                  })
+                  .returning({ stepId: automationRunSteps.stepId })
+                  .pipe(Effect.orDie);
+
+                if (inserted.length > 0) {
+                  yield* applyStepCountDelta(
+                    {
+                      automationId: input.automationId,
+                      enteredDelta: 1,
+                      exitedDelta: 1,
+                      organizationId: organization,
+                      stepId: input.stepId,
+                      versionId: input.versionId,
+                    },
+                    committedDeltas
+                  );
+                }
+
+                yield* db
+                  .execute(sql`
+                    update automation_runs
+                    set status = 'exited',
+                      current_step_id = null,
+                      wake_at = null,
+                      completed_at = now(),
+                      updated_at = now()
+                    where organization_id = ${organization}
+                      and id = ${input.runId}
+                  `)
+                  .pipe(Effect.orDie);
+
+                return {
+                  _tag: "blocked_consent",
+                } satisfies SendStepClaimResult;
+              }
+
+              const { contactEmail, snapshot: readySnapshot } = decision;
+
+              // WARNING: PK (run_id, step_id) guarantees at most one worker can ever claim and send this Send Step in this Run (ADR 0026).
+              const claimed = yield* db
+                .insert(automationRunSteps)
+                .values({
+                  detail: "Sending",
+                  organizationId: organization,
+                  runId: input.runId,
+                  status: "waiting",
+                  stepId: input.stepId,
+                })
+                .onConflictDoNothing({
+                  target: [automationRunSteps.runId, automationRunSteps.stepId],
+                })
+                .returning({ stepId: automationRunSteps.stepId })
+                .pipe(Effect.orDie);
+
+              if (claimed.length === 0) {
+                return {
+                  _tag: "in_flight",
+                } satisfies SendStepClaimResult;
+              }
+
+              const contactFieldsMap =
+                input.loadContactFields === false
+                  ? new Map<string, Record<string, never>>()
+                  : groupContactFieldValuesByContact(
+                      yield* db
+                        .select({
+                          contactId: contactFieldValues.contactId,
+                          key: contactFields.key,
+                          type: contactFields.type,
+                          valueBoolean: contactFieldValues.valueBoolean,
+                          valueDate: contactFieldValues.valueDate,
+                          valueNumber: contactFieldValues.valueNumber,
+                          valueText: contactFieldValues.valueText,
+                        })
+                        .from(contactFieldValues)
+                        .innerJoin(
+                          contactFields,
+                          and(
+                            eq(
+                              contactFields.organizationId,
+                              contactFieldValues.organizationId
+                            ),
+                            eq(contactFields.id, contactFieldValues.fieldId)
+                          )
+                        )
+                        .where(
+                          and(
+                            eq(contactFieldValues.organizationId, organization),
+                            eq(contactFieldValues.contactId, input.contactId)
+                          )
+                        )
+                        .pipe(Effect.orDie)
+                    );
+
+              return {
+                _tag: "claimed",
+                contactEmail,
+                contactFields: contactFieldsMap.get(input.contactId) ?? {},
+                organizationName: readySnapshot.org_name,
+                postalAddress: readySnapshot.org_postal_address,
+                trackingDomain: readySnapshot.org_tracking_domain,
+                trackingDomainVerifiedAt: toNullableUtc(
+                  readySnapshot.org_tracking_domain_verified_at
+                ),
+              } satisfies SendStepClaimResult;
+            })
+          )
+          .pipe(Effect.orDie)
+      ),
+
+    releaseSendStepClaim: (input) =>
+      Effect.gen(function* releaseClaim() {
+        const organization = yield* currentOrganizationId;
+
+        yield* db
+          .execute(sql`
+              delete from automation_run_steps
+              where organization_id = ${organization}
+                and run_id = ${input.runId}
+                and step_id = ${input.stepId}
+                and status = 'waiting'
+                and not exists (
+                  select 1 from automation_deliveries ad
+                  where ad.organization_id = ${organization}
+                    and ad.run_id = ${input.runId}
+                    and ad.step_id = ${input.stepId}
+                )
+            `)
+          .pipe(Effect.orDie);
+      }),
+
+    recordSendStepSent: (input) =>
+      withCommittedStepCounts((committedDeltas) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordSentTx() {
+              const organization = yield* currentOrganizationId;
+
+              const { rows: runRows } = yield* db
+                .execute<{
+                  readonly current_step_id: string | null;
+                  readonly status: string;
+                }>(sql`
+                    select status, current_step_id
+                    from automation_runs
+                    where organization_id = ${organization}
+                      and id = ${input.runId}
+                    for update
+                  `)
+                .pipe(Effect.orDie);
+
+              const [run] = runRows;
+              const sentAtIso = DateTime.formatIso(input.sentAt);
+
+              const messageId =
+                input.providerMessageId.length > 0
+                  ? input.providerMessageId
+                  : null;
+
+              const { rows: sentResultRows } = yield* (
+                coalesceStepCounts
+                  ? db.execute<{ readonly inserted: boolean }>(sql`
+                        with updated_step as (
+                          update automation_run_steps
+                          set status = 'completed',
+                            detail = null,
+                            executed_at = ${sentAtIso}::timestamptz
+                          where organization_id = ${organization}
+                            and run_id = ${input.runId}
+                            and step_id = ${input.stepId}
+                        ),
+                        inserted_delivery as (
+                          insert into automation_deliveries (
+                            organization_id,
+                            run_id,
+                            step_id,
+                            contact_id,
+                            email,
+                            provider_message_id,
+                            sent_at
+                          )
+                          values (
+                            ${organization},
+                            ${input.runId},
+                            ${input.stepId},
+                            ${input.contactId},
+                            ${input.contactEmail},
+                            ${messageId},
+                            ${sentAtIso}::timestamptz
+                          )
+                          on conflict (run_id, step_id) do nothing
+                          returning step_id
+                        ),
+                        events as (
+                          insert into delivery_events (
+                            organization_id,
+                            automation_run_id,
+                            automation_step_id,
+                            contact_id,
+                            kind,
+                            provider_message_id,
+                            occurred_at
+                          )
+                          select
+                            ${organization},
+                            ${input.runId},
+                            ${input.stepId},
+                            ${input.contactId},
+                            'sent',
+                            ${messageId},
+                            ${sentAtIso}::timestamptz
+                          from inserted_delivery
+                        ),
+                        engagement as (
+                          insert into contact_engagement (
+                            organization_id,
+                            contact_id,
+                            sent_count,
+                            last_sent_at
+                          )
+                          select
+                            ${organization},
+                            c.id,
+                            1,
+                            ${sentAtIso}::timestamptz
+                          from contacts as c
+                          where c.organization_id = ${organization}
+                            and c.id = ${input.contactId}
+                            and exists (select 1 from inserted_delivery)
+                          on conflict (contact_id) do update
+                            set sent_count = contact_engagement.sent_count + 1,
+                              last_sent_at = greatest(
+                                coalesce(contact_engagement.last_sent_at, ${sentAtIso}::timestamptz),
+                                ${sentAtIso}::timestamptz
+                              ),
+                              updated_at = now()
+                        )
+                        select exists (select 1 from inserted_delivery) as inserted
+                      `)
+                  : db.execute<{ readonly inserted: boolean }>(sql`
+                        with updated_step as (
+                          update automation_run_steps
+                          set status = 'completed',
+                            detail = null,
+                            executed_at = ${sentAtIso}::timestamptz
+                          where organization_id = ${organization}
+                            and run_id = ${input.runId}
+                            and step_id = ${input.stepId}
+                        ),
+                        inserted_delivery as (
+                          insert into automation_deliveries (
+                            organization_id,
+                            run_id,
+                            step_id,
+                            contact_id,
+                            email,
+                            provider_message_id,
+                            sent_at
+                          )
+                          values (
+                            ${organization},
+                            ${input.runId},
+                            ${input.stepId},
+                            ${input.contactId},
+                            ${input.contactEmail},
+                            ${messageId},
+                            ${sentAtIso}::timestamptz
+                          )
+                          on conflict (run_id, step_id) do nothing
+                          returning step_id
+                        ),
+                        events as (
+                          insert into delivery_events (
+                            organization_id,
+                            automation_run_id,
+                            automation_step_id,
+                            contact_id,
+                            kind,
+                            provider_message_id,
+                            occurred_at
+                          )
+                          select
+                            ${organization},
+                            ${input.runId},
+                            ${input.stepId},
+                            ${input.contactId},
+                            'sent',
+                            ${messageId},
+                            ${sentAtIso}::timestamptz
+                          from inserted_delivery
+                        ),
+                        engagement as (
+                          insert into contact_engagement (
+                            organization_id,
+                            contact_id,
+                            sent_count,
+                            last_sent_at
+                          )
+                          select
+                            ${organization},
+                            c.id,
+                            1,
+                            ${sentAtIso}::timestamptz
+                          from contacts as c
+                          where c.organization_id = ${organization}
+                            and c.id = ${input.contactId}
+                            and exists (select 1 from inserted_delivery)
+                          on conflict (contact_id) do update
+                            set sent_count = contact_engagement.sent_count + 1,
+                              last_sent_at = greatest(
+                                coalesce(contact_engagement.last_sent_at, ${sentAtIso}::timestamptz),
+                                ${sentAtIso}::timestamptz
+                              ),
+                              updated_at = now()
+                        ),
+                        step_counts as (
+                          insert into automation_step_counts (
+                            organization_id,
+                            automation_id,
+                            version_id,
+                            step_id,
+                            entered,
+                            waiting,
+                            sent,
+                            exited
+                          )
+                          select
+                            ${organization},
+                            ${input.automationId},
+                            ${input.versionId},
+                            ${input.stepId},
+                            1,
+                            0,
+                            1,
+                            0
+                          from inserted_delivery
+                          on conflict (organization_id, version_id, step_id) do update
+                            set entered = automation_step_counts.entered + 1,
+                              sent = automation_step_counts.sent + 1,
+                              updated_at = now()
+                        )
+                        select exists (select 1 from inserted_delivery) as inserted
+                      `)
+              ).pipe(Effect.orDie);
+
+              if (coalesceStepCounts && sentResultRows[0]?.inserted === true) {
+                committedDeltas.push({
+                  automationId: input.automationId,
+                  enteredDelta: 1,
+                  organizationId: organization,
+                  sentDelta: 1,
+                  stepId: input.stepId,
+                  versionId: input.versionId,
+                });
+              }
+
+              if (run === undefined || run.current_step_id !== input.stepId) {
+                return false;
+              }
+
+              if (run.status === "running") {
+                yield* advanceRunCursor(
+                  db,
+                  organization,
+                  input.runId,
+                  input.nextStepId
+                );
+
+                return input.nextStepId !== null;
+              }
+
+              if (run.status === "paused") {
+                yield* input.nextStepId === null
+                  ? advanceRunCursor(db, organization, input.runId, null)
+                  : db
+                      .execute(sql`
+                          update automation_runs
+                          set current_step_id = ${input.nextStepId},
+                            wake_at = null,
+                            updated_at = now()
+                          where organization_id = ${organization}
+                            and id = ${input.runId}
+                            and status = 'paused'
+                        `)
+                      .pipe(Effect.orDie);
+
+                return false;
+              }
+
+              return false;
+            })
+          )
+          .pipe(Effect.orDie)
+      ),
+
+    recordSendStepFailed: (input) =>
+      withCommittedStepCounts((committedDeltas) =>
+        db
+          .transaction(() =>
+            Effect.gen(function* recordFailedTx() {
+              const organization = yield* currentOrganizationId;
+
+              const { rows: runRows } = yield* db
+                .execute<{
+                  readonly current_step_id: string | null;
+                  readonly status: string;
+                }>(sql`
+                  select status, current_step_id
+                  from automation_runs
+                  where organization_id = ${organization}
+                    and id = ${input.runId}
+                  for update
+                `)
+                .pipe(Effect.orDie);
+
+              const [run] = runRows;
+
+              if (
+                run === undefined ||
+                run.status !== "running" ||
+                run.current_step_id !== input.stepId
+              ) {
+                return;
+              }
+
+              const [existingStep] = yield* db
+                .select({ status: automationRunSteps.status })
+                .from(automationRunSteps)
+                .where(
+                  and(
+                    eq(automationRunSteps.runId, input.runId),
+                    eq(automationRunSteps.stepId, input.stepId)
+                  )
+                )
+                .pipe(Effect.orDie);
+
+              if (
+                existingStep !== undefined &&
+                existingStep.status !== "waiting"
+              ) {
+                return;
+              }
+
+              yield* db
+                .insert(automationRunSteps)
+                .values({
+                  detail: input.detail,
+                  organizationId: organization,
+                  runId: input.runId,
+                  status: "failed",
+                  stepId: input.stepId,
+                })
+                .onConflictDoUpdate({
+                  set: {
+                    detail: input.detail,
+                    executedAt: sql`now()`,
+                    status: "failed",
+                  },
+                  target: [automationRunSteps.runId, automationRunSteps.stepId],
+                })
+                .pipe(Effect.orDie);
+
+              yield* applyStepCountDelta(
+                {
+                  automationId: input.automationId,
+                  enteredDelta: 1,
+                  exitedDelta: 1,
+                  failedDelta: 1,
+                  organizationId: organization,
+                  stepId: input.stepId,
+                  versionId: input.versionId,
+                },
+                committedDeltas
+              );
+
+              yield* db
+                .execute(sql`
+                  update automation_runs
+                  set status = 'failed',
+                    current_step_id = null,
+                    wake_at = null,
+                    completed_at = now(),
+                    updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${input.runId}
+                    and status = 'running'
+                `)
+                .pipe(Effect.orDie);
+
+              if (input.syncBounce !== undefined) {
+                const { contactEmail, contactId, kind } = input.syncBounce;
+                const isHardBounce = kind === "hard-bounce";
+                const eventKind = isHardBounce ? "bounced" : "soft-bounced";
+
+                const hardBouncedAtSql = isHardBounce ? sql`now()` : sql`null`;
+
+                const softBouncedAtSql = isHardBounce ? sql`null` : sql`now()`;
+
+                const { rows: insertedDelivery } = yield* db
+                  .execute(sql`
+                    insert into automation_deliveries (
+                      organization_id,
+                      run_id,
+                      step_id,
+                      contact_id,
+                      email,
+                      provider_message_id,
+                      hard_bounced_at,
+                      soft_bounced_at
+                    )
+                    values (
+                      ${organization},
+                      ${input.runId},
+                      ${input.stepId},
+                      ${contactId},
+                      ${contactEmail},
+                      null,
+                      ${hardBouncedAtSql},
+                      ${softBouncedAtSql}
+                    )
+                    on conflict (run_id, step_id) do nothing
+                    returning 1
+                  `)
+                  .pipe(Effect.orDie);
+
+                if (insertedDelivery.length > 0) {
+                  yield* db
+                    .execute(sql`
+                      insert into delivery_events (
+                        organization_id,
+                        automation_run_id,
+                        automation_step_id,
+                        contact_id,
+                        kind,
+                        provider_message_id
+                      )
+                      values (
+                        ${organization},
+                        ${input.runId},
+                        ${input.stepId},
+                        ${contactId},
+                        ${eventKind},
+                        null
+                      )
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* db
+                    .execute(sql`
+                      insert into contact_engagement (
+                        organization_id,
+                        contact_id,
+                        bounced_count
+                      )
+                      select ${organization}, c.id, 1
+                      from contacts as c
+                      where c.organization_id = ${organization}
+                        and c.id = ${contactId}
+                      on conflict (contact_id) do update
+                        set bounced_count = contact_engagement.bounced_count + 1,
+                          updated_at = now()
+                    `)
+                    .pipe(Effect.orDie);
+
+                  yield* suppressAddressForFeedback(
+                    db,
+                    random,
+                    organization,
+                    contactEmail,
+                    kind
+                  ).pipe(Effect.orDie);
+                }
+              }
+            })
+          )
+          .pipe(Effect.orDie)
+      ),
+
+    advancePastExecutedStep: (input) =>
+      db
+        .transaction(() =>
+          Effect.gen(function* advancePastTx() {
+            const organization = yield* currentOrganizationId;
+
+            const { rows } = yield* db
+              .execute<{
+                readonly current_step_id: string | null;
+                readonly status: string;
+              }>(sql`
+                  select status, current_step_id
+                  from automation_runs
+                  where organization_id = ${organization}
+                    and id = ${input.runId}
+                  for update
+                `)
+              .pipe(Effect.orDie);
+
+            const [run] = rows;
+
+            if (
+              run === undefined ||
+              run.status !== "running" ||
+              run.current_step_id !== input.stepId
+            ) {
+              return;
+            }
+
+            yield* advanceRunCursor(
+              db,
+              organization,
+              input.runId,
+              input.nextStepId
+            );
+          })
+        )
+        .pipe(Effect.orDie),
+  } satisfies Pick<
+    Automations["Service"],
+    | "claimSendStep"
+    | "releaseSendStepClaim"
+    | "recordSendStepSent"
+    | "recordSendStepFailed"
+    | "advancePastExecutedStep"
+  >;
+};
