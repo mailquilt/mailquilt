@@ -701,10 +701,6 @@ const persistCampaignBatch = (
         url text,
         likely_machine_open boolean
       )
-      join campaign_recipients cr
-        on cr.organization_id = ${organization}
-        and cr.campaign_id = x.campaign_id
-        and cr.contact_id = x.contact_id
     `);
 
     const campaignDeltas = new Map<string, CampaignTotalsDelta>();
@@ -1021,11 +1017,6 @@ const persistAutomationBatch = (
         url text,
         likely_machine_open boolean
       )
-      join automation_deliveries ad
-        on ad.organization_id = ${organization}
-        and ad.run_id = x.automation_run_id
-        and ad.step_id = x.automation_step_id
-        and ad.contact_id = x.contact_id
     `);
 
     yield* updateAutomationDeliveryFlags(

@@ -52,7 +52,10 @@ import {
 } from "./security-headers.ts";
 import { SegmentsHandlers } from "./segments.ts";
 import { SendingDomainsHandlers } from "./sending-domains.ts";
-import { SignupRoutes } from "./signup/routes.ts";
+import {
+  DefaultSignupPageCacheMiddleware,
+  SignupRoutes,
+} from "./signup/routes.ts";
 import { SuppressionsHandlers } from "./suppressions.ts";
 import { SystemHandlers } from "./system.ts";
 import { TagsHandlers } from "./tags.ts";
@@ -103,9 +106,13 @@ const SHARED_PUBLIC_STATIC_PATHS = new Set([
 
 const HASHED_PUBLIC_PAGES_CSS = /^\/public-pages\.[a-f0-9]{12}\.css$/u;
 
+const HASHED_PUBLIC_SIGNUP_TYPO_JS =
+  /^\/public-signup-typo\.[a-f0-9]{12}\.js$/u;
+
 const isSharedPublicStaticPath = (pathname: string) =>
   SHARED_PUBLIC_STATIC_PATHS.has(pathname) ||
-  HASHED_PUBLIC_PAGES_CSS.test(pathname);
+  HASHED_PUBLIC_PAGES_CSS.test(pathname) ||
+  HASHED_PUBLIC_SIGNUP_TYPO_JS.test(pathname);
 
 interface OriginHostnames {
   readonly appHostname: string | null;
@@ -384,6 +391,7 @@ export const ApiLive = Layer.mergeAll(
   ).pipe(
     Layer.provide(DefaultBetterAuthMiddleware),
     Layer.provide(DefaultImageCacheMiddleware),
+    Layer.provide(DefaultSignupPageCacheMiddleware),
     Layer.provide(DefaultTrackingDomainCacheMiddleware),
     Layer.provide(OriginIsolationRouteMiddleware)
   ),

@@ -19,6 +19,7 @@ import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage as page,
+  precompressedErrorPage,
   publicPageFooter,
   seeOther,
   tokenParam,
@@ -59,6 +60,7 @@ const isOneClick = formFields.pipe(
 );
 
 const showPage = Effect.gen(function* showUnsubscribePage() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
 
@@ -88,7 +90,15 @@ const showPage = Effect.gen(function* showUnsubscribePage() {
         : page(unsubscribedPage(unsubscription, stopAllPathOf(token), footer));
     }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(page(brokenLinkPage(footer), 404))
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "unsubscribe-broken-link",
+          footer,
+          () => brokenLinkPage(footer),
+          { status: 404 }
+        )
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
@@ -128,7 +138,13 @@ const act = (step: {
         Effect.succeed(
           oneClick
             ? oneClickText("This unsubscribe link doesn’t work.", 404)
-            : page(brokenLinkPage(footer), 404)
+            : precompressedErrorPage(
+                request,
+                "unsubscribe-broken-link",
+                footer,
+                () => brokenLinkPage(footer),
+                { status: 404 }
+              )
         )
       ),
       Effect.catchDefect((defect) =>

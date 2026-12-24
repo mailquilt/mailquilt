@@ -22,7 +22,11 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
-import { Confirmations, sendConfirmationEmail } from "./confirmations.ts";
+import {
+  Confirmations,
+  confirmSubscription,
+  sendConfirmationEmail,
+} from "./confirmations.ts";
 import type {
   ConfirmationDelivery,
   PendingConfirmation,
@@ -755,6 +759,53 @@ describe("sendConfirmationEmail warning logs", () => {
           assert.notInclude(line, "550 rejected");
           assert.notInclude(line, "451 deferred");
         }
+      })
+  );
+});
+
+describe(confirmSubscription, () => {
+  it.effect(
+    "calls confirmations.confirm directly without a redundant confirmationOf pre-read and maps notFound to InvalidToken",
+    () =>
+      Effect.gen(function* testConfirmDirect() {
+        let confirmCalls = 0;
+
+        const makePorts = (outcome: "confirmed" | "notFound" | "unchanged") =>
+          Layer.mergeAll(
+            Layer.succeed(SignedTokens, {
+              sign: unused,
+              signCompact: unused,
+              verify: () =>
+                Effect.succeed(`${ORG_ID}.${LIST_ID}.${CONTACT_ID}`),
+              verifyCompact: unused,
+            }),
+            Layer.succeed(Confirmations, {
+              confirm: () =>
+                Effect.sync(() => {
+                  confirmCalls += 1;
+
+                  return outcome;
+                }),
+              confirmationOf: unused,
+              pendingFor: unused,
+              recordDelivery: unused,
+              recordSyncBounce: unused,
+            })
+          );
+
+        yield* confirmSubscription("valid-token").pipe(
+          Effect.provide(makePorts("confirmed"))
+        );
+
+        assert.strictEqual(confirmCalls, 1);
+
+        const notFound = yield* confirmSubscription("missing-token").pipe(
+          Effect.provide(makePorts("notFound")),
+          Effect.flip
+        );
+
+        assert.strictEqual(notFound._tag, "InvalidToken");
+        assert.strictEqual(confirmCalls, 2);
       })
   );
 });

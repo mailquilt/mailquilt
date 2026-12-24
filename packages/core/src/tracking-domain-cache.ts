@@ -21,6 +21,12 @@ export interface TrackingDomainCacheOptions {
   readonly tlsAllowTtlMs?: number;
 }
 
+/** Snapshot of all currently verified, active custom Tracking Domains for TLS-allow checks. */
+export interface TlsAllowSnapshot {
+  readonly complete: boolean;
+  readonly domains: ReadonlySet<string>;
+}
+
 interface CacheEntry<V> {
   readonly expiresAtMs: number;
   readonly value: V;
@@ -43,7 +49,6 @@ interface TtlLruCache<K, V> {
 const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
   const entries = new Map<K, CacheEntry<V>>();
   const inFlight = new Map<K, Deferred.Deferred<InFlightOutcome<V>>>();
-  let generation = 0;
 
   const setEntry = (key: K, value: V, expiresAtMs: number) => {
     if (entries.has(key)) {
@@ -99,7 +104,6 @@ const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
         return yield* getOrLoad(key, load);
       }
 
-      const startGeneration = generation;
       const deferred = Deferred.makeUnsafe<InFlightOutcome<V>>();
 
       inFlight.set(key, deferred);
@@ -107,12 +111,14 @@ const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
       return yield* load().pipe(
         Effect.onExit((exit) =>
           Effect.gen(function* finishInFlight() {
-            if (inFlight.get(key) === deferred) {
+            const stillCurrent = inFlight.get(key) === deferred;
+
+            if (stillCurrent) {
               inFlight.delete(key);
             }
 
             if (Exit.isSuccess(exit)) {
-              if (generation === startGeneration) {
+              if (stillCurrent) {
                 const completedAt = yield* Clock.currentTimeMillis;
 
                 setEntry(key, exit.value, completedAt + ttlMs);
@@ -146,13 +152,11 @@ const makeTtlLruCache = <K, V>(maxEntries: number, ttlMs: number) => {
   };
 
   const evict = (key: K) => {
-    generation += 1;
     entries.delete(key);
     inFlight.delete(key);
   };
 
   const clear = () => {
-    generation += 1;
     entries.clear();
     inFlight.clear();
   };
@@ -179,13 +183,16 @@ export interface TrackingDomainCacheService {
     hostname: string,
     load: () => Effect.Effect<boolean, never, R>
   ) => Effect.Effect<boolean, never, R>;
+  readonly getOrLoadTlsAllowedSnapshot: <R>(
+    load: () => Effect.Effect<TlsAllowSnapshot, never, R>
+  ) => Effect.Effect<TlsAllowSnapshot, never, R>;
   readonly invalidateHost: (hostname: string) => void;
   readonly invalidateOrganization: (organizationId: OrganizationId) => void;
 }
 
 /**
  * Port: short-TTL bounded per-instance cache for tracking host validation and
- * `/api/internal/tls-allow` positive and negative lookups.
+ * `/api/internal/tls-allow` snapshot + fallback lookups.
  */
 export class TrackingDomainCache extends Context.Service<
   TrackingDomainCache,
@@ -223,21 +230,31 @@ export const makeTrackingDomainCache = (
     tlsAllowTtlMs
   );
 
+  const tlsAllowSnapshotCache = makeTtlLruCache<"snapshot", TlsAllowSnapshot>(
+    1,
+    tlsAllowTtlMs
+  );
+
   return {
     clear: () => {
       orgCache.clear();
       tlsAllowCache.clear();
+      tlsAllowSnapshotCache.clear();
     },
     getOrLoadOrgTrackingDomain: (organizationId, load) =>
       orgCache.getOrLoad(organizationId, load),
     getOrLoadTlsAllowed: (hostname, load) =>
       tlsAllowCache.getOrLoad(hostname, load),
+    getOrLoadTlsAllowedSnapshot: (load) =>
+      tlsAllowSnapshotCache.getOrLoad("snapshot", load),
     invalidateHost: (hostname) => {
       tlsAllowCache.evict(hostname);
+      tlsAllowSnapshotCache.clear();
     },
     invalidateOrganization: (organizationId) => {
       orgCache.evict(organizationId);
       tlsAllowCache.clear();
+      tlsAllowSnapshotCache.clear();
     },
   } satisfies TrackingDomainCacheService;
 };

@@ -4,7 +4,7 @@ import {
   ProviderConnectionNotFound,
 } from "@repo/domain";
 import type { OrganizationId, ProviderConnectionId } from "@repo/domain";
-import { DateTime, Duration, Effect, Schema } from "effect";
+import { DateTime, Duration, Effect, Option, Schema } from "effect";
 
 import { CurrentOrganization } from "./current-organization.ts";
 import {
@@ -102,27 +102,46 @@ export const receiveSendGridNotification = (
     const feedback = yield* DeliveryFeedback;
     const now = yield* DateTime.now;
 
-    const opened = yield* connections
-      .withCredentials(target.providerConnectionId)
-      .pipe(
-        inOrganizationOf(target),
-        Effect.catchTags({
-          CredentialsUnreadable: () =>
-            Effect.fail(
-              new InvalidSendGridWebhook({
-                detail:
-                  "SendGrid connection credentials could not be opened to verify webhook.",
-              })
-            ),
-          ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
-        })
-      );
+    const loadWebhookKey =
+      connections.withWebhookAuth === undefined
+        ? connections
+            .withCredentials(target.providerConnectionId)
+            .pipe(
+              Effect.map((opened) =>
+                opened.provider === "sendgrid"
+                  ? Option.some(opened.credentials.webhookPublicKey)
+                  : Option.none()
+              )
+            )
+        : connections
+            .withWebhookAuth(target.providerConnectionId)
+            .pipe(
+              Effect.map((auth) =>
+                auth.provider === "sendgrid"
+                  ? Option.some(auth.webhookPublicKey)
+                  : Option.none()
+              )
+            );
 
-    if (opened.provider !== "sendgrid") {
+    const keyOption = yield* loadWebhookKey.pipe(
+      inOrganizationOf(target),
+      Effect.catchTags({
+        CredentialsUnreadable: () =>
+          Effect.fail(
+            new InvalidSendGridWebhook({
+              detail:
+                "SendGrid connection credentials could not be opened to verify webhook.",
+            })
+          ),
+        ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
+      })
+    );
+
+    if (Option.isNone(keyOption)) {
       return yield* new InvalidToken();
     }
 
-    const { webhookPublicKey } = opened.credentials;
+    const webhookPublicKey = keyOption.value;
 
     if (webhookPublicKey === undefined) {
       return yield* new InvalidSendGridWebhook({

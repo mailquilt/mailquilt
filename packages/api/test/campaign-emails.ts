@@ -127,8 +127,14 @@ export const unsubscribePath = (email: {
 };
 
 /** Asserts every required public-page security header (`docs/security.md`, `docs/agents/testing.md`). */
-export const assertPublicPageHeaders = (headers: Headers) => {
-  assert.strictEqual(headers.get("cache-control"), "no-store");
+export const assertPublicPageHeaders = (
+  headers: Headers,
+  options?: { readonly cacheControl?: string }
+) => {
+  assert.strictEqual(
+    headers.get("cache-control"),
+    options?.cacheControl ?? "no-store"
+  );
   assert.strictEqual(headers.get("referrer-policy"), "no-referrer");
   assert.strictEqual(headers.get("x-robots-tag"), "noindex");
   assert.strictEqual(headers.get("x-content-type-options"), "nosniff");

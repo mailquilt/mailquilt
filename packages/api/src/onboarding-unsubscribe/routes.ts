@@ -6,11 +6,17 @@ import {
   verifyOnboardingUnsubscribeToken,
 } from "@repo/core";
 import { Cause, Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerResponse, UrlParams } from "effect/http";
+import {
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  UrlParams,
+} from "effect/http";
 
 import {
   formFields,
   htmlPage as htmlResponse,
+  precompressedErrorPage,
   publicPageFooter,
   seeOther,
   tokenParam,
@@ -62,6 +68,7 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
     return notFoundResponse();
   }
 
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
   const onboardingEmails = yield* OnboardingEmails;
@@ -70,7 +77,14 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
     Effect.flatMap((userId) => onboardingEmails.getPreference(userId)),
     Effect.map(
       Option.match({
-        onNone: () => htmlResponse(onboardingBrokenLinkPage(footer), 404),
+        onNone: () =>
+          precompressedErrorPage(
+            request,
+            "onboarding-unsubscribe-broken-link",
+            footer,
+            () => onboardingBrokenLinkPage(footer),
+            { status: 404 }
+          ),
         onSome: (enabled) =>
           enabled
             ? htmlResponse(
@@ -80,7 +94,15 @@ const showPage = Effect.gen(function* showOnboardingUnsubscribePage() {
       })
     ),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlResponse(onboardingBrokenLinkPage(footer), 404))
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "onboarding-unsubscribe-broken-link",
+          footer,
+          () => onboardingBrokenLinkPage(footer),
+          { status: 404 }
+        )
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
@@ -99,6 +121,7 @@ const submitOptOut = Effect.gen(function* submitOnboardingOptOut() {
     return notFoundResponse();
   }
 
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
   const oneClick = yield* isOneClick;
   const footer = yield* publicPageFooter;
@@ -111,7 +134,13 @@ const submitOptOut = Effect.gen(function* submitOnboardingOptOut() {
       Effect.succeed(
         oneClick
           ? oneClickText("This unsubscribe link doesn’t work.", 404)
-          : htmlResponse(onboardingBrokenLinkPage(footer), 404)
+          : precompressedErrorPage(
+              request,
+              "onboarding-unsubscribe-broken-link",
+              footer,
+              () => onboardingBrokenLinkPage(footer),
+              { status: 404 }
+            )
       )
     ),
     Effect.catchDefect((defect) =>

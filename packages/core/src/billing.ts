@@ -34,9 +34,11 @@ import { BillingProvider } from "./billing-provider.ts";
 import { CurrentOrganization } from "./current-organization.ts";
 import { CurrentUser } from "./current-user.ts";
 import { DeploymentMode } from "./deployment-mode.ts";
+import { ImageCache } from "./image-cache.ts";
 import type { InstanceAdmin } from "./instance-admin.ts";
 import { scrubLogText } from "./log-scrub.ts";
 import { PublicUrl } from "./public-url.ts";
+import { SignupPageCache } from "./signup-page-cache.ts";
 import { Storage } from "./storage.ts";
 import {
   sendBillingHighVolumeVerificationEmail,
@@ -46,6 +48,7 @@ import {
   SystemMailer,
 } from "./system-mailer.ts";
 import { captureTelemetry } from "./telemetry-port.ts";
+import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 
 /** Lightweight Plan + status projection for dispatch-lane and guardrail lookups. */
 export interface BillingPlanStatus {
@@ -800,6 +803,11 @@ export const extendOrganizationTrial = Effect.gen(
     const account = extended.value;
     const currentOrg = yield* Effect.serviceOption(CurrentOrganization);
     const user = yield* Effect.serviceOption(CurrentUser);
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.clear();
+    }
 
     yield* captureTelemetry({
       billingAccountId: account.id,
@@ -838,6 +846,14 @@ export const receiveBillingWebhook = (
     const now = yield* DateTime.now;
 
     const applied = yield* billingAccounts.applyWebhookEvent(event, now);
+
+    if (applied.status === "processed") {
+      const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+      if (Option.isSome(signupCache)) {
+        signupCache.value.clear();
+      }
+    }
 
     if (
       applied.trialConverted !== null &&
@@ -901,7 +917,19 @@ export const setBillingAccountBeta = (
     const billingAccounts = yield* BillingAccounts;
     const now = yield* DateTime.now;
 
-    return yield* billingAccounts.setBeta(billingAccountId, input, now);
+    const updated = yield* billingAccounts.setBeta(
+      billingAccountId,
+      input,
+      now
+    );
+
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (Option.isSome(signupCache)) {
+      signupCache.value.clear();
+    }
+
+    return updated;
   });
 
 /** Toggles `high_volume_verified_at` (>10M/mo gate) on a Billing Account and emails the owner on transition. */
@@ -963,6 +991,15 @@ export const maintainBillingLifecycle = Effect.gen(
 
     const expired = yield* billingAccounts.expireTrialsAndGracePeriods(now);
 
+    const signupCache = yield* Effect.serviceOption(SignupPageCache);
+
+    if (
+      Option.isSome(signupCache) &&
+      (expired.expiredTrials.length > 0 || expired.expiredGraceCount > 0)
+    ) {
+      signupCache.value.clear();
+    }
+
     for (const trial of expired.expiredTrials) {
       yield* captureTelemetry({
         billingAccountId: trial.billingAccountId,
@@ -987,7 +1024,26 @@ export const maintainBillingLifecycle = Effect.gen(
 
     const purged = yield* billingAccounts.purgeExpiredOrganizations(now);
 
+    const trackingDomainCache =
+      yield* Effect.serviceOption(TrackingDomainCache);
+
+    const imageCache = yield* Effect.serviceOption(ImageCache);
+
     for (const organization of purged) {
+      if (Option.isSome(trackingDomainCache)) {
+        trackingDomainCache.value.invalidateOrganization(
+          organization.organizationId
+        );
+      }
+
+      if (Option.isSome(imageCache)) {
+        imageCache.value.evictOrganization(organization.organizationId);
+      }
+
+      if (Option.isSome(signupCache)) {
+        signupCache.value.invalidateOrganization(organization.organizationId);
+      }
+
       yield* Effect.forEach(
         organization.imageKeys,
         (key) =>

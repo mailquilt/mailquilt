@@ -20,6 +20,7 @@ import { consentProofFromRequest } from "../client-ip.ts";
 import {
   formFields,
   htmlPage,
+  precompressedErrorPage,
   publicPageFooter,
   seeOther,
   tokenParam,
@@ -88,6 +89,7 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
   );
 
 const showPage = Effect.gen(function* showPreferencesPage() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
   const notice = yield* noticeParam;
   const footer = yield* publicPageFooter;
@@ -103,7 +105,15 @@ const showPage = Effect.gen(function* showPreferencesPage() {
       );
     }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenPreferencesLinkPage(footer), 404))
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "preferences-broken-link",
+          footer,
+          () => brokenPreferencesLinkPage(footer),
+          { status: 404 }
+        )
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
@@ -149,7 +159,15 @@ const act = (step: {
     return yield* step.run(token, list, proof).pipe(
       Effect.as(seeOther(step.done(token, list))),
       Effect.catchTag("InvalidToken", () =>
-        Effect.succeed(htmlPage(brokenPreferencesLinkPage(footer), 404))
+        Effect.succeed(
+          precompressedErrorPage(
+            request,
+            "preferences-broken-link",
+            footer,
+            () => brokenPreferencesLinkPage(footer),
+            { status: 404 }
+          )
+        )
       ),
       Effect.catchDefect((defect) =>
         logFailure(Cause.die(defect)).pipe(

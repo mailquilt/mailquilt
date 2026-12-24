@@ -26,6 +26,7 @@ import {
   parseOptionalBooleanFlag,
   RateLimiterConfigFromEnv,
   SesSetupConfigFromEnv,
+  signupPageCacheLayer,
   SystemMailerAfterResponding,
   SystemMailerConfig,
   SystemMailerConfigFromEnv,
@@ -212,7 +213,13 @@ const TelemetryLive = TelemetryFromEnv.pipe(
 );
 
 const SynchronizedCachesLive = RedisCacheInvalidationLive.pipe(
-  Layer.provideMerge(Layer.mergeAll(ImageCacheLive, trackingDomainCacheLayer()))
+  Layer.provideMerge(
+    Layer.mergeAll(
+      ImageCacheLive,
+      signupPageCacheLayer(),
+      trackingDomainCacheLayer()
+    )
+  )
 );
 
 const AllRuntimePortsLive = Layer.mergeAll(

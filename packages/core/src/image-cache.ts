@@ -21,10 +21,16 @@ import type { ImageRecord } from "./images.ts";
 /** Default maximum size for a single cached public image (2 MiB). */
 export const DEFAULT_IMAGE_CACHE_MAX_ITEM_BYTES = 2 * 1024 * 1024;
 
+const DEFAULT_IMAGE_META_CACHE_MAX_ENTRIES = 10_000;
+
+const DEFAULT_IMAGE_NOT_FOUND_TTL_MS = 15_000;
+
 /** Optional sizing and TTL configuration for the in-memory public image LRU cache. */
 export interface ImageCacheOptions {
   readonly maxBytes?: number;
   readonly maxItemBytes?: number;
+  readonly maxMetaEntries?: number;
+  readonly notFoundTtlMs?: number;
   readonly ttlMs?: number;
 }
 
@@ -41,6 +47,17 @@ interface CacheEntry {
   readonly image: CachedImage;
 }
 
+type MetaCacheEntry =
+  | {
+      readonly expiresAtMs: number;
+      readonly kind: "record";
+      readonly record: ImageRecord;
+    }
+  | {
+      readonly expiresAtMs: number;
+      readonly kind: "not_found";
+    };
+
 /** Result of a single-flight image load: either cacheable bytes or a large record to stream. */
 export type LoadedPublicImage =
   | { readonly kind: "buffered"; readonly image: CachedImage }
@@ -56,7 +73,16 @@ type InFlightImageOutcome =
     }
   | { readonly kind: "interrupted" };
 
-/** Bounded byte-budget TTL LRU cache with single-flight coalescing for public image reads. */
+type InFlightMetaOutcome =
+  | { readonly kind: "record"; readonly record: ImageRecord }
+  | { readonly kind: "not_found"; readonly id: ImageId }
+  | {
+      readonly kind: "defect";
+      readonly cause: Cause.Cause<ImageNotFound>;
+    }
+  | { readonly kind: "interrupted" };
+
+/** Bounded byte-budget + metadata/404 TTL LRU cache with single-flight coalescing for public image reads. */
 export interface ImageCacheService {
   readonly maxBytes: number;
   readonly maxItemBytes: number;
@@ -66,6 +92,7 @@ export interface ImageCacheService {
     imageId: ImageId
   ) => Effect.Effect<CachedImage | undefined>;
   readonly evict: (organizationId: OrganizationId, imageId: ImageId) => void;
+  readonly evictOrganization: (organizationId: OrganizationId) => void;
   readonly getOrLoad: <R>(
     organizationId: OrganizationId,
     imageId: ImageId,
@@ -75,9 +102,14 @@ export interface ImageCacheService {
       R
     >
   ) => Effect.Effect<LoadedPublicImage, ImageNotFound | StorageUnavailable, R>;
+  readonly getOrLoadMeta: <R>(
+    organizationId: OrganizationId,
+    imageId: ImageId,
+    load: () => Effect.Effect<ImageRecord, ImageNotFound, R>
+  ) => Effect.Effect<ImageRecord, ImageNotFound, R>;
 }
 
-/** Port: in-memory byte-budget TTL LRU cache + single-flight deduplicator for public images. */
+/** Port: in-memory byte-budget + metadata/404 TTL LRU cache + single-flight deduplicator for public images. */
 export class ImageCache extends Context.Service<
   ImageCache,
   ImageCacheService
@@ -87,10 +119,10 @@ const imageCacheKey = (organizationId: OrganizationId, imageId: ImageId) =>
   `${organizationId}:${imageId}`;
 
 /**
- * Creates a bounded byte-budget TTL LRU cache keyed strictly by
- * `${organizationId}:${imageId}` with single-flight deduplication across
- * concurrent cache misses. Setting `maxBytes: 0` cleanly bypasses caching
- * without storing entries.
+ * Creates a bounded byte-budget + metadata/404 TTL LRU cache keyed strictly by
+ * `${organizationId}:${imageId}` with per-key single-flight deduplication and
+ * per-key invalidation. Setting `maxBytes: 0` cleanly bypasses storing entries
+ * while preserving single-flight coalescing.
  */
 export const makeImageCache = (options?: ImageCacheOptions) => {
   const maxBytes = Math.max(
@@ -105,10 +137,26 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
 
   const ttlMs = Math.max(0, options?.ttlMs ?? DEFAULT_IMAGE_CACHE_TTL_MS);
 
+  const maxMetaEntries = Math.max(
+    0,
+    options?.maxMetaEntries ?? DEFAULT_IMAGE_META_CACHE_MAX_ENTRIES
+  );
+
+  const notFoundTtlMs = Math.max(
+    0,
+    options?.notFoundTtlMs ?? DEFAULT_IMAGE_NOT_FOUND_TTL_MS
+  );
+
   const entries = new Map<string, CacheEntry>();
   const inFlight = new Map<string, Deferred.Deferred<InFlightImageOutcome>>();
+  const metaEntries = new Map<string, MetaCacheEntry>();
+
+  const metaInFlight = new Map<
+    string,
+    Deferred.Deferred<InFlightMetaOutcome>
+  >();
+
   let totalBytes = 0;
-  let generation = 0;
 
   const getEntryAt = (
     organizationId: OrganizationId,
@@ -137,6 +185,47 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
     entries.set(key, hit);
 
     return hit.image;
+  };
+
+  const getMetaAt = (key: string, now: number) => {
+    if (maxBytes <= 0 || maxMetaEntries <= 0) {
+      return;
+    }
+
+    const hit = metaEntries.get(key);
+
+    if (hit === undefined) {
+      return;
+    }
+
+    if (now >= hit.expiresAtMs) {
+      metaEntries.delete(key);
+
+      return;
+    }
+
+    metaEntries.delete(key);
+    metaEntries.set(key, hit);
+
+    return hit;
+  };
+
+  const setMetaEntry = (key: string, entry: MetaCacheEntry) => {
+    if (maxBytes <= 0 || maxMetaEntries <= 0) {
+      return;
+    }
+
+    if (metaEntries.has(key)) {
+      metaEntries.delete(key);
+    } else if (metaEntries.size >= maxMetaEntries) {
+      const oldestKey = metaEntries.keys().next().value;
+
+      if (oldestKey !== undefined) {
+        metaEntries.delete(oldestKey);
+      }
+    }
+
+    metaEntries.set(key, entry);
   };
 
   const getEntry = (organizationId: OrganizationId, imageId: ImageId) => {
@@ -201,10 +290,11 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
   };
 
   const evictEntry = (organizationId: OrganizationId, imageId: ImageId) => {
-    generation += 1;
     const key = imageCacheKey(organizationId, imageId);
 
     inFlight.delete(key);
+    metaInFlight.delete(key);
+    metaEntries.delete(key);
 
     const existing = entries.get(key);
 
@@ -213,6 +303,143 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
       entries.delete(key);
     }
   };
+
+  const evictOrganization = (organizationId: OrganizationId) => {
+    const prefix = `${organizationId}:`;
+
+    for (const [key, entry] of entries) {
+      if (key.startsWith(prefix)) {
+        totalBytes -= entry.image.byteSize;
+        entries.delete(key);
+      }
+    }
+
+    for (const key of inFlight.keys()) {
+      if (key.startsWith(prefix)) {
+        inFlight.delete(key);
+      }
+    }
+
+    for (const key of metaEntries.keys()) {
+      if (key.startsWith(prefix)) {
+        metaEntries.delete(key);
+      }
+    }
+
+    for (const key of metaInFlight.keys()) {
+      if (key.startsWith(prefix)) {
+        metaInFlight.delete(key);
+      }
+    }
+  };
+
+  const getOrLoadMeta: ImageCacheService["getOrLoadMeta"] = (
+    organizationId,
+    imageId,
+    load
+  ) =>
+    Effect.gen(function* lookupOrLoadImageMeta() {
+      const key = imageCacheKey(organizationId, imageId);
+      const now = yield* Clock.currentTimeMillis;
+      const cached = getMetaAt(key, now);
+
+      if (cached !== undefined) {
+        if (cached.kind === "record") {
+          return cached.record;
+        }
+
+        return yield* new ImageNotFound({ id: imageId });
+      }
+
+      const pending = metaInFlight.get(key);
+
+      if (pending !== undefined) {
+        const outcome = yield* Deferred.await(pending);
+
+        if (outcome.kind === "record") {
+          return outcome.record;
+        }
+
+        if (outcome.kind === "not_found") {
+          return yield* new ImageNotFound({ id: outcome.id });
+        }
+
+        if (outcome.kind === "defect") {
+          return yield* Effect.failCause(outcome.cause);
+        }
+
+        return yield* getOrLoadMeta(organizationId, imageId, load);
+      }
+
+      const deferred = Deferred.makeUnsafe<InFlightMetaOutcome>();
+
+      metaInFlight.set(key, deferred);
+
+      return yield* load().pipe(
+        Effect.onExit((exit) =>
+          Effect.gen(function* finishInFlightImageMeta() {
+            const stillCurrent = metaInFlight.get(key) === deferred;
+
+            if (stillCurrent) {
+              metaInFlight.delete(key);
+            }
+
+            if (Exit.isSuccess(exit)) {
+              if (stillCurrent && ttlMs > 0) {
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                setMetaEntry(key, {
+                  expiresAtMs: completedAt + ttlMs,
+                  kind: "record",
+                  record: exit.value,
+                });
+              }
+
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "record", record: exit.value })
+              );
+
+              return;
+            }
+
+            if (Cause.hasInterruptsOnly(exit.cause)) {
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ kind: "interrupted" })
+              );
+
+              return;
+            }
+
+            const failure = Cause.findErrorOption(exit.cause);
+
+            if (Option.isSome(failure)) {
+              if (stillCurrent && notFoundTtlMs > 0) {
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                setMetaEntry(key, {
+                  expiresAtMs: completedAt + notFoundTtlMs,
+                  kind: "not_found",
+                });
+              }
+
+              Deferred.doneUnsafe(
+                deferred,
+                Exit.succeed({ id: failure.value.id, kind: "not_found" })
+              );
+
+              return;
+            }
+
+            Deferred.doneUnsafe(
+              deferred,
+              Exit.succeed({ cause: exit.cause, kind: "defect" })
+            );
+          })
+        )
+      );
+    });
 
   const getOrLoad: ImageCacheService["getOrLoad"] = (
     organizationId,
@@ -231,6 +458,12 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
       }
 
       const key = imageCacheKey(organizationId, imageId);
+      const cachedMeta = getMetaAt(key, now);
+
+      if (cachedMeta?.kind === "not_found") {
+        return yield* new ImageNotFound({ id: imageId });
+      }
+
       const pending = inFlight.get(key);
 
       if (pending !== undefined) {
@@ -257,7 +490,6 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
         return yield* getOrLoad(organizationId, imageId, load);
       }
 
-      const startGeneration = generation;
       const deferred = Deferred.makeUnsafe<InFlightImageOutcome>();
 
       inFlight.set(key, deferred);
@@ -265,23 +497,30 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
       return yield* load().pipe(
         Effect.onExit((exit) =>
           Effect.gen(function* finishInFlightImage() {
-            if (inFlight.get(key) === deferred) {
+            const stillCurrent = inFlight.get(key) === deferred;
+
+            if (stillCurrent) {
               inFlight.delete(key);
             }
 
             if (Exit.isSuccess(exit)) {
-              if (
-                exit.value.kind === "buffered" &&
-                generation === startGeneration
-              ) {
+              if (stillCurrent) {
                 const completedAt = yield* Clock.currentTimeMillis;
 
-                setEntry(
-                  key,
-                  exit.value.image,
-                  completedAt + ttlMs,
-                  completedAt
-                );
+                if (exit.value.kind === "buffered") {
+                  setEntry(
+                    key,
+                    exit.value.image,
+                    completedAt + ttlMs,
+                    completedAt
+                  );
+                } else if (ttlMs > 0) {
+                  setMetaEntry(key, {
+                    expiresAtMs: completedAt + ttlMs,
+                    kind: "record",
+                    record: exit.value.record,
+                  });
+                }
               }
 
               Deferred.doneUnsafe(deferred, Exit.succeed(exit.value));
@@ -301,6 +540,19 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
             const failure = Cause.findErrorOption(exit.cause);
 
             if (Option.isSome(failure)) {
+              if (
+                stillCurrent &&
+                failure.value._tag === "ImageNotFound" &&
+                notFoundTtlMs > 0
+              ) {
+                const completedAt = yield* Clock.currentTimeMillis;
+
+                setMetaEntry(key, {
+                  expiresAtMs: completedAt + notFoundTtlMs,
+                  kind: "not_found",
+                });
+              }
+
               Deferred.doneUnsafe(
                 deferred,
                 Exit.succeed(
@@ -330,8 +582,10 @@ export const makeImageCache = (options?: ImageCacheOptions) => {
 
   return {
     evict: evictEntry,
+    evictOrganization,
     get: getEntry,
     getOrLoad,
+    getOrLoadMeta,
     maxBytes,
     maxItemBytes,
     ttlMs,

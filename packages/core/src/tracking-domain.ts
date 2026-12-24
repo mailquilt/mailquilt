@@ -39,6 +39,8 @@ const isDomainName = Schema.is(DomainName);
 
 const SAFE_HOSTNAME_CHARS = /^[a-z0-9.-]+$/u;
 
+const TLS_ALLOW_SNAPSHOT_MAX_DOMAINS = 50_000;
+
 const hostnameFromOrigin = (origin: string) =>
   Option.match(HttpClientRequest.toUrl(HttpClientRequest.get(origin)), {
     onNone: () => null,
@@ -348,6 +350,32 @@ export const isTlsDomainAllowed = (rawDomain: string) =>
     const cache = yield* Effect.serviceOption(TrackingDomainCache);
 
     if (Option.isSome(cache)) {
+      if (organizations.listVerifiedTrackingDomains !== undefined) {
+        const listDomains = organizations.listVerifiedTrackingDomains;
+
+        const snapshot = yield* cache.value.getOrLoadTlsAllowedSnapshot(() =>
+          listDomains(TLS_ALLOW_SNAPSHOT_MAX_DOMAINS + 1).pipe(
+            Effect.map((rows) => {
+              const complete = rows.length <= TLS_ALLOW_SNAPSHOT_MAX_DOMAINS;
+
+              const domains = new Set(
+                complete ? rows : rows.slice(0, TLS_ALLOW_SNAPSHOT_MAX_DOMAINS)
+              );
+
+              return { complete, domains };
+            })
+          )
+        );
+
+        if (snapshot.domains.has(normalized)) {
+          return true;
+        }
+
+        if (snapshot.complete) {
+          return false;
+        }
+      }
+
       return yield* cache.value.getOrLoadTlsAllowed(normalized, () =>
         organizations.isVerifiedTrackingDomainAllowed(normalized)
       );

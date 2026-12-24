@@ -10,6 +10,7 @@ import { AuthConfig } from "../auth/config.ts";
 import { consentProofFromRequest } from "../client-ip.ts";
 import {
   htmlPage,
+  precompressedErrorPage,
   publicPageFooter,
   seeOther,
   tokenParam,
@@ -31,6 +32,7 @@ const logFailure = (cause: Cause.Cause<unknown>) =>
   );
 
 const showPage = Effect.gen(function* showConfirmationPage() {
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const token = yield* tokenParam;
   const footer = yield* publicPageFooter;
 
@@ -49,7 +51,15 @@ const showPage = Effect.gen(function* showConfirmationPage() {
       );
     }),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenConfirmationLinkPage(footer), 404))
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "confirm-broken-link",
+          footer,
+          () => brokenConfirmationLinkPage(footer),
+          { status: 404 }
+        )
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(
@@ -71,7 +81,15 @@ const confirm = Effect.gen(function* submitConfirmation() {
   return yield* confirmSubscription(token, proof).pipe(
     Effect.as(seeOther(pathOf(token))),
     Effect.catchTag("InvalidToken", () =>
-      Effect.succeed(htmlPage(brokenConfirmationLinkPage(footer), 404))
+      Effect.succeed(
+        precompressedErrorPage(
+          request,
+          "confirm-broken-link",
+          footer,
+          () => brokenConfirmationLinkPage(footer),
+          { status: 404 }
+        )
+      )
     ),
     Effect.catchDefect((defect) =>
       logFailure(Cause.die(defect)).pipe(

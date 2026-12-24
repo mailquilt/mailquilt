@@ -98,27 +98,46 @@ export const receivePostmarkNotification = (
     const feedback = yield* DeliveryFeedback;
     const now = yield* DateTime.now;
 
-    const opened = yield* connections
-      .withCredentials(target.providerConnectionId)
-      .pipe(
-        inOrganizationOf(target),
-        Effect.catchTags({
-          CredentialsUnreadable: () =>
-            Effect.fail(
-              new InvalidPostmarkWebhook({
-                detail:
-                  "Postmark connection credentials could not be opened to verify webhook.",
-              })
-            ),
-          ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
-        })
-      );
+    const loadWebhookKey =
+      connections.withWebhookAuth === undefined
+        ? connections
+            .withCredentials(target.providerConnectionId)
+            .pipe(
+              Effect.map((opened) =>
+                opened.provider === "postmark"
+                  ? Option.some(opened.credentials.webhookSecret)
+                  : Option.none()
+              )
+            )
+        : connections
+            .withWebhookAuth(target.providerConnectionId)
+            .pipe(
+              Effect.map((auth) =>
+                auth.provider === "postmark"
+                  ? Option.some(auth.webhookSecret)
+                  : Option.none()
+              )
+            );
 
-    if (opened.provider !== "postmark") {
+    const keyOption = yield* loadWebhookKey.pipe(
+      inOrganizationOf(target),
+      Effect.catchTags({
+        CredentialsUnreadable: () =>
+          Effect.fail(
+            new InvalidPostmarkWebhook({
+              detail:
+                "Postmark connection credentials could not be opened to verify webhook.",
+            })
+          ),
+        ProviderConnectionNotFound: () => Effect.fail(new InvalidToken()),
+      })
+    );
+
+    if (Option.isNone(keyOption)) {
       return yield* new InvalidToken();
     }
 
-    const { webhookSecret } = opened.credentials;
+    const webhookSecret = keyOption.value;
 
     if (webhookSecret === undefined) {
       return yield* new InvalidPostmarkWebhook({
