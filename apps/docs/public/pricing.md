@@ -10,7 +10,7 @@
 
 ## Current Status
 
-Mailquilt **v0.7.0** is live. Hosted Cloud plans start with a **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations), and existing invite-only beta accounts stay at **$0/month** while enabled. Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
+Mailquilt **v0.8.0** is live. Hosted Cloud plans start with a **14-day free trial** (no credit card required, up to 10,000 emails and 2 Organizations), and existing invite-only beta accounts stay at **$0/month** while enabled. Self-hosting the AGPL-3.0 core on Docker and PostgreSQL is free with no license key and no send limits.
 
 ## Hosted Cloud Plans
 
