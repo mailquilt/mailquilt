@@ -64,7 +64,7 @@ jobs:
             printf '%s\n' "$files" | grep -qE "$1"
           }
 
-          GLOBAL_RE='^(package\.json|bun\.lock|bunfig\.toml|turbo\.json|tsconfig[^/]*\.json|\.github/workflows/ci\.yml|packages/typescript-config/)'
+          GLOBAL_RE='^(package\.json|bun\.lock|bunfig\.toml|turbo\.json|tsconfig[^/]*\.json|\.github/workflows/ci\.yml|packages/typescript-config/|scripts/check-budgets\.ts$)'
 
           if match "$GLOBAL_RE"; then
             all_true
@@ -172,6 +172,9 @@ jobs:
         run: bun install --frozen-lockfile
       - if: needs.changes.outputs.types == 'true'
         run: ./node_modules/.bin/turbo run check-types --ui=stream
+      - if: needs.changes.outputs.types == 'true'
+        name: Verify build and asset budgets
+        run: bun --filter dashboard build && bun --filter server build && bun run check:budgets -- --require-server
 
   test-api:
     name: API tests (${{ matrix.shard }}/3)

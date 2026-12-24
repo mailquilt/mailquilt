@@ -346,12 +346,15 @@ const parseMailpitFeedbackHeader = (text: string) => {
 };
 
 const parseCliArgs = (argv: readonly string[]) => {
+  let checkBudgets = false;
   let jsonOutputPath: string | null = null;
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
 
-    if (arg === "--json") {
+    if (arg === "--check-budgets") {
+      checkBudgets = true;
+    } else if (arg === "--json") {
       const next = argv[index + 1];
 
       if (next === undefined || next.startsWith("--")) {
@@ -365,8 +368,181 @@ const parseCliArgs = (argv: readonly string[]) => {
     }
   }
 
-  return { jsonOutputPath };
+  return { checkBudgets, jsonOutputPath };
 };
+
+interface BudgetEvaluation {
+  readonly actual: string;
+  readonly limit: string;
+  readonly name: string;
+  readonly ok: boolean;
+  readonly tier: "cliff" | "deterministic";
+}
+
+const evaluateBenchmarkBudgets = (report: BenchmarkReport) =>
+  [
+    {
+      actual: `${report.w1.idleDbQueriesPerSec} q/s`,
+      limit: "<= 5 q/s",
+      name: "W1 idle Postgres QPS",
+      ok: report.w1.idleDbQueriesPerSec <= 5,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w2.campaign.dbQueriesPerEmail} q/email`,
+      limit: "<= 1.5 q/email",
+      name: "W2b campaign DB queries/email",
+      ok: report.w2.campaign.dbQueriesPerEmail <= 1.5,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w2.transactional.dbQueriesPerEmail} q/email`,
+      limit: "<= 22 q/email",
+      name: "W2a transactional DB queries/email",
+      ok: report.w2.transactional.dbQueriesPerEmail <= 22,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w4.openBurst.dbQueriesPerReq} q/req`,
+      limit: "<= 0.1 q/req",
+      name: "W4a /t/o DB queries/req",
+      ok: report.w4.openBurst.dbQueriesPerReq <= 0.1,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w4.clickBurst.dbQueriesPerReq} q/req`,
+      limit: "<= 0.1 q/req",
+      name: "W4b /t/c DB queries/req",
+      ok: report.w4.clickBurst.dbQueriesPerReq <= 0.1,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w4.publicPagesCss.transferBytes} B`,
+      limit: "<= 32768 B",
+      name: "W4c /public-pages.css raw size",
+      ok: report.w4.publicPagesCss.transferBytes <= 32_768,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w4.smtpWebhook100.dbQueriesPerPost} queries`,
+      limit: "<= 16 queries",
+      name: "W4d 100-event SMTP webhook queries",
+      ok: report.w4.smtpWebhook100.dbQueriesPerPost <= 16,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w6.sessionContacts.dbQueriesPerReq} q/req`,
+      limit: "<= 8 q/req",
+      name: "W6a signed-in GET /contacts queries/req",
+      ok: report.w6.sessionContacts.dbQueriesPerReq <= 8,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w6.apiKeyContacts.dbQueriesPerReq} q/req`,
+      limit: "<= 8 q/req",
+      name: "W6b API-key GET /contacts queries/req",
+      ok: report.w6.apiKeyContacts.dbQueriesPerReq <= 8,
+      tier: "deterministic",
+    },
+    {
+      actual: `${report.w1.idleRssMb} MB`,
+      limit: "<= 220 MB",
+      name: "W1 idle RSS",
+      ok: report.w1.idleRssMb <= 220,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w1.shutdownDrainMs} ms`,
+      limit: "<= 500 ms",
+      name: "W1 SIGTERM drain",
+      ok: report.w1.shutdownDrainMs <= 500,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w2.transactional.lagP95Ms} ms`,
+      limit: "<= 2500 ms",
+      name: "W2a transactional p95 lag",
+      ok: report.w2.transactional.lagP95Ms <= 2500,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w2.campaign.emailsPerSec} emails/s`,
+      limit: ">= 200 emails/s",
+      name: "W2b campaign throughput",
+      ok: report.w2.campaign.emailsPerSec >= 200,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w3.txLagP95Ms} ms`,
+      limit: "<= 500 ms",
+      name: "W3 noisy-neighbor transactional p95 lag",
+      ok: report.w3.txLagP95Ms <= 500,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w4.openBurst.rps} RPS`,
+      limit: ">= 1500 RPS",
+      name: "W4a /t/o burst RPS",
+      ok: report.w4.openBurst.rps >= 1500,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w4.clickBurst.rps} RPS`,
+      limit: ">= 2000 RPS",
+      name: "W4b /t/c burst RPS",
+      ok: report.w4.clickBurst.rps >= 2000,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w4.smtpWebhook100.latencyMs} ms`,
+      limit: "<= 150 ms",
+      name: "W4d 100-event SMTP webhook latency",
+      ok: report.w4.smtpWebhook100.latencyMs <= 150,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w5.csv10k.durationMs} ms`,
+      limit: "<= 8000 ms",
+      name: "W5a 10k CSV import duration",
+      ok: report.w5.csv10k.durationMs <= 8000,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w5.mailchimpZip.durationMs} ms`,
+      limit: "<= 35000 ms",
+      name: "W5b 42k Mailchimp ZIP duration",
+      ok: report.w5.mailchimpZip.durationMs <= 35_000,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w5.maxHealthStallMs} ms`,
+      limit: "<= 150 ms",
+      name: "W5 max /health stall during imports",
+      ok: report.w5.maxHealthStallMs <= 150,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w5.peakRssMb} MB`,
+      limit: "<= 450 MB",
+      name: "W5 peak RSS during imports",
+      ok: report.w5.peakRssMb <= 450,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w6.sessionContacts.rps} RPS`,
+      limit: ">= 150 RPS",
+      name: "W6a signed-in GET /contacts RPS",
+      ok: report.w6.sessionContacts.rps >= 150,
+      tier: "cliff",
+    },
+    {
+      actual: `${report.w6.apiKeyContacts.rps} RPS`,
+      limit: ">= 150 RPS",
+      name: "W6b API-key GET /contacts RPS",
+      ok: report.w6.apiKeyContacts.rps >= 150,
+      tier: "cliff",
+    },
+  ] satisfies readonly BudgetEvaluation[];
 
 const runCommandCapture = async (command: string, args: readonly string[]) => {
   const proc = Bun.spawn([command, ...args], {
@@ -1108,7 +1284,7 @@ const extractCampaignArtifactsFromMailpit = async (
 
 const formatMarkdownReport = (report: BenchmarkReport) => {
   const lines = [
-    `## Wave 0 Baseline (${report.gitSha})`,
+    `## Benchmark Results (${report.gitSha})`,
     "",
     `Captured: \`${report.capturedAt}\` · Runtime: Bun \`${report.runtime.bunVersion}\` (${report.runtime.platform}/${report.runtime.arch})`,
     "",
@@ -1156,7 +1332,7 @@ const assertBuiltArtifacts = () => {
 };
 
 const runBenchmark = async () => {
-  const { jsonOutputPath } = parseCliArgs(process.argv.slice(2));
+  const { checkBudgets, jsonOutputPath } = parseCliArgs(process.argv.slice(2));
 
   assertBuiltArtifacts();
 
@@ -2107,6 +2283,25 @@ const runBenchmark = async () => {
     }
 
     process.stdout.write(formatMarkdownReport(report));
+
+    if (checkBudgets) {
+      const evaluations = evaluateBenchmarkBudgets(report);
+      const failures = evaluations.filter((entry) => !entry.ok);
+
+      process.stdout.write(
+        `\n### Budget Check (${evaluations.length - failures.length}/${evaluations.length} passed)\n\n`
+      );
+
+      for (const entry of failures) {
+        process.stdout.write(
+          `- [FAIL:${entry.tier}] ${entry.name}: ${entry.actual} (budget ${entry.limit})\n`
+        );
+      }
+
+      if (failures.length > 0) {
+        process.exitCode = 1;
+      }
+    }
   } finally {
     logStep("Cleaning up server process and ephemeral Docker containers...");
 

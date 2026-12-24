@@ -67,6 +67,10 @@ export const setup = async (project: TestProject) => {
       "synchronous_commit=off",
       "-c",
       "full_page_writes=off",
+      "-c",
+      "shared_preload_libraries=pg_stat_statements",
+      "-c",
+      "pg_stat_statements.max=10000",
     ])
     .start();
 
