@@ -217,6 +217,20 @@ export class BillingAccounts extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Atomically increments `billing_usage_periods.sent_count` by `count` for
+     * `CurrentOrganization`'s active period after a micro-batch of accepted
+     * sends, and atomically claims a once-per-period 80% or 100% owner alert
+     * when a threshold is crossed.
+     */
+    readonly recordAcceptedSends: (
+      count: number,
+      now: DateTime.Utc
+    ) => Effect.Effect<
+      Option.Option<BillingUsageAlert>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Records `high_volume_verification_requested_at` on `CurrentOrganization`'s
      * Billing Account (idempotent if already requested) so instance admins see
      * pending >10M/month verification requests.
@@ -457,13 +471,18 @@ export const requireSoftBufferVolumeAvailable =
   checkHostedSendVolume("soft_buffer");
 
 /**
- * Atomically increments monthly accepted send volume for `CurrentOrganization`
- * after a Provider accepts an email, and dispatches any newly claimed 80% or
- * 100% owner alert email via the System Mailer. Completely inert (zero DB
- * writes, zero queries, zero emails) when `MAILQUILT_HOSTED=false`.
+ * Atomically increments monthly accepted send volume by `count` for
+ * `CurrentOrganization` after a Provider accepts a micro-batch of emails, and
+ * dispatches any newly claimed 80% or 100% owner alert email via the System
+ * Mailer. Completely inert (zero DB writes, zero queries, zero emails) when
+ * `MAILQUILT_HOSTED=false` or `count <= 0`.
  */
-export const recordHostedAcceptedSend = Effect.gen(
-  function* recordAcceptedHostedSend() {
+export const recordHostedAcceptedSends = (count: number) =>
+  Effect.gen(function* recordAcceptedHostedSends() {
+    if (count <= 0) {
+      return;
+    }
+
     const deployment = yield* Effect.serviceOption(DeploymentMode);
 
     if (Option.isNone(deployment) || !deployment.value.hosted) {
@@ -481,7 +500,11 @@ export const recordHostedAcceptedSend = Effect.gen(
     }
 
     const now = yield* DateTime.now;
-    const claimedAlert = yield* billingAccounts.value.recordAcceptedSend(now);
+
+    const claimedAlert = yield* billingAccounts.value.recordAcceptedSends(
+      count,
+      now
+    );
 
     if (Option.isNone(claimedAlert)) {
       return;
@@ -507,8 +530,16 @@ export const recordHostedAcceptedSend = Effect.gen(
         to,
       }).pipe(Effect.provideService(SystemMailer, mailer.value));
     }
-  }
-);
+  });
+
+/**
+ * Atomically increments monthly accepted send volume by 1 for
+ * `CurrentOrganization` after a Provider accepts an email, and dispatches any
+ * newly claimed 80% or 100% owner alert email via the System Mailer.
+ * Completely inert (zero DB writes, zero queries, zero emails) when
+ * `MAILQUILT_HOSTED=false`.
+ */
+export const recordHostedAcceptedSend = recordHostedAcceptedSends(1);
 
 /** Returns billing state and current-period usage summary for `CurrentOrganization` (`null` on self-hosted). */
 export const getOrganizationBilling = Effect.gen(

@@ -82,7 +82,6 @@ import {
 import { Database } from "./database.ts";
 import { newestFirstPage } from "./newest-first-page.ts";
 import {
-  automationDeliveries,
   automationRuns,
   automationRunSteps,
   automations,
@@ -1240,6 +1239,13 @@ interface LoadedRunRow {
   readonly wake_at: Date | null;
 }
 
+const MAX_VERSION_CACHE_SIZE = 256;
+
+interface CachedAutomationVersion {
+  readonly steps: readonly AutomationStep[];
+  readonly trigger: AutomationTrigger;
+}
+
 /**
  * Core Automations repository backed by Postgres, scoped to
  * `CurrentOrganization` (ADR 0007, ADR 0026).
@@ -1251,6 +1257,9 @@ export const AutomationsLive = Layer.effect(
     const random = yield* SecureRandom.SecureRandom;
 
     const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+
+    // WARNING: published `automation_versions` rows are immutable (ADR 0026), so caching their decoded `(trigger, steps)` avoids repeating Effect Schema decoding on every step of every Run.
+    const decodedVersions = new Map<string, CachedAutomationVersion>();
 
     return {
       list: () =>
@@ -2792,15 +2801,31 @@ export const AutomationsLive = Layer.effect(
             return Option.none<LoadedAutomationRun>();
           }
 
-          const trigger = yield* decodeAutomationTrigger(row.trigger).pipe(
-            Effect.orDie
-          );
+          const versionCacheKey = `${organization}:${row.version_id}`;
+          const cachedVersion = decodedVersions.get(versionCacheKey);
 
-          const steps = yield* decodeAutomationSteps(row.steps).pipe(
-            Effect.map(normalizeDraftSteps),
-            Effect.flatMap(decodeNormalizedSteps),
-            Effect.orDie
-          );
+          let trigger: AutomationTrigger;
+          let steps: readonly AutomationStep[];
+
+          if (cachedVersion === undefined) {
+            trigger = yield* decodeAutomationTrigger(row.trigger).pipe(
+              Effect.orDie
+            );
+
+            steps = yield* decodeAutomationSteps(row.steps).pipe(
+              Effect.map(normalizeDraftSteps),
+              Effect.flatMap(decodeNormalizedSteps),
+              Effect.orDie
+            );
+
+            if (decodedVersions.size >= MAX_VERSION_CACHE_SIZE) {
+              decodedVersions.clear();
+            }
+
+            decodedVersions.set(versionCacheKey, { steps, trigger });
+          } else {
+            ({ steps, trigger } = cachedVersion);
+          }
 
           const status = yield* decodeAutomationRunStatus(row.status).pipe(
             Effect.orDie
@@ -3842,41 +3867,44 @@ export const AutomationsLive = Layer.effect(
                 } satisfies SendStepClaimResult;
               }
 
-              const fieldRows = yield* db
-                .select({
-                  contactId: contactFieldValues.contactId,
-                  key: contactFields.key,
-                  type: contactFields.type,
-                  valueBoolean: contactFieldValues.valueBoolean,
-                  valueDate: contactFieldValues.valueDate,
-                  valueNumber: contactFieldValues.valueNumber,
-                  valueText: contactFieldValues.valueText,
-                })
-                .from(contactFieldValues)
-                .innerJoin(
-                  contactFields,
-                  and(
-                    eq(
-                      contactFields.organizationId,
-                      contactFieldValues.organizationId
-                    ),
-                    eq(contactFields.id, contactFieldValues.fieldId)
-                  )
-                )
-                .where(
-                  and(
-                    eq(contactFieldValues.organizationId, organization),
-                    eq(contactFieldValues.contactId, input.contactId)
-                  )
-                )
-                .pipe(Effect.orDie);
-
-              const grouped = groupContactFieldValuesByContact(fieldRows);
+              const contactFieldsMap =
+                input.loadContactFields === false
+                  ? new Map<string, Record<string, never>>()
+                  : groupContactFieldValuesByContact(
+                      yield* db
+                        .select({
+                          contactId: contactFieldValues.contactId,
+                          key: contactFields.key,
+                          type: contactFields.type,
+                          valueBoolean: contactFieldValues.valueBoolean,
+                          valueDate: contactFieldValues.valueDate,
+                          valueNumber: contactFieldValues.valueNumber,
+                          valueText: contactFieldValues.valueText,
+                        })
+                        .from(contactFieldValues)
+                        .innerJoin(
+                          contactFields,
+                          and(
+                            eq(
+                              contactFields.organizationId,
+                              contactFieldValues.organizationId
+                            ),
+                            eq(contactFields.id, contactFieldValues.fieldId)
+                          )
+                        )
+                        .where(
+                          and(
+                            eq(contactFieldValues.organizationId, organization),
+                            eq(contactFieldValues.contactId, input.contactId)
+                          )
+                        )
+                        .pipe(Effect.orDie)
+                    );
 
               return {
                 _tag: "claimed",
                 contactEmail: contact.email,
-                contactFields: grouped.get(input.contactId) ?? {},
+                contactFields: contactFieldsMap.get(input.contactId) ?? {},
                 organizationName: org.name,
                 postalAddress: org.postalAddress,
                 trackingDomain: org.trackingDomain,
@@ -3929,47 +3957,47 @@ export const AutomationsLive = Layer.effect(
                 .pipe(Effect.orDie);
 
               const [run] = runRows;
-
-              yield* db
-                .execute(sql`
-                  update automation_run_steps
-                  set status = 'completed',
-                    detail = null,
-                    executed_at = ${DateTime.formatIso(input.sentAt)}
-                  where organization_id = ${organization}
-                    and run_id = ${input.runId}
-                    and step_id = ${input.stepId}
-                `)
-                .pipe(Effect.orDie);
+              const sentAtIso = DateTime.formatIso(input.sentAt);
 
               const messageId =
                 input.providerMessageId.length > 0
                   ? input.providerMessageId
                   : null;
 
-              const insertedDelivery = yield* db
-                .insert(automationDeliveries)
-                .values({
-                  contactId: input.contactId,
-                  email: input.contactEmail,
-                  organizationId: organization,
-                  providerMessageId: messageId,
-                  runId: input.runId,
-                  sentAt: DateTime.toDateUtc(input.sentAt),
-                  stepId: input.stepId,
-                })
-                .onConflictDoNothing({
-                  target: [
-                    automationDeliveries.runId,
-                    automationDeliveries.stepId,
-                  ],
-                })
-                .returning({ stepId: automationDeliveries.stepId })
-                .pipe(Effect.orDie);
-
-              if (insertedDelivery.length > 0) {
-                yield* db
-                  .execute(sql`
+              yield* db
+                .execute(sql`
+                  with updated_step as (
+                    update automation_run_steps
+                    set status = 'completed',
+                      detail = null,
+                      executed_at = ${sentAtIso}::timestamptz
+                    where organization_id = ${organization}
+                      and run_id = ${input.runId}
+                      and step_id = ${input.stepId}
+                  ),
+                  inserted_delivery as (
+                    insert into automation_deliveries (
+                      organization_id,
+                      run_id,
+                      step_id,
+                      contact_id,
+                      email,
+                      provider_message_id,
+                      sent_at
+                    )
+                    values (
+                      ${organization},
+                      ${input.runId},
+                      ${input.stepId},
+                      ${input.contactId},
+                      ${input.contactEmail},
+                      ${messageId},
+                      ${sentAtIso}::timestamptz
+                    )
+                    on conflict (run_id, step_id) do nothing
+                    returning step_id
+                  ),
+                  events as (
                     insert into delivery_events (
                       organization_id,
                       automation_run_id,
@@ -3979,44 +4007,69 @@ export const AutomationsLive = Layer.effect(
                       provider_message_id,
                       occurred_at
                     )
-                    values (
+                    select
                       ${organization},
                       ${input.runId},
                       ${input.stepId},
                       ${input.contactId},
                       'sent',
                       ${messageId},
-                      ${DateTime.formatIso(input.sentAt)}
+                      ${sentAtIso}::timestamptz
+                    from inserted_delivery
+                  ),
+                  engagement as (
+                    insert into contact_engagement (
+                      organization_id,
+                      contact_id,
+                      sent_count,
+                      last_sent_at
                     )
-                  `)
-                  .pipe(Effect.orDie);
-
-                yield* db
-                  .execute(sql`
-                    insert into contact_engagement (organization_id, contact_id, sent_count, last_sent_at)
-                    select ${organization}, c.id, 1, ${DateTime.formatIso(input.sentAt)}
+                    select
+                      ${organization},
+                      c.id,
+                      1,
+                      ${sentAtIso}::timestamptz
                     from contacts as c
                     where c.organization_id = ${organization}
                       and c.id = ${input.contactId}
+                      and exists (select 1 from inserted_delivery)
                     on conflict (contact_id) do update
                       set sent_count = contact_engagement.sent_count + 1,
                         last_sent_at = greatest(
-                          coalesce(contact_engagement.last_sent_at, ${DateTime.formatIso(input.sentAt)}),
-                          ${DateTime.formatIso(input.sentAt)}
+                          coalesce(contact_engagement.last_sent_at, ${sentAtIso}::timestamptz),
+                          ${sentAtIso}::timestamptz
                         ),
                         updated_at = now()
-                  `)
-                  .pipe(Effect.orDie);
-
-                yield* upsertStepCount(db, {
-                  automationId: input.automationId,
-                  enteredDelta: 1,
-                  organizationId: organization,
-                  sentDelta: 1,
-                  stepId: input.stepId,
-                  versionId: input.versionId,
-                });
-              }
+                  ),
+                  step_counts as (
+                    insert into automation_step_counts (
+                      organization_id,
+                      automation_id,
+                      version_id,
+                      step_id,
+                      entered,
+                      waiting,
+                      sent,
+                      exited
+                    )
+                    select
+                      ${organization},
+                      ${input.automationId},
+                      ${input.versionId},
+                      ${input.stepId},
+                      1,
+                      0,
+                      1,
+                      0
+                    from inserted_delivery
+                    on conflict (organization_id, version_id, step_id) do update
+                      set entered = automation_step_counts.entered + 1,
+                        sent = automation_step_counts.sent + 1,
+                        updated_at = now()
+                  )
+                  select exists (select 1 from inserted_delivery) as inserted
+                `)
+                .pipe(Effect.orDie);
 
               if (run === undefined || run.current_step_id !== input.stepId) {
                 return false;

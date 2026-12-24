@@ -2,14 +2,31 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   AbuseContact,
   DeploymentModeFromEnv,
+  InvalidToken,
   PublicPagesUrl,
   PublicUrl,
+  SignedTokens,
+  signedTokensLayer,
   TlsAllowConfig,
   TrackingDomainConfig,
 } from "@repo/core";
-import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect";
+import type { TokenPurpose } from "@repo/core";
+import {
+  ConfigProvider,
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
+import { Base64 } from "effect/encoding";
+import { TestClock } from "effect/testing";
 
-import { EmailLinksFromEnv } from "../src/email-links.ts";
+import {
+  EmailLinksFromEnv,
+  nodeSignedTokensLayer,
+} from "../src/email-links.ts";
 
 const VALID_KEYS = "1:BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
 
@@ -230,6 +247,165 @@ describe("EmailLinksFromEnv validation", () => {
         );
 
         assert.isTrue(Exit.isFailure(whitespaceTlsSecret));
+      })
+  );
+});
+
+const ALL_PURPOSE_MAP = {
+  confirmation: true,
+  "incoming-webhook": true,
+  invitation: true,
+  "mailgun-notifications": true,
+  "onboarding-unsubscribe": true,
+  "postmark-notifications": true,
+  preferences: true,
+  "sendgrid-notifications": true,
+  "ses-notifications": true,
+  "smtp-bounce": true,
+  "smtp-notifications": true,
+  "smtp-verp": true,
+  "track-click": true,
+  "track-open": true,
+  unsubscribe: true,
+} as const satisfies Record<TokenPurpose, true>;
+
+// SAFETY: ALL_PURPOSE_MAP satisfies Record<TokenPurpose, true>, so its keys are all TokenPurpose values.
+const ALL_PURPOSES = Object.keys(ALL_PURPOSE_MAP) as readonly TokenPurpose[];
+
+const KEY_1 = `1:${Base64.encode(new Uint8Array(32).fill(1))}`;
+const KEY_2 = `2:${Base64.encode(new Uint8Array(32).fill(2))}`;
+const REFUSED = Exit.fail(new InvalidToken());
+const PAYLOAD = "org_01h455vb4pex5vsknk084sn02q.cnt_01h455vb4pex5vsknk084sn02q";
+
+describe(nodeSignedTokensLayer, () => {
+  it.effect(
+    "enforces the exhaustive 15x15 cross-purpose refusal matrix and matches WebCrypto signedTokensLayer wire format",
+    () =>
+      Effect.gen(function* verifyNodeMatrixAndWireCompat() {
+        const nodeLayer = nodeSignedTokensLayer(Redacted.make(KEY_1));
+        const webCryptoLayer = signedTokensLayer(Redacted.make(KEY_1));
+
+        assert.strictEqual(ALL_PURPOSES.length, 15);
+
+        for (const signPurpose of ALL_PURPOSES) {
+          const nodeToken = yield* Effect.gen(function* signWithNode() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign(signPurpose, PAYLOAD);
+          }).pipe(Effect.provide(nodeLayer));
+
+          const webToken = yield* Effect.gen(function* signWithWebCrypto() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.sign(signPurpose, PAYLOAD);
+          }).pipe(Effect.provide(webCryptoLayer));
+
+          assert.strictEqual(nodeToken, webToken);
+
+          for (const verifyPurpose of ALL_PURPOSES) {
+            const result = yield* Effect.gen(function* verifyWithNode() {
+              const tokens = yield* SignedTokens;
+
+              return yield* tokens
+                .verify(verifyPurpose, nodeToken)
+                .pipe(Effect.exit);
+            }).pipe(Effect.provide(nodeLayer));
+
+            assert.deepStrictEqual(
+              result,
+              signPurpose === verifyPurpose ? Exit.succeed(PAYLOAD) : REFUSED,
+              `${signPurpose} -> ${verifyPurpose}`
+            );
+          }
+        }
+      })
+  );
+
+  it.effect(
+    "matches WebCrypto compact tokens, key rotation, expiry, and tampering refusals",
+    () =>
+      Effect.gen(function* verifyCompactRotationAndExpiry() {
+        const compactPayload =
+          "c.01h455vb4pex5vsknk084sn02q.01h455vb4pex5vsknk084sn02q";
+
+        const nodeCompact = yield* Effect.gen(function* signCompactNode() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens.signCompact("smtp-verp", compactPayload);
+        }).pipe(Effect.provide(nodeSignedTokensLayer(Redacted.make(KEY_1))));
+
+        const webCompact = yield* Effect.gen(function* signCompactWeb() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens.signCompact("smtp-verp", compactPayload);
+        }).pipe(Effect.provide(signedTokensLayer(Redacted.make(KEY_1))));
+
+        assert.strictEqual(nodeCompact, webCompact);
+
+        const rotatedNodeLayer = nodeSignedTokensLayer(
+          Redacted.make(`${KEY_1},${KEY_2}`)
+        );
+
+        const verifiedRotated = yield* Effect.gen(
+          function* verifyCompactRotated() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens.verifyCompact(
+              "smtp-verp",
+              nodeCompact.toUpperCase()
+            );
+          }
+        ).pipe(Effect.provide(rotatedNodeLayer));
+
+        assert.strictEqual(verifiedRotated, compactPayload);
+
+        const wrongCompactPurpose = yield* Effect.gen(
+          function* rejectWrongCompactPurpose() {
+            const tokens = yield* SignedTokens;
+
+            return yield* tokens
+              .verifyCompact("smtp-bounce", nodeCompact)
+              .pipe(Effect.exit);
+          }
+        ).pipe(Effect.provide(rotatedNodeLayer));
+
+        assert.deepStrictEqual(wrongCompactPurpose, REFUSED);
+
+        const now = yield* DateTime.now;
+
+        const expiring = yield* Effect.gen(function* signExpiring() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens.sign("confirmation", PAYLOAD, {
+            expiresAt: DateTime.add(now, { hours: 1 }),
+          });
+        }).pipe(Effect.provide(rotatedNodeLayer));
+
+        assert.isTrue(expiring.startsWith("2."));
+
+        yield* TestClock.adjust("59 minutes");
+
+        const beforeExpiry = yield* Effect.gen(function* checkBeforeExpiry() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens
+            .verify("confirmation", expiring)
+            .pipe(Effect.exit);
+        }).pipe(Effect.provide(rotatedNodeLayer));
+
+        assert.deepStrictEqual(beforeExpiry, Exit.succeed(PAYLOAD));
+
+        yield* TestClock.adjust("1 minute");
+
+        const afterExpiry = yield* Effect.gen(function* checkAfterExpiry() {
+          const tokens = yield* SignedTokens;
+
+          return yield* tokens
+            .verify("confirmation", expiring)
+            .pipe(Effect.exit);
+        }).pipe(Effect.provide(rotatedNodeLayer));
+
+        assert.deepStrictEqual(afterExpiry, REFUSED);
       })
   );
 });

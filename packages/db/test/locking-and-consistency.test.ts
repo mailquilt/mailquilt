@@ -6,6 +6,7 @@ import {
   asInstanceAdmin,
   asMemberOf,
   asSignedIn,
+  BillingAccounts,
   Campaigns,
   createCampaign,
   CredentialCipher,
@@ -22,6 +23,7 @@ import {
   SendingDomains,
   Sessions,
   SignupForms,
+  TransactionalMessages,
   updateCampaign,
 } from "@repo/core";
 import { txtRecord } from "@repo/core/testing";
@@ -31,11 +33,13 @@ import {
   ListIdSchema,
   MemberIdSchema,
   OrganizationIdSchema,
+  SendFailed,
   UserIdSchema,
 } from "@repo/domain";
 import {
   DateTime,
   Deferred,
+  Duration,
   Effect,
   Fiber,
   Layer,
@@ -60,6 +64,7 @@ import { ProviderConnectionsLive } from "../src/provider-connections.ts";
 import { RateLimiterLive } from "../src/rate-limiter.ts";
 import { SendingDomainsLive } from "../src/sending-domains.ts";
 import { SignupFormsLive } from "../src/signup-forms.ts";
+import { TransactionalMessagesLive } from "../src/transactional-messages.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_lock_owner");
@@ -178,6 +183,10 @@ const setupDatabase = Effect.gen(function* setupLockingDatabase() {
       Layer.provide(SecureRandom.layerWebCrypto)
     ),
     SignupFormsLive.pipe(
+      Layer.provide(database),
+      Layer.provide(SecureRandom.layerWebCrypto)
+    ),
+    TransactionalMessagesLive.pipe(
       Layer.provide(database),
       Layer.provide(SecureRandom.layerWebCrypto)
     )
@@ -1598,6 +1607,258 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
           assert.strictEqual(counts.invitations, 0);
           assert.strictEqual(counts.keys, 0);
+        })
+    );
+
+    test.effect(
+      "batches send_slots leases, micro-batch campaign claims/outcomes, billing increments, and single-CTE transactional claims cleanly in Postgres",
+      () =>
+        Effect.gen(function* verifyBatchPrimitives() {
+          const { repos } = yield* setupDatabase;
+          const listId = ListIdSchema.make("lst_01h455vb4pex5vsknk084sn09a");
+
+          const contactSent = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn091"
+          );
+
+          const contactBounce = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn092"
+          );
+
+          const contactLeft = ContactIdSchema.make(
+            "cnt_01h455vb4pex5vsknk084sn093"
+          );
+
+          yield* Effect.gen(function* runBatchChecks() {
+            const sql = yield* SqlClient.SqlClient;
+            const organizations = yield* Organizations;
+            const connections = yield* ProviderConnections;
+            const campaigns = yield* Campaigns;
+            const billing = yield* BillingAccounts;
+            const transactional = yield* TransactionalMessages;
+
+            yield* organizations.updatePostalAddress("1 High Street");
+
+            const connection = yield* connections.create({
+              credentials: Option.none(),
+              emailsPerMinute: Option.some(600),
+              from: { email: "news@batch.example", name: "Acme" },
+              name: "Batch SMTP",
+              provider: "smtp",
+              smtp: {
+                host: "smtp.batch.example",
+                port: 587,
+                security: "starttls",
+              },
+            });
+
+            const baseTime = DateTime.makeUnsafe("2026-12-24T10:00:00.000Z");
+            const step = Duration.millis(100);
+
+            const lease1 = yield* connections.takeSendSlots(
+              connection.id,
+              step,
+              4,
+              baseTime
+            );
+
+            const lease2 = yield* connections.takeSendSlots(
+              connection.id,
+              step,
+              3,
+              baseTime
+            );
+
+            assert.isTrue(Option.isSome(lease1));
+            assert.isTrue(Option.isSome(lease2));
+
+            if (Option.isSome(lease1) && Option.isSome(lease2)) {
+              assert.strictEqual(lease1.value.count, 4);
+              assert.strictEqual(
+                DateTime.toEpochMillis(lease1.value.firstSlot),
+                DateTime.toEpochMillis(baseTime)
+              );
+              assert.strictEqual(lease2.value.count, 3);
+              assert.strictEqual(
+                DateTime.toEpochMillis(lease2.value.firstSlot),
+                DateTime.toEpochMillis(baseTime) + 400
+              );
+            }
+
+            yield* sql`
+              insert into lists (id, organization_id, name)
+              values (${listId}, ${ORG_ID}, 'Batch List')
+            `;
+            yield* sql`
+              insert into contacts (id, organization_id, email)
+              values
+                (${contactSent}, ${ORG_ID}, 'sent@batch.example'),
+                (${contactBounce}, ${ORG_ID}, 'bounce@batch.example'),
+                (${contactLeft}, ${ORG_ID}, 'left@batch.example')
+            `;
+            yield* sql`
+              insert into subscriptions (id, organization_id, list_id, contact_id, status)
+              values
+                ('sub_01h455vb4pex5vsknk084sn091', ${ORG_ID}, ${listId}, ${contactSent}, 'subscribed'),
+                ('sub_01h455vb4pex5vsknk084sn092', ${ORG_ID}, ${listId}, ${contactBounce}, 'subscribed'),
+                ('sub_01h455vb4pex5vsknk084sn093', ${ORG_ID}, ${listId}, ${contactLeft}, 'subscribed')
+            `;
+
+            const draft = yield* campaigns.create({
+              excludedListIds: [],
+              excludedSegmentIds: [],
+              from: { email: "news@batch.example", name: "Acme" },
+              html: "<p>Static body</p>",
+              listIds: [listId],
+              providerConnectionId: connection.id,
+              segmentIds: [],
+              subject: "Static subject",
+              trackClicks: false,
+              trackOpens: false,
+            });
+
+            yield* campaigns.startSending(
+              draft.id,
+              100,
+              {
+                fromEmail: "news@batch.example",
+                trackClicks: false,
+                trackOpens: false,
+              },
+              () => Effect.void
+            );
+
+            yield* sql`
+              update subscriptions
+              set status = 'unsubscribed'
+              where organization_id = ${ORG_ID}
+                and contact_id = ${contactLeft}
+            `;
+
+            const batch = yield* campaigns.queuedBatch(draft.id, 0);
+            assert.isTrue(Option.isSome(batch));
+
+            if (Option.isSome(batch)) {
+              assert.strictEqual(batch.value.status, "sending");
+              assert.lengthOf(batch.value.recipients, 3);
+            }
+
+            const firstClaims = yield* campaigns.claimBatch(
+              draft.id,
+              [contactSent, contactBounce, contactLeft],
+              baseTime
+            );
+
+            assert.strictEqual(firstClaims.get(contactSent), "consents");
+            assert.strictEqual(firstClaims.get(contactBounce), "consents");
+            assert.strictEqual(firstClaims.get(contactLeft), "left");
+
+            const secondClaims = yield* campaigns.claimBatch(
+              draft.id,
+              [contactSent],
+              baseTime
+            );
+
+            assert.strictEqual(secondClaims.get(contactSent), "taken");
+
+            yield* campaigns.recordOutcomesBatch(draft.id, [
+              { contactId: contactSent, sent: { messageId: "msg-sent-1" } },
+              {
+                contactId: contactBounce,
+                failed: new SendFailed({
+                  detail: "550 User unknown",
+                  reason: "rejected",
+                }),
+                syncBounce: "hard-bounce",
+              },
+              {
+                contactId: contactLeft,
+                failed: new SendFailed({
+                  detail: "Left before send",
+                  reason: "failed",
+                }),
+              },
+            ]);
+
+            const report = yield* campaigns.report(draft.id);
+            assert.strictEqual(report.sent, 1);
+            assert.strictEqual(report.failed, 2);
+            assert.strictEqual(report.bounced, 1);
+            assert.strictEqual(report.hardBounced, 1);
+
+            const [suppressedBounce] = yield* sql<{
+              readonly reason: string;
+            }>`
+              select reason
+              from suppressions
+              where organization_id = ${ORG_ID}
+                and lower(email) = 'bounce@batch.example'
+            `;
+
+            assert.strictEqual(suppressedBounce?.reason, "hard-bounce");
+
+            const created = yield* transactional.createAndEnqueue(
+              {
+                fromEmail: "news@batch.example",
+                fromName: "Acme",
+                html: "<p>Hi</p>",
+                idempotencyExpiresAt: null,
+                idempotencyKey: null,
+                now: baseTime,
+                providerConnectionId: connection.id,
+                replyTo: null,
+                subject: "Transactional",
+                templateId: null,
+                text: "Hi",
+                toEmail: "ok@batch.example",
+              },
+              () => Effect.void
+            );
+
+            const staleCutoff = DateTime.subtract(baseTime, { minutes: 2 });
+
+            assert.strictEqual(
+              yield* transactional.claim(created.id, baseTime, staleCutoff),
+              "claimed"
+            );
+            assert.strictEqual(
+              yield* transactional.claim(created.id, baseTime, staleCutoff),
+              "still_sending"
+            );
+            assert.strictEqual(
+              yield* transactional.claim(
+                created.id,
+                DateTime.add(baseTime, { minutes: 3 }),
+                DateTime.add(baseTime, { minutes: 1 })
+              ),
+              "stale_failed"
+            );
+            assert.strictEqual(
+              yield* transactional.claim(created.id, baseTime, staleCutoff),
+              "settled"
+            );
+
+            const hostedOrg = yield* billing.createHostedOrganization(
+              OWNER_ID,
+              "Metered Co",
+              baseTime
+            );
+
+            const alertAt80 = yield* billing
+              .recordAcceptedSends(8000, baseTime)
+              .pipe(asMemberOf(hostedOrg.id, "owner"));
+
+            assert.isTrue(Option.isSome(alertAt80));
+
+            if (Option.isSome(alertAt80)) {
+              assert.strictEqual(alertAt80.value.threshold, 80);
+              assert.strictEqual(alertAt80.value.sentCount, 8000);
+            }
+          }).pipe(
+            asMemberOf(ORG_ID, "owner"),
+            asSignedIn(),
+            Effect.provide(repos)
+          );
         })
     );
   }

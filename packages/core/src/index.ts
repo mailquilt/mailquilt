@@ -104,7 +104,11 @@ export {
 
 export type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 
-export type { CheckedCampaignSend, RecipientOutcome } from "./campaigns.ts";
+export type {
+  CheckedCampaignSend,
+  RecipientClaim,
+  RecipientOutcome,
+} from "./campaigns.ts";
 
 export {
   createCampaignFromTemplate,
@@ -443,7 +447,11 @@ export {
 
 export type { ContactPreferences, PreferenceList } from "./preferences.ts";
 
+export { parseEncryptionKeys } from "./encryption-keys.ts";
+
 export { SignedTokens, signedTokensLayer } from "./signed-tokens.ts";
+
+export type { TokenPurpose } from "./signed-tokens.ts";
 
 export { HostLookupFailed } from "./host-lookup-failed.ts";
 

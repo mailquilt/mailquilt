@@ -213,113 +213,111 @@ export const TransactionalMessagesLive = Layer.effect(
 
     return {
       claim: (id, now, staleBefore, options) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* claimTransactionalMessage() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* claimTransactionalMessage() {
+          const organization = yield* currentOrganizationId;
+          const nowIso = DateTime.formatIso(now);
+          const staleIso = DateTime.formatIso(staleBefore);
+          const onlyIfSending = options?.onlyIfSending === true;
 
-              const [row] = yield* db
-                .select({
-                  claimedAt: transactionalMessages.claimedAt,
-                  status: transactionalMessages.status,
-                  toEmail: transactionalMessages.toEmail,
-                })
-                .from(transactionalMessages)
-                .where(inOrganization(organization, id))
-                .for("no key update");
+          // WARNING: `target` locks the row `for no key update` so concurrent deliveries serialize and EvalPlanQual re-evaluates the committed status, collapsing the status/org/suppression checks and state transition into one atomic statement.
+          const { rows } = yield* db.execute<{
+            readonly outcome: TransactionalClaimResult;
+          }>(sql`
+            with target as (
+              select
+                tm.id,
+                tm.status,
+                tm.claimed_at,
+                tm.to_email
+              from transactional_messages tm
+              where tm.organization_id = ${organization}
+                and tm.id = ${id}
+              for no key update of tm
+            ),
+            checks as (
+              select
+                t.id,
+                t.status,
+                t.claimed_at,
+                exists (
+                  select 1 from organizations o where o.id = ${organization}
+                ) as org_exists,
+                (
+                  select o.suspended_at
+                  from organizations o
+                  where o.id = ${organization}
+                ) as suspended_at,
+                (
+                  select s.reason
+                  from suppressions s
+                  where s.organization_id = ${organization}
+                    and lower(s.email) = lower(t.to_email)
+                    and s.reason in ('hard-bounce', 'soft-bounce', 'complaint')
+                  limit 1
+                ) as suppression_reason
+              from target t
+            ),
+            decision as (
+              select
+                c.id,
+                case
+                  when c.status in ('sent', 'failed') then 'settled'
+                  when c.status = 'sending' and c.claimed_at is not null and c.claimed_at < ${staleIso}::timestamptz then 'stale_failed'
+                  when c.status = 'sending' then 'still_sending'
+                  when ${onlyIfSending}::boolean then 'queued'
+                  when (not c.org_exists) or c.suspended_at is not null then 'suspended'
+                  when c.suppression_reason is not null then 'suppressed'
+                  else 'claimed'
+                end as outcome,
+                c.suppression_reason
+              from checks c
+            ),
+            applied as (
+              update transactional_messages tm
+              set
+                claimed_at = case
+                  when d.outcome = 'claimed' then ${nowIso}::timestamptz
+                  else null
+                end,
+                failed_at = case
+                  when d.outcome in ('stale_failed', 'suspended', 'suppressed') then ${nowIso}::timestamptz
+                  else tm.failed_at
+                end,
+                failure_detail = case
+                  when d.outcome = 'stale_failed' then 'The previous delivery attempt stopped before the provider answered.'
+                  when d.outcome = 'suspended' then 'The organization is suspended.'
+                  when d.outcome = 'suppressed' then 'The recipient address is suppressed (' || d.suppression_reason || ').'
+                  else tm.failure_detail
+                end,
+                failure_reason = case
+                  when d.outcome = 'stale_failed' then 'failed'
+                  when d.outcome in ('suspended', 'suppressed') then 'blocked'
+                  else tm.failure_reason
+                end,
+                status = case
+                  when d.outcome = 'claimed' then 'sending'
+                  when d.outcome in ('stale_failed', 'suspended', 'suppressed') then 'failed'
+                  else tm.status
+                end,
+                updated_at = ${nowIso}::timestamptz
+              from decision d
+              where tm.organization_id = ${organization}
+                and tm.id = d.id
+                and d.outcome in ('claimed', 'stale_failed', 'suspended', 'suppressed')
+              returning d.outcome
+            )
+            select
+              coalesce(
+                (select outcome from applied),
+                (select outcome from decision),
+                'settled'
+              ) as outcome
+          `);
 
-              if (
-                row === undefined ||
-                row.status === "sent" ||
-                row.status === "failed"
-              ) {
-                return "settled" satisfies TransactionalClaimResult;
-              }
-
-              const nowDate = DateTime.toDateUtc(now);
-
-              if (row.status === "sending") {
-                const staleDate = DateTime.toDateUtc(staleBefore);
-
-                if (row.claimedAt !== null && row.claimedAt < staleDate) {
-                  yield* db
-                    .update(transactionalMessages)
-                    .set({
-                      claimedAt: null,
-                      failedAt: nowDate,
-                      failureDetail:
-                        "The previous delivery attempt stopped before the provider answered.",
-                      failureReason: "failed",
-                      status: "failed",
-                      updatedAt: nowDate,
-                    })
-                    .where(inOrganization(organization, id));
-
-                  return "stale_failed" satisfies TransactionalClaimResult;
-                }
-
-                return "still_sending" satisfies TransactionalClaimResult;
-              }
-
-              if (options?.onlyIfSending === true) {
-                return "queued" satisfies TransactionalClaimResult;
-              }
-
-              const [org] = yield* db
-                .select({ suspendedAt: organizations.suspendedAt })
-                .from(organizations)
-                .where(eq(organizations.id, organization));
-
-              if (org === undefined || org.suspendedAt !== null) {
-                yield* db
-                  .update(transactionalMessages)
-                  .set({
-                    claimedAt: null,
-                    failedAt: nowDate,
-                    failureDetail: "The organization is suspended.",
-                    failureReason: "blocked",
-                    status: "failed",
-                    updatedAt: nowDate,
-                  })
-                  .where(inOrganization(organization, id));
-
-                return "suspended" satisfies TransactionalClaimResult;
-              }
-
-              const suppressed = yield* findBlockingSuppressionInOrg(
-                organization,
-                row.toEmail
-              );
-
-              if (Option.isSome(suppressed)) {
-                yield* db
-                  .update(transactionalMessages)
-                  .set({
-                    claimedAt: null,
-                    failedAt: nowDate,
-                    failureDetail: `The recipient address is suppressed (${suppressed.value}).`,
-                    failureReason: "blocked",
-                    status: "failed",
-                    updatedAt: nowDate,
-                  })
-                  .where(inOrganization(organization, id));
-
-                return "suppressed" satisfies TransactionalClaimResult;
-              }
-
-              yield* db
-                .update(transactionalMessages)
-                .set({
-                  claimedAt: nowDate,
-                  status: "sending",
-                  updatedAt: nowDate,
-                })
-                .where(inOrganization(organization, id));
-
-              return "claimed" satisfies TransactionalClaimResult;
-            })
-          )
-          .pipe(Effect.orDie),
+          return (
+            rows[0]?.outcome ?? ("settled" satisfies TransactionalClaimResult)
+          );
+        }).pipe(Effect.orDie),
 
       createAndEnqueue: (record, enqueue) =>
         db

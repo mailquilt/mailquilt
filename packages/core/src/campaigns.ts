@@ -10,6 +10,7 @@ import type {
   CampaignPage,
   CampaignPreviewRequest,
   CampaignReport,
+  CampaignStatus,
   CampaignTestSendRequest,
   ContactFields,
   ContactId,
@@ -60,12 +61,16 @@ import { BatchDeferred } from "./batch-deferred.ts";
 import { BatchStillSending } from "./batch-still-sending.ts";
 import {
   isOrganizationBillingReadOnly,
-  recordHostedAcceptedSend,
+  recordHostedAcceptedSends,
   requireCampaignVolumeAvailable,
 } from "./billing.ts";
 import { CampaignChanged } from "./campaign-changed.ts";
 import { resolveCampaignDispatchLane } from "./campaign-dispatch-lane.ts";
 import type { CampaignDispatchLane } from "./campaign-dispatch-lane.ts";
+import {
+  compileCampaignTemplate,
+  renderCompiledCampaignEmail,
+} from "./campaign-render.ts";
 import { sendConfirmationEmail } from "./confirmations.ts";
 import { processContactImport } from "./contact-imports.ts";
 import { Contacts } from "./contacts.ts";
@@ -119,11 +124,6 @@ import {
   whenTelemetryEnabled,
 } from "./telemetry-port.ts";
 import type { TelemetryProvider } from "./telemetry-port.ts";
-import {
-  injectOpenPixel,
-  openTrackingUrl,
-  rewriteLinksForTracking,
-} from "./tracking.ts";
 import { deliverTransactionalMessage } from "./transactional-messages.ts";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe.ts";
 
@@ -156,8 +156,9 @@ interface DeliverableRecipient extends QueuedRecipient {
   readonly email: string;
 }
 
-/** What one queue message sends: the Campaign's content, and its recipients in that batch still queued. */
+/** What one queue message sends: the Campaign's content, status, and its recipients in that batch still queued. */
 export interface CampaignBatch {
+  readonly status: CampaignStatus;
   readonly subject: string;
   readonly from: typeof Sender.Type;
   readonly replyTo: string | null;
@@ -414,6 +415,19 @@ export class Campaigns extends Context.Service<
       at: DateTime.Utc
     ) => Effect.Effect<RecipientClaim, never, CurrentOrganization>;
     /**
+     * Claims up to `N` queued recipients and checks fresh consent, opt-out,
+     * and suppression state for all of them in a single SQL statement.
+     */
+    readonly claimBatch: (
+      id: CampaignId,
+      contactIds: readonly ContactId[],
+      at: DateTime.Utc
+    ) => Effect.Effect<
+      ReadonlyMap<ContactId, RecipientClaim>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Records what happened to a recipient this delivery claimed, adds it to
      * the Campaign's counts and, for an email the Provider accepted, writes a
      * `sent` delivery event, in one statement. Returns `Some(autoPaused)` only
@@ -429,12 +443,33 @@ export class Campaigns extends Context.Service<
       CurrentOrganization
     >;
     /**
+     * Records a completed micro-batch of recipient outcomes atomically in one
+     * transaction, preserving `campaign_recipients` -> `campaign_totals` ->
+     * `campaigns` lock ordering to prevent deadlocks with `DeliveryFeedback`.
+     */
+    readonly recordOutcomesBatch: (
+      id: CampaignId,
+      outcomes: readonly RecipientOutcome[]
+    ) => Effect.Effect<
+      Option.Option<AutoPausedCampaign>,
+      never,
+      CurrentOrganization
+    >;
+    /**
      * Puts a recipient this delivery claimed back in the queue, for the
      * batch's next delivery to try.
      */
     readonly putBack: (
       id: CampaignId,
       contactId: ContactId
+    ) => Effect.Effect<void, never, CurrentOrganization>;
+    /**
+     * Puts a micro-batch of claimed recipients back in the queue in one
+     * statement, for the batch's next delivery to try.
+     */
+    readonly putBackBatch: (
+      id: CampaignId,
+      contactIds: readonly ContactId[]
     ) => Effect.Effect<void, never, CurrentOrganization>;
     /**
      * Once a delivery of `batch` has tried everyone it could claim: records
@@ -1316,6 +1351,167 @@ type LoadedConnection =
 
 const MINUTE_MS = 60_000;
 
+const HTTP_MICRO_BATCH_SIZE = 10;
+
+const SMTP_MICRO_BATCH_SIZE = 4;
+
+const SLOW_SEND_INTERVAL_MS = 500;
+
+const chunkRecipients = (
+  recipients: readonly QueuedRecipient[],
+  chunkSize: number
+) => {
+  const chunks: QueuedRecipient[][] = [];
+
+  if (recipients.length === 0) {
+    return chunks;
+  }
+
+  // WARNING: slow-start with a 1-recipient probe before fanning out to `chunkSize` so dead/throttled servers, mid-batch pauses/cancels, and immediate crashes never waste a full concurrent chunk.
+  let start = 0;
+
+  if (chunkSize > 1 && recipients.length > 1) {
+    chunks.push(recipients.slice(0, 1));
+    start = 1;
+  }
+
+  for (let index = start; index < recipients.length; index += chunkSize) {
+    chunks.push(recipients.slice(index, index + chunkSize));
+  }
+
+  return chunks;
+};
+
+const microBatchSizeFor = (
+  loaded: LoadedConnection,
+  interval: Option.Option<Duration.Duration>
+) => {
+  if (
+    Option.isSome(interval) &&
+    Duration.toMillis(interval.value) >= SLOW_SEND_INTERVAL_MS
+  ) {
+    return 1;
+  }
+
+  if (loaded._tag === "ready" && loaded.opened.provider === "smtp") {
+    return SMTP_MICRO_BATCH_SIZE;
+  }
+
+  return HTTP_MICRO_BATCH_SIZE;
+};
+
+type MicroBatchDeliveryResult =
+  | {
+      readonly _tag: "outcome";
+      readonly outcome: RecipientOutcome;
+    }
+  | {
+      readonly _tag: "put_back";
+      readonly contactId: ContactId;
+    };
+
+const partitionChunkClaims = (
+  chunk: readonly QueuedRecipient[],
+  claims: ReadonlyMap<ContactId, RecipientClaim>
+) => {
+  const outcomes: RecipientOutcome[] = [];
+
+  const deliverables: {
+    readonly index: number;
+    readonly recipient: DeliverableRecipient;
+  }[] = [];
+
+  for (let index = 0; index < chunk.length; index += 1) {
+    const recipient = chunk[index];
+
+    if (recipient === undefined) {
+      continue;
+    }
+
+    const claim = claims.get(recipient.contactId) ?? "taken";
+
+    if (claim === "stopped") {
+      return { deliverables, outcomes, stopped: true };
+    }
+
+    if (claim === "taken") {
+      continue;
+    }
+
+    if (claim === "left" || recipient.email === null) {
+      outcomes.push({
+        contactId: recipient.contactId,
+        failed: NO_LONGER_CONSENTS,
+      });
+      continue;
+    }
+
+    deliverables.push({
+      index,
+      recipient: {
+        contactId: recipient.contactId,
+        email: recipient.email,
+        fields: recipient.fields,
+      },
+    });
+  }
+
+  return { deliverables, outcomes, stopped: false };
+};
+
+const collectDeliveryResults = (
+  results: readonly MicroBatchDeliveryResult[],
+  outcomes: RecipientOutcome[]
+) => {
+  const putBackIds: ContactId[] = [];
+  let acceptedCount = 0;
+
+  for (const result of results) {
+    if (result._tag === "put_back") {
+      putBackIds.push(result.contactId);
+    } else {
+      outcomes.push(result.outcome);
+
+      if ("sent" in result.outcome) {
+        acceptedCount += 1;
+      }
+    }
+  }
+
+  return { acceptedCount, putBackIds };
+};
+
+const mapDeliveryFailure = (
+  contactId: ContactId,
+  error: SendFailed | SendDeferred | SendBounced
+) => {
+  if (error._tag === "SendDeferred") {
+    return {
+      _tag: "put_back",
+      contactId,
+    } satisfies MicroBatchDeliveryResult;
+  }
+
+  if (error._tag === "SendBounced") {
+    return {
+      _tag: "outcome",
+      outcome: {
+        contactId,
+        failed: error.failed,
+        syncBounce: error.kind,
+      },
+    } satisfies MicroBatchDeliveryResult;
+  }
+
+  return {
+    _tag: "outcome",
+    outcome: {
+      contactId,
+      failed: error,
+    },
+  } satisfies MicroBatchDeliveryResult;
+};
+
 // WARNING: a claim older than this is taken to be a delivery that stopped, and its recipient is recorded as failed, so it must outlast any one email's send (60 seconds over SMTP) and the write after it; one that expires too soon only mislabels a recipient, never sends twice.
 const CLAIM_EXPIRES_AFTER = Duration.minutes(2);
 
@@ -1324,6 +1520,41 @@ const CUT_OFF = new SendFailed({
     "Sending to them was cut off, so it may or may not have reached them. It isn't sent again, so no one gets it twice.",
   reason: "failed",
 });
+
+const canTrackBatch = (hosted: boolean, batch: CampaignBatch) =>
+  !hosted ||
+  (batch.trackingDomain !== null && batch.trackingDomainVerifiedAt !== null);
+
+const loadCampaignConnection = (
+  connections: typeof ProviderConnections.Service,
+  id: ProviderConnectionId | null
+) =>
+  id === null
+    ? Effect.succeed<LoadedConnection>({
+        _tag: "unavailable",
+        failure: NO_CONNECTION,
+      })
+    : connections.withCredentials(id).pipe(
+        Effect.map(
+          (opened) => ({ _tag: "ready", opened }) satisfies LoadedConnection
+        ),
+        Effect.catchTags({
+          CredentialsUnreadable: () =>
+            Effect.logWarning(
+              "Provider connection credentials couldn't be read; failing campaign batch"
+            ).pipe(
+              Effect.as<LoadedConnection>({
+                _tag: "unavailable",
+                failure: UNREADABLE_CREDENTIALS,
+              })
+            ),
+          ProviderConnectionNotFound: () =>
+            Effect.succeed<LoadedConnection>({
+              _tag: "unavailable",
+              failure: NO_CONNECTION,
+            }),
+        })
+      );
 
 const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
   Effect.gen(function* sendBatch() {
@@ -1406,22 +1637,6 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         return unsettled;
       });
 
-    const campaign = yield* campaigns
-      .get(message.campaignId)
-      .pipe(Effect.option);
-
-    if (Option.isNone(campaign)) {
-      return;
-    }
-
-    if (campaign.value.status !== "sending") {
-      if (campaign.value.status === "paused") {
-        yield* settle(false);
-      }
-
-      return;
-    }
-
     const found = yield* campaigns.queuedBatch(
       message.campaignId,
       message.batch
@@ -1431,7 +1646,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       return;
     }
 
-    if (found.value.recipients.length === 0) {
+    const batch = found.value;
+
+    if (batch.status !== "sending") {
+      if (batch.status === "paused") {
+        yield* settle(false);
+      }
+
+      return;
+    }
+
+    if (batch.recipients.length === 0) {
       if (yield* settle(true)) {
         return yield* new BatchStillSending();
       }
@@ -1439,16 +1664,17 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       return;
     }
 
-    const batch = found.value;
     const { hosted } = yield* DeploymentMode;
+    const canTrack = canTrackBatch(hosted, batch);
 
-    const canTrack =
-      !hosted ||
-      (batch.trackingDomain !== null &&
-        batch.trackingDomainVerifiedAt !== null);
-
-    const htmlHasMergeTags = batch.html.includes("{{");
-    const sharedText = htmlHasMergeTags ? null : plainTextOf(batch.html);
+    const compiledTemplate = yield* compileCampaignTemplate({
+      canTrack,
+      html: batch.html,
+      subject: batch.subject,
+      trackClicks: batch.trackClicks,
+      trackingDomain: batch.trackingDomain,
+      trackOpens: batch.trackOpens,
+    });
 
     const addressLine =
       batch.postalAddress === null
@@ -1456,32 +1682,7 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         : postalAddressLine(batch.organizationName, batch.postalAddress);
 
     const loadConnection = (id: ProviderConnectionId | null) =>
-      id === null
-        ? Effect.succeed<LoadedConnection>({
-            _tag: "unavailable",
-            failure: NO_CONNECTION,
-          })
-        : connections.withCredentials(id).pipe(
-            Effect.map(
-              (opened) => ({ _tag: "ready", opened }) satisfies LoadedConnection
-            ),
-            Effect.catchTags({
-              CredentialsUnreadable: () =>
-                Effect.logWarning(
-                  "Provider connection credentials couldn't be read; failing campaign batch"
-                ).pipe(
-                  Effect.as<LoadedConnection>({
-                    _tag: "unavailable",
-                    failure: UNREADABLE_CREDENTIALS,
-                  })
-                ),
-              ProviderConnectionNotFound: () =>
-                Effect.succeed<LoadedConnection>({
-                  _tag: "unavailable",
-                  failure: NO_CONNECTION,
-                }),
-            })
-          );
+      loadCampaignConnection(connections, id);
 
     const loaded = yield* loadConnection(batch.providerConnectionId);
 
@@ -1500,6 +1701,8 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
       Option.map((perMinute) => Duration.millis(MINUTE_MS / perMinute))
     );
 
+    const chunkSize = microBatchSizeFor(loaded, interval);
+
     // WARNING: the queue drops a batch after its last delivery, so an email put off then would never be sent or recorded, and the Campaign would never finish; it's recorded failed instead.
     const lastDelivery = attempt > QUEUE_RETRIES;
 
@@ -1513,51 +1716,77 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
     const anyPutOff = yield* Ref.make(false);
     const stopped = yield* Ref.make(false);
 
-    // WARNING: the slot is taken before the recipient is claimed, so however long the wait, the claim is never old enough for another delivery to take it as cut off.
-    const waitForSendSlot = Effect.gen(function* waitForSendSlot() {
-      if (Option.isNone(interval) || batch.providerConnectionId === null) {
-        return;
-      }
+    // WARNING: the slot lease is acquired and awaited before the micro-batch is claimed, so however long the wait, claims are never old enough for another delivery to take them as cut off.
+    const reserveChunkSlots = (count: number) =>
+      Effect.gen(function* reserveSlotsForChunk() {
+        if (Option.isNone(interval) || batch.providerConnectionId === null) {
+          return null;
+        }
 
-      const now = yield* DateTime.now;
+        const now = yield* DateTime.now;
+        let firstSlot: DateTime.Utc | null = null;
 
-      const slot = yield* connections.takeSendSlot(
-        batch.providerConnectionId,
-        interval.value,
-        now
-      );
+        if (count <= 1) {
+          const slot = yield* connections.takeSendSlot(
+            batch.providerConnectionId,
+            interval.value,
+            now
+          );
 
-      if (Option.isNone(slot)) {
-        yield* Ref.set(activeConnection, Option.none());
-        yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
-
-        return;
-      }
-
-      const reserved = yield* DateTime.now;
-
-      if (DateTime.isGreaterThan(slot.value, reserved)) {
-        const waitDuration = DateTime.distance(reserved, slot.value);
-
-        yield* Effect.sleep(waitDuration);
-
-        if (
-          Duration.isGreaterThanOrEqualTo(
-            waitDuration,
-            CREDENTIAL_RELOAD_WAIT_THRESHOLD
-          )
-        ) {
-          const refreshed = yield* loadConnection(batch.providerConnectionId);
-
-          if (refreshed._tag === "unavailable") {
+          if (Option.isNone(slot)) {
             yield* Ref.set(activeConnection, Option.none());
-            yield* Ref.set(serverFailure, Option.some(refreshed.failure));
-          } else {
+            yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
+
+            return null;
+          }
+
+          firstSlot = slot.value;
+        } else {
+          const leased = yield* connections.takeSendSlots(
+            batch.providerConnectionId,
+            interval.value,
+            count,
+            now
+          );
+
+          if (Option.isNone(leased)) {
+            yield* Ref.set(activeConnection, Option.none());
+            yield* Ref.set(serverFailure, Option.some(NO_CONNECTION));
+
+            return null;
+          }
+
+          ({ firstSlot } = leased.value);
+        }
+
+        const reserved = yield* DateTime.now;
+
+        if (DateTime.isGreaterThan(firstSlot, reserved)) {
+          const waitDuration = DateTime.distance(reserved, firstSlot);
+
+          yield* Effect.sleep(waitDuration);
+
+          if (
+            Duration.isGreaterThanOrEqualTo(
+              waitDuration,
+              CREDENTIAL_RELOAD_WAIT_THRESHOLD
+            )
+          ) {
+            const refreshed = yield* loadConnection(batch.providerConnectionId);
+
+            if (refreshed._tag === "unavailable") {
+              yield* Ref.set(activeConnection, Option.none());
+              yield* Ref.set(serverFailure, Option.some(refreshed.failure));
+
+              return null;
+            }
+
             yield* Ref.set(activeConnection, Option.some(refreshed.opened));
           }
         }
-      }
-    });
+
+        return firstSlot;
+      });
 
     const sendTo = (recipient: DeliverableRecipient) =>
       Effect.gen(function* sendToRecipient() {
@@ -1572,47 +1801,16 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
           organizationId: message.organizationId,
         });
 
-        const footer = {
+        const rendered = yield* renderCompiledCampaignEmail(compiledTemplate, {
           addressLine,
-          preferencesUrl: preferences,
-          unsubscribeUrl: unsubscribe,
-        };
-
-        const mergeContext = {
+          campaignId: message.campaignId,
+          contactId: recipient.contactId,
           email: recipient.email,
           fields: recipient.fields,
-        };
-
-        let bodyHtml = htmlHasMergeTags
-          ? renderMergeTagsHtml(batch.html, mergeContext)
-          : batch.html;
-
-        const text = sharedText ?? plainTextOf(bodyHtml);
-        const subject = renderMergeTagsSubject(batch.subject, mergeContext);
-
-        if (canTrack && batch.trackClicks) {
-          bodyHtml = yield* rewriteLinksForTracking(bodyHtml, {
-            campaignId: message.campaignId,
-            contactId: recipient.contactId,
-            organizationId: message.organizationId,
-            trackingDomain: batch.trackingDomain,
-          });
-        }
-
-        let html = withFooterHtml(bodyHtml, footer);
-
-        if (canTrack && batch.trackOpens) {
-          const openUrl = yield* openTrackingUrl(
-            {
-              campaignId: message.campaignId,
-              contactId: recipient.contactId,
-              organizationId: message.organizationId,
-            },
-            batch.trackingDomain
-          );
-
-          html = injectOpenPixel(html, openUrl);
-        }
+          organizationId: message.organizationId,
+          preferencesUrl: preferences,
+          unsubscribeUrl: unsubscribe,
+        });
 
         const currentConnection = yield* Ref.get(activeConnection);
         const baseHeaders = unsubscribeHeaders(unsubscribe);
@@ -1636,9 +1834,9 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         const email: Types.Mutable<OutgoingEmail> = {
           from: batch.from,
           headers,
-          html,
-          subject,
-          text: withFooterText(text, footer),
+          html: rendered.html,
+          subject: rendered.subject,
+          text: rendered.text,
           to: recipient.email,
         };
 
@@ -1724,102 +1922,126 @@ const sendCampaignBatch = (message: SendCampaignBatch, attempt: number) =>
         })
       );
 
-    const recordFor = (recipient: QueuedRecipient, sent: SentEmail) =>
-      Effect.gen(function* recordAccepted() {
-        const autoPaused = yield* campaigns.recordOutcome(message.campaignId, {
-          contactId: recipient.contactId,
-          sent,
-        });
-
-        yield* recordHostedAcceptedSend;
-
-        if (Option.isSome(autoPaused)) {
-          yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
-          yield* Ref.set(stopped, true);
-        }
-      });
-
-    const failFor = (
-      recipient: QueuedRecipient,
-      failed: SendFailed,
-      syncBounce?: SyncBounceKind
-    ) =>
-      Effect.gen(function* recordFailure() {
-        const outcome: RecipientOutcome =
-          syncBounce === undefined
-            ? { contactId: recipient.contactId, failed }
-            : { contactId: recipient.contactId, failed, syncBounce };
-
-        const autoPaused = yield* campaigns.recordOutcome(
-          message.campaignId,
-          outcome
-        );
-
-        if (Option.isSome(autoPaused)) {
-          yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
-          yield* Ref.set(stopped, true);
-        }
-      });
-
-    const putOff = (recipient: QueuedRecipient) =>
-      campaigns
-        .putBack(message.campaignId, recipient.contactId)
-        .pipe(Effect.andThen(Ref.set(anyPutOff, true)));
-
-    // WARNING: a batch can take minutes to send, so consent is read again just before each email, not once per batch; otherwise someone who unsubscribes, opts out or is Suppressed partway through still gets it. Each outcome is recorded as soon as it's known, so a delivery cut off later never sends it again.
-    const sendOnce = (recipient: QueuedRecipient) =>
-      Effect.gen(function* sendOnceTo() {
-        if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+    const sleepUntilSlot = (firstSlot: DateTime.Utc | null, index: number) =>
+      Effect.gen(function* waitUntilAssignedSlot() {
+        if (
+          firstSlot === null ||
+          Option.isNone(interval) ||
+          index <= 0 ||
+          Option.isSome(yield* Ref.get(serverFailure)) ||
+          (yield* Ref.get(serverPutOff))
+        ) {
           return;
         }
 
-        if (Option.isNone(yield* Ref.get(serverFailure))) {
-          yield* waitForSendSlot;
-        }
+        const slotAt = DateTime.addDuration(
+          firstSlot,
+          Duration.millis(Duration.toMillis(interval.value) * index)
+        );
 
-        const claim = yield* campaigns.claim(
+        const currentTime = yield* DateTime.now;
+
+        if (DateTime.isGreaterThan(slotAt, currentTime)) {
+          yield* Effect.sleep(DateTime.distance(currentTime, slotAt));
+        }
+      });
+
+    const deliverOneInChunk =
+      (firstSlot: DateTime.Utc | null) =>
+      ({
+        index,
+        recipient,
+      }: {
+        readonly index: number;
+        readonly recipient: DeliverableRecipient;
+      }) =>
+        Effect.gen(function* runOneInChunk() {
+          yield* sleepUntilSlot(firstSlot, index);
+
+          if (yield* Ref.get(serverPutOff)) {
+            return {
+              _tag: "put_back",
+              contactId: recipient.contactId,
+            } satisfies MicroBatchDeliveryResult;
+          }
+
+          return yield* sendUnlessServerFailed(recipient).pipe(
+            Effect.match({
+              onFailure: (error) =>
+                mapDeliveryFailure(recipient.contactId, error),
+              onSuccess: (sent) =>
+                ({
+                  _tag: "outcome",
+                  outcome: {
+                    contactId: recipient.contactId,
+                    sent,
+                  },
+                }) satisfies MicroBatchDeliveryResult,
+            })
+          );
+        });
+
+    const processChunk = (chunk: readonly QueuedRecipient[]) =>
+      Effect.gen(function* runMicroBatchChunk() {
+        const firstSlot = Option.isNone(yield* Ref.get(serverFailure))
+          ? yield* reserveChunkSlots(chunk.length)
+          : null;
+
+        const claims = yield* campaigns.claimBatch(
           message.campaignId,
-          recipient.contactId,
+          chunk.map((recipient) => recipient.contactId),
           yield* DateTime.now
         );
 
-        if (claim === "stopped") {
-          return yield* Ref.set(stopped, true);
-        }
+        const partitioned = partitionChunkClaims(chunk, claims);
 
-        if (claim === "taken") {
+        if (partitioned.stopped) {
+          yield* Ref.set(stopped, true);
+
           return;
         }
 
-        if (claim === "left" || recipient.email === null) {
-          return yield* failFor(recipient, NO_LONGER_CONSENTS);
+        const deliveryResults = yield* Effect.forEach(
+          partitioned.deliverables,
+          deliverOneInChunk(firstSlot),
+          { concurrency: chunkSize }
+        );
+
+        const { acceptedCount, putBackIds } = collectDeliveryResults(
+          deliveryResults,
+          partitioned.outcomes
+        );
+
+        if (putBackIds.length > 0) {
+          yield* campaigns.putBackBatch(message.campaignId, putBackIds);
+          yield* Ref.set(anyPutOff, true);
         }
 
-        const deliverable: DeliverableRecipient = {
-          contactId: recipient.contactId,
-          email: recipient.email,
-          fields: recipient.fields,
-        };
+        if (partitioned.outcomes.length > 0) {
+          const autoPaused = yield* campaigns.recordOutcomesBatch(
+            message.campaignId,
+            partitioned.outcomes
+          );
 
-        yield* sendUnlessServerFailed(deliverable).pipe(
-          Effect.matchEffect({
-            onFailure: (error) => {
-              if (error._tag === "SendDeferred") {
-                return putOff(recipient);
-              }
+          if (acceptedCount > 0) {
+            yield* recordHostedAcceptedSends(acceptedCount);
+          }
 
-              if (error._tag === "SendBounced") {
-                return failFor(recipient, error.failed, error.kind);
-              }
-
-              return failFor(recipient, error);
-            },
-            onSuccess: (sent) => recordFor(recipient, sent),
-          })
-        );
+          if (Option.isSome(autoPaused)) {
+            yield* notifyOwnersCampaignAutoPaused(autoPaused.value);
+            yield* Ref.set(stopped, true);
+          }
+        }
       });
 
-    yield* Effect.forEach(batch.recipients, sendOnce, { discard: true });
+    // WARNING: consent is re-checked in Postgres right before each micro-batch (`claimBatch`) and outcomes are persisted atomically right after each micro-batch (`recordOutcomesBatch`), preserving at-most-once delivery (ADR 0014) and prompt pause/cancel stops.
+    for (const chunk of chunkRecipients(batch.recipients, chunkSize)) {
+      if ((yield* Ref.get(serverPutOff)) || (yield* Ref.get(stopped))) {
+        break;
+      }
+
+      yield* processChunk(chunk);
+    }
 
     const allowRefill =
       !(yield* Ref.get(stopped)) && !(yield* Ref.get(anyPutOff));

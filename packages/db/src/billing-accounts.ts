@@ -1376,6 +1376,291 @@ export const BillingAccountsLive = Layer.effect(
         } satisfies AppliedBillingWebhookResult;
       });
 
+    const claimAgencyUsageAlert = (input: {
+      readonly account: RawBillingAccountRow;
+      readonly alert100SentAt: Date | null;
+      readonly alert80SentAt: Date | null;
+      readonly combinedAllowance: number;
+      readonly combinedSentCount: number;
+      readonly nowDate: Date;
+      readonly organizationId: OrganizationId;
+      readonly organizationName: string;
+      readonly orgSentCount: number;
+      readonly periodStart: Date;
+      readonly perOrgAllowance: number;
+      readonly plan: Plan;
+    }) =>
+      Effect.gen(function* evaluateAgencyUsageAlert() {
+        if (
+          hasReachedUsageThreshold(
+            input.combinedSentCount,
+            input.combinedAllowance,
+            100
+          )
+        ) {
+          const combinedClaim = yield* claimAgencyCombinedAlert({
+            accountRow: input.account,
+            combinedAllowance: input.combinedAllowance,
+            combinedSent: input.combinedSentCount,
+            nowDate: input.nowDate,
+            periodStart: input.periodStart,
+            perOrgAllowance: input.perOrgAllowance,
+            plan: input.plan,
+            threshold: 100,
+          });
+
+          if (Option.isSome(combinedClaim)) {
+            return combinedClaim;
+          }
+        }
+
+        if (
+          input.alert100SentAt === null &&
+          hasReachedUsageThreshold(
+            input.orgSentCount,
+            input.perOrgAllowance,
+            100
+          )
+        ) {
+          return yield* claimAgencyPerOrgAlert({
+            accountRow: input.account,
+            nowDate: input.nowDate,
+            organizationId: input.organizationId,
+            organizationName: input.organizationName,
+            orgSentCount: input.orgSentCount,
+            periodStart: input.periodStart,
+            perOrgAllowance: input.perOrgAllowance,
+            plan: input.plan,
+            threshold: 100,
+          });
+        }
+
+        if (
+          hasReachedUsageThreshold(
+            input.combinedSentCount,
+            input.combinedAllowance,
+            80
+          )
+        ) {
+          const combinedClaim = yield* claimAgencyCombinedAlert({
+            accountRow: input.account,
+            combinedAllowance: input.combinedAllowance,
+            combinedSent: input.combinedSentCount,
+            nowDate: input.nowDate,
+            periodStart: input.periodStart,
+            perOrgAllowance: input.perOrgAllowance,
+            plan: input.plan,
+            threshold: 80,
+          });
+
+          if (Option.isSome(combinedClaim)) {
+            return combinedClaim;
+          }
+        }
+
+        if (
+          input.alert80SentAt === null &&
+          hasReachedUsageThreshold(
+            input.orgSentCount,
+            input.perOrgAllowance,
+            80
+          )
+        ) {
+          return yield* claimAgencyPerOrgAlert({
+            accountRow: input.account,
+            nowDate: input.nowDate,
+            organizationId: input.organizationId,
+            organizationName: input.organizationName,
+            orgSentCount: input.orgSentCount,
+            periodStart: input.periodStart,
+            perOrgAllowance: input.perOrgAllowance,
+            plan: input.plan,
+            threshold: 80,
+          });
+        }
+
+        return Option.none<BillingUsageAlert>();
+      });
+
+    const recordAcceptedSendsForOrg = (
+      organizationId: OrganizationId,
+      count: number,
+      now: DateTime.Utc
+    ) =>
+      Effect.gen(function* recordOrgAcceptedSends() {
+        const delta = Math.trunc(count);
+
+        if (!(delta > 0)) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        const [joined] = yield* db
+          .select({
+            account: billingAccounts,
+            organizationName: organizations.name,
+          })
+          .from(organizations)
+          .innerJoin(
+            billingAccounts,
+            eq(billingAccounts.id, organizations.billingAccountId)
+          )
+          .where(eq(organizations.id, organizationId))
+          .pipe(Effect.orDie);
+
+        if (joined === undefined) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        const { account, organizationName } = joined;
+        const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
+        const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
+
+        const limits = {
+          betaMonthlyLimit: account.betaMonthlyLimit,
+          extraVolumeBlocks: account.extraVolumeBlocks,
+          plan,
+          status,
+        };
+
+        const period = billingUsagePeriodFor(
+          {
+            createdAt: account.createdAt,
+            status,
+            trialEndsAt: account.trialEndsAt,
+          },
+          now
+        );
+
+        const nowDate = DateTime.toDateUtc(now);
+
+        if (account.firstSendAt === null) {
+          yield* db
+            .execute(sql`
+              update billing_accounts
+              set first_send_at = coalesce(first_send_at, ${nowDate})
+              where id = ${account.id}
+                and first_send_at is null
+            `)
+            .pipe(Effect.orDie);
+        }
+
+        const { rows } = yield* db
+          .execute<{
+            readonly alert80SentAt: Date | null;
+            readonly alert100SentAt: Date | null;
+            readonly otherSentCount: string | number;
+            readonly sentCount: string | number;
+          }>(sql`
+            with upserted as (
+              insert into billing_usage_periods (
+                billing_account_id,
+                organization_id,
+                period_start,
+                period_end,
+                sent_count
+              )
+              values (
+                ${account.id},
+                ${organizationId},
+                ${period.periodStart},
+                ${period.periodEnd},
+                ${delta}
+              )
+              on conflict (billing_account_id, organization_id, period_start)
+              do update set
+                sent_count = billing_usage_periods.sent_count + ${delta},
+                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
+              returning
+                sent_count as "sentCount",
+                alert_80_sent_at as "alert80SentAt",
+                alert_100_sent_at as "alert100SentAt"
+            )
+            select
+              u."sentCount",
+              u."alert80SentAt",
+              u."alert100SentAt",
+              coalesce((
+                select sum(other.sent_count)::bigint
+                from billing_usage_periods other
+                where other.billing_account_id = ${account.id}
+                  and other.period_start = ${period.periodStart}
+                  and other.organization_id <> ${organizationId}
+              ), 0)::bigint as "otherSentCount"
+            from upserted u
+          `)
+          .pipe(Effect.orDie);
+
+        const [incremented] = rows;
+
+        if (incremented === undefined) {
+          return Option.none<BillingUsageAlert>();
+        }
+
+        const orgSentCount = toSafeCount(incremented.sentCount);
+
+        const combinedSentCount =
+          orgSentCount + toSafeCount(incremented.otherSentCount);
+
+        const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
+        const combinedAllowance = monthlySendLimitFor(limits);
+
+        if (perOrgAllowance === null) {
+          if (
+            incremented.alert100SentAt !== null &&
+            incremented.alert80SentAt !== null
+          ) {
+            return Option.none<BillingUsageAlert>();
+          }
+
+          if (
+            incremented.alert100SentAt === null &&
+            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 100)
+          ) {
+            return yield* claimAccountScopeAlert({
+              accountRow: account,
+              allowance: combinedAllowance,
+              nowDate,
+              periodStart: period.periodStart,
+              plan,
+              sentCount: combinedSentCount,
+              threshold: 100,
+            });
+          }
+
+          if (
+            incremented.alert80SentAt === null &&
+            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
+          ) {
+            return yield* claimAccountScopeAlert({
+              accountRow: account,
+              allowance: combinedAllowance,
+              nowDate,
+              periodStart: period.periodStart,
+              plan,
+              sentCount: combinedSentCount,
+              threshold: 80,
+            });
+          }
+
+          return Option.none<BillingUsageAlert>();
+        }
+
+        return yield* claimAgencyUsageAlert({
+          account,
+          alert100SentAt: incremented.alert100SentAt,
+          alert80SentAt: incremented.alert80SentAt,
+          combinedAllowance,
+          combinedSentCount,
+          nowDate,
+          organizationId,
+          organizationName,
+          orgSentCount,
+          periodStart: period.periodStart,
+          perOrgAllowance,
+          plan,
+        });
+      });
+
     return {
       createHostedOrganization: (
         ownerUserId,
@@ -1693,216 +1978,17 @@ export const BillingAccountsLive = Layer.effect(
         }),
 
       recordAcceptedSend: (now) =>
-        Effect.gen(function* recordCurrentOrgAcceptedSend() {
+        Effect.gen(function* recordSingleAcceptedSend() {
           const organizationId = yield* currentOrganizationId;
 
-          const [joined] = yield* db
-            .select({
-              account: billingAccounts,
-              organizationName: organizations.name,
-            })
-            .from(organizations)
-            .innerJoin(
-              billingAccounts,
-              eq(billingAccounts.id, organizations.billingAccountId)
-            )
-            .where(eq(organizations.id, organizationId))
-            .pipe(Effect.orDie);
+          return yield* recordAcceptedSendsForOrg(organizationId, 1, now);
+        }),
 
-          if (joined === undefined) {
-            return Option.none<BillingUsageAlert>();
-          }
+      recordAcceptedSends: (count, now) =>
+        Effect.gen(function* recordBatchedAcceptedSends() {
+          const organizationId = yield* currentOrganizationId;
 
-          const { account, organizationName } = joined;
-          const plan = yield* decodePlan(account.plan).pipe(Effect.orDie);
-          const status = yield* decodeStatus(account.status).pipe(Effect.orDie);
-
-          const limits = {
-            betaMonthlyLimit: account.betaMonthlyLimit,
-            extraVolumeBlocks: account.extraVolumeBlocks,
-            plan,
-            status,
-          };
-
-          const period = billingUsagePeriodFor(
-            {
-              createdAt: account.createdAt,
-              status,
-              trialEndsAt: account.trialEndsAt,
-            },
-            now
-          );
-
-          const nowDate = DateTime.toDateUtc(now);
-
-          if (account.firstSendAt === null) {
-            yield* db
-              .execute(sql`
-                update billing_accounts
-                set first_send_at = coalesce(first_send_at, ${nowDate})
-                where id = ${account.id}
-                  and first_send_at is null
-              `)
-              .pipe(Effect.orDie);
-          }
-
-          const { rows } = yield* db
-            .execute<{
-              readonly alert80SentAt: Date | null;
-              readonly alert100SentAt: Date | null;
-              readonly sentCount: string | number;
-            }>(sql`
-              insert into billing_usage_periods (
-                billing_account_id,
-                organization_id,
-                period_start,
-                period_end,
-                sent_count
-              )
-              values (
-                ${account.id},
-                ${organizationId},
-                ${period.periodStart},
-                ${period.periodEnd},
-                1
-              )
-              on conflict (billing_account_id, organization_id, period_start)
-              do update set
-                sent_count = billing_usage_periods.sent_count + 1,
-                period_end = greatest(billing_usage_periods.period_end, excluded.period_end)
-              returning
-                sent_count as "sentCount",
-                alert_80_sent_at as "alert80SentAt",
-                alert_100_sent_at as "alert100SentAt"
-            `)
-            .pipe(Effect.orDie);
-
-          const [incremented] = rows;
-
-          if (incremented === undefined) {
-            return Option.none<BillingUsageAlert>();
-          }
-
-          const orgSentCount = toSafeCount(incremented.sentCount);
-          const perOrgAllowance = perOrganizationMonthlySendLimitFor(limits);
-          const combinedAllowance = monthlySendLimitFor(limits);
-
-          const combinedSentCount = yield* sumSentCountForAccountPeriod(
-            account.id,
-            period.periodStart
-          );
-
-          if (perOrgAllowance === null) {
-            if (
-              incremented.alert100SentAt === null &&
-              hasReachedUsageThreshold(
-                combinedSentCount,
-                combinedAllowance,
-                100
-              )
-            ) {
-              return yield* claimAccountScopeAlert({
-                accountRow: account,
-                allowance: combinedAllowance,
-                nowDate,
-                periodStart: period.periodStart,
-                plan,
-                sentCount: combinedSentCount,
-                threshold: 100,
-              });
-            }
-
-            if (
-              incremented.alert80SentAt === null &&
-              hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
-            ) {
-              return yield* claimAccountScopeAlert({
-                accountRow: account,
-                allowance: combinedAllowance,
-                nowDate,
-                periodStart: period.periodStart,
-                plan,
-                sentCount: combinedSentCount,
-                threshold: 80,
-              });
-            }
-
-            return Option.none<BillingUsageAlert>();
-          }
-
-          if (
-            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 100)
-          ) {
-            const combinedClaim = yield* claimAgencyCombinedAlert({
-              accountRow: account,
-              combinedAllowance,
-              combinedSent: combinedSentCount,
-              nowDate,
-              periodStart: period.periodStart,
-              perOrgAllowance,
-              plan,
-              threshold: 100,
-            });
-
-            if (Option.isSome(combinedClaim)) {
-              return combinedClaim;
-            }
-          }
-
-          if (
-            incremented.alert100SentAt === null &&
-            hasReachedUsageThreshold(orgSentCount, perOrgAllowance, 100)
-          ) {
-            return yield* claimAgencyPerOrgAlert({
-              accountRow: account,
-              nowDate,
-              organizationId,
-              organizationName,
-              orgSentCount,
-              periodStart: period.periodStart,
-              perOrgAllowance,
-              plan,
-              threshold: 100,
-            });
-          }
-
-          if (
-            hasReachedUsageThreshold(combinedSentCount, combinedAllowance, 80)
-          ) {
-            const combinedClaim = yield* claimAgencyCombinedAlert({
-              accountRow: account,
-              combinedAllowance,
-              combinedSent: combinedSentCount,
-              nowDate,
-              periodStart: period.periodStart,
-              perOrgAllowance,
-              plan,
-              threshold: 80,
-            });
-
-            if (Option.isSome(combinedClaim)) {
-              return combinedClaim;
-            }
-          }
-
-          if (
-            incremented.alert80SentAt === null &&
-            hasReachedUsageThreshold(orgSentCount, perOrgAllowance, 80)
-          ) {
-            return yield* claimAgencyPerOrgAlert({
-              accountRow: account,
-              nowDate,
-              organizationId,
-              organizationName,
-              orgSentCount,
-              periodStart: period.periodStart,
-              perOrgAllowance,
-              plan,
-              threshold: 80,
-            });
-          }
-
-          return Option.none<BillingUsageAlert>();
+          return yield* recordAcceptedSendsForOrg(organizationId, count, now);
         }),
 
       extendTrial: (now) =>
