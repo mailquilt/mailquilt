@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { rootCertificates } from "node:tls";
 import type { ConnectionOptions } from "node:tls";
@@ -19,12 +20,22 @@ import type {
 } from "@repo/core";
 import type { SendFailureReason } from "@repo/domain";
 import { SendFailed } from "@repo/domain";
-import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import type { Deferred, Exit } from "effect";
 import { NetAddress } from "effect/net";
 import { createTransport } from "nodemailer";
-import type { SMTPTransportOptions } from "nodemailer";
+import type { SMTPPoolOptions, SMTPTransportOptions } from "nodemailer";
 
 import { formatFailureDetail } from "./failure-detail.ts";
+import { singleFlight } from "./provider-http.ts";
 
 const CONNECTION_TIMEOUT = Duration.seconds(10);
 
@@ -33,6 +44,19 @@ const GREETING_TIMEOUT = Duration.seconds(10);
 const SOCKET_TIMEOUT = Duration.seconds(30);
 
 const MAX_SMTP_RESPONSE_BYTES = 16 * 1024;
+
+const MAX_POOLS = 64;
+
+const POOL_MAX_CONNECTIONS = 4;
+
+const POOL_MAX_MESSAGES = 100;
+
+// WARNING: 1 requeue lets Nodemailer transparently retry a reused idle socket closed by the server before any message bytes are read, without retrying a broken server repeatedly.
+const POOL_MAX_REQUEUES = 1;
+
+const MAX_POOL_AGE_MS = 60_000;
+
+const IDLE_TTL_MS = 30_000;
 
 /** The longest one email may take to send, looking up the host included. */
 export const SEND_TIMEOUT_SECONDS = 60;
@@ -374,7 +398,7 @@ const plainAuth = async (ctx: Parameters<CustomAuthHandler>[0]) => {
   ctx.reject(new Error("Invalid login"));
 };
 
-const transportFor = (
+const baseTransportOptions = (
   { credentials, server }: SmtpSettings,
   address: NetAddress.InetAddress,
   options: SmtpProviderOptions
@@ -409,8 +433,102 @@ const transportFor = (
     transportOptions.customAuth = { PLAIN: plainAuth };
   }
 
-  return createTransport(transportOptions);
+  return transportOptions;
 };
+
+const oneShotTransportFor = (
+  settings: SmtpSettings,
+  address: NetAddress.InetAddress,
+  options: SmtpProviderOptions
+) => createTransport(baseTransportOptions(settings, address, options));
+
+const pooledTransportFor = (
+  settings: SmtpSettings,
+  address: NetAddress.InetAddress,
+  options: SmtpProviderOptions
+) => {
+  const poolOptions: SMTPPoolOptions & { pool: true } = {
+    ...baseTransportOptions(settings, address, options),
+    idleTimeout: IDLE_TTL_MS,
+    maxConnections: POOL_MAX_CONNECTIONS,
+    maxMessages: POOL_MAX_MESSAGES,
+    maxRequeues: POOL_MAX_REQUEUES,
+    pool: true,
+  };
+
+  return createTransport(poolOptions);
+};
+
+const hashPoolParts = (...parts: readonly string[]) => {
+  const hash = createHash("sha256");
+
+  for (const part of parts) {
+    hash.update(String(Buffer.byteLength(part, "utf-8")));
+    hash.update(":");
+    hash.update(part);
+    hash.update("\0");
+  }
+
+  return hash.digest("hex");
+};
+
+const poolKeyFor = ({ credentials, server }: SmtpSettings) =>
+  Option.match(credentials, {
+    onNone: () =>
+      hashPoolParts(server.host, String(server.port), server.security, "none"),
+    onSome: ({ password, username }) =>
+      hashPoolParts(
+        server.host,
+        String(server.port),
+        server.security,
+        "auth",
+        Redacted.value(username),
+        Redacted.value(password)
+      ),
+  });
+
+const isRecipientOrMessageRejection = (
+  failure: SendFailed | SendDeferred | SendBounced,
+  error: typeof NodemailerError.Type
+) => {
+  if (failure._tag === "SendBounced") {
+    return true;
+  }
+
+  if (error.responseCode === SERVICE_NOT_AVAILABLE) {
+    return false;
+  }
+
+  const isRecipientCommand =
+    error.command === "RCPT TO" ||
+    error.command === "DATA" ||
+    (error.command === undefined &&
+      (error.code === "EENVELOPE" || error.code === "EMESSAGE"));
+
+  if (!isRecipientCommand) {
+    return false;
+  }
+
+  if (failure._tag === "SendDeferred") {
+    return failure.everyEmail !== true && failure.failed.reason === "rejected";
+  }
+
+  return failure.reason === "rejected";
+};
+
+type PooledTransport = ReturnType<typeof pooledTransportFor>;
+
+interface PooledEntry {
+  readonly createdAtMs: number;
+  inFlight: number;
+  lastUsedAtMs: number;
+  retired: boolean;
+  readonly transport: PooledTransport;
+}
+
+const isPoolExpired = (entry: PooledEntry, nowMs: number) =>
+  nowMs - entry.createdAtMs >= MAX_POOL_AGE_MS ||
+  nowMs - entry.lastUsedAtMs >= IDLE_TTL_MS;
 
 const messageFor = (email: OutgoingEmail) => {
   const message: Parameters<ReturnType<typeof createTransport>["sendMail"]>[0] =
@@ -448,41 +566,255 @@ const messageFor = (email: OutgoingEmail) => {
 
 /**
  * Sends through an SMTP server with Nodemailer. The host is checked
- * by the `OutboundGuard`, and the connection goes to the address it checked,
- * never to the host name again; TLS verifies the
- * certificate against the host name (ADR 0010). Each email opens its own connection, closed
- * afterwards. A connection waits at most 10 seconds to open and for the
- * server's greeting, and 30 seconds for any reply, and a whole send,
- * looking up the host included, at most 60 seconds; giving up, or the request being cancelled, closes the
- * connection. A 4xx reply, or a connection that never opened, fails with
- * `SendDeferred`, since the email can be tried again later; a recognized
- * recipient-level 5xx bounce fails with `SendBounced`; anything else,
- * such as a connection lost after the message was sent, fails with
- * `SendFailed`. Nothing is logged.
+ * by the `OutboundGuard`, and every connection goes to the address it checked,
+ * never to the host name again; TLS verifies the certificate against the host
+ * name (ADR 0010). `send` reuses a bounded LRU set of IP-pinned SMTP pools
+ * keyed by SHA-256 of server and credentials (up to 64 pools, 4 connections
+ * and 100 messages per pool, 60-second max age, 30-second idle TTL), evicting
+ * and closing a pool on server/connection/auth/TLS failures and closing all
+ * pools when the Layer scope shuts down. `verify` always opens a fresh
+ * one-shot connection. A connection waits at most 10 seconds to open and for
+ * the server's greeting, and 30 seconds for any reply, and a whole send,
+ * looking up the host included, at most 60 seconds; giving up, or the request
+ * being cancelled, closes the connection. A 4xx reply, or a connection that
+ * never opened, fails with `SendDeferred`, since the email can be tried again
+ * later; a recognized recipient-level 5xx bounce fails with `SendBounced`;
+ * anything else, such as a connection lost after the message was sent, fails
+ * with `SendFailed`. Nothing is logged.
  */
 export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
   Layer.effect(
     SmtpProvider,
     Effect.gen(function* smtpProvider() {
       const guard = yield* OutboundGuard;
+      const pools = new Map<string, PooledEntry>();
+      const drainingPools = new Set<PooledEntry>();
+
+      const poolInFlight = new Map<
+        string,
+        Deferred.Deferred<Exit.Exit<PooledEntry, SendFailed | SendDeferred>>
+      >();
+
+      let layerClosed = false;
+
+      const retirePool = (key: string, entry: PooledEntry) => {
+        if (pools.get(key) === entry) {
+          pools.delete(key);
+        }
+
+        if (entry.retired) {
+          return;
+        }
+
+        entry.retired = true;
+
+        if (entry.inFlight === 0) {
+          entry.transport.close();
+        } else {
+          drainingPools.add(entry);
+        }
+      };
+
+      const releaseEntry = (entry: PooledEntry) => {
+        entry.inFlight -= 1;
+
+        if (entry.inFlight === 0 && entry.retired) {
+          drainingPools.delete(entry);
+          entry.transport.close();
+        }
+      };
+
+      const sweepExpiredPools = (nowMs: number) => {
+        for (const [key, entry] of pools) {
+          if (isPoolExpired(entry, nowMs)) {
+            retirePool(key, entry);
+          }
+        }
+      };
+
+      const createPoolEntry = (settings: SmtpSettings, key: string) =>
+        Effect.gen(function* buildPool() {
+          const existing = pools.get(key);
+          const nowBeforeCheck = yield* Clock.currentTimeMillis;
+
+          if (
+            existing !== undefined &&
+            !existing.retired &&
+            !isPoolExpired(existing, nowBeforeCheck)
+          ) {
+            return existing;
+          }
+
+          const address = yield* guard
+            .check(settings.server.host, settings.server.port)
+            .pipe(Effect.mapError(refused));
+
+          const createdAtMs = yield* Clock.currentTimeMillis;
+
+          sweepExpiredPools(createdAtMs);
+
+          const transport = pooledTransportFor(settings, address, options);
+
+          const entry: PooledEntry = {
+            createdAtMs,
+            inFlight: 0,
+            lastUsedAtMs: createdAtMs,
+            retired: layerClosed,
+            transport,
+          };
+
+          if (layerClosed) {
+            transport.close({ force: true });
+
+            return entry;
+          }
+
+          const prior = pools.get(key);
+
+          if (prior !== undefined) {
+            retirePool(key, prior);
+          }
+
+          while (pools.size >= MAX_POOLS) {
+            const oldestKey = pools.keys().next().value;
+
+            if (oldestKey === undefined) {
+              break;
+            }
+
+            const oldestEntry = pools.get(oldestKey);
+
+            if (oldestEntry === undefined) {
+              pools.delete(oldestKey);
+            } else {
+              retirePool(oldestKey, oldestEntry);
+            }
+          }
+
+          pools.set(key, entry);
+
+          return entry;
+        });
+
+      const withPoolEntry = <A, E>(
+        settings: SmtpSettings,
+        key: string,
+        run: (entry: PooledEntry) => Effect.Effect<A, E>
+      ) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* borrowAndUse() {
+            let claimed: PooledEntry | undefined;
+
+            while (claimed === undefined) {
+              if (layerClosed) {
+                return yield* Effect.fail(
+                  new SendFailed({
+                    detail: "The SMTP provider has shut down.",
+                    reason: "unreachable",
+                  })
+                );
+              }
+
+              const nowMs = yield* Clock.currentTimeMillis;
+
+              sweepExpiredPools(nowMs);
+
+              const existing = pools.get(key);
+
+              if (existing !== undefined && !existing.retired) {
+                pools.delete(key);
+                pools.set(key, existing);
+                existing.inFlight += 1;
+                existing.lastUsedAtMs = nowMs;
+                claimed = existing;
+                break;
+              }
+
+              const created = yield* restore(
+                singleFlight(poolInFlight, key, createPoolEntry(settings, key))
+              );
+
+              if (layerClosed) {
+                return yield* Effect.fail(
+                  new SendFailed({
+                    detail: "The SMTP provider has shut down.",
+                    reason: "unreachable",
+                  })
+                );
+              }
+
+              const afterMs = yield* Clock.currentTimeMillis;
+
+              if (!created.retired && !isPoolExpired(created, afterMs)) {
+                created.inFlight += 1;
+                created.lastUsedAtMs = afterMs;
+                claimed = created;
+              }
+            }
+
+            const entry = claimed;
+
+            return yield* restore(run(entry)).pipe(
+              Effect.ensuring(Effect.sync(() => releaseEntry(entry)))
+            );
+          })
+        );
+
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          layerClosed = true;
+
+          for (const entry of pools.values()) {
+            entry.retired = true;
+            entry.transport.close({ force: true });
+          }
+
+          pools.clear();
+
+          for (const entry of drainingPools) {
+            entry.transport.close({ force: true });
+          }
+
+          drainingPools.clear();
+        })
+      );
 
       return {
-        send: (settings, email) =>
-          Effect.gen(function* send() {
-            const address = yield* guard
-              .check(settings.server.host, settings.server.port)
-              .pipe(Effect.mapError(refused));
+        send: (settings, email) => {
+          const key = poolKeyFor(settings);
 
-            const transport = transportFor(settings, address, options);
+          return withPoolEntry(settings, key, (entry) =>
+            Effect.gen(function* dispatchMail() {
+              const sent = yield* Effect.tryPromise({
+                catch: (error) => {
+                  const parsed = parseNodemailerError(error);
 
-            const sent = yield* Effect.tryPromise({
-              catch: (error) => toSendFailure(parseNodemailerError(error)),
-              try: (signal) =>
-                transport.sendMail({ ...messageFor(email), signal }),
-            }).pipe(Effect.ensuring(Effect.sync(() => transport.close())));
+                  const rawError = Option.getOrElse(
+                    parsed,
+                    () => UNKNOWN_ERROR
+                  );
 
-            return { messageId: sent.messageId };
-          }).pipe(
+                  const failure = toSendFailure(parsed);
+
+                  if (!isRecipientOrMessageRejection(failure, rawError)) {
+                    retirePool(key, entry);
+                  }
+
+                  return failure;
+                },
+                try: (signal) =>
+                  entry.transport.sendMail({ ...messageFor(email), signal }),
+              });
+
+              entry.lastUsedAtMs = yield* Clock.currentTimeMillis;
+
+              return { messageId: sent.messageId };
+            }).pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => retirePool(key, entry))
+              )
+            )
+          ).pipe(
             Effect.timeoutOrElse({
               duration: Duration.seconds(SEND_TIMEOUT_SECONDS),
               orElse: () =>
@@ -493,7 +825,8 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
                   })
                 ),
             })
-          ),
+          );
+        },
 
         verify: (settings) =>
           Effect.gen(function* verify() {
@@ -509,7 +842,7 @@ export const smtpProviderLayer = (options: SmtpProviderOptions = {}) =>
                 })
               );
 
-            const transport = transportFor(settings, address, options);
+            const transport = oneShotTransportFor(settings, address, options);
 
             yield* Effect.tryPromise({
               catch: (error) =>
