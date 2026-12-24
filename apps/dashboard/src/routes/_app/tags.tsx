@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
-import { TagsPage } from "../../audience/tags-page.tsx";
+import { TagsPage } from "../../audience/tags/tags-page.tsx";
 import { useOrganizations } from "../../organizations/organizations.tsx";
 
 const Tags = () => {

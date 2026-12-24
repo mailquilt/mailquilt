@@ -37,8 +37,8 @@ import { Effect, Schema, Stream } from "effect";
 import { isApiErrorTag } from "../api-errors.ts";
 import { callApi, isTerminalClientError, updateQueryData } from "../api.ts";
 import { invalidateSidebarCounts } from "../organizations/sidebar-counts-api.ts";
-import type { ContactSearch } from "./contact-search.ts";
-import type { SuppressionSearch } from "./suppression-search.ts";
+import type { ContactSearch } from "./contacts/contact-search.ts";
+import type { SuppressionSearch } from "./suppressions/suppression-search.ts";
 
 const audienceKey = (organizationId: OrganizationId) =>
   ["organizations", organizationId, "audience"] as const;

@@ -1,9 +1,9 @@
 import { createFileRoute, deepEqual, redirect } from "@tanstack/react-router";
 
 import { NeedsOrganization } from "../../audience/needs-organization.tsx";
-import { readSuppressionSearch } from "../../audience/suppression-search.ts";
-import type { SuppressionSearch } from "../../audience/suppression-search.ts";
-import { SuppressionsPage } from "../../audience/suppressions-page.tsx";
+import { readSuppressionSearch } from "../../audience/suppressions/suppression-search.ts";
+import type { SuppressionSearch } from "../../audience/suppressions/suppression-search.ts";
+import { SuppressionsPage } from "../../audience/suppressions/suppressions-page.tsx";
 import { useOrganizations } from "../../organizations/organizations.tsx";
 import { useOrganizationScopedSearch } from "../../organizations/use-organization-scoped-search.ts";
 

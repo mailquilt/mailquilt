@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { failedWithoutRealData, loadingFirstTime } from "../api.ts";
 import { useContactPage, useLists } from "../audience/audience-api.ts";
-import type { ContactSearch } from "../audience/contact-search.ts";
+import type { ContactSearch } from "../audience/contacts/contact-search.ts";
 import { formatCappedCount, formatCount } from "../audience/format.ts";
 import { StepBlock, StepSeam } from "../brand/quilt-block.tsx";
 import type { StepState } from "../brand/quilt-block.tsx";

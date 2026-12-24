@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ListsPage } from "../../../audience/lists-page.tsx";
+import { ListsPage } from "../../../audience/lists/lists-page.tsx";
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 

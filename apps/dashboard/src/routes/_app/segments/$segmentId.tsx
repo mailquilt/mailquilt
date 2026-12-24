@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
 import { NeedsOrganization } from "../../../audience/needs-organization.tsx";
-import { SegmentDetailPage } from "../../../audience/segment-builder-page.tsx";
+import { SegmentDetailPage } from "../../../audience/segments/segment-builder-page.tsx";
 import { useOrganizations } from "../../../organizations/organizations.tsx";
 
 const SegmentDetail = () => {

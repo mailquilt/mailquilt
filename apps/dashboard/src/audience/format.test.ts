@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { suppressedMessage } from "./addresses.ts";
 import {
   formatCappedCount,
   formatRows,
@@ -8,6 +7,7 @@ import {
   WRAP_POINT,
   wrappableAddress,
 } from "./format.ts";
+import { suppressedMessage } from "./suppressions/addresses.ts";
 
 const shown = (address: string) =>
   wrappableAddress(address).replaceAll(WRAP_POINT, "|");
