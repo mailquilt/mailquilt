@@ -1,20 +1,11 @@
 import { Button } from "@cloudflare/kumo";
 import type {
-  MailgunAccount,
   MailgunAccountInspection,
-  MailgunTarget,
   OrganizationId,
-  PostmarkAccount,
-  PostmarkTarget,
   ProviderSetupSessionId,
-  Sender,
-  SendGridAccount,
   SendGridAccountInspection,
-  SesAccount,
   SesAuthMode,
   SesSetupSession,
-  SmtpServer,
-  SystemMailerSesAccount,
 } from "@repo/domain";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { AnyFieldApi } from "@tanstack/react-form";
@@ -74,6 +65,7 @@ import {
 import type {
   ConnectionFormResult,
   Provider,
+  SavedConnection,
 } from "./connection-form/types-and-validation.ts";
 import type {
   DiscoveredSendingDomain,
@@ -88,57 +80,10 @@ export {
   serverFailureMessage,
 } from "./connection-form/types-and-validation.ts";
 
-export type { ConnectionFormResult } from "./connection-form/types-and-validation.ts";
-
-/** An SMTP server already saved, as the API shows it: without its credentials, only whether it has them. */
-interface SavedServer {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly smtp: typeof SmtpServer.Type;
-  readonly signsIn: boolean;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** An SES account already saved, as the API shows it: its Region, never its access key. */
-export interface SavedSesAccount {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly ses: typeof SesAccount.Type | typeof SystemMailerSesAccount.Type;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** A Mailgun account already saved, as the API shows it: its region, domain, and optional webhook status, never its API key. */
-export interface SavedMailgunAccount {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly mailgun: typeof MailgunAccount.Type | typeof MailgunTarget.Type;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** A Postmark account already saved, as the API shows it: its Message Stream, stream type, and optional webhook status, never its Server API token. */
-export interface SavedPostmarkAccount {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly postmark: typeof PostmarkAccount.Type | typeof PostmarkTarget.Type;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** A SendGrid account already saved, as the API shows it: its optional webhook status, never its API key. */
-export interface SavedSendGridAccount {
-  readonly name?: string;
-  readonly from: typeof Sender.Type;
-  readonly provider?: "sendgrid";
-  readonly sendgrid?: typeof SendGridAccount.Type;
-  readonly emailsPerMinute?: number | null;
-}
-
-/** A connection the form edits: an SMTP server, an Amazon SES account, a Mailgun domain, a Postmark Message Stream, or a SendGrid account. */
-export type SavedConnection =
-  | SavedServer
-  | SavedSesAccount
-  | SavedMailgunAccount
-  | SavedPostmarkAccount
-  | SavedSendGridAccount;
+export type {
+  ConnectionFormResult,
+  SavedConnection,
+} from "./connection-form/types-and-validation.ts";
 
 /**
  * A Provider Connection's settings, or, without a name or Cancel, the System

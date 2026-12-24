@@ -53,6 +53,10 @@ import { CursorPager } from "../layout/cursor-pager.tsx";
 import { LoadFailed, PatchLoader } from "../layout/empty-state.tsx";
 import { FOCUSABLE_SELECTOR } from "../layout/focus-trap.ts";
 import { useAccount } from "../layout/session-gates.tsx";
+import {
+  isEditorElementDefined,
+  loadMailquiltEditor,
+} from "../templates/mailquilt-editor.ts";
 import type { TemplateSearch } from "../templates/template-search.ts";
 import {
   listEditorImages,
@@ -60,12 +64,6 @@ import {
   useTemplatePage,
 } from "../templates/templates-api.ts";
 import { useTestSendAutomationStep } from "./automations-api.ts";
-
-const loadMailquiltEditor = () => import("@mailquilt/editor");
-
-const isEditorElementDefined = () =>
-  typeof customElements !== "undefined" &&
-  customElements.get("mailquilt-editor") !== undefined;
 
 const readMode = () => {
   if (typeof document === "undefined") {

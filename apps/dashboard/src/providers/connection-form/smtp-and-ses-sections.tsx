@@ -9,7 +9,6 @@ import { Schema } from "effect";
 
 import { PasswordField } from "../../auth/password-field.tsx";
 import { FormField } from "../../forms/form-field.tsx";
-import type { SavedConnection } from "../connection-form.tsx";
 import type {
   DiscoveredSendingDomain,
   SesSetupSessionFailure,
@@ -50,6 +49,7 @@ import type {
   ConnectionFormApi,
   ConnectionFormValues,
   Provider,
+  SavedConnection,
 } from "./types-and-validation.ts";
 
 const OptionalSmtpVerify = ({

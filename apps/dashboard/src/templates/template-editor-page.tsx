@@ -80,6 +80,10 @@ import {
 } from "../layout/unsaved-changes-guard.tsx";
 import { useMediaQuery } from "../layout/virtual-list.tsx";
 import {
+  isEditorElementDefined,
+  loadMailquiltEditor,
+} from "./mailquilt-editor.ts";
+import {
   buildMergeTagOptions,
   insertTokenAtCursor,
   literalFallbackWarning,
@@ -940,12 +944,6 @@ const CodeTemplatePane = ({
     </div>
   );
 };
-
-const isEditorElementDefined = () =>
-  typeof customElements !== "undefined" &&
-  customElements.get("mailquilt-editor") !== undefined;
-
-const loadMailquiltEditor = () => import("@mailquilt/editor");
 
 const MailquiltEditorSurface = ({
   documentValue,

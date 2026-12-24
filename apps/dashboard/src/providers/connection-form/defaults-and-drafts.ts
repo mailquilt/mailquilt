@@ -7,7 +7,6 @@ import type { OrganizationId, SesSetupSession } from "@repo/domain";
 import { Redacted, Schema } from "effect";
 import { useEffect, useMemo } from "react";
 
-import type { SavedConnection } from "../connection-form.tsx";
 import {
   decodeDomainName,
   decodeHost,
@@ -24,6 +23,7 @@ import type {
   ConnectionFormResult,
   ConnectionFormValues,
   Provider,
+  SavedConnection,
   SavedServer,
   SignIn,
 } from "./types-and-validation.ts";
