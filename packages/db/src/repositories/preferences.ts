@@ -1,0 +1,277 @@
+import { currentOrganizationId, Preferences } from "@repo/core";
+import type { ListId, SubscriptionStatus } from "@repo/domain";
+import {
+  EMPTY_CONSENT_PROOF,
+  ListIdSchema,
+  SubscriptionStatusSchema,
+} from "@repo/domain";
+import { and, eq, sql } from "drizzle-orm";
+import { Effect, Layer, Option, Schema } from "effect";
+
+import { Database } from "../database.ts";
+import { contactConsentEvents, contacts } from "../schema.ts";
+
+const decodeStatus = Schema.decodeUnknownEffect(SubscriptionStatusSchema);
+
+interface PreferencesRow {
+  readonly organization_name: string;
+  readonly email: string;
+  readonly opted_out: boolean;
+  readonly lists: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly status: string;
+  }[];
+}
+
+/**
+ * The Subscriptions a preferences link changes, in Postgres. Every query is
+ * scoped to the link's Organization and touches only Lists the Contact
+ * already has a Subscription to. A failed query is a defect.
+ */
+export const PreferencesLive = Layer.effect(
+  Preferences,
+  Effect.gen(function* preferencesRepository() {
+    const db = yield* Database;
+
+    return {
+      preferencesOf: (contactId) =>
+        Effect.gen(function* findPreferences() {
+          const organization = yield* currentOrganizationId;
+
+          const { rows } = yield* db.execute<PreferencesRow>(sql`
+            select
+              o.name as organization_name,
+              c.email,
+              c.opted_out_at is not null as opted_out,
+              coalesce(
+                (
+                  select json_agg(
+                    json_build_object('id', l.id, 'name', l.name, 'status', s.status)
+                    order by l.name, l.id
+                  )
+                  from subscriptions s
+                  join lists l on l.organization_id = s.organization_id and l.id = s.list_id
+                  where s.organization_id = c.organization_id and s.contact_id = c.id
+                ),
+                '[]'::json
+              ) as lists
+            from contacts c
+            join organizations o on o.id = c.organization_id
+            where c.organization_id = ${organization} and c.id = ${contactId}
+          `);
+
+          const [row] = rows;
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const lists: {
+            readonly id: ListId;
+            readonly name: string;
+            readonly status: SubscriptionStatus;
+          }[] = [];
+
+          for (const list of row.lists) {
+            lists.push({
+              id: ListIdSchema.make(list.id),
+              name: list.name,
+              status: yield* decodeStatus(list.status),
+            });
+          }
+
+          return Option.some({
+            email: row.email,
+            lists,
+            optedOut: row.opted_out,
+            organizationName: row.organization_name,
+          });
+        }).pipe(Effect.orDie),
+
+      // WARNING: lock the Contact row FOR NO KEY UPDATE before the single-statement Opt-out lift and Subscription update so concurrent subscribes serialize and each sees committed consent state.
+      subscribe: (contactId, listId, rawProof, onSubscribed) =>
+        Effect.gen(function* subscribe() {
+          const proof = rawProof ?? EMPTY_CONSENT_PROOF;
+          const organization = yield* currentOrganizationId;
+
+          return yield* db.transaction(() =>
+            Effect.gen(function* subscribeInsideTransaction() {
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return false;
+              }
+
+              const { rows } = yield* db.execute<{
+                readonly did_lift: boolean;
+                readonly did_subscribe: boolean;
+                readonly unsubscribed_list_ids: readonly string[];
+              }>(sql`
+                with chosen as (
+                  select 1 from subscriptions
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id = ${listId}
+                ),
+                lifted as (
+                  update contacts set opted_out_at = null, updated_at = now()
+                  where organization_id = ${organization}
+                    and id = ${contactId}
+                    and opted_out_at is not null
+                    and exists (select 1 from chosen)
+                  returning id
+                ),
+                others as (
+                  update subscriptions set status = 'unsubscribed', updated_at = now()
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id <> ${listId}
+                    and status <> 'unsubscribed'
+                    and exists (select 1 from lifted)
+                  returning list_id
+                ),
+                resubscribed as (
+                  update subscriptions
+                  set status = 'subscribed',
+                      consent_source = 'preferences',
+                      consented_at = now(),
+                      updated_at = now()
+                  where organization_id = ${organization}
+                    and contact_id = ${contactId}
+                    and list_id = ${listId}
+                    and (status <> 'subscribed' or exists (select 1 from lifted))
+                  returning list_id
+                )
+                select
+                  exists(select 1 from lifted) as did_lift,
+                  exists(select 1 from resubscribed) as did_subscribe,
+                  coalesce(array(select list_id from others order by list_id), '{}'::text[]) as unsubscribed_list_ids
+              `);
+
+              const [outcome] = rows;
+
+              if (outcome === undefined) {
+                return true;
+              }
+
+              const events: {
+                readonly action: string;
+                readonly contactId: string;
+                readonly ipAddress: string | null;
+                readonly listId: string | null;
+                readonly organizationId: string;
+                readonly source: string;
+                readonly userAgent: string | null;
+              }[] = [];
+
+              if (outcome.did_lift) {
+                events.push({
+                  action: "opt_out_lifted",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId: null,
+                  organizationId: organization,
+                  source: "preferences",
+                  userAgent: proof.userAgent,
+                });
+
+                for (const otherListId of outcome.unsubscribed_list_ids) {
+                  events.push({
+                    action: "unsubscribed",
+                    contactId,
+                    ipAddress: proof.ipAddress,
+                    listId: otherListId,
+                    organizationId: organization,
+                    source: "preferences",
+                    userAgent: proof.userAgent,
+                  });
+                }
+              }
+
+              if (outcome.did_subscribe) {
+                events.push({
+                  action: "subscribed",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId,
+                  organizationId: organization,
+                  source: "preferences",
+                  userAgent: proof.userAgent,
+                });
+              }
+
+              if (events.length > 0) {
+                yield* db.insert(contactConsentEvents).values(events);
+              }
+
+              if (outcome.did_subscribe && onSubscribed !== undefined) {
+                yield* onSubscribed();
+              }
+
+              return true;
+            })
+          );
+        }).pipe(Effect.orDie),
+
+      unsubscribe: (contactId, listId, proof = EMPTY_CONSENT_PROOF) =>
+        Effect.gen(function* unsubscribe() {
+          const organization = yield* currentOrganizationId;
+
+          return yield* db.transaction(() =>
+            Effect.gen(function* unsubscribeInsideTransaction() {
+              // WARNING: lock the Contact row first to preserve contacts -> subscriptions lock order and verify existence without a redundant pre-read.
+              const [contact] = yield* db
+                .select({ id: contacts.id })
+                .from(contacts)
+                .where(
+                  and(
+                    eq(contacts.organizationId, organization),
+                    eq(contacts.id, contactId)
+                  )
+                )
+                .for("no key update");
+
+              if (contact === undefined) {
+                return false;
+              }
+
+              const { rows } = yield* db.execute<{ readonly list_id: string }>(
+                sql`
+                update subscriptions set status = 'unsubscribed', updated_at = now()
+                where organization_id = ${organization}
+                  and contact_id = ${contactId}
+                  and list_id = ${listId}
+                  and status <> 'unsubscribed'
+                returning list_id
+              `
+              );
+
+              if (rows.length > 0) {
+                yield* db.insert(contactConsentEvents).values({
+                  action: "unsubscribed",
+                  contactId,
+                  ipAddress: proof.ipAddress,
+                  listId,
+                  organizationId: organization,
+                  source: "preferences",
+                  userAgent: proof.userAgent,
+                });
+              }
+
+              return true;
+            })
+          );
+        }).pipe(Effect.orDie),
+    };
+  })
+);

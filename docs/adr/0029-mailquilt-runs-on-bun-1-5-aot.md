@@ -20,7 +20,7 @@ Empirical testing also identified specific Bun 1.5 limits that shape what we ado
 - **Native `bun test` cannot yet run `@effect/vitest`** (`oven-sh/bun#50587`), so tests run under Vitest 5 on Bun (`bun --bun vitest run`).
 - **Bun ignores `undici`'s custom `dispatcher` on `fetch()`** (`oven-sh/bun#50395`) and leaks response bodies if `checkServerIdentity` throws (`oven-sh/bun#46473`).
 - **`Bun.dns.setServers()` is process-global**, whereas Mailquilt's `Dns` port (`NodeDns` via `node:dns.Resolver`) needs per-instance `DNS_SERVERS` and timeouts and already passes every test on Bun.
-- **Pure TS hot-path helpers match or beat native Bun bindings under AOT**: `packages/domain/src/shared/html-scan.ts` beat `HTMLRewriter` (`13 ms` vs `17 ms`), and `packages/db/src/zip-reader.ts` tied `Bun.Archive` (`0.18 ms` vs `0.17 ms`) while preserving strict zip-bomb and entry-cap security limits.
+- **Pure TS hot-path helpers match or beat native Bun bindings under AOT**: `packages/domain/src/shared/html-scan.ts` beat `HTMLRewriter` (`13 ms` vs `17 ms`), and `packages/db/src/helpers/zip-reader.ts` tied `Bun.Archive` (`0.18 ms` vs `0.17 ms`) while preserving strict zip-bomb and entry-cap security limits.
 - **`pg-boss` Postgres-backed cron is multi-replica safe**; `Bun.cron` is per-process and cannot replace scheduled maintenance across replicas.
 - **`@effect/sql-pg` is already a zero-dependency native wire-protocol driver** (`Effect-TS/effect#5230` closed as stale) and already runs ~2.5× faster on Bun while preserving Effect fiber cancellation and `drizzle-orm/effect-postgres` transactions.
 

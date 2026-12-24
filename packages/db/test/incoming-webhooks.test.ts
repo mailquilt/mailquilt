@@ -17,9 +17,9 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 
 import { DatabaseLive } from "../src/database.ts";
-import { IncomingWebhooksLive } from "../src/incoming-webhooks.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { IncomingWebhooksLive } from "../src/repositories/incoming-webhooks.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_wh_owner");

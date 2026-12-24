@@ -43,14 +43,14 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { makeAutomationsLive } from "../src/automations.ts";
-import { makeBillingAccountsLive } from "../src/billing-accounts.ts";
 import { DatabaseLive } from "../src/database.ts";
-import { InstanceLive } from "../src/instance.ts";
-import { MembersLive } from "../src/members.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
-import { TransactionalMessagesLive } from "../src/transactional-messages.ts";
+import { makeAutomationsLive } from "../src/repositories/automations.ts";
+import { makeBillingAccountsLive } from "../src/repositories/billing-accounts.ts";
+import { InstanceLive } from "../src/repositories/instance.ts";
+import { MembersLive } from "../src/repositories/members.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
+import { TransactionalMessagesLive } from "../src/repositories/transactional-messages.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_coalesce_owner");

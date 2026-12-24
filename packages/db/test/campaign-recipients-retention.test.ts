@@ -27,11 +27,11 @@ import { SecureRandom } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
-import { CampaignsLive } from "../src/campaigns.ts";
 import { DatabaseLive } from "../src/database.ts";
 import { migrateDatabase } from "../src/migrate.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { CampaignsLive } from "../src/repositories/campaigns.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { emptyDatabase, PostgresLive } from "./postgres.ts";
 
 const USER_ID = UserIdSchema.make("usr_01h455vb4pex5vsknk084sn02q");

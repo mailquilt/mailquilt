@@ -16,8 +16,8 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 
 import { DatabaseLive } from "../src/database.ts";
-import { OrganizationsLive } from "../src/organizations.ts";
-import { RateLimiterLive } from "../src/rate-limiter.ts";
+import { OrganizationsLive } from "../src/repositories/organizations.ts";
+import { RateLimiterLive } from "../src/repositories/rate-limiter.ts";
 import { migratedDatabase, PostgresLive } from "./postgres.ts";
 
 const OWNER_ID = UserIdSchema.make("usr_remove_owner");
