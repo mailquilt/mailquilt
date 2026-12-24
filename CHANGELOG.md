@@ -4,6 +4,47 @@ All notable changes to Mailquilt are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mailquilt uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-24
+
+Horizontal scaling & Cloud runtime stack (`MAILQUILT_RUNTIME_MODE` `all`/`api`/`worker` split, optional `REDIS_URL` backend, transaction-mode PgBouncer support, and `compose.cloud.yaml`), async `preparing` snapshotting for large Campaigns (>20,000 recipients), operational metrics (OTLP + internal Prometheus), deterministic performance budgets & nightly benchmark guard, bounded retention pruning, **198 OpenAPI operations** (+1 new endpoint, 0 removed), 7 database migrations (including non-transactional `CREATE INDEX CONCURRENTLY`), a broad hot-path performance pass, and a 20-PR structural refactor sweep.
+
+### Added
+
+- **Horizontal scaling, Redis backend, PgBouncer readiness & Cloud Compose stack (#675, #689, #690, #691)**
+  - Added `MAILQUILT_RUNTIME_MODE` (`all` default, `api` HTTP + enqueue-only `pg-boss`, `worker` queue workers + rate-limit pruner + minimal `/health` and `/api/internal/metrics` probe server) to scale web and worker replicas independently.
+  - Added optional `REDIS_URL` (`redis://`/`rediss://`) backend for atomic fail-closed rate limiting (`RATE_LIMITER_BACKEND=redis` auto-selected when `REDIS_URL` is set, plus opt-in single-replica `memory`), Lua `send_slots` pacing with Postgres fallback, and Pub/Sub cache invalidation for public images and Tracking Domains. When `REDIS_URL` is unset, Mailquilt stays 100% Postgres-only.
+  - Added `DATABASE_DIRECT_URL` and `DATABASE_PREPARE` so pooled traffic can run behind transaction-mode PgBouncer while boot migrations, `pg-boss` `LISTEN`/`NOTIFY`, `REINDEX INDEX CONCURRENTLY`, and monthly partition detachment route directly to Postgres.
+  - Added [compose.cloud.yaml](compose.cloud.yaml) (split `api`/`worker`, PgBouncer, Valkey, PostgreSQL 18) and [apps/docs/docs/self-hosting/scaling.mdx](apps/docs/docs/self-hosting/scaling.mdx).
+
+- **Async `preparing` snapshotting for large Campaigns (#692, #699)**
+  - Campaigns over 20,000 recipients now return `status: "preparing"` while background chunks build the snapshot before transitioning to `"sending"` (`20261224113118_campaign_preparing_snapshot` adds `snapshot_cursor_contact_id`, `snapshot_next_batch`, and `'preparing'` to `campaigns_status_check`). Small Campaigns (≤20,000 recipients) continue snapshotting inline to `"sending"`.
+  - `cancel` stops a `preparing`, `sending`, or `paused` Campaign; `pause` and `resume` remain scoped to `sending`/`paused`. `ListInUse` and `SegmentInUse` also protect `preparing` Campaigns.
+
+- **Operational metrics, performance budgets & benchmark harness (#676, #721)**
+  - Added OTLP operational metrics export and Bearer-protected `GET /api/internal/metrics` for internal Prometheus scraping (enabled by `METRICS_SECRET`, disabled when unset).
+  - Added a local benchmark harness (`scripts/bench/run.ts`), deterministic query/bundle budget checks (`scripts/check-budgets.ts`, `bun run check:budgets` in `verify:pr` and CI), `packages/api/test/query-budgets.test.ts`, and nightly `.github/workflows/perf-guard.yml`.
+
+- **Bounded retention pruning & Public API (#675, #688, #696, #698)**
+  - Added bounded background pruning for terminal `campaign_recipients`, link clicks, automation run history, and contact import skipped rows (`20261224093231_retention_columns_partition_indexes_and_storage_tuning`).
+  - Added session-only `GET /api/organizations/:organizationId/sidebar-counts` (caps large resource badge counts at 10,000), expanding the OpenAPI 3.1 contract from 197 to **198 operations** (0 removed).
+
+### Changed
+
+- **Database, queue, provider & hot-path performance pass (#677–#687, #693–#698, #700)**
+  - **Postgres & migrations:** Added `btree_gin` tenant-scoped GIN/partial/trigram indexes, hot-table `fillfactor` and autovacuum tuning, `to_regclass()` partition-creation guards (`20261224033203_postgres_performance_indexes_and_partition_guards`), `UNLOGGED` `rate_limits` (`20261224043929_rate_limits_unlogged`), expiry/retention indexes (`20261224054100_sns_messages_expires_at_index`, `20261224061316_campaigns_terminal_retention_index`), and the first `-- mailquilt:no-transaction` migration for constraint validation, `CREATE INDEX CONCURRENTLY`, and dropping superseded indexes (`20261224093345_concurrent_high_scale_indexes_and_contraction`). Added `automation_step_counts.failed` with backfill.
+  - **Queue & pools:** Enabled `pg-boss` burst mode, `LISTEN`/`NOTIFY`, org fair-share groups, configurable `DATABASE_POOL_MAX`/`DATABASE_POOL_MIN`/`QUEUE_POOL_MAX` and `QUEUE_LISTEN_NOTIFY`, non-blocking partition detach, and `pg-boss` reindex maintenance. Fixed `localGroupConcurrency` queues to keep `batchSize=1` (#700).
+  - **Providers, delivery & tracking:** Added bounded IP-pinned SMTP connection pooling (#680), SES send-rate caching & STS `AssumeRole` deduplication (#677), Postmark batch sends and IMAP bounce-polling optimizations (#694), batch-leased send slots with parallelized campaign batches (#684), micro-batched open/click tracking (#682), batched webhook feedback writes (#683), and hardened tracking flusher, webhook auth, TLS-allow, and public SSR (#695).
+  - **Runtime, assets & API:** Hoisted Better Auth singleton, coalesced API-key writes, fused org guards, and optimized OTLP/log scrubbing (#685); added LRU + configurable-TTL `ImageCache` with streaming fallback, precompressed assets, split/compressed public CSS, sync native crypto, lazy Redis `EVALSHA`, and cached signup MX lookups (#679, #689, #693).
+  - **Audience, imports & dashboard:** Optimized segment compilation, streamed ZIP imports, chunked campaign snapshots, collapsed contact hydration, capped large list totals with `totalCapped` (`PAGE_TOTAL_CAP`) across API and UI (#686, #687), consolidated sidebar counts, tuned query caching, lazy-loaded the org dialog, and debounced template previews (#698).
+  - **Compose defaults:** Raised `stop_grace_period` from `45s` to `60s` and tuned Postgres with `max_connections=200` and `work_mem=16MB` in [compose.yaml](compose.yaml) and [compose.coolify.yaml](compose.coolify.yaml).
+
+- **Structural refactor sweep (#701–#720)**
+  - Organized `packages/domain`, `packages/core`, `packages/db`, and `apps/dashboard/src/audience` into feature folders; split large repositories and UI components (`campaigns`, `billing-accounts`, `contact-imports`, `automations`, `contact-import-page`, `connection-form`, `step-inspector`); consolidated single-class DTO/error/job/config files; and deduplicated shared helpers (`compareAscii`, `boundedBodyText`, HTTP ETag/encoding negotiation, and Postmark webhook payload parsing).
+
+- **Compatibility & upgrade notes**
+  - Zero removed OpenAPI operations. Clients that switch exhaustively on `Campaign.status` should handle the new additive `"preparing"` state returned for Campaigns exceeding 20,000 recipients.
+  - Self-hosted upgrades run 7 migrations automatically on boot, including `CREATE EXTENSION IF NOT EXISTS "btree_gin"`, `ALTER TABLE "rate_limits" SET UNLOGGED`, and a `-- mailquilt:no-transaction` `CREATE INDEX CONCURRENTLY` migration.
+
 ## [0.7.0] - 2026-12-23
 
 Five-provider **System Mailer** parity via a unified `sendThrough` seam ([ADR 0015](docs/adr/0015-use-cases-send-through-a-provider-connection-with-one-function.md)), end-to-end hosted onboarding with lifecycle emails and trial controls, starter Template & Automation blueprint browsers (`@mailquilt/templates`, `@mailquilt/renderer`), top-level `/billing` and `/transactional` workflows, **197 OpenAPI operations** (+17 new endpoints, 0 removed), 6 additive DB migrations, and a repo-wide dashboard UI/UX, accessibility, and safety pass.

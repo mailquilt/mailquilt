@@ -649,14 +649,14 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
         ],
       },
     ],
-    exitBar: "Exit bar: Shipped in v0.2.0 – v0.7.0",
+    exitBar: "Exit bar: Shipped in v0.2.0 – v0.8.0",
     id: "p2",
     number: "2",
     state: "done",
-    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.7.0)",
+    statusLabel: "Phase 2 · Shipped (v0.2.0 – v0.8.0)",
     summary:
-      "Everything a switcher relies on is live in v0.7.0: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, starter Templates and Automation blueprints, Cloud Billing, DPA, and Subprocessors.",
-    tabLabel: "Phase 2 · v0.7",
+      "Everything a switcher relies on is live in v0.8.0: migration importers, built-in and BYO address verification, Tags, Segments, Events, Incoming Webhooks, Transactional Messages, Core Automations, five supported Providers with bounce/complaint tracking, starter Templates and Automation blueprints, Cloud Billing, DPA, and Subprocessors.",
+    tabLabel: "Phase 2 · v0.8",
     title: "Replace Sendy, listmonk, Mailchimp & Kit",
   },
   {
@@ -695,7 +695,7 @@ export const ROADMAP_PHASES: readonly RoadmapPhase[] = [
     state: "next",
     statusLabel: "Phase 2b · Building next",
     summary:
-      "Post-launch expansion prioritized directly by teams running Mailquilt v0.7.0 — deeper ecosystem integrations, more native Provider adapters, public archives, and workflow polish.",
+      "Post-launch expansion prioritized directly by teams running Mailquilt v0.8.0 — deeper ecosystem integrations, more native Provider adapters, public archives, and workflow polish.",
     tabLabel: "Phase 2b · Next",
     title: "Post-launch expansion & integrations",
   },
