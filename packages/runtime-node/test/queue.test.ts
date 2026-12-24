@@ -133,6 +133,7 @@ import {
   POLL_SMTP_BOUNCES_QUEUE_OPTIONS,
   QueueWorkersLive,
   readQueueConfig,
+  reindexPgBossIndexes,
   runMaintenanceJob,
   runPgBossMigration,
   SMTP_BOUNCE_SCHEDULER_QUEUE,
@@ -1070,6 +1071,82 @@ layer(PostgresLive, { timeout: "2 minutes" })("pg-boss Queue", (it) => {
         );
 
         assert.isTrue(Exit.isFailure(exit));
+      })
+  );
+
+  it.effect(
+    "reindexes pgboss indexes out-of-band outside a transaction and skips contended locks gracefully",
+    () =>
+      Effect.gen(function* reindexOutOfBandOnRealPostgres() {
+        const url = yield* migratedDatabase;
+
+        yield* migratePgBoss.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { DATABASE_URL: url } })
+            )
+          )
+        );
+
+        const result = yield* Effect.gen(function* runForcedReindex() {
+          const boss = yield* Boss;
+
+          assert.isDefined(boss.getReindexCommands);
+
+          return yield* reindexPgBossIndexes({
+            force: true,
+            getReindexCommands: boss.getReindexCommands,
+            url,
+          });
+        }).pipe(Effect.provide(runtimeQueueIn(url)));
+
+        assert.isAbove(result.executed, 0);
+        assert.strictEqual(result.failed, 0);
+
+        const lockHeld = yield* Deferred.make<undefined>();
+        const releaseLock = yield* Deferred.make<undefined>();
+
+        const locker = yield* Effect.gen(function* lockJobCommon() {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* holdExclusive() {
+              yield* sql`lock table pgboss.job_common in share update exclusive mode`;
+              yield* Deferred.succeed(lockHeld, undefined);
+              yield* Deferred.await(releaseLock);
+            })
+          );
+        }).pipe(
+          Effect.provide(PgClient.layer({ url: Redacted.make(url) })),
+          Effect.orDie,
+          Effect.forkChild
+        );
+
+        yield* Deferred.await(lockHeld);
+
+        const contendedResult = yield* Effect.gen(
+          function* runContendedReindex() {
+            const boss = yield* Boss;
+
+            assert.isDefined(boss.getReindexCommands);
+
+            return yield* reindexPgBossIndexes({
+              force: true,
+              getReindexCommands: boss.getReindexCommands,
+              lockTimeout: "100ms",
+              url,
+            });
+          }
+        ).pipe(
+          Effect.provide(runtimeQueueIn(url)),
+          Effect.ensuring(
+            Deferred.succeed(releaseLock, undefined).pipe(
+              Effect.andThen(Fiber.join(locker))
+            )
+          )
+        );
+
+        assert.isAbove(contendedResult.failed, 0);
       })
   );
 });
@@ -2274,6 +2351,63 @@ describe("QueueWorkersLive and maintenance", () => {
         })).pipe(Effect.exit);
 
         assert.isTrue(Exit.isFailure(bamRejectedExit));
+      })
+  );
+
+  vitestIt.effect(
+    "skips opening a connection when pg-boss reports no bloated indexes and leaves daily maintenance succeeding when reindexing fails",
+    () =>
+      Effect.gen(function* reindexMaintenanceUnitCases() {
+        const { layer: loggerLayer, lines } = recordingLogger();
+
+        const noBloatResult = yield* reindexPgBossIndexes({
+          getReindexCommands: () => Promise.resolve([]),
+          url: "postgres://invalid:invalid@127.0.0.1:1/unreachable",
+        });
+
+        assert.deepStrictEqual(noBloatResult, { executed: 0, failed: 0 });
+
+        const failingBoss = Layer.succeed(Boss, {
+          getReindexCommands: () =>
+            Promise.reject(
+              new Error(
+                "lock timeout on postgres://admin:s3cr3t@db.internal:5432/mailquilt"
+              )
+            ),
+          insert: () => Promise.resolve([]),
+          offWork: () => Promise.resolve(),
+          schedule: () => Promise.resolve(),
+          work: () => Promise.resolve("worker-1"),
+        });
+
+        const exit = yield* runMaintenanceJob("maint-reindex-warn").pipe(
+          Effect.provide(workerPorts()),
+          Effect.provide(failingBoss),
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  DATABASE_URL:
+                    "postgres://invalid:invalid@127.0.0.1:1/unreachable",
+                },
+              })
+            )
+          ),
+          Effect.provide(loggerLayer),
+          Effect.exit
+        );
+
+        assert.isTrue(Exit.isSuccess(exit));
+        assert.strictEqual(lines.length, 1);
+
+        const [line = ""] = lines;
+        const entry = decodeLogEntry(line);
+
+        assert.strictEqual(entry.level, "WARN");
+        assert.strictEqual(entry.annotations.jobId, "maint-reindex-warn");
+        assert.strictEqual(entry.annotations.task, "reindexPgBossIndexes");
+        assert.include(entry.annotations.reason ?? "", "lock timeout");
+        assert.notInclude(line, "s3cr3t");
       })
   );
 });

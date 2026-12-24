@@ -407,6 +407,10 @@ export const PG_BOSS_MIGRATION_SESSION_STATEMENTS = [
   "SET idle_in_transaction_session_timeout = 0",
 ] as const;
 
+const PG_BOSS_REINDEX_LOCK_TIMEOUT = "5s";
+
+const PG_BOSS_REINDEX_MAX_INDEX_BYTES = 2 * 1024 * 1024 * 1024;
+
 const MIGRATION_BAM_INTERVAL_SECONDS = 10;
 
 const MIGRATION_POOL_MAX = 2;
@@ -669,6 +673,7 @@ export const migratePgBoss = Effect.gen(function* runPgBossMigrate() {
 });
 
 export interface QueueBoss {
+  readonly getReindexCommands?: PgBoss["getReindexCommands"];
   readonly insert: PgBoss["insert"];
   readonly offWork: PgBoss["offWork"];
   readonly schedule: PgBoss["schedule"];
@@ -806,6 +811,7 @@ const BossLive = Layer.effect(
 
         return {
           createQueue: instance.createQueue.bind(instance),
+          getReindexCommands: instance.getReindexCommands.bind(instance),
           insert: instance.insert.bind(instance),
           offWork: instance.offWork.bind(instance),
           on: instance.on.bind(instance),
@@ -1195,6 +1201,188 @@ const runMaintenanceTask = <A, E, R>(
   );
 
 /**
+ * Queries `pg-boss` for bloated job indexes (and stale `*_ccnew` stubs) and
+ * executes its `REINDEX INDEX CONCURRENTLY` maintenance statements out-of-band
+ * on a short-lived non-transactional Postgres connection with
+ * `statement_timeout = 0` and a bounded `lock_timeout`. Per-statement failures
+ * (such as a busy lock) are logged and skipped without blocking other rebuilds
+ * or failing daily maintenance.
+ */
+export const reindexPgBossIndexes = (options: {
+  readonly force?: boolean;
+  readonly getReindexCommands: PgBoss["getReindexCommands"];
+  readonly jobId?: string;
+  readonly lockTimeout?: string;
+  readonly maxIndexBytes?: number;
+  readonly url: string;
+}) =>
+  Effect.gen(function* runPgBossReindex() {
+    const reindexOptions = {
+      force: options.force ?? false,
+      maxIndexBytes: options.maxIndexBytes ?? PG_BOSS_REINDEX_MAX_INDEX_BYTES,
+    };
+
+    const commands = yield* Effect.tryPromise({
+      catch: (cause) =>
+        cause instanceof Error ? cause : new Error(String(cause)),
+      try: () => options.getReindexCommands(reindexOptions),
+    });
+
+    if (commands.length === 0) {
+      return { executed: 0, failed: 0 };
+    }
+
+    const lockTimeout = options.lockTimeout ?? PG_BOSS_REINDEX_LOCK_TIMEOUT;
+
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(
+        () =>
+          new SQL({
+            connection: { application_name: "mailquilt-queue-reindex" },
+            max: 1,
+            url: options.url,
+          })
+      ),
+      (client) =>
+        Effect.acquireUseRelease(
+          Effect.tryPromise({
+            catch: (cause) =>
+              cause instanceof Error ? cause : new Error(String(cause)),
+            try: () => client.reserve(),
+          }),
+          (reserved) =>
+            Effect.gen(function* executeReindexCommands() {
+              // WARNING: clear statement_timeout on this short-lived non-transactional connection so REINDEX INDEX CONCURRENTLY is never aborted at 30s, while lock_timeout fails fast if a lock is busy.
+              for (const statement of PG_BOSS_MIGRATION_SESSION_STATEMENTS) {
+                yield* Effect.tryPromise({
+                  catch: (cause) =>
+                    cause instanceof Error ? cause : new Error(String(cause)),
+                  try: () => reserved.unsafe(statement),
+                });
+              }
+
+              yield* Effect.tryPromise({
+                catch: (cause) =>
+                  cause instanceof Error ? cause : new Error(String(cause)),
+                try: () =>
+                  reserved.unsafe(
+                    "SELECT set_config('lock_timeout', $1, false)",
+                    [lockTimeout]
+                  ),
+              });
+
+              let executed = 0;
+              let failed = 0;
+
+              for (const command of commands) {
+                const exit = yield* Effect.exit(
+                  Effect.tryPromise({
+                    catch: (cause) =>
+                      cause instanceof Error ? cause : new Error(String(cause)),
+                    try: () => reserved.unsafe(command),
+                  })
+                );
+
+                if (Exit.isSuccess(exit)) {
+                  executed += 1;
+                } else if (Cause.hasInterruptsOnly(exit.cause)) {
+                  return yield* Effect.failCause(exit.cause);
+                } else {
+                  failed += 1;
+
+                  let logged = Effect.logWarning(
+                    "Skipped pg-boss index maintenance statement"
+                  ).pipe(
+                    Effect.annotateLogs({
+                      queue: MAINTENANCE_QUEUE,
+                      reason: failureReason(exit.cause),
+                      task: "reindexPgBossIndexes",
+                    })
+                  );
+
+                  if (options.jobId !== undefined) {
+                    logged = Effect.annotateLogs(
+                      logged,
+                      "jobId",
+                      options.jobId
+                    );
+                  }
+
+                  yield* logged;
+                }
+              }
+
+              return { executed, failed };
+            }),
+          (reserved) =>
+            Effect.sync(() => {
+              reserved.release();
+            })
+        ),
+      (client) =>
+        Effect.promise(() =>
+          client.close({ timeout: SQL_CLOSE_TIMEOUT_SECONDS })
+        ).pipe(Effect.ignore)
+    );
+  });
+
+const maintainPgBossIndexes = (jobId: string) =>
+  Effect.gen(function* runOutOfBandReindex() {
+    const boss = yield* Effect.serviceOption(Boss);
+
+    if (Option.isNone(boss) || boss.value.getReindexCommands === undefined) {
+      return;
+    }
+
+    const url = yield* Config.option(Config.Redacted("DATABASE_URL")).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.failCause(cause)
+          : Effect.succeed(Option.none())
+      )
+    );
+
+    if (Option.isNone(url)) {
+      return;
+    }
+
+    const exit = yield* Effect.exit(
+      reindexPgBossIndexes({
+        getReindexCommands: boss.value.getReindexCommands,
+        jobId,
+        url: Redacted.value(url.value),
+      }).pipe(
+        Effect.onInterrupt(() =>
+          Effect.logWarning("A maintenance job was interrupted").pipe(
+            Effect.annotateLogs({
+              jobId,
+              queue: MAINTENANCE_QUEUE,
+              task: "reindexPgBossIndexes",
+            })
+          )
+        )
+      )
+    );
+
+    if (Exit.isSuccess(exit)) {
+      return;
+    }
+
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+      return yield* Effect.failCause(exit.cause);
+    }
+
+    yield* Effect.logWarning("pg-boss index maintenance failed").pipe(
+      Effect.annotateLogs({
+        jobId,
+        queue: MAINTENANCE_QUEUE,
+        reason: failureReason(exit.cause),
+        task: "reindexPgBossIndexes",
+      })
+    );
+  });
+
+/**
  * Runs daily maintenance tasks independently so a failure in one does not skip
  * the other. Each failure is logged with scrubbed details, and the job fails
  * if either task failed so pg-boss retries it.
@@ -1260,6 +1448,9 @@ export const runMaintenanceJob = (jobId: string) =>
       jobId,
       maintainOnboardingLifecycleEmails
     );
+
+    // WARNING: out-of-band pg-boss index maintenance is fail-open so a busy lock never blocks or retries normal daily maintenance.
+    yield* maintainPgBossIndexes(jobId);
 
     // WARNING: telemetry heartbeat is strictly fail-open so an unreachable PostHog endpoint never fails or retries daily maintenance.
     yield* sendTelemetryHeartbeat;
@@ -1342,7 +1533,7 @@ export const makeQueueWorkersLive = (options?: {
   Layer.effectDiscard(
     Effect.gen(function* queueWorkers() {
       const boss = yield* Boss;
-      let ports = yield* Effect.context<WorkerPorts>();
+      let ports = Context.add(yield* Effect.context<WorkerPorts>(), Boss, boss);
 
       const telemetry = yield* Effect.serviceOption(Telemetry);
 

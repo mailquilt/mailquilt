@@ -3306,47 +3306,67 @@ export const ContactImportsLive = Layer.effect(
           .pipe(Effect.catchTag("SqlError", Effect.die)),
 
       discard: (id) =>
-        db
-          .transaction(() =>
-            Effect.gen(function* discardImport() {
-              const organization = yield* currentOrganizationId;
+        Effect.gen(function* discardImport() {
+          const organization = yield* currentOrganizationId;
 
-              const [importRow] = yield* db
-                .select({
-                  id: contactImports.id,
-                  status: contactImports.status,
-                })
-                .from(contactImports)
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id),
-                    isNotNull(contactImports.stagedAt)
+          yield* db
+            .transaction(() =>
+              Effect.gen(function* hideImportForDiscard() {
+                const [importRow] = yield* db
+                  .select({
+                    id: contactImports.id,
+                    status: contactImports.status,
+                  })
+                  .from(contactImports)
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id),
+                      isNotNull(contactImports.stagedAt)
+                    )
                   )
-                )
-                .for("update")
-                .pipe(Effect.orDie);
+                  .for("update")
+                  .pipe(Effect.orDie);
 
-              if (importRow === undefined) {
-                return yield* new ContactImportNotFound();
-              }
+                if (importRow === undefined) {
+                  return yield* new ContactImportNotFound();
+                }
 
-              if (importRow.status !== "pending_mapping") {
-                return yield* new ContactImportNotStartable();
-              }
+                if (importRow.status !== "pending_mapping") {
+                  return yield* new ContactImportNotStartable();
+                }
 
-              yield* db
-                .delete(contactImports)
-                .where(
-                  and(
-                    eq(contactImports.organizationId, organization),
-                    eq(contactImports.id, id)
+                // WARNING: clear staged_at under lock before batched staged-row deletion so concurrent start/get calls immediately treat the import as discarded and daily pruning sweeps any leftovers on crash.
+                yield* db
+                  .update(contactImports)
+                  .set({
+                    stagedAt: null,
+                    updatedAt: sql`now()`,
+                  })
+                  .where(
+                    and(
+                      eq(contactImports.organizationId, organization),
+                      eq(contactImports.id, id)
+                    )
                   )
-                )
-                .pipe(Effect.orDie);
-            })
-          )
-          .pipe(Effect.catchTag("SqlError", Effect.die)),
+                  .pipe(Effect.orDie);
+              })
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die));
+
+          yield* deleteStagedRowsForImports([id]);
+
+          yield* db
+            .delete(contactImports)
+            .where(
+              and(
+                eq(contactImports.organizationId, organization),
+                eq(contactImports.id, id),
+                isNull(contactImports.stagedAt)
+              )
+            )
+            .pipe(Effect.orDie);
+        }),
 
       start: (
         id,

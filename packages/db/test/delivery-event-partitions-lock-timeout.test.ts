@@ -107,8 +107,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             const locker = yield* holdAccessShareOnDeliveryEvents(lockerClient);
 
-            const [createExit, dropExit] = yield* Effect.gen(
+            const [noopCreateExit, createExit, dropExit] = yield* Effect.gen(
               function* attemptContendedDdl() {
+                const noopCreate = yield* partitions
+                  .createAhead(PARTITION_MONTHS_AHEAD)
+                  .pipe(Effect.exit);
+
                 const create = yield* partitions
                   .createAhead(PARTITION_MONTHS_AHEAD + 1)
                   .pipe(Effect.exit);
@@ -117,10 +121,11 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                   .dropOlderThan(13)
                   .pipe(Effect.exit);
 
-                return [create, drop] as const;
+                return [noopCreate, create, drop] as const;
               }
             ).pipe(Effect.ensuring(locker.release));
 
+            assert.isTrue(Exit.isSuccess(noopCreateExit));
             assert.isTrue(Exit.isFailure(createExit));
             assert.isTrue(Exit.isFailure(dropExit));
 
@@ -139,6 +144,26 @@ layer(PostgresLive, { timeout: "2 minutes" })(
 
             const dropped = yield* partitions.dropOlderThan(13);
             assert.strictEqual(dropped, 1);
+            assert.strictEqual(yield* currentSessionLockTimeout, "0");
+
+            yield* Effect.gen(function* createOrphanedDetachedPartition() {
+              const sql = yield* SqlClient.SqlClient;
+
+              yield* sql.unsafe(`
+                do $$
+                declare
+                  m timestamp := date_trunc('month', now() at time zone 'UTC') - interval '16 months';
+                begin
+                  execute format(
+                    'create table if not exists %I (like delivery_events including defaults)',
+                    'delivery_events_' || to_char(m, 'YYYY_MM')
+                  );
+                end
+                $$`);
+            });
+
+            const droppedOrphan = yield* partitions.dropOlderThan(13);
+            assert.strictEqual(droppedOrphan, 1);
             assert.strictEqual(yield* currentSessionLockTimeout, "0");
           }).pipe(Effect.provide(singleConnLayer));
         })

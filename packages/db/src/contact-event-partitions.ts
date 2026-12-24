@@ -1,63 +1,27 @@
 import { ContactEventPartitions } from "@repo/core";
-import { sql } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Layer } from "effect";
 
-import { Database } from "./database.ts";
-
-const PARTITION_LOCK_TIMEOUT = "5s";
+import { makeMonthlyPartitionsService } from "./monthly-partitions.ts";
 
 /**
- * Makes and drops Contact Events' monthly partitions with the functions their
- * migration defines, bounding `lock_timeout` transaction-locally on both
- * operations so DDL never queues live traffic behind an `AccessExclusiveLock`.
+ * Makes and drops Contact Events' monthly partitions, guarding creation with
+ * `to_regclass()` and using non-blocking `DETACH PARTITION ... CONCURRENTLY`
+ * followed by `DROP TABLE IF EXISTS` under a bounded `lock_timeout`.
  */
 export const contactEventPartitionsLayer = (options?: {
   readonly lockTimeout?: string;
 }) =>
   Layer.effect(
     ContactEventPartitions,
-    Effect.gen(function* contactEventPartitions() {
-      const db = yield* Database;
-      const lockTimeout = options?.lockTimeout ?? PARTITION_LOCK_TIMEOUT;
-
-      return {
-        createAhead: (months) =>
-          db
-            .transaction(() =>
-              Effect.gen(function* createPartitionsWithLockTimeout() {
-                // WARNING: bound lock_timeout so attaching a new partition fails fast instead of queueing live traffic behind an AccessExclusiveLock on contact_events.
-                yield* db.execute(
-                  sql`select set_config('lock_timeout', ${lockTimeout}, true)`
-                );
-
-                yield* db.execute(
-                  sql`select create_contact_event_partitions(${months})`
-                );
-              })
-            )
-            .pipe(Effect.orDie, Effect.asVoid),
-
-        dropOlderThan: (months) =>
-          db
-            .transaction(() =>
-              Effect.gen(function* dropPartitionsWithLockTimeout() {
-                // WARNING: bound lock_timeout so dropping an old partition fails fast instead of queueing live traffic behind an AccessExclusiveLock on contact_events.
-                yield* db.execute(
-                  sql`select set_config('lock_timeout', ${lockTimeout}, true)`
-                );
-
-                const { rows } = yield* db.execute<{
-                  readonly dropped: number;
-                }>(
-                  sql`select drop_contact_event_partitions(${months}) as dropped`
-                );
-
-                return rows[0]?.dropped ?? 0;
-              })
-            )
-            .pipe(Effect.orDie),
-      };
-    })
+    makeMonthlyPartitionsService(
+      {
+        advisoryLockKey: "create_contact_event_partitions",
+        createFunction: "create_contact_event_partitions",
+        parentTable: "contact_events",
+        partitionPrefix: "contact_events_",
+      },
+      options
+    )
   );
 
 /** Makes and drops Contact Events' monthly partitions with the default 5s lock timeout. */

@@ -245,8 +245,12 @@ layer(PostgresLive, { timeout: "2 minutes" })(
           yield* Effect.gen(function* runChecks() {
             const partitions = yield* ContactEventPartitions;
 
-            const [createExit, dropExit] = yield* Effect.gen(
+            const [noopCreateExit, createExit, dropExit] = yield* Effect.gen(
               function* attemptContendedDdl() {
+                const noopCreate = yield* partitions
+                  .createAhead(PARTITION_MONTHS_AHEAD)
+                  .pipe(Effect.exit);
+
                 const create = yield* partitions
                   .createAhead(PARTITION_MONTHS_AHEAD + 1)
                   .pipe(Effect.exit);
@@ -255,7 +259,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
                   .dropOlderThan(13)
                   .pipe(Effect.exit);
 
-                return [create, drop] as const;
+                return [noopCreate, create, drop] as const;
               }
             ).pipe(
               Effect.ensuring(
@@ -265,6 +269,7 @@ layer(PostgresLive, { timeout: "2 minutes" })(
               )
             );
 
+            assert.isTrue(Exit.isSuccess(noopCreateExit));
             assert.isTrue(Exit.isFailure(createExit));
             assert.isTrue(Exit.isFailure(dropExit));
 

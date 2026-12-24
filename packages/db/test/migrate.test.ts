@@ -1558,4 +1558,107 @@ layer(PostgresLive, { timeout: "2 minutes" })("Migrations", (test) => {
         }).pipe(Effect.provide(client));
       })
   );
+
+  test.effect(
+    "enables btree_gin, creates expand-only performance indexes across partitioned child tables, and sets fillfactor/autovacuum reloptions on hot tables",
+    () =>
+      Effect.gen(function* verifyPerformanceMigration() {
+        const url = yield* emptyDatabase;
+
+        yield* migrateFromOneReplica(url);
+
+        const inspection = yield* Effect.gen(function* inspectPerfObjects() {
+          const sql = yield* SqlClient.SqlClient;
+
+          const extensions = yield* sql<{ readonly extname: string }>`
+            select extname
+            from pg_extension
+            where extname in ('btree_gin', 'pg_trgm')
+            order by extname
+          `;
+
+          const tableOptions = yield* sql<{
+            readonly relname: string;
+            readonly reloptions: readonly string[] | null;
+          }>`
+            select c.relname, c.reloptions
+            from pg_class as c
+            join pg_namespace as n on n.oid = c.relnamespace
+            where n.nspname = 'public'
+              and c.relname in (
+                'billing_usage_periods',
+                'campaign_totals',
+                'campaigns',
+                'send_slots'
+              )
+            order by c.relname
+          `;
+
+          const childEventIndexes = yield* sql<{
+            readonly tablename: string;
+            readonly indexdef: string;
+          }>`
+            select tablename, indexdef
+            from pg_indexes
+            where schemaname = 'public'
+              and tablename ~ '^contact_events_[0-9]{4}_[0-9]{2}$'
+              and indexdef like '%(organization_id, name, occurred_at, contact_id)%'
+            order by tablename
+          `;
+
+          const existingContactsIndexes = yield* sql<{
+            readonly indexname: string;
+          }>`
+            select indexname
+            from pg_indexes
+            where schemaname = 'public'
+              and tablename = 'contacts'
+              and indexname in (
+                'contacts_address_flags_gin_idx',
+                'contacts_email_trgm_idx',
+                'contacts_org_address_flags_gin_idx',
+                'contacts_org_email_trgm_idx',
+                'contacts_org_id_flagged_idx'
+              )
+            order by indexname
+          `;
+
+          return {
+            childEventIndexes,
+            existingContactsIndexes: existingContactsIndexes.map(
+              (row) => row.indexname
+            ),
+            extensions: extensions.map((row) => row.extname),
+            tableOptions,
+          };
+        }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url) })));
+
+        assert.deepStrictEqual(inspection.extensions, ["btree_gin", "pg_trgm"]);
+        assert.isAtLeast(inspection.childEventIndexes.length, 4);
+        assert.deepStrictEqual(inspection.existingContactsIndexes, [
+          "contacts_address_flags_gin_idx",
+          "contacts_email_trgm_idx",
+          "contacts_org_address_flags_gin_idx",
+          "contacts_org_email_trgm_idx",
+          "contacts_org_id_flagged_idx",
+        ]);
+        assert.strictEqual(inspection.tableOptions.length, 4);
+
+        for (const table of inspection.tableOptions) {
+          const options = table.reloptions ?? [];
+
+          assert.include(options, "fillfactor=50", table.relname);
+          assert.include(
+            options,
+            "autovacuum_vacuum_scale_factor=0.01",
+            table.relname
+          );
+          assert.include(
+            options,
+            "autovacuum_analyze_scale_factor=0.01",
+            table.relname
+          );
+        }
+      })
+  );
 });

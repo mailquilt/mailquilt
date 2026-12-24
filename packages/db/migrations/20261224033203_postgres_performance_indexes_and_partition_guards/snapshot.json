@@ -1,0 +1,635 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ab0adfb2-87aa-4879-8c71-c6d12f398bf5",
+  "prevIds": ["1c8c6842-a4a2-4d47-82f9-a4641b5d6ab4"],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_batch_active_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_batch_active_idx",
+        "n|idx|public.campaign_recipients_org_campaign_batch_active_idx",
+        "e|idx|public.campaign_recipients_org_campaign_batch_active_idx",
+        "n|rel|public.campaign_recipients_org_campaign_batch_active_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id",
+        "n|col|public.campaign_recipients.batch"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_sample_active_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_sample_active_idx",
+        "n|idx|public.campaign_recipients_org_campaign_sample_active_idx",
+        "e|idx|public.campaign_recipients_org_campaign_sample_active_idx",
+        "n|rel|public.campaign_recipients_org_campaign_sample_active_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_hard_bounced_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_hard_bounced_idx",
+        "n|idx|public.campaign_recipients_org_campaign_hard_bounced_idx",
+        "e|idx|public.campaign_recipients_org_campaign_hard_bounced_idx",
+        "n|rel|public.campaign_recipients_org_campaign_hard_bounced_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id",
+        "n|col|public.campaign_recipients.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_complained_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_complained_idx",
+        "n|idx|public.campaign_recipients_org_campaign_complained_idx",
+        "e|idx|public.campaign_recipients_org_campaign_complained_idx",
+        "n|rel|public.campaign_recipients_org_campaign_complained_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id",
+        "n|col|public.campaign_recipients.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "campaign_recipients",
+        "campaign_recipients_org_campaign_failed_idx"
+      ],
+      "writes": [
+        "s|idx|public.campaign_recipients_org_campaign_failed_idx",
+        "n|idx|public.campaign_recipients_org_campaign_failed_idx",
+        "e|idx|public.campaign_recipients_org_campaign_failed_idx",
+        "n|rel|public.campaign_recipients_org_campaign_failed_idx"
+      ],
+      "reads": [
+        "n|tbl|public.campaign_recipients",
+        "n|sch|public",
+        "n|col|public.campaign_recipients.organization_id",
+        "n|col|public.campaign_recipients.campaign_id",
+        "n|col|public.campaign_recipients.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_engagement",
+        "contact_engagement_organization_id_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_engagement_organization_id_contact_id_idx",
+        "n|idx|public.contact_engagement_organization_id_contact_id_idx",
+        "e|idx|public.contact_engagement_organization_id_contact_id_idx",
+        "n|rel|public.contact_engagement_organization_id_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_engagement",
+        "n|sch|public",
+        "n|col|public.contact_engagement.organization_id",
+        "n|col|public.contact_engagement.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contact_events",
+        "contact_events_org_name_occurred_at_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.contact_events_org_name_occurred_at_contact_id_idx",
+        "n|idx|public.contact_events_org_name_occurred_at_contact_id_idx",
+        "e|idx|public.contact_events_org_name_occurred_at_contact_id_idx",
+        "n|rel|public.contact_events_org_name_occurred_at_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contact_events",
+        "n|sch|public",
+        "n|col|public.contact_events.organization_id",
+        "n|col|public.contact_events.name",
+        "n|col|public.contact_events.occurred_at",
+        "n|col|public.contact_events.contact_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_org_email_trgm_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_org_email_trgm_idx",
+        "n|idx|public.contacts_org_email_trgm_idx",
+        "e|idx|public.contacts_org_email_trgm_idx",
+        "n|rel|public.contacts_org_email_trgm_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_org_address_flags_gin_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_org_address_flags_gin_idx",
+        "n|idx|public.contacts_org_address_flags_gin_idx",
+        "e|idx|public.contacts_org_address_flags_gin_idx",
+        "n|rel|public.contacts_org_address_flags_gin_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.address_flags"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "contacts",
+        "contacts_org_id_flagged_idx"
+      ],
+      "writes": [
+        "s|idx|public.contacts_org_id_flagged_idx",
+        "n|idx|public.contacts_org_id_flagged_idx",
+        "e|idx|public.contacts_org_id_flagged_idx",
+        "n|rel|public.contacts_org_id_flagged_idx"
+      ],
+      "reads": [
+        "n|tbl|public.contacts",
+        "n|sch|public",
+        "n|col|public.contacts.organization_id",
+        "n|col|public.contacts.id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "subscriptions",
+        "subscriptions_organization_id_list_id_status_contact_id_idx"
+      ],
+      "writes": [
+        "s|idx|public.subscriptions_organization_id_list_id_status_contact_id_idx",
+        "n|idx|public.subscriptions_organization_id_list_id_status_contact_id_idx",
+        "e|idx|public.subscriptions_organization_id_list_id_status_contact_id_idx",
+        "n|rel|public.subscriptions_organization_id_list_id_status_contact_id_idx"
+      ],
+      "reads": [
+        "n|tbl|public.subscriptions",
+        "n|sch|public",
+        "n|col|public.subscriptions.organization_id",
+        "n|col|public.subscriptions.list_id",
+        "n|col|public.subscriptions.status",
+        "n|col|public.subscriptions.contact_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_batch_active_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "batch",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"status\" in ('queued', 'sending')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_sample_active_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"is_sample\" and \"status\" in ('queued', 'sending')",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_hard_bounced_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"hard_bounced_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_complained_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"complained_at\" is not null",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "campaign_recipients",
+        "name": "campaign_recipients_org_campaign_failed_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "campaign_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"status\" = 'failed'",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_engagement",
+        "name": "contact_engagement_organization_id_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contact_events",
+        "name": "contact_events_org_name_occurred_at_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "name",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "occurred_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_org_email_trgm_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "lower(\"email\") gin_trgm_ops",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_org_address_flags_gin_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "address_flags",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "contacts",
+        "name": "contacts_org_id_flagged_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "cardinality(\"address_flags\") > 0",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "subscriptions",
+        "name": "subscriptions_organization_id_list_id_status_contact_id_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "list_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "status",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "contact_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}
