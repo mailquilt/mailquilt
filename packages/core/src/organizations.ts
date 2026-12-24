@@ -10,6 +10,7 @@ import type {
   UserId,
 } from "@repo/domain";
 import {
+  BillingAccountReadOnly,
   hasRole,
   InsufficientRole,
   OrganizationNotFound,
@@ -19,7 +20,7 @@ import {
 import { Context, DateTime, Effect, Option } from "effect";
 import { HttpClientRequest } from "effect/http";
 
-import { BillingAccounts } from "./billing.ts";
+import { BillingAccounts, requireBillingAccountWritable } from "./billing.ts";
 import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 import { CurrentMembership } from "./current-membership.ts";
 import {
@@ -39,6 +40,13 @@ import { captureTelemetry, whenTelemetryEnabled } from "./telemetry-port.ts";
 import { TrackingDomainCache } from "./tracking-domain-cache.ts";
 import type { OrganizationTrackingDomainState } from "./tracking-domain-cache.ts";
 import { TrackingDomainConfig } from "./tracking-domain-config.ts";
+
+/** Member role and Organization guard state loaded together for request authorization. */
+export interface OrganizationMemberAccess {
+  readonly role: Role;
+  readonly suspended: boolean;
+  readonly billingReadOnly?: boolean | undefined;
+}
 
 /** An Organization's name and its owners' email addresses, for security alerts. */
 export interface OrganizationOwnerAlertTarget {
@@ -68,6 +76,15 @@ export class Organizations extends Context.Service<
       user: UserId,
       organization: OrganizationId
     ) => Effect.Effect<Option.Option<Role>>;
+    /**
+     * Loads `user`'s role, suspension state, and optionally hosted billing
+     * read-only state for `organization` in one joined query.
+     */
+    readonly accessOf?: (
+      user: UserId,
+      organization: OrganizationId,
+      options?: { readonly checkBillingReadOnly?: boolean | undefined }
+    ) => Effect.Effect<Option.Option<OrganizationMemberAccess>>;
     /** Renames the current Organization, rechecking acting admin/owner under lock. */
     readonly updateName: (
       name: string
@@ -206,6 +223,16 @@ export class Organizations extends Context.Service<
 /** Fails with `OrganizationSuspended` when the current Organization is suspended. */
 export const requireOrganizationNotSuspended = Effect.gen(
   function* checkOrganizationNotSuspended() {
+    const currentOrg = yield* CurrentOrganization;
+
+    if (currentOrg.suspended !== undefined) {
+      if (currentOrg.suspended) {
+        return yield* new OrganizationSuspended();
+      }
+
+      return;
+    }
+
     const organizations = yield* Organizations;
 
     if (yield* organizations.isSuspended) {
@@ -314,6 +341,35 @@ export const asMemberOf =
     const checked = Effect.gen(function* asMember() {
       const user = yield* CurrentUser;
       const organizations = yield* Organizations;
+
+      if (organizations.accessOf !== undefined) {
+        const access = yield* organizations.accessOf(user.id, organizationId, {
+          checkBillingReadOnly: false,
+        });
+
+        if (Option.isNone(access)) {
+          return yield* new OrganizationNotFound();
+        }
+
+        if (
+          minimumRole !== "member" &&
+          !hasRole(access.value.role, minimumRole)
+        ) {
+          return yield* new InsufficientRole({ required: minimumRole });
+        }
+
+        return yield* effect.pipe(
+          Effect.provideService(CurrentOrganization, {
+            id: organizationId,
+            suspended: access.value.suspended,
+          }),
+          Effect.provideService(CurrentMembership, {
+            actor: "member",
+            role: access.value.role,
+          })
+        );
+      }
+
       const role = yield* organizations.roleOf(user.id, organizationId);
 
       if (Option.isNone(role)) {
@@ -337,6 +393,90 @@ export const asMemberOf =
     return checked as Effect.Effect<
       A,
       | E
+      | OrganizationNotFound
+      | (MinRole extends "member" ? never : InsufficientRole),
+      | Exclude<R, CurrentOrganization | CurrentMembership>
+      | CurrentUser
+      | Organizations
+    >;
+  };
+
+/**
+ * Same as `asMemberOf`, plus refuses writes with `403 BillingAccountReadOnly`
+ * when `MAILQUILT_HOSTED=true` and the Organization's Billing Account is in
+ * `read_only` (or above its plan's Organization limit). When `Organizations`
+ * implements `accessOf`, checks membership, role, suspension, and hosted
+ * billing read-only status in a single joined SQL query.
+ */
+export const asWritableMemberOf =
+  <MinRole extends Role>(
+    organizationId: OrganizationId,
+    minimumRole: MinRole
+  ) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const checked = Effect.gen(function* asWritableMember() {
+      const organizations = yield* Organizations;
+
+      if (organizations.accessOf === undefined) {
+        return yield* requireBillingAccountWritable.pipe(
+          Effect.andThen(effect),
+          asMemberOf(organizationId, minimumRole)
+        );
+      }
+
+      const mode = yield* Effect.serviceOption(DeploymentMode);
+      const hosted = Option.isSome(mode) && mode.value.hosted;
+
+      if (hosted) {
+        const billingAccounts = yield* Effect.serviceOption(BillingAccounts);
+
+        if (Option.isNone(billingAccounts)) {
+          return yield* Effect.die(
+            new Error(
+              "BillingAccounts service is required when MAILQUILT_HOSTED=true"
+            )
+          );
+        }
+      }
+
+      const user = yield* CurrentUser;
+
+      const access = yield* organizations.accessOf(user.id, organizationId, {
+        checkBillingReadOnly: hosted,
+      });
+
+      if (Option.isNone(access)) {
+        return yield* new OrganizationNotFound();
+      }
+
+      if (
+        minimumRole !== "member" &&
+        !hasRole(access.value.role, minimumRole)
+      ) {
+        return yield* new InsufficientRole({ required: minimumRole });
+      }
+
+      if (hosted && access.value.billingReadOnly === true) {
+        return yield* new BillingAccountReadOnly();
+      }
+
+      return yield* effect.pipe(
+        Effect.provideService(CurrentOrganization, {
+          id: organizationId,
+          suspended: access.value.suspended,
+        }),
+        Effect.provideService(CurrentMembership, {
+          actor: "member",
+          role: access.value.role,
+        })
+      );
+    });
+
+    // SAFETY: `InsufficientRole` is only yielded when `minimumRole !== "member"`, so the `"member"` branch never produces it.
+    return checked as Effect.Effect<
+      A,
+      | E
+      | BillingAccountReadOnly
       | OrganizationNotFound
       | (MinRole extends "member" ? never : InsufficientRole),
       | Exclude<R, CurrentOrganization | CurrentMembership>

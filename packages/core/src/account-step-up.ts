@@ -22,10 +22,25 @@ const STEP_UP_IP_LIMIT = {
   window: Duration.minutes(15),
 } as const;
 
-/** Port: reads linked auth methods and refreshes a session's `created_at` after step-up confirmation. */
+/** An active Better Auth session row joined with its owning user. */
+export interface ActiveAccountSession {
+  readonly sessionId: string;
+  readonly token: string;
+  readonly expiresAt: DateTime.Utc;
+  readonly createdAt: DateTime.Utc;
+  readonly ipAddress: string | null;
+  readonly userId: UserId;
+  readonly email: string;
+  readonly instanceAdmin: boolean;
+}
+
+/** Port: reads linked auth methods, active sessions, and refreshes a session's `created_at` after step-up confirmation. */
 export class AccountSessions extends Context.Service<
   AccountSessions,
   {
+    readonly findActiveByToken?: (
+      token: string
+    ) => Effect.Effect<Option.Option<ActiveAccountSession>>;
     readonly getStepUpAuthMethods: (userId: UserId) => Effect.Effect<{
       readonly hasPassword: boolean;
       readonly socialProviders: readonly ("google" | "github")[];

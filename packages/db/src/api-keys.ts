@@ -7,13 +7,26 @@ import {
   newApiKeyId,
   OrganizationIdSchema,
 } from "@repo/domain";
-import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  Cause,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { Database } from "./database.ts";
 import { requireActingRole } from "./require-acting-role.ts";
 import { apiKeys } from "./schema.ts";
+
+const DEFAULT_LAST_USED_FLUSH_INTERVAL = Duration.seconds(60);
+
+const MAX_PENDING_LAST_USED_ENTRIES = 50_000;
 
 const decodeApiKey = Schema.decodeUnknownEffect(ApiKey);
 
@@ -37,17 +50,31 @@ interface ApiKeyRow {
   readonly createdAt: Date;
 }
 
-const toApiKey = (row: ApiKeyRow) => ({
-  createdAt: DateTime.fromDateUnsafe(row.createdAt),
-  id: row.id,
-  lastUsedAt:
-    row.lastUsedAt === null ? null : DateTime.fromDateUnsafe(row.lastUsedAt),
-  name: row.name,
-  prefix: row.prefix,
-  revokedAt:
-    row.revokedAt === null ? null : DateTime.fromDateUnsafe(row.revokedAt),
-  scopes: row.scopes,
-});
+const toApiKey = (row: ApiKeyRow, pendingLastUsed?: Date | undefined) => {
+  let effectiveLastUsed = row.lastUsedAt;
+
+  if (
+    pendingLastUsed !== undefined &&
+    (effectiveLastUsed === null ||
+      pendingLastUsed.getTime() > effectiveLastUsed.getTime())
+  ) {
+    effectiveLastUsed = pendingLastUsed;
+  }
+
+  return {
+    createdAt: DateTime.fromDateUnsafe(row.createdAt),
+    id: row.id,
+    lastUsedAt:
+      effectiveLastUsed === null
+        ? null
+        : DateTime.fromDateUnsafe(effectiveLastUsed),
+    name: row.name,
+    prefix: row.prefix,
+    revokedAt:
+      row.revokedAt === null ? null : DateTime.fromDateUnsafe(row.revokedAt),
+    scopes: row.scopes,
+  };
+};
 
 const apiKeyColumns = {
   createdAt: apiKeys.createdAt,
@@ -59,155 +86,303 @@ const apiKeyColumns = {
   scopes: apiKeys.scopes,
 };
 
-/** Organization API keys in Postgres, stored as SHA-256 hashes at rest. */
-export const ApiKeysLive = Layer.effect(
-  ApiKeys,
-  Effect.gen(function* apiKeysRepository() {
-    const db = yield* Database;
-    const random = yield* SecureRandom.SecureRandom;
-    const withRandom = Effect.provideService(SecureRandom.SecureRandom, random);
+const compareAscii = (a: string, b: string) => {
+  if (a < b) {
+    return -1;
+  }
 
-    return {
-      create: ({ createdByUserId, name, prefix, scopes, tokenHash }) =>
-        Effect.gen(function* createOrganizationApiKey() {
-          const organizationId = yield* currentOrganizationId;
-          const actorId = yield* currentUserId;
-          const id = yield* withRandom(newApiKeyId);
-          const now = DateTime.toDateUtc(yield* DateTime.now);
+  return a > b ? 1 : 0;
+};
 
-          return yield* db
-            .transaction(() =>
-              Effect.gen(function* createInsideTransaction() {
-                yield* requireActingRole(
-                  db,
-                  organizationId,
-                  actorId,
-                  "admin",
-                  "share"
-                );
+const makeApiKeysLive = (options?: {
+  readonly coalesceLastUsed?: boolean | undefined;
+  readonly flushInterval?: Duration.Duration | undefined;
+}) => {
+  const coalesceLastUsed = options?.coalesceLastUsed ?? false;
 
-                const [created] = yield* db
-                  .insert(apiKeys)
-                  .values({
-                    createdAt: now,
-                    createdByUserId,
-                    id,
-                    name,
-                    organizationId,
-                    prefix,
-                    scopes: [...scopes],
-                    tokenHash,
-                  })
-                  .returning(apiKeyColumns)
-                  .pipe(Effect.orDie);
+  const flushInterval =
+    options?.flushInterval ?? DEFAULT_LAST_USED_FLUSH_INTERVAL;
 
-                if (created === undefined) {
-                  return yield* Effect.die(
-                    new Error("Created API key was not returned")
-                  );
-                }
+  return Layer.effect(
+    ApiKeys,
+    Effect.gen(function* apiKeysRepository() {
+      const db = yield* Database;
+      const random = yield* SecureRandom.SecureRandom;
 
-                return yield* decodeApiKey(toApiKey(created)).pipe(
-                  Effect.orDie
-                );
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
-        }),
+      const withRandom = Effect.provideService(
+        SecureRandom.SecureRandom,
+        random
+      );
 
-      findActiveByHash: (tokenHash) =>
-        Effect.gen(function* findActiveApiKeyByHash() {
-          const [row] = yield* db
-            .select({
-              id: apiKeys.id,
-              organizationId: apiKeys.organizationId,
-              scopes: apiKeys.scopes,
-            })
-            .from(apiKeys)
-            .where(
-              and(eq(apiKeys.tokenHash, tokenHash), isNull(apiKeys.revokedAt))
-            )
-            .limit(1)
-            .pipe(Effect.orDie);
+      const pendingLastUsed = new Map<string, Date>();
 
-          if (row === undefined) {
-            return Option.none();
+      const LAST_USED_FLUSH_CHUNK_SIZE = 1000;
+
+      const requeuePendingChunk = (
+        chunk: readonly (readonly [string, Date])[]
+      ) => {
+        for (const [id, timestamp] of chunk) {
+          const newer = pendingLastUsed.get(id);
+
+          if (
+            newer === undefined &&
+            pendingLastUsed.size < MAX_PENDING_LAST_USED_ENTRIES
+          ) {
+            pendingLastUsed.set(id, timestamp);
+          } else if (
+            newer !== undefined &&
+            timestamp.getTime() > newer.getTime()
+          ) {
+            pendingLastUsed.set(id, timestamp);
           }
+        }
+      };
 
-          const decoded = yield* decodeActiveApiKey(row).pipe(Effect.orDie);
+      const flushPendingLastUsed = Effect.gen(function* flushApiKeyLastUsed() {
+        if (pendingLastUsed.size === 0) {
+          return;
+        }
 
-          return Option.some(decoded);
-        }),
+        const batch = [...pendingLastUsed.entries()].toSorted(([a], [b]) =>
+          compareAscii(a, b)
+        );
 
-      list: Effect.gen(function* listOrganizationApiKeys() {
-        const organizationId = yield* currentOrganizationId;
+        pendingLastUsed.clear();
 
-        const rows = yield* db
-          .select(apiKeyColumns)
-          .from(apiKeys)
-          .where(eq(apiKeys.organizationId, organizationId))
-          .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
-          .pipe(Effect.orDie);
+        for (
+          let offset = 0;
+          offset < batch.length;
+          offset += LAST_USED_FLUSH_CHUNK_SIZE
+        ) {
+          const chunk = batch.slice(
+            offset,
+            offset + LAST_USED_FLUSH_CHUNK_SIZE
+          );
 
-        return yield* decodeApiKeys(rows.map(toApiKey)).pipe(Effect.orDie);
-      }),
+          const ids = sql`array[${sql.join(
+            chunk.map(([id]) => sql`${id}`),
+            sql`, `
+          )}]::text[]`;
 
-      revoke: (id) =>
-        Effect.gen(function* revokeOrganizationApiKey() {
-          const organizationId = yield* currentOrganizationId;
-          const actorId = yield* currentUserId;
-          const now = DateTime.toDateUtc(yield* DateTime.now);
+          const timestamps = sql`array[${sql.join(
+            chunk.map(([, timestamp]) => sql`${timestamp.toISOString()}`),
+            sql`, `
+          )}]::timestamptz[]`;
 
-          return yield* db
-            .transaction(() =>
-              Effect.gen(function* revokeInsideTransaction() {
-                yield* requireActingRole(
-                  db,
-                  organizationId,
-                  actorId,
-                  "admin",
-                  "share"
-                );
-
-                const [revoked] = yield* db
-                  .update(apiKeys)
-                  .set({ revokedAt: now })
-                  .where(
-                    and(
-                      eq(apiKeys.organizationId, organizationId),
-                      eq(apiKeys.id, id),
-                      isNull(apiKeys.revokedAt)
+          yield* db
+            .execute(sql`
+              update api_keys as k
+              set last_used_at = v.last_used_at
+              from unnest(${ids}, ${timestamps}) as v(id, last_used_at)
+              where k.id = v.id
+                and (k.last_used_at is null or k.last_used_at < v.last_used_at)
+            `)
+            .pipe(
+              Effect.asVoid,
+              Effect.orDie,
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.failCause(cause)
+                  : Effect.sync(() => {
+                      requeuePendingChunk(chunk);
+                    }).pipe(
+                      Effect.andThen(
+                        Effect.logWarning(
+                          "Failed to flush coalesced API key last_used_at updates"
+                        )
+                      )
                     )
-                  )
-                  .returning(apiKeyColumns)
-                  .pipe(Effect.orDie);
+              )
+            );
+        }
+      });
 
-                if (revoked === undefined) {
-                  return yield* new ApiKeyNotFound();
-                }
-
-                return yield* decodeApiKey(toApiKey(revoked)).pipe(
-                  Effect.orDie
-                );
-              })
-            )
-            .pipe(Effect.catchTag("SqlError", Effect.die));
-        }),
-
-      touchLastUsed: (id, at) => {
-        const timestamp = DateTime.toDateUtc(at);
-
-        return db
-          .update(apiKeys)
-          .set({ lastUsedAt: timestamp })
-          .where(
-            and(
-              eq(apiKeys.id, id),
-              or(isNull(apiKeys.lastUsedAt), lt(apiKeys.lastUsedAt, timestamp))
+      if (coalesceLastUsed) {
+        yield* Effect.forkScoped(
+          Effect.sleep(flushInterval).pipe(
+            Effect.andThen(
+              Effect.repeat(
+                flushPendingLastUsed,
+                Schedule.spaced(flushInterval)
+              )
             )
           )
-          .pipe(Effect.asVoid, Effect.orDie);
-      },
-    };
-  })
-);
+        );
+
+        yield* Effect.addFinalizer(() => flushPendingLastUsed);
+      }
+
+      return {
+        create: ({ createdByUserId, name, prefix, scopes, tokenHash }) =>
+          Effect.gen(function* createOrganizationApiKey() {
+            const organizationId = yield* currentOrganizationId;
+            const actorId = yield* currentUserId;
+            const id = yield* withRandom(newApiKeyId);
+            const now = DateTime.toDateUtc(yield* DateTime.now);
+
+            return yield* db
+              .transaction(() =>
+                Effect.gen(function* createInsideTransaction() {
+                  yield* requireActingRole(
+                    db,
+                    organizationId,
+                    actorId,
+                    "admin",
+                    "share"
+                  );
+
+                  const [created] = yield* db
+                    .insert(apiKeys)
+                    .values({
+                      createdAt: now,
+                      createdByUserId,
+                      id,
+                      name,
+                      organizationId,
+                      prefix,
+                      scopes: [...scopes],
+                      tokenHash,
+                    })
+                    .returning(apiKeyColumns)
+                    .pipe(Effect.orDie);
+
+                  if (created === undefined) {
+                    return yield* Effect.die(
+                      new Error("Created API key was not returned")
+                    );
+                  }
+
+                  return yield* decodeApiKey(toApiKey(created)).pipe(
+                    Effect.orDie
+                  );
+                })
+              )
+              .pipe(Effect.catchTag("SqlError", Effect.die));
+          }),
+
+        findActiveByHash: (tokenHash) =>
+          Effect.gen(function* findActiveApiKeyByHash() {
+            const [row] = yield* db
+              .select({
+                id: apiKeys.id,
+                organizationId: apiKeys.organizationId,
+                scopes: apiKeys.scopes,
+              })
+              .from(apiKeys)
+              .where(
+                and(eq(apiKeys.tokenHash, tokenHash), isNull(apiKeys.revokedAt))
+              )
+              .limit(1)
+              .pipe(Effect.orDie);
+
+            if (row === undefined) {
+              return Option.none();
+            }
+
+            const decoded = yield* decodeActiveApiKey(row).pipe(Effect.orDie);
+
+            return Option.some(decoded);
+          }),
+
+        list: Effect.gen(function* listOrganizationApiKeys() {
+          const organizationId = yield* currentOrganizationId;
+
+          const rows = yield* db
+            .select(apiKeyColumns)
+            .from(apiKeys)
+            .where(eq(apiKeys.organizationId, organizationId))
+            .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+            .pipe(Effect.orDie);
+
+          return yield* decodeApiKeys(
+            rows.map((row) => toApiKey(row, pendingLastUsed.get(row.id)))
+          ).pipe(Effect.orDie);
+        }),
+
+        revoke: (id) =>
+          Effect.gen(function* revokeOrganizationApiKey() {
+            const organizationId = yield* currentOrganizationId;
+            const actorId = yield* currentUserId;
+            const now = DateTime.toDateUtc(yield* DateTime.now);
+
+            return yield* db
+              .transaction(() =>
+                Effect.gen(function* revokeInsideTransaction() {
+                  yield* requireActingRole(
+                    db,
+                    organizationId,
+                    actorId,
+                    "admin",
+                    "share"
+                  );
+
+                  const [revoked] = yield* db
+                    .update(apiKeys)
+                    .set({ revokedAt: now })
+                    .where(
+                      and(
+                        eq(apiKeys.organizationId, organizationId),
+                        eq(apiKeys.id, id),
+                        isNull(apiKeys.revokedAt)
+                      )
+                    )
+                    .returning(apiKeyColumns)
+                    .pipe(Effect.orDie);
+
+                  if (revoked === undefined) {
+                    return yield* new ApiKeyNotFound();
+                  }
+
+                  return yield* decodeApiKey(
+                    toApiKey(revoked, pendingLastUsed.get(revoked.id))
+                  ).pipe(Effect.orDie);
+                })
+              )
+              .pipe(Effect.catchTag("SqlError", Effect.die));
+          }),
+
+        touchLastUsed: (id, at) => {
+          const timestamp = DateTime.toDateUtc(at);
+
+          if (coalesceLastUsed) {
+            return Effect.sync(() => {
+              const existing = pendingLastUsed.get(id);
+
+              if (
+                existing === undefined &&
+                pendingLastUsed.size < MAX_PENDING_LAST_USED_ENTRIES
+              ) {
+                pendingLastUsed.set(id, timestamp);
+              } else if (
+                existing !== undefined &&
+                timestamp.getTime() > existing.getTime()
+              ) {
+                pendingLastUsed.set(id, timestamp);
+              }
+            });
+          }
+
+          return db
+            .update(apiKeys)
+            .set({ lastUsedAt: timestamp })
+            .where(
+              and(
+                eq(apiKeys.id, id),
+                or(
+                  isNull(apiKeys.lastUsedAt),
+                  lt(apiKeys.lastUsedAt, timestamp)
+                )
+              )
+            )
+            .pipe(Effect.asVoid, Effect.orDie);
+        },
+      };
+    })
+  );
+};
+
+/** Organization API keys in Postgres with immediate `last_used_at` writes (used in tests). */
+export const ApiKeysLive = makeApiKeysLive({ coalesceLastUsed: false });
+
+/** Organization API keys in Postgres with 60s coalesced batched `last_used_at` writes and clean shutdown flush. */
+export const ApiKeysBatchedLive = makeApiKeysLive({ coalesceLastUsed: true });

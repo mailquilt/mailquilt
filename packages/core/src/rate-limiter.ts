@@ -1,5 +1,16 @@
 import { RateLimited } from "@repo/domain";
-import { Context, Duration, Effect } from "effect";
+import {
+  Clock,
+  Config,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+} from "effect";
+
+import { catchNonInterruptCause } from "./catch-non-interrupt.ts";
 
 /** At most `max` requests per `window` for one key. */
 export interface RateLimitRule {
@@ -30,6 +41,15 @@ export type RateLimitDecision =
       readonly retryAfter: Duration.Duration;
     };
 
+/** Supported storage backends for `RateLimiter`. */
+export type RateLimiterBackend = "postgres" | "memory";
+
+const DEFAULT_MEMORY_MAX_KEYS = 100_000;
+
+const MEMORY_EVICTION_SCAN_LIMIT = 64;
+
+const DEFAULT_PRUNE_INTERVAL = Duration.seconds(60);
+
 /**
  * Port: counts requests against a key, such as an IP address or an account,
  * in fixed windows. `consume` records the request and decides in one atomic
@@ -42,8 +62,43 @@ export class RateLimiter extends Context.Service<
       key: string,
       rule: RateLimitRule
     ) => Effect.Effect<RateLimitDecision>;
+    /** Removes expired counters from the backing store and returns the number pruned. */
+    readonly pruneExpired?: Effect.Effect<number> | undefined;
   }
 >()("@repo/core/RateLimiter") {}
+
+/** Parses and validates `RATE_LIMITER_BACKEND` (`"postgres"` or `"memory"`, defaulting to `"postgres"`). */
+export const parseRateLimiterBackend = (raw: string | undefined) => {
+  const trimmed = raw?.trim().toLowerCase() ?? "";
+
+  if (trimmed === "" || trimmed === "postgres") {
+    return Effect.succeed<RateLimiterBackend>("postgres");
+  }
+
+  if (trimmed === "memory") {
+    return Effect.succeed<RateLimiterBackend>("memory");
+  }
+
+  return Effect.die(
+    new Error('RATE_LIMITER_BACKEND must be "postgres" or "memory".')
+  );
+};
+
+/** Reads and validates `RATE_LIMITER_BACKEND` from the environment, failing fast on invalid values. */
+export const readRateLimiterBackend = Effect.gen(
+  function* readBackendFromEnv() {
+    const raw = yield* Config.option(
+      Config.String("RATE_LIMITER_BACKEND")
+    ).pipe(Effect.orDie);
+
+    return yield* parseRateLimiterBackend(Option.getOrUndefined(raw));
+  }
+);
+
+/** Startup validation layer that fails fast on invalid `RATE_LIMITER_BACKEND` values before boot migrations run. */
+export const RateLimiterConfigFromEnv = Layer.effectDiscard(
+  readRateLimiterBackend
+);
 
 const retryAfterSecondsOf = (retryAfter: Duration.Duration) =>
   Math.max(1, Math.ceil(Duration.toSeconds(retryAfter)));
@@ -81,3 +136,150 @@ export const consumeRateLimit = <R = never>(
       });
     }
   });
+
+/** Prunes expired counters from the active `RateLimiter` backend. */
+export const pruneExpiredRateLimits = Effect.gen(function* pruneRateLimits() {
+  const limiter = yield* RateLimiter;
+
+  return limiter.pruneExpired === undefined ? 0 : yield* limiter.pruneExpired;
+});
+
+/**
+ * Opt-in single-replica in-memory fixed-window rate limiter with bounded map
+ * capacity (`maxKeys`), deterministic `Clock` support (`TestClock` compatible),
+ * and expired-first eviction so IP floods cannot exhaust process memory.
+ */
+export const makeRateLimiterMemoryLive = (options?: {
+  readonly maxKeys?: number | undefined;
+}) => {
+  const maxKeys = Math.max(1, options?.maxKeys ?? DEFAULT_MEMORY_MAX_KEYS);
+
+  return Layer.sync(RateLimiter, () => {
+    const entries = new Map<string, { count: number; resetAtMs: number }>();
+
+    const makeRoom = (now: number) => {
+      if (entries.size < maxKeys) {
+        return;
+      }
+
+      let scanned = 0;
+
+      for (const [candidateKey, candidate] of entries) {
+        if (candidate.resetAtMs <= now) {
+          entries.delete(candidateKey);
+        }
+
+        scanned += 1;
+
+        if (entries.size < maxKeys || scanned >= MEMORY_EVICTION_SCAN_LIMIT) {
+          break;
+        }
+      }
+
+      while (entries.size >= maxKeys) {
+        const oldestKey = entries.keys().next().value;
+
+        if (oldestKey === undefined) {
+          break;
+        }
+
+        entries.delete(oldestKey);
+      }
+    };
+
+    return {
+      consume: (key, rule) =>
+        Effect.gen(function* consumeInMemory() {
+          const now = yield* Clock.currentTimeMillis;
+          const windowMs = Duration.toMillis(rule.window);
+          const existing = entries.get(key);
+
+          let count: number;
+          let resetAtMs: number;
+
+          if (existing !== undefined && existing.resetAtMs > now) {
+            existing.count += 1;
+            ({ count, resetAtMs } = existing);
+          } else {
+            if (existing === undefined) {
+              makeRoom(now);
+            } else {
+              entries.delete(key);
+            }
+
+            count = 1;
+            resetAtMs = now + windowMs;
+            entries.set(key, { count, resetAtMs });
+          }
+
+          const remainingMs = Math.max(0, resetAtMs - now);
+          const resetSeconds = Math.ceil(remainingMs / 1000);
+
+          if (count <= rule.max) {
+            return {
+              allowed: true,
+              limit: rule.max,
+              remaining: Math.max(0, rule.max - count),
+              resetSeconds,
+            } as const;
+          }
+
+          return {
+            allowed: false,
+            limit: rule.max,
+            remaining: 0,
+            resetSeconds,
+            retryAfter: Duration.millis(remainingMs),
+          } as const;
+        }),
+
+      pruneExpired: Effect.gen(function* pruneMemoryEntries() {
+        const now = yield* Clock.currentTimeMillis;
+        let pruned = 0;
+
+        for (const [candidateKey, candidate] of entries) {
+          if (candidate.resetAtMs <= now) {
+            entries.delete(candidateKey);
+            pruned += 1;
+          }
+        }
+
+        return pruned;
+      }),
+    };
+  });
+};
+
+/** Default bounded in-memory `RateLimiter` layer for single-replica deployments. */
+export const RateLimiterMemoryLive = makeRateLimiterMemoryLive();
+
+/**
+ * Runs a scoped background sweep that periodically prunes expired rate-limit
+ * counters (every 60s by default). Automatically interrupted when its scope
+ * closes, leaving no dangling timers.
+ */
+export const makeRateLimiterPrunerLive = (
+  interval: Duration.Duration = DEFAULT_PRUNE_INTERVAL
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* startRateLimiterPruner() {
+      const limiter = yield* RateLimiter;
+
+      if (limiter.pruneExpired === undefined) {
+        return;
+      }
+
+      const sweep = limiter.pruneExpired.pipe(
+        Effect.asVoid,
+        catchNonInterruptCause(() =>
+          Effect.logWarning("Failed to prune expired rate-limit counters")
+        )
+      );
+
+      yield* Effect.forkScoped(
+        Effect.sleep(interval).pipe(
+          Effect.andThen(Effect.repeat(sweep, Schedule.spaced(interval)))
+        )
+      );
+    })
+  );

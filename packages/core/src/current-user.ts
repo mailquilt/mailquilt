@@ -9,6 +9,7 @@ export interface SessionUser {
   readonly sessionId?: string | undefined;
   readonly signedInAt: DateTime.Utc;
   readonly ipAddress: Option.Option<string>;
+  readonly instanceAdmin?: boolean | undefined;
 }
 
 /**

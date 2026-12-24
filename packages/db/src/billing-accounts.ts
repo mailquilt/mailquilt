@@ -975,9 +975,14 @@ export const BillingAccountsLive = Layer.effect(
       Effect.gen(function* checkOrgReadOnly() {
         const [row] = yield* db
           .select({
-            billingAccountId: billingAccounts.id,
             extraOrganizations: billingAccounts.extraOrganizations,
             plan: billingAccounts.plan,
+            rankIndex: sql<number>`case when ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+              select count(*)::int
+              from organizations as sibling
+              where sibling.billing_account_id = ${organizations.billingAccountId}
+                and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+            ) end`,
             status: billingAccounts.status,
           })
           .from(organizations)
@@ -986,6 +991,7 @@ export const BillingAccountsLive = Layer.effect(
             eq(billingAccounts.id, organizations.billingAccountId)
           )
           .where(eq(organizations.id, organizationId))
+          .limit(1)
           .pipe(Effect.orDie);
 
         if (row === undefined) {
@@ -1010,15 +1016,7 @@ export const BillingAccountsLive = Layer.effect(
           status
         );
 
-        const allowedOrgs = yield* db
-          .select({ id: organizations.id })
-          .from(organizations)
-          .where(eq(organizations.billingAccountId, row.billingAccountId))
-          .orderBy(asc(organizations.createdAt), asc(organizations.id))
-          .limit(limit)
-          .pipe(Effect.orDie);
-
-        return !allowedOrgs.some((org) => org.id === organizationId);
+        return Number(row.rankIndex) >= limit;
       });
 
     const ensureTrialInsideTransaction = (

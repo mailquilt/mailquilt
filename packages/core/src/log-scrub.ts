@@ -10,27 +10,146 @@ const AWS_CREDENTIAL_PATTERN = /\bCredential=[^\s,/"]+/giu;
 const TOKEN_QUERY_PATTERN = /(?<param>[?&;]token=)[^&#;\s"')]+/giu;
 
 const RESET_PASSWORD_PATH_TOKEN_PATTERN =
-  /(?<prefix>\/+api\/+auth\/+reset-password\/+)[^/?#;\s"')]+/giu;
+  /(?<prefix>(?<!\/)\/+api\/+auth\/+reset-password\/+)[^/?#;\s"')]+/giu;
 
 const EMAIL_ADDRESS_PATTERN =
   /(?<![A-Z0-9._-])[A-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Z0-9-]{1,63}\.)+[A-Z]{2,63}\b/giu;
 
 const URL_QUERY_OR_HASH_DELIMITER = /[?#;]/u;
 
+const MIN_BEARER_TOKEN_LENGTH = 8;
+
+const ASCII_UPPER_A = 65;
+const ASCII_UPPER_Z = 90;
+const ASCII_CASE_DELTA = 32;
+
+const scrubbedErrors = new WeakSet<Error>();
+
+const toAsciiLowerCode = (code: number) =>
+  code >= ASCII_UPPER_A && code <= ASCII_UPPER_Z
+    ? code + ASCII_CASE_DELTA
+    : code;
+
+const containsAsciiIgnoreCase = (haystack: string, lowerNeedle: string) => {
+  const needleLength = lowerNeedle.length;
+  const maxStart = haystack.length - needleLength;
+
+  if (maxStart < 0) {
+    return false;
+  }
+
+  const firstLower = lowerNeedle.codePointAt(0) ?? -1;
+
+  for (let start = 0; start <= maxStart; start += 1) {
+    if (toAsciiLowerCode(haystack.codePointAt(start) ?? -1) !== firstLower) {
+      continue;
+    }
+
+    let matched = true;
+
+    for (let offset = 1; offset < needleLength; offset += 1) {
+      if (
+        toAsciiLowerCode(haystack.codePointAt(start + offset) ?? -1) !==
+        (lowerNeedle.codePointAt(offset) ?? -1)
+      ) {
+        matched = false;
+        break;
+      }
+    }
+
+    if (matched) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 /**
  * Redacts credentials, bearer tokens, Mailquilt API keys, AWS credential
  * scopes, signed token query parameters, password-reset path tokens, and email
- * addresses from text before writing it to logs or trace spans.
+ * addresses from text before writing it to logs or trace spans. Cheap literal
+ * prechecks skip regex evaluation on clean strings while preserving exact
+ * scrubbing semantics.
  */
-export const scrubLogText = (text: string) =>
-  text
-    .replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@")
-    .replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]")
-    .replaceAll(API_KEY_PATTERN, "[redacted]")
-    .replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]")
-    .replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]")
-    .replaceAll(RESET_PASSWORD_PATH_TOKEN_PATTERN, "$<prefix>[redacted]")
-    .replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
+export const scrubLogText = (text: string) => {
+  if (text.length === 0) {
+    return text;
+  }
+
+  let output = text;
+  const hasAt = output.includes("@");
+
+  if (hasAt && output.includes("://")) {
+    output = output.replaceAll(URL_CREDENTIALS_PATTERN, "$<scheme>[redacted]@");
+  }
+
+  if (
+    output.length >= MIN_BEARER_TOKEN_LENGTH &&
+    containsAsciiIgnoreCase(output, "bearer")
+  ) {
+    output = output.replaceAll(BEARER_TOKEN_PATTERN, "Bearer [redacted]");
+  }
+
+  if (output.includes("mq_")) {
+    output = output.replaceAll(API_KEY_PATTERN, "[redacted]");
+  }
+
+  const hasEquals = output.includes("=");
+
+  if (hasEquals && containsAsciiIgnoreCase(output, "credential=")) {
+    output = output.replaceAll(AWS_CREDENTIAL_PATTERN, "Credential=[redacted]");
+  }
+
+  if (hasEquals && containsAsciiIgnoreCase(output, "token=")) {
+    output = output.replaceAll(TOKEN_QUERY_PATTERN, "$<param>[redacted]");
+  }
+
+  if (
+    output.includes("/") &&
+    containsAsciiIgnoreCase(output, "reset-password/")
+  ) {
+    output = output.replaceAll(
+      RESET_PASSWORD_PATH_TOKEN_PATTERN,
+      "$<prefix>[redacted]"
+    );
+  }
+
+  if (hasAt && output.includes(".")) {
+    output = output.replaceAll(EMAIL_ADDRESS_PATTERN, "[redacted-email]");
+  }
+
+  return output;
+};
+
+/**
+ * Returns `true` if `value` is an `Error` already produced by `scrubErrorOnce`,
+ * allowing downstream log/span layers to avoid redundant `Cause.prettyErrors`
+ * and regex scrubbing passes.
+ */
+export const isScrubbedError = (value: unknown): value is Error =>
+  value instanceof Error && scrubbedErrors.has(value);
+
+/**
+ * Returns a scrubbed copy of `error` (or `error` itself when already scrubbed),
+ * marking the returned `Error` so downstream layers do not scrub it again.
+ */
+export const scrubErrorOnce = (error: Error) => {
+  if (scrubbedErrors.has(error)) {
+    return error;
+  }
+
+  const scrubbed = new Error(scrubLogText(error.message));
+
+  scrubbed.name = scrubLogText(error.name);
+  scrubbed.stack = scrubLogText(
+    error.stack ?? `${scrubbed.name}: ${scrubbed.message}`
+  );
+
+  scrubbedErrors.add(scrubbed);
+
+  return scrubbed;
+};
 
 /**
  * Strips query strings, fragments, and semicolon-delimited parameters from a

@@ -354,4 +354,28 @@ describe(scrubLogText, () => {
 
     assert.isBelow(elapsedMs, 500);
   });
+
+  it("handles mixed-case tokens, credentials, and reset paths cleanly with prechecks", () => {
+    assert.strictEqual(scrubLogText(""), "");
+    assert.strictEqual(
+      scrubLogText("Sent HTTP response GET /api/organizations/org_123"),
+      "Sent HTTP response GET /api/organizations/org_123"
+    );
+    assert.strictEqual(
+      scrubLogText("BeArEr secret_tok_999"),
+      "Bearer [redacted]"
+    );
+    assert.strictEqual(
+      scrubLogText("X-Amz-CrEdEnTiAl=AKIA123/us-east-1"),
+      "X-Amz-Credential=[redacted]/us-east-1"
+    );
+    assert.strictEqual(
+      scrubLogText("/confirm?ToKeN=abc.def&ok=1"),
+      "/confirm?ToKeN=[redacted]&ok=1"
+    );
+    assert.strictEqual(
+      scrubLogText("/api/auth/ReSeT-PaSsWoRd/secret_reset_123"),
+      "/api/auth/ReSeT-PaSsWoRd/[redacted]"
+    );
+  });
 });

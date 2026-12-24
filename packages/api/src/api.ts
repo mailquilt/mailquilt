@@ -12,6 +12,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { AccountHandlers } from "./account.ts";
 import { ApiKeysHandlers } from "./api-keys.ts";
+import { DefaultBetterAuthMiddleware } from "./auth/better-auth.ts";
 import { AuthRoutes } from "./auth/routes.ts";
 import { AutomationsHandlers } from "./automations.ts";
 import { BillingHandlers } from "./billing.ts";
@@ -106,20 +107,34 @@ const isSharedPublicStaticPath = (pathname: string) =>
   SHARED_PUBLIC_STATIC_PATHS.has(pathname) ||
   HASHED_PUBLIC_PAGES_CSS.test(pathname);
 
+interface OriginHostnames {
+  readonly appHostname: string | null;
+  readonly publicPagesHostname: string | null;
+  readonly separateDomain: boolean;
+}
+
+const resolveOriginHostnames = (
+  appOrigin: string,
+  publicPagesOrigin: string,
+  separateDomain: boolean
+) =>
+  ({
+    appHostname: separateDomain ? hostnameFromOrigin(appOrigin) : null,
+    publicPagesHostname: separateDomain
+      ? hostnameFromOrigin(publicPagesOrigin)
+      : null,
+    separateDomain,
+  }) satisfies OriginHostnames;
+
 const isHostAllowedForRequest = (
   request: HttpServerRequest.HttpServerRequest,
-  origins: {
-    readonly appOrigin: string;
-    readonly publicPagesOrigin: string;
-    readonly separateDomain: boolean;
-  }
+  origins: OriginHostnames
 ) => {
   if (!origins.separateDomain) {
     return true;
   }
 
-  const appHostname = hostnameFromOrigin(origins.appOrigin);
-  const publicPagesHostname = hostnameFromOrigin(origins.publicPagesOrigin);
+  const { appHostname, publicPagesHostname } = origins;
   const requestHostname = extractRequestHostname(request);
   const pathname = extractRequestPathname(request);
 
@@ -167,30 +182,67 @@ const hostMismatchNotFound = (pathname: string) =>
     status: 404,
   });
 
-const OriginIsolationRouteMiddleware = HttpRouter.middleware((httpEffect) =>
-  Effect.gen(function* enforceApiHostIsolation() {
-    const request = yield* HttpServerRequest.HttpServerRequest;
+const OriginIsolationRouteMiddleware = HttpRouter.middleware(
+  Effect.sync(() => {
+    let cachedAppOrigin: string | undefined;
+    let cachedPublicPagesOrigin: string | undefined;
+    let cachedSeparateDomain = false;
+    let cachedOrigins: OriginHostnames | undefined;
 
-    if (hasUnsafeRequest(request)) {
-      return unsafeTargetNotFound;
-    }
+    const getOrigins = (
+      appOrigin: string,
+      publicPagesOrigin: string,
+      separateDomain: boolean
+    ) => {
+      if (
+        cachedOrigins === undefined ||
+        cachedAppOrigin !== appOrigin ||
+        cachedPublicPagesOrigin !== publicPagesOrigin ||
+        cachedSeparateDomain !== separateDomain
+      ) {
+        cachedAppOrigin = appOrigin;
+        cachedPublicPagesOrigin = publicPagesOrigin;
+        cachedSeparateDomain = separateDomain;
+        cachedOrigins = resolveOriginHostnames(
+          appOrigin,
+          publicPagesOrigin,
+          separateDomain
+        );
+      }
 
-    const publicUrl = yield* Effect.serviceOption(PublicUrl);
-    const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
+      return cachedOrigins;
+    };
 
-    if (
-      Option.isSome(publicUrl) &&
-      Option.isSome(publicPagesUrl) &&
-      !isHostAllowedForRequest(request, {
-        appOrigin: publicUrl.value.origin,
-        publicPagesOrigin: publicPagesUrl.value.origin,
-        separateDomain: publicPagesUrl.value.separateDomain,
-      })
-    ) {
-      return hostMismatchNotFound(extractRequestPathname(request));
-    }
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) =>
+      Effect.gen(function* enforceApiHostIsolation() {
+        const request = yield* HttpServerRequest.HttpServerRequest;
 
-    return yield* httpEffect;
+        if (hasUnsafeRequest(request)) {
+          return unsafeTargetNotFound;
+        }
+
+        const publicUrl = yield* Effect.serviceOption(PublicUrl);
+        const publicPagesUrl = yield* Effect.serviceOption(PublicPagesUrl);
+
+        if (
+          Option.isSome(publicUrl) &&
+          Option.isSome(publicPagesUrl) &&
+          !isHostAllowedForRequest(
+            request,
+            getOrigins(
+              publicUrl.value.origin,
+              publicPagesUrl.value.origin,
+              publicPagesUrl.value.separateDomain
+            )
+          )
+        ) {
+          return hostMismatchNotFound(extractRequestPathname(request));
+        }
+
+        return yield* httpEffect;
+      });
   })
 ).layer;
 
@@ -204,11 +256,11 @@ export const OriginIsolationMiddleware = HttpRouter.middleware(
     const publicUrl = yield* PublicUrl;
     const publicPagesUrl = yield* PublicPagesUrl;
 
-    const origins = {
-      appOrigin: publicUrl.origin,
-      publicPagesOrigin: publicPagesUrl.origin,
-      separateDomain: publicPagesUrl.separateDomain,
-    };
+    const origins = resolveOriginHostnames(
+      publicUrl.origin,
+      publicPagesUrl.origin,
+      publicPagesUrl.separateDomain
+    );
 
     return <E, R>(
       httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
@@ -330,6 +382,7 @@ export const ApiLive = Layer.mergeAll(
     TrackingRoutes,
     UnsubscribeRoutes
   ).pipe(
+    Layer.provide(DefaultBetterAuthMiddleware),
     Layer.provide(DefaultImageCacheMiddleware),
     Layer.provide(DefaultTrackingDomainCacheMiddleware),
     Layer.provide(OriginIsolationRouteMiddleware)

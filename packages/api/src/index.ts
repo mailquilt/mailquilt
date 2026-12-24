@@ -16,6 +16,8 @@ export {
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "./security-headers.ts";
 
+export { BetterAuthLive } from "./auth/better-auth.ts";
+
 export { AuthConfigFromEnv, authConfigLayer } from "./auth/config.ts";
 
 export { RuntimeMetricsSamplerLive } from "./metrics.ts";

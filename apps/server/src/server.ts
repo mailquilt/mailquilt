@@ -13,7 +13,13 @@ import {
   OriginIsolationMiddleware,
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "@repo/api";
-import { JsonLoggingLive, scrubLogText, scrubUrl } from "@repo/core";
+import {
+  isQuietObservabilityPath,
+  JsonLoggingLive,
+  scrubErrorOnce,
+  scrubLogText,
+  scrubUrl,
+} from "@repo/core";
 import { Cause, Duration, Effect, Exit, Layer, Option } from "effect";
 import {
   HttpMiddleware,
@@ -78,25 +84,17 @@ const mimeTypeFor = (filePath: string) => {
   return MIME_TYPES.get(ext.slice(1)) ?? "application/octet-stream";
 };
 
-const scrubError = (error: Error) => {
-  const scrubbed = new Error(scrubLogText(error.message));
-
-  scrubbed.name = scrubLogText(error.name);
-  scrubbed.stack = scrubLogText(
-    error.stack ?? `${scrubbed.name}: ${scrubbed.message}`
-  );
-
-  return scrubbed;
-};
-
-const scrubFailureExit = <E>(
+const scrubFailureOnce = <E>(
   response: HttpServerResponse.HttpServerResponse,
   cause: Cause.Cause<E>
 ) => {
   if (Cause.hasInterruptsOnly(cause)) {
-    return Exit.failCause(
-      Cause.fromReasons([...cause.reasons, Cause.makeDieReason(response)])
-    );
+    return {
+      exit: Exit.failCause(
+        Cause.fromReasons([...cause.reasons, Cause.makeDieReason(response)])
+      ),
+      pretty: scrubLogText(Cause.pretty(cause)),
+    };
   }
 
   const interruptReasons = cause.reasons.filter(Cause.isInterruptReason);
@@ -105,17 +103,28 @@ const scrubFailureExit = <E>(
     cause.reasons.filter((reason) => !Cause.isInterruptReason(reason))
   );
 
-  const scrubbedReasons = Cause.prettyErrors(errorCause, {
+  const scrubbedErrors = Cause.prettyErrors(errorCause, {
     includeCauseInStack: true,
-  }).map((error) => Cause.makeDieReason(scrubError(error)));
+  }).map(scrubErrorOnce);
 
-  return Exit.failCause(
-    Cause.fromReasons([
-      ...scrubbedReasons,
-      ...interruptReasons,
-      Cause.makeDieReason(response),
-    ])
+  const scrubbedReasons = scrubbedErrors.map((error) =>
+    Cause.makeDieReason(error)
   );
+
+  const pretty = scrubbedErrors
+    .map((error) => error.stack ?? `${error.name}: ${error.message}`)
+    .join("\n");
+
+  return {
+    exit: Exit.failCause(
+      Cause.fromReasons([
+        ...scrubbedReasons,
+        ...interruptReasons,
+        Cause.makeDieReason(response),
+      ])
+    ),
+    pretty,
+  };
 };
 
 const isClientAbortOnly = <E>(cause: Cause.Cause<E>) =>
@@ -128,20 +137,29 @@ const isClientAbortOnly = <E>(cause: Cause.Cause<E>) =>
 
 /**
  * Replacement for Effect's default `HttpMiddleware.logger`. Strips query
- * strings (including `;`-delimited parameters) and hashes from logged URLs and
- * scrubs every failure/defect cause through `scrubLogText` before logging and
- * before re-emitting to `HttpMiddleware.tracer`, so credentials, signed
- * tokens, password-reset path tokens, and email addresses never reach stdout,
- * OTLP logs, or OTLP trace spans.
+ * strings (including `;`-delimited parameters) and hashes from logged URLs,
+ * skips noisy access logs on healthy `/health` and `/assets/*` requests, and
+ * scrubs every failure/defect cause once via `scrubErrorOnce` before logging
+ * and re-emitting to `HttpMiddleware.tracer`, so credentials, signed tokens,
+ * password-reset path tokens, and email addresses never reach stdout, OTLP
+ * logs, or OTLP trace spans.
  */
 export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
   Effect.gen(function* logHttpRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const path = scrubUrl(request.url);
 
+    const quietRequest =
+      (request.method === "GET" || request.method === "HEAD") &&
+      isQuietObservabilityPath(request.url);
+
     return yield* Effect.withLogSpan(
       Effect.flatMap(Effect.exit(httpApp), (exit) => {
         if (Exit.isSuccess(exit)) {
+          if (quietRequest && exit.value.status < 400) {
+            return exit;
+          }
+
           return Effect.log("Sent HTTP response").pipe(
             Effect.annotateLogs({
               "http.method": request.method,
@@ -163,12 +181,18 @@ export const scrubbedHttpLogger = HttpMiddleware.make((httpApp) =>
         };
 
         if (Option.isSome(cause) && !isClientAbortOnly(cause.value)) {
+          const scrubbed = scrubFailureOnce(response, cause.value);
+
           return Effect.logError("HTTP request failed", {
-            cause: scrubLogText(Cause.pretty(cause.value)),
+            cause: scrubbed.pretty,
           }).pipe(
             Effect.annotateLogs(annotations),
-            Effect.andThen(scrubFailureExit(response, cause.value))
+            Effect.andThen(scrubbed.exit)
           );
+        }
+
+        if (quietRequest && response.status < 400) {
+          return exit;
         }
 
         return Effect.log("Sent HTTP response").pipe(

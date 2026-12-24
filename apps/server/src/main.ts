@@ -5,6 +5,7 @@ import {
   API_ROUTER_CONFIG,
   ApiLive,
   AuthConfigFromEnv,
+  BetterAuthLive,
   PublicPagesStylesheet,
   RuntimeMetricsSamplerLive,
   SecurityHeadersMiddleware,
@@ -16,9 +17,11 @@ import {
   DeploymentModeFromEnv,
   EventRetentionFromEnv,
   HibpPasswordBreachCheckerLive,
+  makeRateLimiterPrunerLive,
   MetricsConfigFromEnv,
   ObservabilityFromEnv,
   parseOptionalBooleanFlag,
+  RateLimiterConfigFromEnv,
   SesSetupConfigFromEnv,
   SystemMailerAfterResponding,
   SystemMailerConfig,
@@ -181,6 +184,7 @@ const BaseConfigLive = Layer.mergeAll(
   PasswordBreachCheckerLive,
   PostmarkProviderLive,
   QueueConfigFromEnv,
+  RateLimiterConfigFromEnv,
   SendGridProviderLive,
   ServerPortFromEnv,
   SesNotificationsLive,
@@ -201,6 +205,7 @@ const TelemetryLive = TelemetryFromEnv.pipe(
 
 const RuntimePortsLive = Layer.mergeAll(
   BillingCampaignDispatchLaneLive,
+  makeRateLimiterPrunerLive(),
   SystemMailerAfterResponding.pipe(Layer.provide(SystemMailerLive)),
   TelemetryLive,
   trackingDomainCacheLayer(),
@@ -215,18 +220,18 @@ const PublicPagesStylesheetLive = Layer.sync(PublicPagesStylesheet, () =>
   resolvePublicPagesStylesheetPath(DASHBOARD_DIR)
 );
 
+const RequestPortsLive = Layer.mergeAll(
+  Layer.effectContext(
+    Effect.context<RequestPorts>().pipe(Effect.map(Context.omit(Scope.Scope)))
+  ),
+  PublicPagesStylesheetLive
+);
+
 const ServerLive = HttpRouter.serve(
   Layer.mergeAll(
     ApiLive.pipe(
       HttpRouter.provideRequest(
-        Layer.mergeAll(
-          Layer.effectContext(
-            Effect.context<RequestPorts>().pipe(
-              Effect.map(Context.omit(Scope.Scope))
-            )
-          ),
-          PublicPagesStylesheetLive
-        )
+        BetterAuthLive.pipe(Layer.provideMerge(RequestPortsLive))
       )
     ),
     makeDashboardLive(DASHBOARD_DIR),

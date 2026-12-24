@@ -7,11 +7,14 @@ import {
 } from "@repo/core";
 import {
   AddressCheckSettingsSchema,
+  BillingStatusSchema,
   InstanceOrganization,
   newMemberId,
   newOrganizationId,
   Organization,
+  organizationLimitFor,
   OrganizationNotFound,
+  PlanSchema,
   RoleSchema,
   TrackingDomainCheck,
   TrackingDomainUnavailable,
@@ -59,6 +62,10 @@ const decodeInstanceOrganization =
   Schema.decodeUnknownEffect(InstanceOrganization);
 
 const decodeRole = Schema.decodeUnknownEffect(RoleSchema);
+
+const decodeBillingPlan = Schema.decodeUnknownEffect(PlanSchema);
+
+const decodeBillingStatus = Schema.decodeUnknownEffect(BillingStatusSchema);
 
 const toNullableUtc = (date: Date | null) =>
   date === null ? null : DateTime.fromDateUnsafe(date);
@@ -792,6 +799,125 @@ export const OrganizationsLive = Layer.effect(
             })
           )
           .pipe(Effect.catchTag("SqlError", Effect.die)),
+
+      accessOf: (user, organization, options) =>
+        Effect.gen(function* lookupOrganizationAccess() {
+          if (options?.checkBillingReadOnly) {
+            const [row] = yield* db
+              .select({
+                billingExtraOrganizations: billingAccounts.extraOrganizations,
+                billingId: billingAccounts.id,
+                billingPlan: billingAccounts.plan,
+                billingStatus: billingAccounts.status,
+                rankIndex: sql<number>`case when ${billingAccounts.id} is null or ${billingAccounts.status} in ('read_only', 'trialing', 'beta') then 0 else (
+                  select count(*)::int
+                  from organizations as sibling
+                  where sibling.billing_account_id = ${organizations.billingAccountId}
+                    and (sibling.created_at, sibling.id) < (${organizations.createdAt}, ${organizations.id})
+                ) end`,
+                role: members.role,
+                suspendedAt: organizations.suspendedAt,
+              })
+              .from(members)
+              .innerJoin(
+                organizations,
+                eq(organizations.id, members.organizationId)
+              )
+              .leftJoin(
+                billingAccounts,
+                eq(billingAccounts.id, organizations.billingAccountId)
+              )
+              .where(
+                and(
+                  eq(members.userId, user),
+                  eq(members.organizationId, organization)
+                )
+              )
+              .limit(1)
+              .pipe(Effect.orDie);
+
+            if (row === undefined) {
+              return Option.none();
+            }
+
+            const role = yield* decodeRole(row.role).pipe(Effect.orDie);
+            const suspended = row.suspendedAt !== null;
+
+            if (row.billingId === null || row.billingStatus === null) {
+              return Option.some({
+                billingReadOnly: false,
+                role,
+                suspended,
+              });
+            }
+
+            if (row.billingStatus === "read_only") {
+              return Option.some({
+                billingReadOnly: true,
+                role,
+                suspended,
+              });
+            }
+
+            const status = yield* decodeBillingStatus(row.billingStatus).pipe(
+              Effect.orDie
+            );
+
+            if (status === "trialing" || status === "beta") {
+              return Option.some({
+                billingReadOnly: false,
+                role,
+                suspended,
+              });
+            }
+
+            const plan = yield* decodeBillingPlan(row.billingPlan).pipe(
+              Effect.orDie
+            );
+
+            const limit = organizationLimitFor(
+              plan,
+              row.billingExtraOrganizations ?? 0,
+              status
+            );
+
+            return Option.some({
+              billingReadOnly: Number(row.rankIndex) >= limit,
+              role,
+              suspended,
+            });
+          }
+
+          const [row] = yield* db
+            .select({
+              role: members.role,
+              suspendedAt: organizations.suspendedAt,
+            })
+            .from(members)
+            .innerJoin(
+              organizations,
+              eq(organizations.id, members.organizationId)
+            )
+            .where(
+              and(
+                eq(members.userId, user),
+                eq(members.organizationId, organization)
+              )
+            )
+            .limit(1)
+            .pipe(Effect.orDie);
+
+          if (row === undefined) {
+            return Option.none();
+          }
+
+          const role = yield* decodeRole(row.role).pipe(Effect.orDie);
+
+          return Option.some({
+            role,
+            suspended: row.suspendedAt !== null,
+          });
+        }),
 
       roleOf: (user, organization) =>
         db

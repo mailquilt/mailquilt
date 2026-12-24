@@ -94,6 +94,9 @@
 #   QUEUE_LISTEN_NOTIFY     enables Postgres LISTEN/NOTIFY wakeups for active
 #                           delivery queues (true by default; set false behind
 #                           transaction-mode PgBouncer).
+#   RATE_LIMITER_BACKEND    rate limiter storage backend: postgres (default) or
+#                           memory (opt-in bounded single-replica in-memory
+#                           counters with zero database writes).
 #
 # OpenTelemetry OTLP export (optional; structured JSON logs always go to stdout):
 #
@@ -106,6 +109,11 @@
 #   OTEL_SERVICE_NAME       optional OpenTelemetry service.name (mailquilt by default).
 #   OTEL_SDK_DISABLED       true disables OTLP trace, log, and metric export
 #                           even when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+#   OTEL_TRACES_SAMPLER     optional head-based trace sampler (always_on,
+#                           always_off, traceidratio, parentbased_always_on,
+#                           parentbased_always_off, parentbased_traceidratio).
+#   OTEL_TRACES_SAMPLER_ARG optional sampling ratio from 0 to 1 for traceidratio
+#                           samplers (1 by default).
 
 services:
   app:
@@ -158,7 +166,10 @@ services:
       DATABASE_POOL_MIN: ${DATABASE_POOL_MIN:-}
       QUEUE_POOL_MAX: ${QUEUE_POOL_MAX:-}
       QUEUE_LISTEN_NOTIFY: ${QUEUE_LISTEN_NOTIFY:-}
+      RATE_LIMITER_BACKEND: ${RATE_LIMITER_BACKEND:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
       OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}

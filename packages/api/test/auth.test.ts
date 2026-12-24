@@ -2304,6 +2304,136 @@ layer(TestApp, { timeout: "2 minutes" })("authentication", (test) => {
         assert.strictEqual(duplicateBody.user.name, firstBody.user.name);
       })
   );
+
+  test.effect(
+    "direct signed session cookie verification matches Better Auth across tampering, expiry, revocation, instanceAdmin, and updateAge refreshes",
+    () =>
+      Effect.gen(function* directSessionFastPathContract() {
+        const sql = yield* SqlClient.SqlClient;
+        const adminCookie = yield* InstanceAdminCookie;
+        const account = yield* signedInAccount;
+
+        assert.include(adminCookie, "__Secure-mailquilt.session_token=");
+        assert.include(account.cookie, "__Secure-mailquilt.session_token=");
+
+        const adminClient = yield* clientWithCookie(adminCookie);
+        const userClient = yield* clientWithCookie(account.cookie);
+
+        const adminSettings = yield* adminClient.instance.settings();
+        assert.strictEqual(adminSettings.signUp, "open");
+
+        const nonAdminError = yield* Effect.flip(
+          userClient.instance.settings()
+        );
+
+        assert.strictEqual(nonAdminError._tag, "InstanceAdminRequired");
+
+        const tamperedCookie = account.cookie.replace(
+          /(?<prefix>__Secure-mailquilt\.session_token=[^.;]+)/u,
+          "$<prefix>tampered"
+        );
+
+        const tamperedClient = yield* clientWithCookie(tamperedCookie);
+
+        const tamperedError = yield* Effect.flip(
+          tamperedClient.organizations.list()
+        );
+
+        assert.strictEqual(tamperedError._tag, "SignInRequired");
+
+        const [userSession] = yield* sql<{
+          readonly expires_at: Date;
+          readonly token: string;
+        }>`
+          select s.token, s.expires_at
+          from sessions as s
+          inner join users as u on u.id = s.user_id
+          where lower(u.email) = lower(${account.email})
+          order by s.created_at desc
+          limit 1
+        `;
+
+        assert.isDefined(userSession);
+
+        yield* sql`
+          update sessions
+          set expires_at = now() + interval '5 days'
+          where token = ${userSession.token}
+        `;
+
+        const refreshResponse = yield* send("GET", "/api/auth/get-session", {
+          headers: { cookie: account.cookie },
+        });
+
+        assert.strictEqual(refreshResponse.status, 200);
+
+        const [afterRefresh] = yield* sql<{ readonly expires_at: Date }>`
+          select expires_at from sessions where token = ${userSession.token}
+        `;
+
+        assert.isDefined(afterRefresh);
+        assert.isAbove(
+          afterRefresh.expires_at.getTime(),
+          Date.now() + 6 * 24 * 60 * 60 * 1000
+        );
+
+        const refreshedCookie =
+          activeCookies(refreshResponse) || account.cookie;
+
+        const refreshedClient = yield* clientWithCookie(refreshedCookie);
+        const orgsAfterRefresh = yield* refreshedClient.organizations.list();
+
+        assert.isArray(orgsAfterRefresh);
+
+        const expiredSignIn = yield* signIn(
+          account.email,
+          PASSWORD,
+          uniqueIp()
+        );
+
+        assert.strictEqual(expiredSignIn.status, 200);
+        const expiredCookie = sessionCookie(expiredSignIn);
+
+        const [expiredSession] = yield* sql<{ readonly token: string }>`
+          select s.token
+          from sessions as s
+          inner join users as u on u.id = s.user_id
+          where lower(u.email) = lower(${account.email})
+            and s.token <> ${userSession.token}
+          order by s.created_at desc
+          limit 1
+        `;
+
+        assert.isDefined(expiredSession);
+
+        yield* sql`
+          update sessions
+          set expires_at = now() - interval '1 minute'
+          where token = ${expiredSession.token}
+        `;
+
+        const expiredClient = yield* clientWithCookie(expiredCookie);
+
+        const expiredError = yield* Effect.flip(
+          expiredClient.organizations.list()
+        );
+
+        assert.strictEqual(expiredError._tag, "SignInRequired");
+
+        const revokeResponse = yield* send("POST", "/api/auth/revoke-session", {
+          body: { token: userSession.token },
+          headers: { cookie: account.cookie },
+        });
+
+        assert.strictEqual(revokeResponse.status, 200);
+
+        const revokedError = yield* Effect.flip(
+          userClient.organizations.list()
+        );
+
+        assert.strictEqual(revokedError._tag, "SignInRequired");
+      })
+  );
 });
 
 const localRequire = createRequire(import.meta.url);

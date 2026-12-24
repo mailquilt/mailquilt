@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { TURNSTILE_TOKEN_HEADER } from "@repo/contract";
 import type {
   BillingAccounts,
@@ -53,7 +55,20 @@ import { deleteSessionCookie, expireCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { DateTime, Duration, Effect, Option, Redacted, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Scope,
+  Tracer,
+} from "effect";
+import { HttpRouter, HttpServerRequest } from "effect/http";
+import type { HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { AUTH_BASE_PATH, DISABLED_AUTH_PATHS } from "./allow-list.ts";
@@ -423,33 +438,50 @@ interface BetterAuthSocialProviders {
   google?: BetterAuthSocialProvider;
 }
 
-interface MailquiltAuth {
+export interface MailquiltAuth {
   readonly api: {
     readonly getSession: (input: {
       readonly headers: Headers;
       readonly query: { readonly disableRefresh: boolean };
     }) => Promise<{
       readonly session: { readonly createdAt: Date; readonly id: string };
-      readonly user: { readonly email: string; readonly id: string };
+      readonly user: {
+        readonly email: string;
+        readonly id: string;
+        readonly instanceAdmin?: boolean | undefined;
+      };
     } | null>;
   };
+  /** Effect wrapper around `api.getSession` that propagates the caller fiber's live Clock/Logger/Tracer context. */
+  readonly getSessionEffect: (input: {
+    readonly headers: Headers;
+    readonly query?: { readonly disableRefresh?: boolean };
+  }) => Effect.Effect<{
+    readonly session: { readonly createdAt: Date; readonly id: string };
+    readonly user: {
+      readonly email: string;
+      readonly id: string;
+      readonly instanceAdmin?: boolean | undefined;
+    };
+  } | null>;
   readonly handler: (request: Request) => Promise<Response>;
+  /** Handles an incoming `/api/auth/*` web Request while propagating the caller fiber's live Clock/Logger/Tracer context. */
+  readonly handleRequest: (request: Request) => Effect.Effect<Response>;
   /** Issues Better Auth session Set-Cookie headers for a newly created invited account whose captcha and rate limit were already checked. */
   readonly issueSessionCookies: (input: {
     readonly email: string;
     readonly headers: Headers;
     readonly password: string;
   }) => Promise<readonly string[]>;
+  /** Effect wrapper around `issueSessionCookies` that propagates the caller fiber's live Clock/Logger/Tracer context. */
+  readonly issueSessionCookiesEffect: (input: {
+    readonly email: string;
+    readonly headers: Headers;
+    readonly password: string;
+  }) => Effect.Effect<readonly string[]>;
 }
 
-/**
- * Better Auth for one request, on that request's ports. Building it is cheap:
- * Better Auth builds its router for every request anyway.
- */
-export const makeAuth: Effect.Effect<
-  MailquiltAuth,
-  never,
-  | AuthConfig
+type AuthBaseServices =
   | BillingAccounts
   | Captcha
   | DeploymentMode
@@ -462,8 +494,28 @@ export const makeAuth: Effect.Effect<
   | RateLimiter
   | SecurityEvents
   | SignedTokens
-  | SqlClient.SqlClient
-  | SystemMailer
+  | SystemMailer;
+
+/**
+ * Shared Better Auth singleton built once per server or router instance on
+ * the process's `SqlClient` and ports (ADR 0005).
+ */
+export class BetterAuth extends Context.Service<BetterAuth, MailquiltAuth>()(
+  "@repo/api/BetterAuth"
+) {}
+
+interface BetterAuthSlotHolder {
+  instance: MailquiltAuth | undefined;
+}
+
+const BetterAuthSlot = Context.Service<BetterAuthSlotHolder>(
+  "@repo/api/BetterAuthSlot"
+);
+
+const makeAuth: Effect.Effect<
+  MailquiltAuth,
+  never,
+  AuthConfig | AuthBaseServices | SqlClient.SqlClient
 > = Effect.gen(function* makeAuth() {
   const config = yield* AuthConfig;
   const captcha = yield* Captcha;
@@ -474,24 +526,27 @@ export const makeAuth: Effect.Effect<
   const securityEvents = yield* SecurityEvents;
   const telemetry = yield* Effect.serviceOption(Telemetry);
 
-  const context = yield* Effect.context<
-    | BillingAccounts
-    | Captcha
-    | DeploymentMode
-    | Instance
-    | Invitations
-    | OnboardingEmails
-    | Organizations
-    | PasswordBreachChecker
-    | PublicPagesUrl
-    | RateLimiter
-    | SecurityEvents
-    | SignedTokens
-    | SystemMailer
-  >();
+  const baseContext = (yield* Effect.context<AuthBaseServices>()).pipe(
+    Context.omit(Scope.Scope),
+    Context.omit(HttpServerRequest.HttpServerRequest),
+    Context.omit(Tracer.ParentSpan)
+  );
 
-  const runPromise = Effect.runPromiseWith(context);
-  const runFork = Effect.runForkWith(context);
+  const requestContextStorage = new AsyncLocalStorage<Context.Context<never>>();
+
+  const effectiveContext = () => {
+    const requestContext = requestContextStorage.getStore();
+
+    return requestContext === undefined
+      ? baseContext
+      : Context.merge(baseContext, requestContext);
+  };
+
+  const runPromise = <A, E>(effect: Effect.Effect<A, E, AuthBaseServices>) =>
+    Effect.runPromiseWith(effectiveContext())(effect);
+
+  const runFork = <A, E>(effect: Effect.Effect<A, E, AuthBaseServices>) =>
+    Effect.runForkWith(effectiveContext())(effect);
 
   const captureAuthTelemetry = (input: TelemetryCaptureInput) => {
     if (Option.isSome(telemetry) && telemetry.value.enabled) {
@@ -1231,7 +1286,7 @@ export const makeAuth: Effect.Effect<
       account: { modelName: "accounts" },
       advanced: {
         cookiePrefix: "mailquilt",
-        database: { validateSchema: false },
+        database: { joins: true, validateSchema: false },
         // WARNING: Better Auth turns both checks off by default when NODE_ENV is "test" or TEST is set, so they're pinned on for every run and every install.
         disableCSRFCheck: false,
         disableOriginCheck: false,
@@ -1661,26 +1716,101 @@ export const makeAuth: Effect.Effect<
     });
 
   const auth = buildBetterAuth(false);
+  let internalAuth: ReturnType<typeof buildBetterAuth> | undefined;
+
+  const getInternalAuth = () => {
+    internalAuth ??= buildBetterAuth(true);
+
+    return internalAuth;
+  };
+
+  const runWithFiberContext = <A>(operation: () => Promise<A>) =>
+    Effect.context<never>().pipe(
+      Effect.flatMap((fiberContext) =>
+        Effect.promise(() =>
+          requestContextStorage.run(
+            Context.omit(Scope.Scope)(fiberContext),
+            operation
+          )
+        )
+      )
+    );
+
+  const issueSessionCookies = async ({
+    email,
+    headers,
+    password,
+  }: {
+    readonly email: string;
+    readonly headers: Headers;
+    readonly password: string;
+  }) => {
+    const response = await getInternalAuth().api.signInEmail({
+      asResponse: true,
+      body: { email, password },
+      headers,
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Could not issue session after invite sign-up (${response.status})`
+      );
+    }
+
+    return response.headers.getSetCookie();
+  };
 
   return {
     api: auth.api,
+    getSessionEffect: (input) =>
+      runWithFiberContext(() => auth.api.getSession(input)),
+    handleRequest: (request) =>
+      runWithFiberContext(() => auth.handler(request)),
     handler: auth.handler,
-    issueSessionCookies: async ({ email, headers, password }) => {
-      const internalAuth = buildBetterAuth(true);
-
-      const response = await internalAuth.api.signInEmail({
-        asResponse: true,
-        body: { email, password },
-        headers,
-      });
-
-      if (!response.ok) {
-        throw new Error(
-          `Could not issue session after invite sign-up (${response.status})`
-        );
-      }
-
-      return response.headers.getSetCookie();
-    },
+    issueSessionCookies,
+    issueSessionCookiesEffect: (input) =>
+      runWithFiberContext(() => issueSessionCookies(input)),
   };
 });
+
+/**
+ * Layer that builds the Better Auth singleton once per server or test app
+ * build (ADR 0005).
+ */
+export const BetterAuthLive = Layer.effect(BetterAuth, makeAuth);
+
+/**
+ * Returns the shared `BetterAuth` singleton from context when provided, or
+ * lazily memoizes one inside the router's `BetterAuthSlot`.
+ */
+export const resolveBetterAuth = Effect.gen(function* getOrBuildBetterAuth() {
+  const existing = yield* Effect.serviceOption(BetterAuth);
+
+  if (Option.isSome(existing)) {
+    return existing.value;
+  }
+
+  const slot = yield* Effect.serviceOption(BetterAuthSlot);
+
+  if (Option.isSome(slot) && slot.value.instance !== undefined) {
+    return slot.value.instance;
+  }
+
+  const built = yield* makeAuth;
+
+  if (Option.isSome(slot)) {
+    slot.value.instance = built;
+  }
+
+  return built;
+});
+
+export const DefaultBetterAuthMiddleware = HttpRouter.middleware(
+  Effect.sync(() => {
+    const slot: BetterAuthSlotHolder = { instance: undefined };
+
+    return <E, R>(
+      httpEffect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
+    ) => httpEffect.pipe(Effect.provideService(BetterAuthSlot, slot));
+  })
+).layer;

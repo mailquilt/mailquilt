@@ -107,7 +107,12 @@ import { SqlClient } from "effect/sql";
 import { inject } from "vitest";
 
 import type { SocialProvidersConfig } from "../src/index.ts";
-import { API_ROUTER_CONFIG, ApiLive, authConfigLayer } from "../src/index.ts";
+import {
+  API_ROUTER_CONFIG,
+  ApiLive,
+  authConfigLayer,
+  BetterAuthLive,
+} from "../src/index.ts";
 import {
   databaseUrlFor,
   MIGRATED_TEMPLATE,
@@ -340,15 +345,17 @@ const appWith = (
     Layer.succeedContext(fakes)
   );
 
+  const requestPorts = Layer.mergeAll(
+    options.systemMailer === "smtp"
+      ? SystemMailerLive.pipe(Layer.provideMerge(ports))
+      : ports,
+    testAuthConfig(options.socialProviders),
+    options.logger ?? Layer.empty
+  );
+
   return ApiLive.pipe(
     HttpRouter.provideRequest(
-      Layer.mergeAll(
-        options.systemMailer === "smtp"
-          ? SystemMailerLive.pipe(Layer.provideMerge(ports))
-          : ports,
-        testAuthConfig(options.socialProviders),
-        options.logger ?? Layer.empty
-      )
+      BetterAuthLive.pipe(Layer.provideMerge(requestPorts))
     ),
     Layer.provide(HttpServer.layerServices)
   );
