@@ -19,6 +19,7 @@ import {
   authorizeOrganization,
   authorizeOrganizationWrite,
 } from "./auth/authorize.ts";
+import { matchesIfNoneMatch } from "./http-cache.ts";
 
 const decodeOrganizationId = Schema.decodeUnknownOption(OrganizationIdSchema);
 const decodeImageId = Schema.decodeUnknownOption(ImageIdSchema);
@@ -57,28 +58,6 @@ export const ImagesHandlers = HttpApiBuilder.group(
         )
       )
 );
-
-const matchesIfNoneMatch = (header: string | undefined, etag: string) => {
-  if (header === undefined) {
-    return false;
-  }
-
-  const trimmed = header.trim();
-
-  if (trimmed === "*") {
-    return true;
-  }
-
-  for (const part of trimmed.split(",")) {
-    const candidate = part.trim().replace(/^W\//u, "");
-
-    if (candidate === etag) {
-      return true;
-    }
-  }
-
-  return false;
-};
 
 const notModifiedResponse = (etag: string) =>
   HttpServerResponse.empty({

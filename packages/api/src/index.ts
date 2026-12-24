@@ -6,6 +6,11 @@ export {
 } from "./api.ts";
 
 export {
+  matchesIfNoneMatch,
+  negotiatePrecompressedEncoding,
+} from "./http-cache.ts";
+
+export {
   API_CSP,
   DASHBOARD_CSP,
   extractRequestPathname,

@@ -10,6 +10,8 @@ import {
   hasUnsafeRequest,
   isNonDashboardPath,
   isTokenPublicPath,
+  matchesIfNoneMatch,
+  negotiatePrecompressedEncoding,
   OriginIsolationMiddleware,
   TOKEN_SAFE_NOT_FOUND_HEADERS,
 } from "@repo/api";
@@ -211,8 +213,6 @@ const responseCompression = HttpMiddleware.compression({
   minSize: 1024,
 });
 
-const MAX_ACCEPT_ENCODING_LENGTH = 1024;
-
 const isAuthRoute = (pathname: string) =>
   pathname === "/api/auth" || pathname.startsWith("/api/auth/");
 
@@ -266,90 +266,6 @@ interface StaticDiskEntry {
   readonly lastModified: string;
   readonly size: number;
 }
-
-const ACCEPT_ENCODING_PART =
-  /^(?<encoding>[a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(?<quality>0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/u;
-
-const negotiatePrecompressedEncoding = (
-  header: string | undefined,
-  hasBr: boolean,
-  hasGzip: boolean
-) => {
-  if (header === undefined || header.length > MAX_ACCEPT_ENCODING_LENGTH) {
-    return;
-  }
-
-  const accepted = new Map<string, number>();
-
-  for (const part of header.split(",")) {
-    const member = part
-      .split(";")
-      .map((segment) => segment.trim())
-      .join(";")
-      .toLowerCase();
-
-    if (member === "") {
-      continue;
-    }
-
-    const match = ACCEPT_ENCODING_PART.exec(member);
-    const encoding = match?.groups?.encoding;
-
-    if (encoding === undefined) {
-      return;
-    }
-
-    const quality = match?.groups?.quality;
-
-    accepted.set(encoding, quality === undefined ? 1 : Number(quality));
-  }
-
-  const wildcardQuality = accepted.get("*");
-
-  if (hasBr) {
-    const brQuality = accepted.get("br") ?? wildcardQuality;
-
-    if (brQuality !== undefined && brQuality > 0) {
-      return "br" as const;
-    }
-  }
-
-  if (hasGzip) {
-    const gzipQuality = accepted.get("gzip") ?? wildcardQuality;
-
-    if (gzipQuality !== undefined && gzipQuality > 0) {
-      return "gzip" as const;
-    }
-  }
-};
-
-const stripWeakPrefix = (value: string) => {
-  const trimmed = value.trim();
-
-  return /^W\//iu.test(trimmed) ? trimmed.slice(2) : trimmed;
-};
-
-const matchesIfNoneMatch = (header: string | undefined, etag: string) => {
-  if (header === undefined) {
-    return false;
-  }
-
-  const trimmed = header.trim();
-
-  if (trimmed === "*") {
-    return true;
-  }
-
-  const normalized = stripWeakPrefix(etag);
-
-  for (const part of trimmed.split(",")) {
-    if (stripWeakPrefix(part) === normalized) {
-      return true;
-    }
-  }
-
-  return false;
-};
 
 const loadMemoryAsset = (
   filePath: string,
